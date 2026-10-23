@@ -5,6 +5,15 @@
 import type { HttpHandler } from 'msw';
 import { handlers, registerMockReset } from './handlers';
 import { authHandlers, mockAuth } from '@/mocks/fe-b-auth';
+import { knowledgeHandlers, mockKnowledge } from '@/mocks/fe-b-knowledge';
 
-registerMockReset(() => mockAuth.reset());
-export const allHandlers: HttpHandler[] = [handlers[0], ...authHandlers, ...handlers.slice(1)];
+registerMockReset(() => {
+  mockAuth.reset();
+  mockKnowledge.reset();
+});
+export const allHandlers: HttpHandler[] = [
+  handlers[0],
+  ...authHandlers,
+  ...knowledgeHandlers,
+  ...handlers.slice(1),
+];
