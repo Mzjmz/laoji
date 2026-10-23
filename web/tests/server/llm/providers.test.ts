@@ -38,14 +38,47 @@ describe('MockProvider 故障序列', () => {
 });
 
 describe('测试钩子 faultFromEnv', () => {
+  it('生产或非白名单环境一律不注入（即便 TEST_HOOKS_ENABLED=true）', () => {
+    const prodLike = [
+      {},
+      { APP_ENV: 'prod' },
+      { APP_ENV: 'production' },
+      { APP_ENV: 'Staging' },
+      { APP_ENV: 'staging', VERCEL_ENV: 'production' },
+      { APP_ENV: 'dev', VERCEL_ENV: 'production' },
+    ];
+    for (const e of prodLike)
+      expect(
+        faultFromEnv('qa', { TEST_HOOKS_ENABLED: 'true', MOCK_LLM_FAULT: '5xx', ...e }),
+      ).toBeNull();
+    expect(
+      faultFromEnv('qa', { TEST_HOOKS_ENABLED: 'true', MOCK_LLM_FAULT: '5xx', APP_ENV: 'dev' }),
+    ).toBe('5xx');
+  });
   it('按 scene 限定；旧别名 error/bad_json 不再生效', () => {
-    const env = { TEST_HOOKS_ENABLED: 'true', MOCK_LLM_FAULT: 'job_match:malformed' };
+    const env = {
+      TEST_HOOKS_ENABLED: 'true',
+      APP_ENV: 'staging',
+      MOCK_LLM_FAULT: 'job_match:malformed',
+    };
     expect(faultFromEnv('job_match', env)).toBe('malformed');
     expect(faultFromEnv('qa', env)).toBeNull();
-    expect(faultFromEnv('qa', { TEST_HOOKS_ENABLED: 'true', MOCK_LLM_FAULT: '5xx' })).toBe('5xx');
-    expect(faultFromEnv('qa', { TEST_HOOKS_ENABLED: 'true', MOCK_LLM_FAULT: 'error' })).toBeNull();
     expect(
-      faultFromEnv('qa', { TEST_HOOKS_ENABLED: 'true', MOCK_LLM_FAULT: 'bad_json' }),
+      faultFromEnv('qa', { TEST_HOOKS_ENABLED: 'true', APP_ENV: 'staging', MOCK_LLM_FAULT: '5xx' }),
+    ).toBe('5xx');
+    expect(
+      faultFromEnv('qa', {
+        TEST_HOOKS_ENABLED: 'true',
+        APP_ENV: 'staging',
+        MOCK_LLM_FAULT: 'error',
+      }),
+    ).toBeNull();
+    expect(
+      faultFromEnv('qa', {
+        TEST_HOOKS_ENABLED: 'true',
+        APP_ENV: 'staging',
+        MOCK_LLM_FAULT: 'bad_json',
+      }),
     ).toBeNull();
     expect(
       faultFromEnv('qa', { TEST_HOOKS_ENABLED: 'false', MOCK_LLM_FAULT: 'timeout' }),
