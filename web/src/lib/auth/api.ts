@@ -53,11 +53,25 @@ export async function refreshSession(): Promise<Session | null> {
   }
 }
 
+/** 本地按前缀清理的数据（草稿等，laoji:draft:<userId>:...）；退出登录时清掉，避免下一个账号看到 */
+export const LOGOUT_CLEAR_PREFIXES = ['laoji:draft'];
+export function clearLocalOnLogout() {
+  if (typeof window === 'undefined') return;
+  const s = window.localStorage;
+  const keys: string[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const k = s.key(i);
+    if (k && LOGOUT_CLEAR_PREFIXES.some((p) => k.startsWith(p))) keys.push(k);
+  }
+  keys.forEach((k) => s.removeItem(k));
+}
+
 export async function logout() {
   try {
     await request<void>('post', '/auth/logout');
   } finally {
     clearAccessToken();
+    clearLocalOnLogout();
   }
 }
 

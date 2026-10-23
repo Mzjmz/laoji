@@ -112,3 +112,16 @@ describe('FE-2 调用层 × MSW（mock 白名单 / 频控 / 防爆破）', () =>
     expect(sessionStorage.length).toBe(0);
   });
 });
+
+describe('退出登录按前缀清本地数据', () => {
+  it('logout 后 laoji:draft* 被清掉，其他 key 保留', async () => {
+    const { logout } = await import('@/lib/auth/api');
+    localStorage.setItem('laoji:draft:u9:entry:e1', '{}');
+    localStorage.setItem('laoji:draft-owner', 'u9');
+    localStorage.setItem('other', 'keep');
+    await logout();
+    expect(localStorage.getItem('laoji:draft:u9:entry:e1')).toBeNull();
+    expect(localStorage.getItem('laoji:draft-owner')).toBeNull();
+    expect(localStorage.getItem('other')).toBe('keep');
+  });
+});
