@@ -5,7 +5,8 @@
 import type { EntryInput } from './api';
 
 export const AUTOSAVE_MS = 10_000;
-const PREFIX = 'laoji:draft:entry:';
+const PREFIX = 'laoji:draft:';
+const OWNER_KEY = 'laoji:draft-owner';
 
 export type DraftFields = Pick<
   EntryInput,
@@ -18,12 +19,42 @@ export interface Draft {
   savedAt: number;
 }
 
-/** 已有条目用 entryId；新建条目用 new:<spaceId> */
-export const draftKey = (target: { entryId: string } | { newInSpace: string }) =>
-  PREFIX + ('entryId' in target ? target.entryId : `new:${target.newInSpace}`);
+/** laoji:draft:<userId>:entry:<id>（裁定）；新建条目 id 用 new:<spaceId> */
+export const draftKey = (userId: string, target: { entryId: string } | { newInSpace: string }) =>
+  `${PREFIX}${userId}:entry:${'entryId' in target ? target.entryId : `new:${target.newInSpace}`}`;
 
 const store = () => (typeof window === 'undefined' ? null : window.localStorage);
 
+/** 清掉某个用户的全部草稿 */
+export function clearUserDrafts(userId: string) {
+  const s = store();
+  if (!s) return;
+  const pre = `${PREFIX}${userId}:`;
+  const keys: string[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const k = s.key(i);
+    if (k?.startsWith(pre)) keys.push(k);
+  }
+  keys.forEach((k) => s.removeItem(k));
+}
+
+/** 登录态拿到 userId 时调用：换了账号就清掉上一个用户的草稿 */
+export function bindDraftOwner(userId: string) {
+  const s = store();
+  if (!s) return;
+  const prev = s.getItem(OWNER_KEY);
+  if (prev && prev !== userId) clearUserDrafts(prev);
+  s.setItem(OWNER_KEY, userId);
+}
+
+/** 退出登录：清掉当前用户的全部草稿 */
+export function clearOwnerDrafts() {
+  const s = store();
+  const owner = s?.getItem(OWNER_KEY);
+  if (!s || !owner) return;
+  clearUserDrafts(owner);
+  s.removeItem(OWNER_KEY);
+}
 export function saveDraft(
   key: string,
   fields: DraftFields,

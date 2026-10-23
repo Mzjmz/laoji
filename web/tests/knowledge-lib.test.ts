@@ -6,12 +6,15 @@ import {
   isModeRequired,
   isVersionConflict,
   limitOf,
+  modeRequiredCountOf,
   precheckFile,
   UPLOAD_MAX,
 } from '@/lib/knowledge/api';
 import {
   AUTOSAVE_MS,
+  bindDraftOwner,
   clearDraft,
+  clearOwnerDrafts,
   draftKey,
   isDirty,
   loadDraft,
@@ -47,10 +50,13 @@ describe('FE-3 版本冲突识别', () => {
     expect(isVersionConflict(mk('STATE_CONFLICT', { reason: 'mode_required' }))).toBe(false);
     expect(isModeRequired(mk('STATE_CONFLICT', { reason: 'mode_required' }))).toBe(true);
     expect(
+      modeRequiredCountOf(mk('STATE_CONFLICT', { reason: 'mode_required', entry_count: 3 })),
+    ).toBe(3);
+    expect(
       currentVersionOf(mk('STATE_CONFLICT', { reason: 'version_conflict', current_version: 7 })),
     ).toBe(7);
-    expect(limitOf(mk('LIMIT_EXCEEDED', { resource: 'spaces', limit: 20 }))).toEqual({
-      resource: 'spaces',
+    expect(limitOf(mk('LIMIT_EXCEEDED', { resource: 'space', limit: 20 }))).toEqual({
+      resource: 'space',
       limit: 20,
     });
     expect(limitOf(mk('STATE_CONFLICT'))).toBeNull();
@@ -61,11 +67,11 @@ describe('FE-3 版本冲突识别', () => {
 describe('FE-3 自动保存草稿（只写 localStorage）', () => {
   beforeEach(() => localStorage.clear());
   it('key 区分已有条目和新建', () => {
-    expect(draftKey({ entryId: 'e1' })).toBe('laoji:draft:entry:e1');
-    expect(draftKey({ newInSpace: 's1' })).toBe('laoji:draft:entry:new:s1');
+    expect(draftKey('u1', { entryId: 'e1' })).toBe('laoji:draft:u1:entry:e1');
+    expect(draftKey('u1', { newInSpace: 's1' })).toBe('laoji:draft:u1:entry:new:s1');
   });
   it('存取清除；坏数据返回 null', () => {
-    const k = draftKey({ entryId: 'e1' });
+    const k = draftKey('u1', { entryId: 'e1' });
     saveDraft(k, { title: 't', content_md: 'c' }, 3, 1000);
     expect(loadDraft(k)).toEqual({
       fields: { title: 't', content_md: 'c' },
@@ -76,6 +82,21 @@ describe('FE-3 自动保存草稿（只写 localStorage）', () => {
     expect(loadDraft(k)).toBeNull();
     localStorage.setItem(k, '{bad');
     expect(loadDraft(k)).toBeNull();
+  });
+  it('换账号清掉上一个用户的草稿，退出登录清掉当前用户草稿', () => {
+    bindDraftOwner('u1');
+    saveDraft(draftKey('u1', { entryId: 'a' }), { title: 'a' }, 1);
+    saveDraft(draftKey('u1', { newInSpace: 's' }), { title: 'b' }, null);
+    localStorage.setItem('other', 'keep');
+    bindDraftOwner('u1');
+    expect(loadDraft(draftKey('u1', { entryId: 'a' }))).not.toBeNull();
+    bindDraftOwner('u2');
+    expect(loadDraft(draftKey('u1', { entryId: 'a' }))).toBeNull();
+    expect(loadDraft(draftKey('u1', { newInSpace: 's' }))).toBeNull();
+    saveDraft(draftKey('u2', { entryId: 'a' }), { title: 'c' }, 1);
+    clearOwnerDrafts();
+    expect(loadDraft(draftKey('u2', { entryId: 'a' }))).toBeNull();
+    expect(localStorage.getItem('other')).toBe('keep');
   });
   it('dirty 判断忽略 undefined 与空值差异；有差异才提示恢复', () => {
     expect(isDirty({ title: 'a' }, { title: 'a', tags: [], content_md: '' })).toBe(false);
