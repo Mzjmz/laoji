@@ -7,7 +7,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "gen:api": "openapi-typescript ../../api/openapi.yaml -o src/api/generated/schema.d.ts",
+    "gen:api": "openapi-typescript ../api/openapi.yaml -o src/api/generated/schema.d.ts",
     "gen:errors": "node scripts/gen-error-map.mjs",
     "gen:mocks": "node scripts/gen-mock-routes.mjs",
     "gen": "pnpm gen:api && pnpm gen:errors && pnpm gen:mocks",

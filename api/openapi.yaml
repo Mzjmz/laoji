@@ -1,0 +1,1900 @@
+openapi: 3.1.0
+info:
+  title: 老己 API
+  version: 2.3.0
+  description: |
+    「老己」一期（封闭测试）后端接口。实现：Next.js Route Handlers（Vercel），数据层 Supabase。
+    鉴权：除 /auth/*、/config/public、/events（允许匿名）外，均需 `Authorization: Bearer <Supabase access_token>`。
+    统一错误体见 components.schemas.Error；错误码表见 x-error-codes。
+    v2.1.0（2026-10-23，对齐 PRD v2.6 / 技术方案 v2.1 / schema v2.1）：配额改为预留制（剩余=上限−(已结算+预留中)）；新增 RETRY_LIMIT 错误码（details.scope=card|user）；UploadFile 增 parse_fail_reason/redact_fail_reason；JobCard 增 j14_free_regen_used；新增 DELETE /files/{fileId}（删简历不影响已建卡的 resume_snapshot）。
+    v2.3.0（2026-10-23）：GONE(410) 错误码确认收录；JobCardSummary/JobCard 增必填 phase（running|awaiting_retry|done|failed，仅 awaiting_retry 允许重试）；POST /events 增可选 ctx（page/app_version/session_id）；/events 429 限流口径（IP 120/分钟、用户 60/分钟，登录时同时生效，Retry-After 秒）。
+    一期口径：仅邮箱验证码登录（微信按钮为前端占位，无接口）；面试板块一期为「面试前准备」（/job-cards）；模拟面试、面试辅助、复盘为二期，原接口见 x-phase2。
+    时间均为 ISO 8601（UTC 存储），日限额按 Asia/Shanghai 0 点重置。
+  x-error-codes:
+    VALIDATION_ERROR: 400 参数校验失败（details 指出字段）
+    TERMS_NOT_AGREED: 400 未同意用户协议
+    UNAUTHORIZED: 401 未登录或 token 失效
+    FORBIDDEN: 403 无权访问
+    ACCOUNT_DISABLED: 403 账号已禁用
+    NOT_INVITED: 403 邮箱不在邀请名单（/auth/otp；前端提示「暂不在邀请名单」）
+    NOT_FOUND: 404 资源不存在
+    CONFLICT_NAME_EXISTS: 409 名称重复
+    LIMIT_EXCEEDED: 409 数量上限（空间/分类/条目）
+    STATE_CONFLICT: 409 状态不允许该操作（如生成中重复提交）
+    PAYLOAD_TOO_LARGE: 413 文件或文本超限
+    UNSUPPORTED_FILE_TYPE: 415 不支持的文件类型
+    SCANNED_PDF: 422 暂不支持扫描版 PDF
+    OTP_INVALID: 400 验证码错误（details.remaining_attempts）
+    OTP_EXPIRED: 400 验证码已过期或已失效（含错 5 次作废，需重新获取）
+    RATE_LIMITED: 429 发送/请求过于频繁（Retry-After 头，单位为秒的整数；同源 BFF 无需 CORS，如跨域须 Access-Control-Expose-Headers 暴露 Retry-After；前端 auth.rate_limited 的 X=ceil(秒/60)，最少 1，FE2-疑问裁定 A13）
+    QUOTA_EXCEEDED: 429 当日限额已用完（details.key, details.limit, details.remaining=0, details.reset_at）；判定口径 settled+reserved ≥ limit（与 GET /quota 的 remaining 同口径）
+    RETRY_LIMIT: 429 失败步重试超限（details.scope=card：每卡每天 job_step_retry_daily=3，前端 prep.retry_limit_card；details.scope=user：每用户每天 job_step_retry_user_daily=10，前端 prep.retry_limit_user）；不扣次
+    EMAIL_SEND_FAILED: 502 邮件发送失败
+    AI_UPSTREAM_ERROR: 502 模型服务出错（已退回次数）
+    AI_TIMEOUT: 504 模型超时（已退回次数）
+    AI_CIRCUIT_OPEN: 503 全局每日预算熔断（仅 system_config.circuit_enabled=true 时出现，MVP 默认关闭；S35，不扣次；面试准备入口文案 key prep.circuit_open）
+    FEATURE_DISABLED: 403 功能未开放（feature_* 开关；简历上传关闭用 RESUME_UPLOAD_DISABLED）
+    RESUME_REDACT_FAILED: 422 简历脱敏后兜底正则仍命中手机/邮箱/身份证，拒绝发往模型（前端 prep.resume_redact_failed，不扣次）
+    RETRY_EXPIRED: 409 失败步重试已过受理日（Asia/Shanghai 24:00）；预留已释放、不调模型，只能用新一天配额「重新生成」（v2.2.0）
+    RESUME_UPLOAD_DISABLED: 403 resume_upload_enabled=false 时上传简历被拒；已有卡片快照照常可用（v2.2.0）
+    TASK_IN_PROGRESS: 409 同卡同类任务正在运行（已有 reserved 且 phase=running）；phase=awaiting_retry 时可 /retry 或重新生成（quota_regenerate，超限 429 QUOTA_EXCEEDED 且旧预留保留）
+    GONE: 410 资源已失效（details.reason=entry_closed → ppt.link_expired；file_deleted → ppt.file_deleted，仅防御；FE2-疑问裁定 A17）
+    INTERNAL_ERROR: 500 服务器内部错误
+servers:
+  - url: https://{env}.laoji.example/api/v1
+    variables:
+      env: { default: app, enum: [app, staging, dev] }
+security:
+  - bearerAuth: []
+tags:
+  - { name: auth }
+  - { name: profile }
+  - { name: spaces }
+  - { name: entries }
+  - { name: files }
+  - { name: organize }
+  - { name: search }
+  - { name: conversations }
+  - { name: jobprep, description: 面试前准备（岗位卡） }
+  - { name: ppt }
+  - { name: exports }
+  - { name: quota }
+  - { name: events }
+  - { name: config }
+
+paths:
+  /config/public:
+    get:
+      tags: [config]
+      summary: 公共配置与前端功能开关（只返回 public_config 中的公开项）
+      security: []
+      operationId: getPublicConfig
+      description: v2.2.0（PRD v2.7 P1）前端读取功能开关的唯一入口，只返回 public_config 表中的行（anon 可读），不暴露 system_config / 限额 / 预算等内部配置。改动 60 秒内生效（缓存 ≤60s），仅影响之后新受理的请求。
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [wechat_login_enabled, terms_version]
+                properties:
+                  wechat_login_enabled: { type: boolean, description: 一期固定 false，前端据此显示「即将开放」 }
+                  resume_upload_enabled: { type: boolean, description: PRD v2.3 默认 true（简历服务端脱敏后开放）；false 时新建弹窗不显示简历字段 }
+                  terms_version: { type: string }
+                  feature_questions_enabled: { type: boolean, description: 押题开关只读镜像（权威值在 system_config，PRD §1.1；服务端读取后透出布尔值，不入 public_config 表，BE3-疑问裁定第1条） }
+                additionalProperties: { description: 其余 public_config 公开开关，key 即开关名 }
+
+  /auth/otp:
+    post:
+      tags: [auth]
+      summary: 发送邮箱验证码（F01）
+      description: |
+        服务端先做 PRD 频控（同邮箱 10 次/天、同 IP 20 次/小时、60 秒冷却，白名单外邮箱同样计数），再查 invite_whitelist（仅 service_role）。
+        不在白名单：返回 403 NOT_INVITED，前端提示「暂不在邀请名单」（产品决定：接受名单可被枚举的风险，由限流缓解）。
+        在白名单内则调用 Supabase Auth signInWithOtp，并在 otp_verify_attempt 新建一行（fail_count=0）。
+      security: []
+      operationId: sendOtp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, agreed_terms_version]
+              properties:
+                email: { type: string, format: email, maxLength: 100 }
+                agreed_terms_version: { type: string }
+      responses:
+        '204': { description: 已发送 }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+
+  /auth/verify:
+    post:
+      tags: [auth]
+      summary: 校验验证码并登录（未注册自动注册）
+      description: |
+        服务端代理（B2）：浏览器不直连 Supabase。先取该邮箱最新一条 otp_verify_attempt：
+        已作废（invalidated_at 非空）→ 400 OTP_EXPIRED（details.reason=invalidated），要求重新获取；
+        否则调用 verifyOtp({type:'email'})，失败 fail_count+1，达 5 次写 invalidated_at 并返回 OTP_EXPIRED，未达返回 OTP_INVALID（附 details.remaining_attempts）；
+        成功写 verified_at，新用户写入 profile。同 IP 校验限流 30 次/小时（429）。
+        白名单外邮箱（未发过码）同样返回 OTP_INVALID；失败计数与防爆破规则不变。
+        账号已停用（profile 停用）→ 403 ACCOUNT_DISABLED（前端 S37，auth.account_disabled）。
+      security: []
+      operationId: verifyOtp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, agreed_terms_version]
+              properties:
+                email: { type: string, format: email }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+                agreed_terms_version: { type: string }
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session, is_new_user, onboarded]
+                properties:
+                  session: { $ref: '#/components/schemas/Session' }
+                  is_new_user: { type: boolean }
+                  onboarded: { type: boolean }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: 刷新会话（refresh token，30 天有效）
+      description: |
+        会话存放（FE2-疑问裁定 C28）：/auth/verify 与本接口由 BFF 用 @supabase/ssr 把会话写入 httpOnly + Secure + SameSite=Lax cookie（Path=/），
+        响应体 Session 中的 refresh_token 不再下发给浏览器 JS；本接口优先读 cookie，请求体可省略。前端 access token 只放内存，不写 localStorage。
+        /auth/logout 清除 cookie。
+      security: []
+      operationId: refreshSession
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token: { type: string, description: 仅非浏览器客户端（测试脚本）使用；浏览器走 cookie }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: 退出登录
+      operationId: logout
+      responses:
+        '204': { description: OK }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /me:
+    get:
+      tags: [profile]
+      summary: 当前用户资料
+      operationId: getMe
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '401': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [profile]
+      summary: 修改昵称/头像（F15）
+      operationId: updateMe
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nickname: { type: string, minLength: 1, maxLength: 20 }
+                avatar_file_id: { type: string, format: uuid, description: 先通过 /me/avatar 上传 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400': { $ref: '#/components/responses/Error' }
+
+  /me/avatar:
+    post:
+      tags: [profile]
+      summary: 上传头像（jpg/png ≤2MB）
+      operationId: uploadAvatar
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  avatar_url: { type: string, format: uri }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+
+  /me/onboarding:
+    post:
+      tags: [profile]
+      summary: 首次引导：选择岗位并初始化空间（F03）
+      operationId: completeOnboarding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              properties:
+                roles:
+                  type: array
+                  items: { $ref: '#/components/schemas/RoleKey' }
+                  description: 空数组表示跳过
+      responses:
+        '200':
+          description: 已创建的空间
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Space' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /spaces:
+    get:
+      tags: [spaces]
+      summary: 空间列表
+      operationId: listSpaces
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Space' }
+    post:
+      tags: [spaces]
+      summary: 新建空间（上限 20）
+      operationId: createSpace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SpaceInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Space' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /spaces/{spaceId}:
+    parameters: [ { $ref: '#/components/parameters/spaceId' } ]
+    patch:
+      tags: [spaces]
+      summary: 修改空间（系统空间仅可重命名）
+      operationId: updateSpace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SpaceInput' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Space' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [spaces]
+      summary: 软删除空间（需回传空间名确认；系统空间不可删）
+      operationId: deleteSpace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_name]
+              properties:
+                confirm_name: { type: string }
+      responses:
+        '204': { description: OK }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /spaces/{spaceId}/categories:
+    parameters: [ { $ref: '#/components/parameters/spaceId' } ]
+    get:
+      tags: [spaces]
+      summary: 分类列表（含条目数）
+      operationId: listCategories
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Category' }
+    post:
+      tags: [spaces]
+      summary: 新建分类（上限 50）
+      operationId: createCategory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 20 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /spaces/{spaceId}/categories/order:
+    parameters: [ { $ref: '#/components/parameters/spaceId' } ]
+    put:
+      tags: [spaces]
+      summary: 拖拽排序后保存分类顺序
+      operationId: reorderCategories
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [category_ids]
+              properties:
+                category_ids: { type: array, items: { type: string, format: uuid } }
+      responses:
+        '204': { description: OK }
+        '400': { $ref: '#/components/responses/Error' }
+
+  /categories/{categoryId}:
+    parameters: [ { $ref: '#/components/parameters/categoryId' } ]
+    patch:
+      tags: [spaces]
+      summary: 重命名分类
+      operationId: renameCategory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 20 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [spaces]
+      summary: 删除分类（有条目时须指定处理方式）
+      operationId: deleteCategory
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode: { type: string, enum: [move, delete_all] }
+                target_category_id: { type: string, format: uuid, description: mode=move 时必填 }
+      responses:
+        '204': { description: OK }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /entries:
+    get:
+      tags: [entries]
+      summary: 条目列表
+      operationId: listEntries
+      parameters:
+        - { name: space_id, in: query, schema: { type: string, format: uuid } }
+        - { name: category_id, in: query, schema: { type: string, format: uuid } }
+        - { name: tag, in: query, schema: { type: string } }
+        - { name: difficulty, in: query, schema: { $ref: '#/components/schemas/Difficulty' } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/EntryStatus' } }
+        - { name: sort, in: query, schema: { type: string, enum: [updated_desc, created_desc, title_asc], default: updated_desc } }
+        - { $ref: '#/components/parameters/cursor' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Entry' }, description: '列表项不返回 content_md，用 excerpt 展示摘要；全文走 GET /entries/{id}（FE2-疑问裁定 A7）' }
+                  next_cursor: { type: [string, 'null'] }
+    post:
+      tags: [entries]
+      summary: 新建条目（草稿或直接入库；上限 5000）
+      operationId: createEntry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EntryInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entry' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /entries/{entryId}:
+    parameters: [ { $ref: '#/components/parameters/entryId' } ]
+    get:
+      tags: [entries]
+      summary: 条目详情
+      operationId: getEntry
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entry' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [entries]
+      summary: 修改条目 / 自动保存草稿（带 version 乐观锁）
+      operationId: updateEntry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/EntryInput'
+                - type: object
+                  required: [version]
+                  properties:
+                    version: { type: integer }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entry' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [entries]
+      summary: 软删除条目
+      operationId: deleteEntry
+      responses:
+        '204': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /files:
+    post:
+      tags: [files]
+      summary: 上传 .md/.txt/.pdf（≤10MB）并提取文字
+      operationId: uploadFile
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                purpose: { type: string, enum: [entry, reading, resume, jd], default: entry, description: 'upload_file.purpose（PRD 附录 C）。resume：resume_upload_enabled=false 时 403 RESUME_UPLOAD_DISABLED；解析失败/超时/损坏仍返回 201（parse_status=failed，parse_fail_reason=timeout|corrupt|unsupported，前端 J21，不扣次）；扫描件 422 SCANNED_PDF；脱敏同步计时 30s，超时记 redact_fail_reason=timeout 并返回 422 RESUME_REDACT_FAILED；解析后服务端立即脱敏（PRD v2.3.1：只去个人信息，经历正文原样保留，见技术方案 §9）写 resume_text_redacted 并清空原文 extracted_text；兜底正则仍命中则 redact_status=failed，返回 422 RESUME_REDACT_FAILED' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadFile' }
+        '403': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+
+  /files/{fileId}:
+    delete:
+      tags: [files]
+      summary: 删除上传文件；purpose=resume 时删除共享简历（原简历），已建卡的简历副本保留
+      operationId: deleteFile
+      description: |
+        删的是共享简历本身，不是卡内简历副本（job_card.resume_snapshot 保留，只有删卡才删）。
+        v2.2.0（PRD v2.7 P0-1 删除契约）：删除 purpose=resume 的文件时（DB 函数 resume_delete）：清空 upload_file.resume_text_redacted、删除 Storage 原文件、
+        写 file_deleted_at 与 resume_deleted_at，所有引用卡 job_card.resume_file_id 置 null；已建岗位卡各自的 resume_snapshot 保留，分析内容不变；
+        删卡（DELETE /job-cards/{id}）只删本卡 resume_snapshot，共享简历保留，并释放本卡 reserved 预留；之后新建卡的简历下拉不再出现该简历。
+        前端确认框 prep.resume_delete_confirm（J22）需提示「已建岗位卡里的简历副本不会删除，如需删除请删卡」。注销账号删除全部数据。
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: fileId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: 已删除 }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /organize:
+    post:
+      tags: [organize]
+      summary: AI 整理 / 拆分（F06，F13 读书沉淀也走这里）
+      description: 计入 organize_daily；同步等待最长 60s，成功才扣次数。结果不自动入库。
+      operationId: createOrganizeTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              properties:
+                source:
+                  oneOf:
+                    - type: object
+                      required: [text]
+                      properties:
+                        text: { type: string, minLength: 1, maxLength: 20000 }
+                    - type: object
+                      required: [file_ids]
+                      properties:
+                        file_ids: { type: array, maxItems: 5, items: { type: string, format: uuid } }
+                    - type: object
+                      required: [entry_id]
+                      properties:
+                        entry_id: { type: string, format: uuid }
+                    - type: object
+                      required: [conversation_id]
+                      description: 读书会话沉淀（reading_to_entry）
+                      properties:
+                        conversation_id: { type: string, format: uuid }
+                allow_split: { type: boolean, default: true }
+      responses:
+        '200':
+          description: 整理结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizeResult' }
+        '413': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '504': { $ref: '#/components/responses/Error' }
+
+  /organize/{taskId}/confirm:
+    parameters:
+      - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [organize]
+      summary: 确认入库（勾选的条目，可编辑后提交）
+      operationId: confirmOrganize
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { $ref: '#/components/schemas/EntryInput' }
+                replace_entry_id: { type: string, format: uuid, description: 对已有条目再整理时，用户明确选择覆盖才传 }
+      responses:
+        '201':
+          description: 已入库，向量化异步进行
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Entry' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /search:
+    post:
+      tags: [search]
+      summary: 检索（关键词 / 语义 / 混合；不计限额）
+      operationId: search
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string, minLength: 1, maxLength: 200 }
+                mode: { type: string, enum: [hybrid, keyword, semantic], default: hybrid }
+                space_ids: { type: array, items: { type: string, format: uuid } }
+                category_ids: { type: array, items: { type: string, format: uuid } }
+                tags: { type: array, items: { type: string } }
+                difficulty: { $ref: '#/components/schemas/Difficulty' }
+                sort: { type: string, enum: [relevance, updated], default: relevance }
+                offset: { type: integer, minimum: 0, default: 0 }
+                limit: { type: integer, minimum: 1, maximum: 20, default: 20 }
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        entry: { $ref: '#/components/schemas/Entry', description: 同列表口径，不含 content_md }
+                        score: { type: number }
+                        match_type: { type: string, enum: [keyword, semantic, both], description: 命中方式（P07） }
+                        space_name: { type: string }
+                        category_name: { type: [string, 'null'] }
+                        highlights: { type: array, items: { type: string }, description: 含 <mark> 的片段 }
+                  has_more: { type: boolean }
+                  total: { type: integer, description: 命中总数（P07 结果摘要；语义部分按阈值截断后计数，FE2-疑问裁定 A5） }
+                  mode_used: { type: string, enum: [hybrid, keyword, semantic], description: 实际执行的模式 }
+                  degraded: { type: boolean, description: 语义检索不可用已降级为关键词（mode_used=keyword），前端提示 search.degraded（AC-07-5） }
+
+  /conversations:
+    get:
+      tags: [conversations]
+      summary: 会话列表（对话 / 读书），支持搜索
+      operationId: listConversations
+      parameters:
+        - { name: type, in: query, required: true, schema: { $ref: '#/components/schemas/ConvType' } }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { $ref: '#/components/parameters/cursor' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Conversation' } }
+                  next_cursor: { type: [string, 'null'] }
+    post:
+      tags: [conversations]
+      summary: 新建会话（读书会话需书名）
+      operationId: createConversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type: { $ref: '#/components/schemas/ConvType' }
+                use_kb: { type: boolean, default: false }
+                space_scope: { $ref: '#/components/schemas/Scope' }
+                book_title: { type: string, minLength: 1, maxLength: 50 }
+                book_author: { type: string, maxLength: 50 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '400': { $ref: '#/components/responses/Error' }
+
+  /conversations/{conversationId}:
+    parameters: [ { $ref: '#/components/parameters/conversationId' } ]
+    get:
+      tags: [conversations]
+      summary: 会话详情（含消息）
+      operationId: getConversation
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Conversation'
+                  - type: object
+                    properties:
+                      messages: { type: array, items: { $ref: '#/components/schemas/Message' } }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [conversations]
+      summary: 重命名 / 切换引用知识库 / 修改范围
+      operationId: updateConversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 50 }
+                use_kb: { type: boolean }
+                space_scope: { $ref: '#/components/schemas/Scope' }
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+    delete:
+      tags: [conversations]
+      summary: 删除会话
+      operationId: deleteConversation
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '204': { description: OK }
+
+  /conversations/{conversationId}/messages:
+    parameters: [ { $ref: '#/components/parameters/conversationId' } ]
+    post:
+      tags: [conversations]
+      summary: 发送消息并流式返回 AI 回答（问答 F08 / 对话 F10 / 读书 F11）
+      description: |
+        计入 qa_daily（成功才扣）。响应为 SSE：
+        `event: delta` {text}；`event: citations` {citations[]}；`event: card` {card_type, card_payload}；
+        `event: done` {message_id, quota_remaining, no_kb_hit, warn80}；`event: error` {code, message}。
+        中断（error/断连/客户端 abort）不计次数（预留释放），message.status=interrupted。保留最近 10 轮上下文。
+        cite_invalid（AC-08-9）：服务端不发 citations 事件，done.no_kb_hit=true，前端按无依据展示 qa.non_kb_tag。
+        warn80：本次结算使 qa_daily 首次达到 80% 时为 true（quota_warn_log 首次插入），前端提示 quota.warn80。
+        重试：用户点「重新生成」时新发一次请求并带 retry_of=被中断的 assistant 消息 id，不自动续传。鉴权用 Bearer（fetch 流式），不另发短时 token（FE2-疑问裁定 A8）。
+      operationId: sendMessage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, minLength: 1, maxLength: 20000, description: 问答类 ≤1000 字，读书笔记 ≤20000 字 }
+                file_ids: { type: array, maxItems: 5, items: { type: string, format: uuid } }
+                retry_of: { type: string, format: uuid, description: 重试被中断的消息 }
+      responses:
+        '200':
+          description: SSE 流
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+
+  /messages/{messageId}/feedback:
+    parameters:
+      - { name: messageId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [conversations]
+      summary: 赞 / 踩
+      operationId: setFeedback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [feedback]
+              properties:
+                feedback: { type: [string, 'null'], enum: [up, down, null] }
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '204': { description: OK }
+
+  /job-cards:
+    get:
+      tags: [jobprep]
+      summary: 岗位卡列表（按更新时间倒序，含状态、匹配分与进度）
+      operationId: listJobCards
+      parameters:
+        - { $ref: '#/components/parameters/cursor' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/JobCardSummary' } }
+                  next_cursor: { type: [string, 'null'] }
+    post:
+      tags: [jobprep]
+      summary: 新建岗位卡（JD 粘贴或上传；简历/自述可选）；不计次
+      description: |
+        JD 文件和简历都复用 POST /files（purpose=jd / resume；txt/md/pdf ≤10MB，.docx→415 UNSUPPORTED_FILE_TYPE「upload.bad_type」，>10MB→413「upload.too_large」，扫描版→422 SCANNED_PDF）。
+        jd_text 与 jd_file_id 二选一；传文件时取 upload_file.extracted_text。JD <50 字→400 VALIDATION_ERROR（details.field=jd_text，前端 prep.jd_too_short）。
+      operationId: createJobCard
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JobCardInput' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobCard' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+
+  /job-cards/{jobCardId}:
+    parameters: [ { $ref: '#/components/parameters/jobCardId' } ]
+    get:
+      tags: [jobprep]
+      summary: 岗位卡详情（生成中前端轮询此接口）
+      operationId: getJobCard
+      description: |
+        【技术评审 BE-R-08，D0 冻结前定稿】岗位卡三步拆成每步一次服务端请求：受理后服务端自动推进步骤 1→2→3（每步独立请求，用 phase + lease_token 串联，不用单个 waitUntil 跑完三步）。
+        前端只轮询本接口的 step_status（每步 pending/running/ok/failed）；刷新页面后继续轮询即可恢复。
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobCard' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [jobprep]
+      summary: 修改岗位卡（标题、公司、JD、替换简历、自述）；不计次
+      description: 改 JD/简历/自述后，已有结果标 stale=true，需用户手动重新生成。
+      operationId: updateJobCard
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JobCardInput' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobCard' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [jobprep]
+      summary: 删除岗位卡（软删除）
+      operationId: deleteJobCard
+      responses:
+        '204': { description: 已删除 }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /job-cards/{jobCardId}/breakdown:
+    parameters: [ { $ref: '#/components/parameters/jobCardId' } ]
+    post:
+      tags: [jobprep]
+      summary: ① 岗位解析（三步串行；步骤 1、2 都 ok 时计 1 次 jobprep_daily；也用于「重新生成」整卡重跑）
+      description: |
+        前置检查顺序：全局熔断（仅 circuit_enabled=true 时判断；503 AI_CIRCUIT_OPEN，前端 prep.circuit_open，不扣次）→ 脱敏兜底（简历/自述/JD 发送前再跑手机、邮箱、身份证正则，简历仍命中 422 RESUME_REDACT_FAILED，不扣次；自述/JD 命中则替换为占位符）→ 频控（整卡生成与单步重试合计每用户每分钟 2 次，第 3 次 429 RATE_LIMITED，details.scope=jobprep，前端 prep.too_fast，不计次）
+        → 预留 jobprep_daily（默认 10；按用户事务锁判定 settled+reserved < limit，否则 429 QUOTA_EXCEEDED；idem_key=kind:job_card_id:task_id，重复受理返回同一预留；按受理日 Asia/Shanghai 计，跨 0 点仍计受理日）。受理时写 job_card.config_snapshot，本轮各步只读快照；同卡同类任务互斥：已有 reserved 且 phase=running → 409 TASK_IN_PROGRESS。
+        「重新生成」（本卡 partial、预留 phase=awaiting_retry，用户确认后调本接口）：DB 函数 quota_regenerate 在一个事务内释放旧预留（release_reason=user_regenerate）并预留新一轮（新 task_id）；新预留超限则整体回滚，旧预留保持 awaiting_retry（仍可重试），返回 429 QUOTA_EXCEEDED。
+        v2.2.0 预留生命周期（一轮 = 步骤 1–3 = 1 次）：受理 reserved(phase=running, expires=+15min, 新 lease_token) → 步骤 1 失败 released → 步骤 2 ok settled(used+1) → 步骤 2 失败 partial：保持 reserved，phase=awaiting_retry，expires=受理日 24:00 → 步骤 3 失败/重试：已 settled，不释放、不重扣。受理日结束未重试成功或删卡 → released。
+        迟到结果（lease_token 不符或已过期/已释放）丢弃：不写结果、不结算，记 late_result_discarded，本轮作废。
+        后台串行建 ai_task：步骤 1 job_analyze（grok-4.7，拆解+真相局+技能权重，max_tokens 4000）→ 步骤 2 job_match（grok-4.3，一次批量结构化调用，max_tokens 3000；模型只给档位与证据 {type, ref_id, quote}，不含 score，服务端校验 quote 后按公式算分）→ 步骤 3 job_plan（grok-4.3，备战清单 + 策略，max_tokens 4000）。每次调用超时 60s。
+        状态：step_status{breakdown,match,plan} 取 pending/running/ok/failed/skipped（步骤 2 failed 时步骤 3=skipped）；analyze_status = ready（三步 ok）/ partial（步骤 1 ok 且后续 failed）/ failed（步骤 1 failed）。
+        计次：步骤 1、2 都 ok → settle(commit)；步骤 1 或 2 失败 → settle(rollback)。返回 202，前端轮询 GET /job-cards/{id}。
+      operationId: generateJobCardAnalysis
+      responses:
+        '202':
+          description: 已排队
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobCard' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+
+  /job-cards/{jobCardId}/match:
+    parameters: [ { $ref: '#/components/parameters/jobCardId' } ]
+    post:
+      tags: [jobprep]
+      summary: 仅重算匹配度 + 策略（补简历/自述后），计 1 次 jobprep_daily
+      description: |
+        需 analyze_status=ready（否则 409）。熔断、频控、配额规则同 /breakdown；失败不扣次。
+        job_match 为一次批量结构化调用（grok-4.3，json_schema，所有技能一次判档），后台执行，max_tokens 3000，硬超时 60s。
+        依据：resume（有简历，normal）；kb（无简历、知识库命中，reference_only）；self（无简历、仅自述，reference_only）；none（三样都没有，不出分）。
+        知识库为空或条目少不拦截；证据只存 entry_id 且必须属于当前用户。
+      operationId: generateJobCardMatch
+      responses:
+        '202':
+          description: 已排队
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobCard' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+
+  /job-cards/{jobCardId}/retry:
+    parameters: [ { $ref: '#/components/parameters/jobCardId' } ]
+    post:
+      tags: [jobprep]
+      summary: 重试失败步（只跑 failed 步及其后续；不计 jobprep，不受 jobprep 上限限制）
+      description: |
+        要求 analyze_status=partial（否则 409）。步骤 2 失败 → 重跑 2、3；步骤 3 失败 → 只跑 3。v2.2.0：重试复用本轮预留（quota_retry_start），不查配额、永不返回 429 QUOTA_EXCEEDED；phase=running、新 lease_token、expires=least(now+15min, 受理日24:00)。步骤 2 重试成功 → 只结算一次（used+1）；再失败 → 回到 awaiting_retry（expires=受理日24:00）；步骤 3 重试不改次数。已过受理日 → 409 RETRY_EXPIRED（预留释放，不调模型）。
+        仍受熔断（503 AI_CIRCUIT_OPEN）和频控（429 RATE_LIMITED，每分钟 2 次，与整卡生成合并计数）约束。
+        防滥用：每卡每天最多 3 次失败步重试（system_config.job_step_retry_daily），超出返回 429 RETRY_LIMIT（details.scope=card|user；每用户每天 job_step_retry_user_daily=10），提示改用「重新生成」（计次）。
+      operationId: retryJobCardStep
+      responses:
+        '202':
+          description: 已排队
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobCard' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+
+  /job-cards/{jobCardId}/questions:
+    parameters: [ { $ref: '#/components/parameters/jobCardId' } ]
+    post:
+      tags: [jobprep]
+      summary: ② 押题（后台任务，计 1 次 questions_daily）
+      description: |
+        熔断、频控（与 /breakdown、/match 合并计每分钟 2 次）同上；预扣 questions_daily（默认 5），失败不扣次。
+        ai_task job_questions：grok-4.7，max_tokens 6000，60s；6 类共 10–20 题；主依据 JD + 简历，条目只存 entry_ids。
+        简历、知识库命中、自述都没有时只按 JD 生成通用题，generic_questions=true（前端整组标 prep.q_generic）。成功后 progress=100。
+      operationId: generateJobCardQuestions
+      responses:
+        '202':
+          description: 已排队
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobCard' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+
+  /job-cards/{jobCardId}/questions/{questionId}:
+    parameters:
+      - { $ref: '#/components/parameters/jobCardId' }
+      - { name: questionId, in: path, required: true, schema: { type: string, maxLength: 36 } }
+    patch:
+      tags: [jobprep]
+      summary: 修改单题练习状态（未练习 / 已看 / 已标记掌握）；不计次（AC-09-15）
+      operationId: patchJobCardQuestion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [unpracticed, viewed, mastered] }
+      responses:
+        '204': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /job-cards/{jobCardId}/checklist:
+    parameters: [ { $ref: '#/components/parameters/jobCardId' } ]
+    patch:
+      tags: [jobprep]
+      summary: 更新备战清单（写 plan_json.checklist；勾选、增删、改文案）；不计次（AC-09-8）
+      operationId: patchJobCardChecklist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/ChecklistItem' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobCard' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /ppt/templates:
+    get:
+      tags: [ppt]
+      summary: 模板列表（3 套）
+      operationId: listPptTemplates
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PptTemplate' }
+
+  /ppt/projects:
+    post:
+      tags: [ppt]
+      summary: 在读书会话中创建 PPT 项目（第 1 步，返回范围确认卡片初值）
+      operationId: createPptProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conversation_id]
+              properties:
+                conversation_id: { type: string, format: uuid }
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PptProject' }
+
+  /ppt/projects/{projectId}:
+    parameters: [ { $ref: '#/components/parameters/projectId' } ]
+    get:
+      tags: [ppt]
+      summary: 项目详情（含步骤、stale_flags、下载链接）
+      operationId: getPptProject
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PptProject' }
+    patch:
+      tags: [ppt]
+      summary: 保存范围 / 大纲（拖拽、增删、编辑）/ 模板 / 回退步骤
+      description: 修改前序步骤会把后续步骤写入 stale_flags（需重新确认）。
+      operationId: updatePptProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                step: { $ref: '#/components/schemas/PptStep' }
+                scope: { $ref: '#/components/schemas/PptScope' }
+                outline: { type: array, minItems: 3, maxItems: 30, items: { $ref: '#/components/schemas/OutlinePage' } }
+                template_id: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PptProject' }
+        '400': { $ref: '#/components/responses/Error' }
+
+  /ppt/projects/{projectId}/outline:
+    parameters: [ { $ref: '#/components/parameters/projectId' } ]
+    post:
+      tags: [ppt]
+      summary: 确认范围后 AI 生成大纲（计入 qa_daily）
+      operationId: generatePptOutline
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PptProject' }
+        '429': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+
+  /ppt/projects/{projectId}/generate:
+    parameters: [ { $ref: '#/components/parameters/projectId' } ]
+    post:
+      tags: [ppt]
+      summary: 生成 .pptx（预扣 ppt_daily，失败退回；大纲需 3–30 页）
+      operationId: generatePpt
+      responses:
+        '202':
+          description: 生成中，轮询 GET /ppt/projects/{id}（超时 180s）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PptProject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+
+  /ppt/projects/{projectId}/download:
+    parameters: [ { $ref: '#/components/parameters/projectId' } ]
+    get:
+      tags: [ppt]
+      deprecated: true
+      summary: 【废弃，一期不实现】下载统一走 POST .../download-link（PRD F12 每次现签、不落库，BE3-疑问裁定第4条）
+      description: 已废弃，后端不实现、前端不调用。原语义（链接未过期返回当前链接，过期 410 link_expired）与 PRD v2.7 冲突；生成超过 7 天一律 410 GONE（details.reason=entry_closed，v2.2.0），file_deleted 仅作防御。
+      operationId: downloadPpt
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignedUrl' }
+        '410': { $ref: '#/components/responses/Error' }
+
+  /ppt/projects/{projectId}/download-link:
+    parameters: [ { $ref: '#/components/parameters/projectId' } ]
+    post:
+      tags: [ppt]
+      summary: 重新签发下载链接（不重新生成、不计次）
+      description: 下载入口有效期内（now < download_url_expires_at，即生成后 7 天，且不晚于 file_expires_at）每次调用现签 10 分钟签名 URL，expires_at = now+10min；生成超过 7 天一律返回 410 GONE（details.reason=entry_closed，需重新生成，v2.2.0）；file_deleted 仅作防御（7 天内文件意外缺失时）。每文件每天最多 10 次（ppt_project.link_reissue_count，不计 ppt_daily），第 11 次 429 QUOTA_EXCEEDED（details.key=ppt_link_reissue，前端 ppt.link_limit，AC-G-13，PRD v2.7.4）。
+      operationId: reissuePptDownloadLink
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignedUrl' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+
+  /exports:
+    post:
+      tags: [exports]
+      summary: 导出知识库 Markdown zip（异步；export_daily）
+      operationId: createExport
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope]
+              properties:
+                scope: { type: string, enum: [all, space] }
+                space_id: { type: string, format: uuid }
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExportJob' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+
+  /exports/{exportId}:
+    parameters:
+      - { name: exportId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [exports]
+      summary: 导出任务状态与下载链接（24h 有效）
+      operationId: getExport
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExportJob' }
+        '410': { $ref: '#/components/responses/Error' }
+
+  /quota:
+    get:
+      tags: [quota]
+      summary: 今日用量与上限
+      operationId: getQuota
+      responses:
+        '401': { $ref: '#/components/responses/Error' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  date: { type: string, format: date }
+                  reset_at: { type: string, format: date-time }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string, enum: [qa_daily, organize_daily, jobprep_daily, questions_daily, ppt_daily, export_daily] }
+                        used: { type: integer, description: 已结算（settled） }
+                        reserved: { type: integer, description: 预留中（reserved，生成进行中；失败/超时释放后回到 remaining） }
+                        limit: { type: integer }
+                        remaining: { type: integer, minimum: 0, description: 'limit −（used + reserved）；quota.warn80 / quota.exhausted 与受理判定同口径' }
+                        warn80: { type: boolean, description: '六项配额均适用（FE2-疑问裁定 A10；ppt_daily=3 时用到第 2 次即 true，PRD F16）；预留时 (settled+reserved)/limit ≥80% 触发，释放后不撤回，按 user+kind+quota_date 去重（quota_warn_log）' }
+
+  /events:
+    post:
+      tags: [events]
+      summary: 埋点批量上报（允许匿名；未登录时 user_id 为空）
+      description: |
+        事件表以 PRD v2.7.3 附录 D 为准（props 白名单写在代码常量，BE3-疑问裁定第3条）。面试准备：服务端记 jobcard_create、jd_analyze_done / jd_analyze_fail、skill_match_done、questions_generate；
+        前端报 question_expand、question_mark、checklist_item_check、checklist_to_entry（prep_phase2_click 已删除）。另有 wechat_login_placeholder_click、export_md 等。
+        **JD、简历、自述、题目文本不得进入埋点**：props 只允许计数、枚举、分段（服务端按事件名白名单过滤 props 键，超出的键丢弃）。
+        单次最多 50 条，props ≤4KB。
+        限流（v2.3.0）：每 IP 120 次/分钟；登录时另按用户 60 次/分钟，两者同时生效，任一超限返回 429 RATE_LIMITED，带 Retry-After 头（秒）。
+      security:
+        - bearerAuth: []
+        - {}
+      operationId: trackEvents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                anon_id: { type: string, maxLength: 64 }
+                ctx:
+                  type: object
+                  description: 由前端 track 自动填充
+                  required: [page, app_version, session_id]
+                  properties:
+                    page: { type: string }
+                    app_version: { type: string }
+                    session_id: { type: string }
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { $ref: '#/components/schemas/EventInput' }
+      responses:
+        '202': { description: Accepted }
+        '400': { $ref: '#/components/responses/Error' }
+        '429':
+          description: 请求过于频繁（RATE_LIMITED）。每 IP 120 次/分钟；登录时另按用户 60 次/分钟，两者同时生效。
+          headers:
+            Retry-After:
+              description: 需等待的秒数（整数）
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth access_token
+  parameters:
+    spaceId: { name: spaceId, in: path, required: true, schema: { type: string, format: uuid } }
+    categoryId: { name: categoryId, in: path, required: true, schema: { type: string, format: uuid } }
+    entryId: { name: entryId, in: path, required: true, schema: { type: string, format: uuid } }
+    conversationId: { name: conversationId, in: path, required: true, schema: { type: string, format: uuid } }
+    jobCardId: { name: jobCardId, in: path, required: true, schema: { type: string, format: uuid } }
+    projectId: { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+    cursor: { name: cursor, in: query, schema: { type: string } }
+    limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+  responses:
+    Error:
+      description: 错误
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [VALIDATION_ERROR, TERMS_NOT_AGREED, UNAUTHORIZED, FORBIDDEN, ACCOUNT_DISABLED, NOT_INVITED, NOT_FOUND,
+                 CONFLICT_NAME_EXISTS, LIMIT_EXCEEDED, STATE_CONFLICT, PAYLOAD_TOO_LARGE, UNSUPPORTED_FILE_TYPE,
+                 SCANNED_PDF, OTP_INVALID, OTP_EXPIRED, RATE_LIMITED, QUOTA_EXCEEDED,
+                 EMAIL_SEND_FAILED, AI_UPSTREAM_ERROR, AI_TIMEOUT, AI_CIRCUIT_OPEN, FEATURE_DISABLED, RESUME_REDACT_FAILED, RETRY_LIMIT, RETRY_EXPIRED, TASK_IN_PROGRESS, RESUME_UPLOAD_DISABLED, GONE, INTERNAL_ERROR]
+        message: { type: string, description: 可直接展示给用户的中文提示 }
+        details: { type: object, additionalProperties: true }
+        request_id: { type: string }
+    Session:
+      type: object
+      required: [access_token, expires_at]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string, description: 浏览器响应中不返回（走 httpOnly cookie），仅非浏览器客户端可能返回 }
+        expires_at: { type: integer, description: Unix 秒 }
+    RoleKey: { type: string, enum: [bigdata, data_dev, dw] }
+    Difficulty: { type: string, enum: [junior, mid, senior] }
+    EntryStatus: { type: string, enum: [draft, organizing, pending_confirm, active] }
+    ConvType: { type: string, enum: [chat, qa, reading] }
+    PptStep: { type: string, enum: [scope, outline, template, generate] }
+    Scope:
+      type: object
+      properties:
+        mode: { type: string, enum: [space, categories, all] }
+        space_id: { type: string, format: uuid }
+        category_ids: { type: array, items: { type: string, format: uuid } }
+    Profile:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        nickname: { type: [string, 'null'] }
+        avatar_url: { type: [string, 'null'] }
+        target_roles: { type: array, items: { $ref: '#/components/schemas/RoleKey' } }
+        onboarded: { type: boolean }
+        created_at: { type: string, format: date-time }
+    SpaceInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 20 }
+        type: { type: string, enum: [role, custom], default: custom }
+        description: { type: string, maxLength: 100 }
+        icon: { type: string }
+    Space:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        type: { type: string, enum: [role, reading, custom] }
+        role_key: { oneOf: [ { $ref: '#/components/schemas/RoleKey' }, { type: 'null' } ] }
+        description: { type: [string, 'null'] }
+        icon: { type: [string, 'null'] }
+        is_system: { type: boolean }
+        entry_count: { type: integer }
+        updated_at: { type: string, format: date-time }
+    Category:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        space_id: { type: string, format: uuid }
+        parent_id: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        sort: { type: integer }
+        entry_count: { type: integer }
+    EntryInput:
+      type: object
+      properties:
+        space_id: { type: string, format: uuid }
+        category_id: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 100 }
+        question: { type: string, maxLength: 500 }
+        key_points: { type: array, maxItems: 10, items: { type: string, maxLength: 100 } }
+        content_md: { type: string, maxLength: 20000 }
+        tags: { type: array, maxItems: 10, items: { type: string, maxLength: 10 } }
+        difficulty: { oneOf: [ { $ref: '#/components/schemas/Difficulty' }, { type: 'null' } ] }
+        source_type: { type: string, enum: [manual, paste, file, ai, reading, interview], description: interview 为二期保留值 }
+        source_ref_id: { type: string, format: uuid }
+        status: { type: string, enum: [draft, active] }
+    Entry:
+      allOf:
+        - $ref: '#/components/schemas/EntryInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            status: { $ref: '#/components/schemas/EntryStatus' }
+            embedding_status: { type: string, enum: [pending, done, failed] }
+            version: { type: integer }
+            excerpt: { type: string, maxLength: 120, readOnly: true, description: '服务端由 content_md 去 Markdown 后取前 120 字（列表/检索用，FE2-疑问裁定 A7）' }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+    UploadFile:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        purpose: { type: string, enum: [entry, reading, resume, jd] }
+        filename: { type: string }
+        mime: { type: string }
+        size: { type: integer }
+        parse_status: { type: string, enum: [pending, done, failed, scanned_pdf] }
+        extracted_text_len: { type: integer }
+        redact_status: { type: [string, 'null'], enum: [pending, ok, failed, null], description: '仅 purpose=resume；解析失败/超时/扫描件时保持 null（脱敏未开始）；脱敏超时>30s 或命中强规则为 failed（J14）' }
+        parse_fail_reason: { type: [string, 'null'], enum: [timeout, unsupported, scanned, corrupt, null], description: '解析失败原因（解析超时>60s 为 timeout）；此时不走 J14、不扣次，前端 prep.resume_parse_failed，原文件≤24h 删除' }
+        redact_fail_reason: { type: [string, 'null'], enum: [timeout, strong_rule_hit, model_error, null], description: '仅 redact_status=failed 时有值；原文件立即删除' }
+        file_deleted_at: { type: [string, 'null'], format: date-time, description: 原文件删除时间 }
+        redacted_count: { type: integer, description: 脱敏替换数（不返回原文或脱敏前内容） }
+    OrganizeResult:
+      type: object
+      properties:
+        task_id: { type: string, format: uuid }
+        original_text: { type: string }
+        items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/EntryInput' } }
+        hint: { type: string, description: 如「这本书已经有 N 条笔记」 }
+        duplicates:
+          type: array
+          description: 与已有条目疑似重复的提示（只提示不合并，PRD F06；FE2-疑问裁定 A6）
+          items:
+            type: object
+            properties:
+              item_index: { type: integer, description: 对应 items 下标 }
+              entry_id: { type: string, format: uuid }
+              title: { type: string }
+        quota_remaining: { type: integer, description: organize_daily 剩余 }
+        warn80: { type: boolean, description: 本次结算使 organize_daily 首次达到 80% 时为 true }
+    Citation:
+      type: object
+      properties:
+        entry_id: { type: string, format: uuid }
+        title: { type: string }
+        snippet: { type: string }
+    Conversation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/ConvType' }
+        title: { type: [string, 'null'] }
+        use_kb: { type: boolean }
+        space_scope: { $ref: '#/components/schemas/Scope' }
+        book_title: { type: [string, 'null'] }
+        book_author: { type: [string, 'null'] }
+        updated_at: { type: string, format: date-time }
+    Message:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string }
+        citations: { type: array, items: { $ref: '#/components/schemas/Citation' } }
+        no_kb_hit: { type: boolean }
+        card_type: { type: [string, 'null'], enum: [scope_confirm, outline, null] }
+        card_payload: { type: [object, 'null'] }
+        feedback: { type: [string, 'null'], enum: [up, down, null] }
+        status: { type: string, enum: [ok, interrupted, failed] }
+        created_at: { type: string, format: date-time }
+    JobCardInput:
+      type: object
+      properties:
+        title: { type: string, minLength: 1, maxLength: 50 }
+        company: { type: [string, 'null'], maxLength: 50 }
+        jd_text: { type: string, minLength: 50, maxLength: 20000 }
+        jd_file_id: { type: [string, 'null'], format: uuid, description: POST /files（purpose=jd）所得 }
+        resume_file_id: { type: [string, 'null'], format: uuid, description: POST /files（purpose=resume）所得；传新 id 即替换 }
+        self_intro: { type: [string, 'null'], maxLength: 500, description: 可选自述，≤500 字；无简历时参与匹配 }
+    JobStepStatus:
+      type: string
+      enum: [none, generating, ready, failed]
+    AnalyzeStatus:
+      type: string
+      enum: [none, generating, partial, ready, failed]
+    StepStatus:
+      type: object
+      required: [breakdown, match, plan]
+      properties:
+        breakdown: { type: string, enum: [pending, running, ok, failed], description: '有意不设 skipped：步骤 1 是首步，失败即整单 failed（analyze_status=failed）' }
+        match: { type: string, enum: [pending, running, ok, failed, skipped] }
+        plan: { type: string, enum: [pending, running, ok, failed, skipped] }
+    JobCardSummary:
+      type: object
+      required: [phase]
+      properties:
+        id: { type: string, format: uuid }
+        phase: { type: string, enum: [running, awaiting_retry, done, failed], description: '任务阶段；前端仅在 phase=awaiting_retry 时允许重试' }
+        title: { type: string }
+        company: { type: [string, 'null'] }
+        has_resume: { type: boolean }
+        analyze_status: { $ref: '#/components/schemas/AnalyzeStatus' }
+        step_status: { $ref: '#/components/schemas/StepStatus' }
+        questions_status: { $ref: '#/components/schemas/JobStepStatus' }
+        match_score: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        match_basis: { type: [string, 'null'], enum: [resume, kb, self, none, null], description: 无简历且知识库命中与自述并存时取 kb（自述作补充证据）；kb/self→prep.match_no_resume；none→prep.match_guide 不出分 }
+        confidence: { type: [string, 'null'], enum: [normal, low, null], description: low→prep.match_low_conf（§4.6）；basis≠resume 必为 low }
+        progress: { type: integer, enum: [0, 50, 100] }
+        updated_at: { type: string, format: date-time }
+    ChecklistItem:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 200 }
+        done: { type: boolean, default: false }
+        target_category_id: { type: [string, 'null'], format: uuid, description: 「去补笔记」预填分类 }
+    Evidence:
+      type: object
+      required: [type, ref_id, quote]
+      properties:
+        type: { type: string, enum: [resume, entry, self] }
+        ref_id: { type: string, description: 来源 id；type=entry 时为 entry_id（须属于当前用户），resume 为 upload_file.id，self 为 job_card.id }
+        quote: { type: string, minLength: 1, maxLength: 120, description: 原文片段，服务端规范化后做子串校验，不通过即丢弃（AC-09-18） }
+    JobCard:
+      allOf:
+        - { $ref: '#/components/schemas/JobCardSummary' }
+        - type: object
+          properties:
+            jd_text: { type: string }
+            jd_file_id: { type: [string, 'null'], format: uuid }
+            resume_file_id: { type: [string, 'null'], format: uuid, description: '来源简历（purpose=resume 的 upload_file）；简历删除后置 null，但本卡 resume_snapshot（建卡时复制的脱敏文本，不对外返回）保留，分析结果不变' }
+            j14_free_regen_used: { type: boolean, description: 'J14 后免费重新生成每卡一次；true 表示已用，再生成按正常配额' }
+            self_intro: { type: [string, 'null'] }
+            stale: { type: boolean }
+            last_error: { type: [string, 'null'] }
+            breakdown:
+              type: [object, 'null']
+              description: breakdown_json：拆解 + 真相局 + 技能权重（硬实力合计 70、软实力合计 30）
+              properties:
+                summary: { type: string }
+                skills:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      name: { type: string }
+                      kind: { type: string, enum: [hard, soft] }
+                      weight: { type: integer, minimum: 0, maximum: 70 }
+                career_paths: { type: array, maxItems: 3, items: { type: object, properties: { track: { type: string, enum: [tech_expert, biz_expert, general] }, desc: { type: string } } } }
+                truth:
+                  type: object
+                  properties:
+                    strengths: { type: array, items: { type: string } }
+                    challenges: { type: array, items: { type: string } }
+                    advice: { type: string }
+            plan:
+              type: [object, 'null']
+              description: plan_json（步骤 3）：备战清单（P0）+ 面试策略（P1，P1 交付前不渲染）
+              properties:
+                checklist: { type: array, items: { $ref: '#/components/schemas/ChecklistItem' } }
+                strategy:
+                  type: array
+                  items: { type: object, properties: { title: { type: string }, why: { type: string }, action: { type: string }, follow_up: { type: string } } }
+            match:
+              type: [object, 'null']
+              description: match_json
+              properties:
+                score: { type: [integer, 'null'], minimum: 0, maximum: 100, description: 服务端按 §4.6 公式计算，模型不输出 }
+                confidence: { type: [string, 'null'], enum: [normal, low, null] }
+                basis: { type: string, enum: [resume, kb, self, none] }
+                strengths: { type: array, items: { type: string } }
+                improvements: { type: array, items: { type: string } }
+                skills:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      name: { type: string }
+                      level: { type: string, enum: [mastered, partial, gap] }
+                      evidence: { type: array, items: { $ref: '#/components/schemas/Evidence' } }
+            generic_questions: { type: boolean, description: true 时整组标 prep.q_generic }
+            questions:
+              type: [array, 'null']
+              description: questions_json
+              items:
+                type: object
+                properties:
+                  id: { type: string }
+                  category: { type: string, enum: [self_awareness, project, technical, behavioral, learning, pressure] }
+                  stem: { type: string }
+                  skill: { type: string }
+                  basis: { type: string, enum: [resume, entry, jd] }
+                  entry_ids: { type: array, items: { type: string, format: uuid } }
+                  points: { type: array, items: { type: string } }
+                  status: { type: string, enum: [unpracticed, viewed, mastered] }
+            created_at: { type: string, format: date-time }
+    PptTemplate:
+      type: object
+      properties:
+        id: { type: string, enum: [candy_purple, ink_wash, clear_blue], description: 默认 candy_purple }
+        name: { type: string }
+        thumbnail_url: { type: string }
+    PptScope:
+      type: object
+      properties:
+        book_title: { type: string }
+        audience: { type: string }
+        pages: { type: integer, minimum: 3, maximum: 30, default: 12, description: 'B4：范围与大纲统一 3–30，默认 12' }
+        style: { type: string }
+        focus_chapters: { type: array, items: { type: string } }
+    OutlinePage:
+      type: object
+      required: [title, points]
+      properties:
+        title: { type: string, maxLength: 60 }
+        points: { type: array, minItems: 2, maxItems: 5, items: { type: string, maxLength: 120 } }
+    PptProject:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: string, format: uuid }
+        step: { $ref: '#/components/schemas/PptStep' }
+        scope: { $ref: '#/components/schemas/PptScope' }
+        outline: { type: array, items: { $ref: '#/components/schemas/OutlinePage' } }
+        template_id: { type: [string, 'null'] }
+        status: { type: string, enum: [draft, generating, succeeded, failed] }
+        stale_flags: { type: object, additionalProperties: { type: boolean } }
+        file_expires_at: { type: [string, 'null'], format: date-time, description: 文件保留到期（生成 + 30 天） }
+        download_url_expires_at: { type: [string, 'null'], format: date-time, description: 下载入口关闭时间（生成 + 7 天，且不晚于 file_expires_at）；签名 URL 本身 10 分钟有效、不落库 }
+        error: { type: [string, 'null'] }
+    ExportJob:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        scope: { type: string, enum: [all, space] }
+        status: { type: string, enum: [queued, generating, succeeded, failed] }
+        download_url: { type: [string, 'null'], format: uri }
+        expires_at: { type: [string, 'null'], format: date-time }
+    SignedUrl:
+      type: object
+      properties:
+        url: { type: string, format: uri }
+        expires_at: { type: string, format: date-time }
+    EventInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{1,63}$'
+          examples: [wechat_login_placeholder_click, export_md, question_expand, checklist_to_entry]
+        props: { type: object, additionalProperties: true }
+        page: { type: string, maxLength: 100 }
+        client_ts: { type: string, format: date-time }
+
+# ========== 【二期】模拟面试（v1.5 移出一期，原定义原样保留，二期启用时迁回 paths / components） ==========
+x-phase2:
+  note: 模拟面试、面试辅助、复盘为二期；以下为 v1.4 的模拟面试接口与模型，含状态机（configuring→in_progress→completed/aborted/cancelled）与心跳。
+  parameters:
+    interviewId: { name: interviewId, in: path, required: true, schema: { type: string, format: uuid } }
+  paths:
+    /interviews:
+      get:
+        tags: [interviews]
+        summary: 面试历史（按时间倒序）
+        operationId: listInterviews
+        parameters:
+          - { $ref: '#/components/parameters/cursor' }
+          - { $ref: '#/components/parameters/limit' }
+        responses:
+          '401': { $ref: '#/components/responses/Error' }
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  type: object
+                  properties:
+                    items: { type: array, items: { $ref: '#/x-phase2/schemas/InterviewSession' } }
+                    next_cursor: { type: [string, 'null'] }
+      post:
+        tags: [interviews]
+        summary: 开始模拟面试（预扣 interview_daily，出题失败退回）
+        operationId: startInterview
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [space_id]
+                properties:
+                  space_id: { type: string, format: uuid }
+                  category_ids: { type: array, items: { type: string, format: uuid } }
+                  difficulty: { type: string, enum: [junior, mid, senior, mixed], default: mixed }
+                  question_count: { type: integer, minimum: 3, maximum: 10, default: 5 }
+                  source_mode: { type: string, enum: [mine, mine_plus_ai], default: mine_plus_ai }
+        responses:
+          '201':
+            description: 已开始，返回第 1 题
+            content:
+              application/json:
+                schema: { $ref: '#/x-phase2/schemas/InterviewState' }
+          '422': { $ref: '#/components/responses/Error' }
+          '429': { $ref: '#/components/responses/Error' }
+          '502': { $ref: '#/components/responses/Error' }
+
+    /interviews/{interviewId}:
+      parameters: [ { $ref: '#/x-phase2/parameters/interviewId' } ]
+      get:
+        tags: [interviews]
+        summary: 获取面试状态或报告（一期不支持续面；离开即按退出处理）
+        operationId: getInterview
+        responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema: { $ref: '#/x-phase2/schemas/InterviewState' }
+          '404': { $ref: '#/components/responses/Error' }
+
+    /interviews/{interviewId}/answer:
+      parameters: [ { $ref: '#/x-phase2/parameters/interviewId' } ]
+      post:
+        tags: [interviews]
+        summary: 提交作答或跳过；返回追问或下一题
+        operationId: answerInterview
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [seq]
+                properties:
+                  seq: { type: integer, minimum: 1 }
+                  answer: { type: string, maxLength: 3000 }
+                  skip: { type: boolean, default: false }
+        responses:
+          '200':
+            description: 下一步
+            content:
+              application/json:
+                schema: { $ref: '#/x-phase2/schemas/InterviewState' }
+          '409': { $ref: '#/components/responses/Error' }
+          '502': { $ref: '#/components/responses/Error' }
+
+    /interviews/{interviewId}/finish:
+      parameters: [ { $ref: '#/x-phase2/parameters/interviewId' } ]
+      post:
+        tags: [interviews]
+        summary: 退出/结束面试（前端二次确认后调用）
+        operationId: finishInterview
+        responses:
+          '202':
+            description: |
+              已答完全部题→completed；已答≥1题→aborted（扣次数），均异步生成报告，轮询 GET /interviews/{id}；
+              一题未答（跳过不算）→cancelled，不生成报告并退回次数
+            content:
+              application/json:
+                schema: { $ref: '#/x-phase2/schemas/InterviewState' }
+          '409': { $ref: '#/components/responses/Error' }
+
+    /interviews/{interviewId}/heartbeat:
+      parameters: [ { $ref: '#/x-phase2/parameters/interviewId' } ]
+      post:
+        tags: [interviews]
+        summary: 面试心跳（前端每 60s；30 分钟无心跳服务端按退出处理）
+        operationId: interviewHeartbeat
+        responses:
+          '204': { description: OK }
+          '409': { $ref: '#/components/responses/Error' }
+
+    /interviews/{interviewId}/report.md:
+      parameters: [ { $ref: '#/x-phase2/parameters/interviewId' } ]
+      get:
+        tags: [interviews]
+        summary: 导出面试报告 Markdown（一期唯一导出格式，无 PDF；计入 export_daily）
+        operationId: exportInterviewReportMd
+        responses:
+          '200':
+            description: Markdown 文件
+            headers:
+              Content-Disposition: { schema: { type: string } }
+            content:
+              text/markdown:
+                schema: { type: string }
+          '404': { $ref: '#/components/responses/Error' }
+          '429': { $ref: '#/components/responses/Error' }
+          '409': { $ref: '#/components/responses/Error' }
+
+    /interviews/{interviewId}/questions/{seq}/save-entry:
+      parameters:
+        - { $ref: '#/x-phase2/parameters/interviewId' }
+        - { name: seq, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      post:
+        tags: [interviews]
+        summary: 单题参考答案保存为条目（进入 F06 确认流程，返回整理任务）
+        operationId: saveInterviewQuestionAsEntry
+        responses:
+          '401': { $ref: '#/components/responses/Error' }
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema: { $ref: '#/components/schemas/OrganizeResult' }
+
+  schemas:
+    InterviewSession:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        space_id: { type: string, format: uuid }
+        difficulty: { type: string }
+        question_count: { type: integer }
+        source_mode: { type: string }
+        status: { type: string, enum: [configuring, in_progress, completed, aborted, cancelled], description: 一期无暂停、无续面；configuring=出题前 }
+        answered_count: { type: integer, minimum: 0 }
+        quota_refunded: { type: boolean, description: 0 题退出已退回次数 }
+        report_status: { type: string, enum: [none, generating, ready, failed] }
+        total_score: { type: [number, 'null'], minimum: 0, maximum: 10, multipleOf: 0.1, description: 0–10 一位小数 }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: [string, 'null'], format: date-time }
+        last_heartbeat_at: { type: [string, 'null'], format: date-time }
+    InterviewQuestion:
+      type: object
+      properties:
+        seq: { type: integer }
+        question: { type: string }
+        answer: { type: [string, 'null'] }
+        followups:
+          type: array
+          maxItems: 2
+          items:
+            type: object
+            properties:
+              q: { type: string }
+              a: { type: [string, 'null'] }
+        score: { type: [number, 'null'], minimum: 0, maximum: 10, multipleOf: 0.1, description: 0–10 一位小数 }
+        comment:
+          type: [object, 'null']
+          properties:
+            highlights: { type: array, items: { type: string } }
+            weaknesses: { type: array, items: { type: string } }
+            reference_points: { type: array, items: { type: string } }
+        skipped: { type: boolean }
+        entry_id: { type: [string, 'null'], format: uuid }
+    InterviewState:
+      type: object
+      properties:
+        session: { $ref: '#/x-phase2/schemas/InterviewSession' }
+        current_seq: { type: integer }
+        pending_followup: { type: [string, 'null'], description: 当前需回答的追问 }
+        questions: { type: array, items: { $ref: '#/x-phase2/schemas/InterviewQuestion' } }
+        report:
+          type: [object, 'null']
+          properties:
+            status: { type: string, enum: [generating, ready, failed] }
+            total_score: { type: number, minimum: 0, maximum: 10, multipleOf: 0.1 }
+            weak_categories:
+              type: array
+              maxItems: 3
+              items:
+                type: object
+                properties:
+                  category_id: { type: string, format: uuid }
+                  name: { type: string }
+                  entry_ids: { type: array, items: { type: string, format: uuid } }
+        quota_remaining: { type: integer }
