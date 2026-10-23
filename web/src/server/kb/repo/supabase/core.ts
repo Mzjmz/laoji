@@ -1,3 +1,4 @@
+import { HttpError } from '@/server/http/respond';
 import type {
   CategoryRow,
   EventRow,
@@ -15,6 +16,8 @@ import {
   must,
   setConfigCache,
 } from './base';
+import type { R } from './base';
+import { raiseRpc } from './entries';
 import type { RestRepo } from './index';
 
 /** profile / config / quota / events / onboarding / spaces / categories（原 repo/supabase.ts 60–260 行）。 */
@@ -110,12 +113,15 @@ export class SupabaseCoreRepo extends SupabaseBase implements RestRepo {
     check(await this.svc.from('event').insert(rows));
   }
 
-  // TODO(0009): onboarding_complete RPC 由 L1 迁移 0009 提供。
+  // 空集合 = 已引导（幂等，不抛错）。返回 null，服务层映射 STATE_CONFLICT {reason: already_onboarded}。
   async completeOnboarding(_u: string, plan: OnboardingPlan) {
-    const r = check(
-      await this.db.rpc('onboarding_complete', { p_roles: plan.roles, p_spaces: plan.spaces }),
-    ) as SpaceRow[] | null;
-    return r && r.length ? r : null;
+    const r = (await this.db.rpc('onboarding_complete', {
+      p_roles: plan.roles,
+      p_spaces: plan.spaces,
+    })) as R<SpaceRow[]>;
+    raiseRpc(r.error);
+    const rows = check(r);
+    return rows && rows.length ? rows : null;
   }
 
   async listSpaces(u: string) {
@@ -148,9 +154,10 @@ export class SupabaseCoreRepo extends SupabaseBase implements RestRepo {
       await this.db.from('space').update(patch).eq('user_id', u).eq('id', id).select('*').single(),
     ) as SpaceRow;
   }
-  // TODO(0009): space_soft_delete RPC 由 L1 迁移 0009 提供。
   async softDeleteSpace(_u: string, id: string) {
-    check(await this.db.rpc('space_soft_delete', { p_space: id }));
+    const r = (await this.db.rpc('space_soft_delete', { p_space: id })) as R<null>;
+    raiseRpc(r.error);
+    check(r);
   }
 
   async listCategories(u: string, spaceId: string) {
@@ -190,8 +197,7 @@ export class SupabaseCoreRepo extends SupabaseBase implements RestRepo {
         .single(),
     ) as CategoryRow;
   }
-  // TODO(0009): 删除分类（含 move/delete 词条）改走 category_delete_move RPC（原子），
-  //   0009 合入后替换 softDeleteCategory/moveEntries/softDeleteEntriesInCategory 的多步写。
+  // delete_all 与空分类仍单表软删：category_delete_move 只负责迁到目标分类并软删源分类。
   async softDeleteCategory(u: string, id: string) {
     check(
       await this.db
@@ -201,17 +207,14 @@ export class SupabaseCoreRepo extends SupabaseBase implements RestRepo {
         .eq('id', id),
     );
   }
-  async moveEntries(u: string, from: string, to: string) {
-    const t = await this.getCategory(u, to);
-    if (!t) throw new Error('db error target_missing');
-    check(
-      await this.db
-        .from('entry')
-        .update({ category_id: to, space_id: t.space_id })
-        .eq('user_id', u)
-        .eq('category_id', from)
-        .is('deleted_at', null),
-    );
+  async moveEntries(_u: string, from: string, to: string) {
+    // 同一事务迁移未删条目并软删源分类。随后的 softDeleteCategory 对已删行是空更新。
+    const r = (await this.db.rpc('category_delete_move', {
+      p_category: from,
+      p_target: to,
+    })) as R<number>;
+    raiseRpc(r.error);
+    check(r);
   }
   async softDeleteEntriesInCategory(u: string, cat: string) {
     check(
@@ -223,8 +226,19 @@ export class SupabaseCoreRepo extends SupabaseBase implements RestRepo {
         .is('deleted_at', null),
     );
   }
-  // TODO(0009): category_reorder RPC 由 L1 迁移 0009 提供。
   async reorderCategories(_u: string, spaceId: string, ids: string[]) {
-    return check(await this.db.rpc('category_reorder', { p_space: spaceId, p_ids: ids })) === true;
+    const r = (await this.db.rpc('category_reorder', {
+      p_space: spaceId,
+      p_ids: ids,
+    })) as R<boolean>;
+    // 集合不一致时抛 VALIDATION_ERROR（不返回 false）。details 与服务层 invalid 一致。
+    raiseRpc(r.error, {
+      VALIDATION_ERROR: () =>
+        new HttpError('VALIDATION_ERROR', '参数不正确', {
+          field: 'category_ids',
+          reason: 'must_match_space_categories',
+        }),
+    });
+    return check(r) === true;
   }
 }

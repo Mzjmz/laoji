@@ -1,5 +1,4 @@
 import '@/server/kb/deps';
-// TODO(0009): POST 带上限时依赖 entry_insert_capped RPC（迁移 0009），0009 合并前本路由先别合。
 import { getDeps, requireUser } from '@/server/kb/context';
 import { handle, json, readJson } from '@/server/http/respond';
 import { createEntry, listEntries } from '@/server/kb/services/entries';

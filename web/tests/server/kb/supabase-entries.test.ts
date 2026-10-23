@@ -10,6 +10,10 @@ import {
 import type { RestRepo } from '@/server/kb/repo/supabase';
 import { fake } from './supabase-fake';
 
+/** 0009 的业务码在 P0001 的 message 里。 */
+const p0001 = (message: string) =>
+  ({ error: { code: 'P0001', message } }) as { error: { code: string } };
+
 const row = {
   user_id: 'u1',
   space_id: 's',
@@ -32,7 +36,31 @@ describe('SupabaseEntriesRepo', () => {
   it('上限：有 max 走 entry_insert_capped RPC，返回 null 视为超限', async () => {
     const u = fake({ 'rpc:entry_insert_capped': { data: null } });
     expect(await repoOf(u).insertEntryCapped(row, 5)).toBe('limit_exceeded');
-    expect(u.log.some((l) => l.startsWith('rpc:entry_insert_capped:'))).toBe(true);
+    expect(u.log).toContain(`rpc:entry_insert_capped:${JSON.stringify({ p_row: row })}`);
+    expect(u.log.some((l) => l.includes('p_max'))).toBe(false);
+  });
+  it('entry_insert_capped：成功返回行；ENTRIES_LIMIT 映射 LIMIT_EXCEEDED', async () => {
+    const ok = fake({ 'rpc:entry_insert_capped': { data: { id: 'e1' } } });
+    expect(await repoOf(ok).insertEntryCapped(row, 5)).toEqual({ id: 'e1' });
+    const limited = fake({ 'rpc:entry_insert_capped': p0001('ENTRIES_LIMIT') });
+    await expect(repoOf(limited).insertEntryCapped(row, 5)).rejects.toMatchObject({
+      code: 'LIMIT_EXCEEDED',
+      message: '最多 5 条条目',
+      details: { resource: 'entry', limit: 5 },
+    });
+    expect(limited.log).toContain(`rpc:entry_insert_capped:${JSON.stringify({ p_row: row })}`);
+  });
+  it('entry_insert_capped：NOT_FOUND / VALIDATION_ERROR', async () => {
+    const run = (message: string) =>
+      repoOf(fake({ 'rpc:entry_insert_capped': p0001(message) })).insertEntryCapped(row, 5);
+    await expect(run('NOT_FOUND')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: '内容不存在或已删除',
+    });
+    await expect(run('VALIDATION_ERROR')).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: '参数不正确',
+    });
   });
   it('entries_max=null（未配置/读不到）→ 不限制，直接 insert，不调 RPC', async () => {
     const u = fake({ entry: { data: { id: 'e1' } } });

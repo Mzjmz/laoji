@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getServiceClient, getUserClient } from '@/server/db/supabase';
+import { rateLimit } from '@/server/http/rate-limit';
 import { registerDepsFactory, systemClock } from '../../context';
 import type { Repo } from '../types';
 import { ENTRY_METHODS, SupabaseEntriesRepo } from './entries';
@@ -51,8 +52,7 @@ export function registerSupabaseDeps(makeRest: RestRepoFactory): void {
       repo: composeRepo(new SupabaseEntriesRepo(userDb, svc), makeRest(userDb, svc)),
       clock: systemClock,
       tokens: supabaseTokenVerifier(svc),
-      // TODO(L1): 换成 src/server/http/rate-limit.ts 的 rateLimit（L1 交付前不限流放行）。
-      rateLimit: async () => ({ ok: true, retryAfterSec: 0 }),
+      rateLimit,
     };
   });
 }

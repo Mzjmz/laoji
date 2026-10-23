@@ -1,8 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getDeps, registerDepsFactory, setDeps } from '@/server/kb/context';
 import { SupabaseCoreRepo, resetConfigCache } from '@/server/kb/repo/supabase';
-import { UniqueViolation } from '@/server/kb/repo/types';
+import { UniqueViolation, type OnboardingPlan } from '@/server/kb/repo/types';
 import { fake } from './supabase-fake';
+
+/** 0009 的业务码在 P0001 的 message 里。 */
+const p0001 = (message: string) =>
+  ({ error: { code: 'P0001', message } }) as { error: { code: string } };
+
+const plan: OnboardingPlan = {
+  roles: ['dw'],
+  spaces: [{ name: '读书', type: 'reading', role_key: null, is_system: true, categories: [] }],
+};
 
 const core = (u: ReturnType<typeof fake> | null, svc = fake({}), now?: () => number) =>
   new SupabaseCoreRepo(u ? u.client : null, svc.client, now);
@@ -66,6 +75,77 @@ describe('SupabaseCoreRepo', () => {
     const u = fake({ 'rpc:category_reorder': { data: true } });
     expect(await core(u).reorderCategories('u1', 's1', ['a', 'b'])).toBe(true);
     expect(u.log).toContain('rpc:category_reorder:{"p_space":"s1","p_ids":["a","b"]}');
+  });
+  it('category_reorder：VALIDATION_ERROR 映射为集合不匹配，NOT_FOUND 为 404', async () => {
+    const bad = fake({ 'rpc:category_reorder': p0001('VALIDATION_ERROR') });
+    await expect(core(bad).reorderCategories('u1', 's1', ['a'])).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: '参数不正确',
+      details: { field: 'category_ids', reason: 'must_match_space_categories' },
+    });
+    const missing = fake({ 'rpc:category_reorder': p0001('NOT_FOUND') });
+    await expect(core(missing).reorderCategories('u1', 's1', ['a'])).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: '内容不存在或已删除',
+    });
+  });
+  it('onboarding_complete：参数与行；空集合返回 null（服务层再转 STATE_CONFLICT）', async () => {
+    const spaces = [{ id: 's1', name: '读书' }];
+    const u = fake({ 'rpc:onboarding_complete': { data: spaces } });
+    expect(await core(u).completeOnboarding('u1', plan)).toEqual(spaces);
+    expect(u.log).toContain(
+      `rpc:onboarding_complete:${JSON.stringify({ p_roles: plan.roles, p_spaces: plan.spaces })}`,
+    );
+    const again = fake({ 'rpc:onboarding_complete': { data: [] } });
+    expect(await core(again).completeOnboarding('u1', plan)).toBeNull();
+  });
+  it('onboarding_complete：CONFLICT_NAME_EXISTS / NOT_FOUND / VALIDATION_ERROR', async () => {
+    const run = (message: string) =>
+      core(fake({ 'rpc:onboarding_complete': p0001(message) })).completeOnboarding('u1', plan);
+    await expect(run('CONFLICT_NAME_EXISTS')).rejects.toMatchObject({
+      code: 'CONFLICT_NAME_EXISTS',
+      message: '名称已存在',
+    });
+    await expect(run('NOT_FOUND')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(run('VALIDATION_ERROR')).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: '参数不正确',
+    });
+  });
+  it('space_soft_delete：参数；FORBIDDEN / NOT_FOUND / UNAUTHORIZED；其它码只带 code', async () => {
+    const ok = fake({});
+    await core(ok).softDeleteSpace('u1', 's1');
+    expect(ok.log).toContain('rpc:space_soft_delete:{"p_space":"s1"}');
+    const run = (message: string) =>
+      core(fake({ 'rpc:space_soft_delete': p0001(message) })).softDeleteSpace('u1', 's1');
+    await expect(run('FORBIDDEN')).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: '系统空间不可删除',
+    });
+    await expect(run('NOT_FOUND')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(run('UNAUTHORIZED')).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+      message: '登录已过期，请重新登录',
+    });
+    await expect(run('NOPE')).rejects.toThrow('db error P0001');
+    await expect(
+      core(fake({ 'rpc:space_soft_delete': { error: { code: '42501' } } })).softDeleteSpace(
+        'u1',
+        's1',
+      ),
+    ).rejects.toThrow('db error 42501');
+  });
+  it('category_delete_move：参数；NOT_FOUND / VALIDATION_ERROR', async () => {
+    const ok = fake({ 'rpc:category_delete_move': { data: 2 } });
+    await core(ok).moveEntries('u1', 'c1', 'c2');
+    expect(ok.log).toContain('rpc:category_delete_move:{"p_category":"c1","p_target":"c2"}');
+    const run = (message: string) =>
+      core(fake({ 'rpc:category_delete_move': p0001(message) })).moveEntries('u1', 'c1', 'c2');
+    await expect(run('NOT_FOUND')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(run('VALIDATION_ERROR')).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: '参数不正确',
+    });
   });
   it('配额上限：用户覆盖默认值', async () => {
     const svc = fake({

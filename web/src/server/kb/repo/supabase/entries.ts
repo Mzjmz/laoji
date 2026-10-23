@@ -1,6 +1,33 @@
+import { HttpError, notFound } from '@/server/http/respond';
 import type { EntryQuery, EntryRow, Repo } from '../types';
 import { ENTRY_COLS, SupabaseBase, check, must, q } from './base';
 import type { R } from './base';
+
+type RpcErr = { code?: string; message?: string } | null;
+type RpcThrow = () => HttpError;
+
+/** 0009：errcode P0001，message 为稳定业务码。其它错误返回 null，交给 check。 */
+function rpcBiz(error: RpcErr): string | null {
+  if (error?.code !== 'P0001') return null;
+  return (error.message ?? '').trim();
+}
+
+const RPC_HTTP: Record<string, RpcThrow> = {
+  NOT_FOUND: () => notFound(),
+  UNAUTHORIZED: () => new HttpError('UNAUTHORIZED', '登录已过期，请重新登录'),
+  FORBIDDEN: () => new HttpError('FORBIDDEN', '系统空间不可删除'),
+  CONFLICT_NAME_EXISTS: () => new HttpError('CONFLICT_NAME_EXISTS', '名称已存在'),
+  VALIDATION_ERROR: () => new HttpError('VALIDATION_ERROR', '参数不正确'),
+};
+
+/** 未单独消化的 P0001 业务码抛 HttpError；未知码仍只带 P0001，不带原文。 */
+export function raiseRpc(error: RpcErr, override?: Record<string, RpcThrow>): void {
+  const biz = rpcBiz(error);
+  if (biz === null) return;
+  const make = override?.[biz] ?? RPC_HTTP[biz];
+  if (make) throw make();
+  throw new Error('db error P0001');
+}
 
 export const ENTRY_METHODS = [
   'countEntries',
@@ -77,11 +104,18 @@ export class SupabaseEntriesRepo extends SupabaseBase implements EntriesRepo {
   ) {
     // entries_max 为 null（未配置 / 读不到）→ 不限制，直接 insert。
     if (max === null) return this.insertEntry(row);
-    // TODO(0009): entry_insert_capped RPC 由 L1 在迁移 0009 提供，合入前带上限的插入不可用。
-    const r = check(
-      await this.db.rpc('entry_insert_capped', { p_row: row, p_max: max }),
-    ) as EntryRow | null;
-    return r ?? ('limit_exceeded' as const);
+    // 上限由函数内 entries_max_value() 读取，0009 已去掉 p_max。
+    const r = (await this.db.rpc('entry_insert_capped', { p_row: row })) as R<EntryRow>;
+    // 与 memory 的 limit_exceeded 同口径；这里直接抛服务层同款错误，resource 用单数。
+    if (rpcBiz(r.error) === 'ENTRIES_LIMIT') {
+      throw new HttpError('LIMIT_EXCEEDED', `最多 ${max} 条条目`, {
+        resource: 'entry',
+        limit: max,
+      });
+    }
+    raiseRpc(r.error);
+    // 无错误但没有行：保持原约定，返回 limit_exceeded，服务层再转 LIMIT_EXCEEDED。
+    return check(r) ?? ('limit_exceeded' as const);
   }
   async updateEntry(u: string, id: string, version: number, patch: Partial<EntryRow>) {
     const r = await this.db
