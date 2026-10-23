@@ -13,10 +13,12 @@ import {
   SupabaseBase,
   check,
   getConfigCache,
+  getConfigInflight,
   must,
   setConfigCache,
+  setConfigInflight,
 } from './base';
-import type { R } from './base';
+import type { ConfigCache, R } from './base';
 import { raiseRpc } from './entries';
 import type { RestRepo } from './index';
 
@@ -45,9 +47,19 @@ export class SupabaseCoreRepo extends SupabaseBase implements RestRepo {
     return f ? `avatars/${f.storage_key}` : null;
   }
 
-  private async loadConfig() {
+  /** 60 秒进程级缓存：命中直接返回；并发未命中共用一次回源；回源失败不写缓存（下次重试）。 */
+  private loadConfig(): Promise<ConfigCache> {
     const cached = getConfigCache();
-    if (cached && this.now() - cached.at < CONFIG_TTL_MS) return cached;
+    if (cached && this.now() - cached.at < CONFIG_TTL_MS) return Promise.resolve(cached);
+    const pending = getConfigInflight();
+    if (pending) return pending;
+    const p = this.fetchConfig().finally(() => {
+      if (getConfigInflight() === p) setConfigInflight(null);
+    });
+    setConfigInflight(p);
+    return p;
+  }
+  private async fetchConfig(): Promise<ConfigCache> {
     const rows = (check(await this.svc.from('public_config').select('key,value')) ?? []) as {
       key: string;
       value: unknown;
@@ -59,7 +71,7 @@ export class SupabaseCoreRepo extends SupabaseBase implements RestRepo {
         .eq('key', 'feature_questions_enabled')
         .maybeSingle(),
     ) as { value: unknown } | null;
-    const next = {
+    const next: ConfigCache = {
       at: this.now(),
       cfg: Object.fromEntries(rows.map((r) => [r.key, r.value])),
       questions: fq?.value === true,

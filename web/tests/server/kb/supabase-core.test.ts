@@ -43,6 +43,37 @@ describe('SupabaseCoreRepo', () => {
     await repo.getPublicConfig();
     expect(hits).toBe(2);
   });
+  it('/config/public 并发未命中只回源一次（cfg 与 questions 并行读）', async () => {
+    let hits = 0;
+    const svc = fake({
+      public_config: () => {
+        hits++;
+        return { data: [{ key: 'terms_version', value: 'v2' }] };
+      },
+      system_config: { data: { value: false } },
+    });
+    const repo = core(null, svc, () => 0);
+    const [cfg, q] = await Promise.all([repo.getPublicConfig(), repo.getFeatureQuestionsEnabled()]);
+    expect(cfg).toEqual({ terms_version: 'v2' });
+    expect(q).toBe(false);
+    expect(hits).toBe(1);
+  });
+  it('/config/public 回源失败不写缓存，下次重试', async () => {
+    let hits = 0;
+    const svc = fake({
+      public_config: () => {
+        hits++;
+        return hits === 1
+          ? { data: null, error: { code: '08006' } }
+          : { data: [{ key: 'terms_version', value: 'v3' }] };
+      },
+      system_config: { data: null },
+    });
+    const repo = core(null, svc, () => 0);
+    await expect(repo.getPublicConfig()).rejects.toThrow();
+    expect(await repo.getPublicConfig()).toEqual({ terms_version: 'v3' });
+    expect(hits).toBe(2);
+  });
   it('entries_max：数字原样返回；缺行或非数字返回 null（不限制）', async () => {
     const max = (value: unknown) =>
       core(
