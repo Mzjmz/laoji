@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "source": "PRD F03（数量：v2.7 大数据开发 8 / 数据开发 7 / 数据仓库 7；分类名：PRD v1.3 F03 原文，v2.7 未改名；「OLAP（ClickHouse/Doris）」超 20 字，改为「OLAP（ClickHouse）」，Doris 写入分类说明）",
+  "roles": [
+    {
+      "role_key": "bigdata",
+      "name": "大数据开发",
+      "categories": [
+        "Hadoop/HDFS",
+        "Hive",
+        "Spark",
+        "Flink",
+        "Kafka",
+        "HBase",
+        "调度与运维",
+        "项目经验"
+      ]
+    },
+    {
+      "role_key": "data_dev",
+      "name": "数据开发",
+      "categories": ["SQL", "ETL", "数据同步", "数据质量", "调度", "Python", "项目经验"]
+    },
+    {
+      "role_key": "dw",
+      "name": "数据仓库",
+      "categories": [
+        "建模理论",
+        "分层设计",
+        "维度建模",
+        "指标体系",
+        "数据治理",
+        "OLAP（ClickHouse）",
+        "项目经验"
+      ]
+    }
+  ],
+  "category_notes": {
+    "dw": {
+      "OLAP（ClickHouse）": "含 Doris 等 OLAP 引擎"
+    }
+  }
+}
