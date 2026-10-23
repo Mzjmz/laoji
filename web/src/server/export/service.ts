@@ -1,0 +1,177 @@
+import 'server-only';
+import { HttpError, notFound, type ErrorCode } from '@/server/http/respond';
+import { asObject, oneOf, uuid } from '@/server/http/validate';
+import type { Ctx } from '@/server/kb/context';
+import { shanghaiDate, shanghaiDayEnd } from '@/server/kb/clock';
+import { ownSpace } from '@/server/kb/services/spaces';
+import { collectMarkdown } from './markdown';
+import type { ExportJob, ExportJobView, ExportPorts, ExportScope, QuotaReservation } from './ports';
+import { buildZip } from './zip';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** GET 签发的签名 URL 有效期，与任务要求的 24 小时一致。 */
+export const SIGNED_URL_SEC = 24 * 60 * 60;
+
+/** scope=space 且未提供 space_id：HTTP 422，错误码仍用 VALIDATION_ERROR。 */
+class Unprocessable extends HttpError {
+  constructor(message: string, details: Record<string, unknown>) {
+    super('VALIDATION_ERROR' satisfies ErrorCode, message, details);
+  }
+  override get status(): number {
+    return 422;
+  }
+}
+
+type ExportRequest = { scope: ExportScope; spaceId: string | null };
+
+function parseBody(body: unknown): ExportRequest {
+  const b = asObject(body);
+  const scope = oneOf(b.scope, 'scope', ['all', 'space'] as const);
+  if (scope === 'all') return { scope, spaceId: null };
+  if (typeof b.space_id !== 'string' || b.space_id.trim() === '') {
+    throw new Unprocessable('导出单个空间时必须提供 space_id', {
+      field: 'space_id',
+      reason: 'required',
+    });
+  }
+  return { scope, spaceId: uuid(b.space_id, 'space_id') };
+}
+
+async function quotaExceeded(ctx: Ctx): Promise<HttpError> {
+  const limits = await ctx.repo.getQuotaLimits(ctx.userId);
+  const date = shanghaiDate(ctx.clock.now());
+  return new HttpError('QUOTA_EXCEEDED', '今日导出次数已用完', {
+    key: 'export_daily',
+    limit: limits.export_daily ?? 0,
+    remaining: 0,
+    reset_at: shanghaiDayEnd(date),
+  });
+}
+
+function view(job: ExportJob, url: string | null): ExportJobView {
+  return {
+    id: job.id,
+    scope: job.scope,
+    status: job.status,
+    download_url: url,
+    expires_at: job.expires_at,
+  };
+}
+
+async function releaseQuiet(ports: ExportPorts, userId: string, reservation: QuotaReservation) {
+  try {
+    await ports.quota.release(userId, reservation);
+  } catch {
+    console.error(JSON.stringify({ code: 'EXPORT_QUOTA_RELEASE_FAILED' }));
+  }
+}
+
+export type Schedule = (task: () => Promise<void>) => void;
+
+/** 请求返回之后执行：打包、上传、把任务写成 succeeded 或 failed，并结算或释放预留。 */
+export async function runExport(
+  ctx: Ctx,
+  ports: ExportPorts,
+  job: ExportJob,
+  reservation: QuotaReservation,
+): Promise<void> {
+  const nowIso = () => ctx.clock.now().toISOString();
+  try {
+    await ports.jobs.update(ctx.userId, job.id, { status: 'generating', started_at: nowIso() });
+    const files = await collectMarkdown(ctx, job.scope, job.space_id);
+    const zip = buildZip(
+      files.map((f) => ({ name: f.name, data: f.data })),
+      ctx.clock.now(),
+    );
+    const path = `${ctx.userId}/${job.id}.zip`;
+    await ports.storage.upload(path, zip);
+    const expires = new Date(ctx.clock.now().getTime() + DAY_MS).toISOString();
+    await ports.jobs.update(ctx.userId, job.id, {
+      status: 'succeeded',
+      storage_path: path,
+      error: null,
+      finished_at: nowIso(),
+      expires_at: expires,
+    });
+    try {
+      await ports.quota.settle(ctx.userId, reservation);
+    } catch {
+      console.error(JSON.stringify({ code: 'EXPORT_QUOTA_SETTLE_FAILED' }));
+    }
+  } catch {
+    try {
+      await ports.jobs.update(ctx.userId, job.id, {
+        status: 'failed',
+        error: 'export_failed',
+        finished_at: nowIso(),
+      });
+    } catch {
+      console.error(JSON.stringify({ code: 'EXPORT_JOB_FAIL_WRITE' }));
+    }
+    await releaseQuiet(ports, ctx.userId, reservation);
+  }
+}
+
+/**
+ * 先校验（他人空间 404，scope=space 缺 space_id 为 422），再预留 export_daily，
+ * 写入 queued 任务后立刻返回。打包放在 schedule（路由里是 next/server 的 after）。
+ */
+export async function createExport(
+  ctx: Ctx,
+  body: unknown,
+  schedule: Schedule,
+  ports: ExportPorts,
+): Promise<ExportJobView> {
+  const req = parseBody(body);
+  if (req.scope === 'space' && req.spaceId) await ownSpace(ctx, req.spaceId);
+  const reservation = await ports.quota.reserve(ctx.userId, crypto.randomUUID());
+  if (!reservation) throw await quotaExceeded(ctx);
+  const id = crypto.randomUUID();
+  let job: ExportJob;
+  try {
+    job = await ports.jobs.insert({
+      id,
+      user_id: ctx.userId,
+      scope: req.scope,
+      space_id: req.spaceId,
+      created_at: ctx.clock.now().toISOString(),
+    });
+  } catch (e) {
+    await releaseQuiet(ports, ctx.userId, reservation);
+    throw e;
+  }
+  try {
+    schedule(() => runExport(ctx, ports, job, reservation));
+  } catch (e) {
+    try {
+      await ports.jobs.update(ctx.userId, id, {
+        status: 'failed',
+        error: 'export_failed',
+        finished_at: ctx.clock.now().toISOString(),
+      });
+    } catch {
+      console.error(JSON.stringify({ code: 'EXPORT_JOB_FAIL_WRITE' }));
+    }
+    await releaseQuiet(ports, ctx.userId, reservation);
+    throw e;
+  }
+  return view(job, null);
+}
+
+/** 只读当前用户的任务。过了 expires_at 返回 410；succeeded 时现签 24 小时 URL。 */
+export async function getExport(
+  ctx: Ctx,
+  rawId: string,
+  ports: ExportPorts,
+): Promise<ExportJobView> {
+  const job = await ports.jobs.get(ctx.userId, uuid(rawId, 'exportId'));
+  if (!job) throw notFound();
+  if (job.expires_at && ctx.clock.now().getTime() >= Date.parse(job.expires_at)) {
+    throw new HttpError('GONE', '导出已过期，请重新导出', { reason: 'expired' });
+  }
+  const url =
+    job.status === 'succeeded' && job.storage_path
+      ? await ports.storage.signedUrl(job.storage_path, SIGNED_URL_SEC)
+      : null;
+  return view(job, url);
+}
