@@ -3,6 +3,8 @@ import 'server-only';
 // 禁止 NEXT_PUBLIC_ 前缀暴露 service_role（开发规范 §8）。
 import { createServerClient, parseCookieHeader } from '@supabase/ssr';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { HttpError } from '@/server/http/respond';
+import { isProd } from '@/server/testConfig/env';
 
 export type Env = Record<string, string | undefined>;
 
@@ -67,7 +69,19 @@ let injected: ServiceRpcClient | null = null;
 export function setServiceClient(client: ServiceRpcClient | null): void {
   injected = client;
 }
-/** 合并兼容：读取注入的客户端（后续由 getServiceRpcClient 取代）。 */
-export function getInjectedServiceClient(): ServiceRpcClient | null {
-  return injected;
+/**
+ * 限流等 RPC 用的 service 客户端：注入的优先（单测）；否则配了 SUPABASE_URL + SERVICE_ROLE_KEY 用真客户端；
+ * 都没有时开发/测试返回 null（调用方退回内存实现），production 抛 INTERNAL_ERROR 并写日志，不许退回内存。
+ */
+export function getServiceRpcClient(env: Env = process.env): ServiceRpcClient | null {
+  if (injected) return injected;
+  if (env['SUPABASE_URL'] && env['SUPABASE_SERVICE_ROLE_KEY']) {
+    const c = getServiceClient(env);
+    return { rpc: (fn, args) => c.rpc(fn, args) };
+  }
+  if (isProd(env)) {
+    console.error(JSON.stringify({ code: 'INTERNAL_ERROR', reason: 'service_rpc_client_missing' }));
+    throw new HttpError('INTERNAL_ERROR', '服务暂不可用');
+  }
+  return null;
 }
