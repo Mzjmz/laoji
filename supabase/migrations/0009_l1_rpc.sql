@@ -11,7 +11,7 @@
 --   drop function if exists space_soft_delete(uuid);
 --   drop function if exists onboarding_complete(role_key[], jsonb);
 --   drop function if exists category_delete_move(uuid, uuid);
---   drop function if exists entries_max_value(uuid);
+--   drop function if exists entries_max_value();
 
 -- system_config 对 authenticated 无表权限（0005）。五个 RPC 保持 invoker，不能自己读上限。
 -- 此辅助函数只返回某用户的 entries_max 整数或 null（null / jsonb null / 非数字 = 不限制），不暴露其它配置。
@@ -21,8 +21,8 @@
 --   缺省按 production 处理（失败安全），staging/dev 由运维把 app_env 改成对应值。
 -- 口径与 entry_within_cap 一致：未删除条数 < 上限才允许再写。
 insert into system_config (key, value) values ('app_env', '"production"') on conflict (key) do nothing;
-drop function if exists entries_max_value();
-create or replace function entries_max_value(p_user_id uuid)
+drop function if exists entries_max_value(uuid);  -- 旧带参版本（可读他人上限），重复执行安全
+create or replace function entries_max_value()
 returns int
 language plpgsql
 stable
@@ -32,6 +32,7 @@ as $fn$
 declare
   v jsonb;
   v_env text;
+  p_user_id uuid := auth.uid();  -- 只读调用者自己的覆盖，不接受外部 uid
 begin
   select value #>> '{}' into v_env from system_config where key = 'app_env';
   if v_env in ('staging', 'dev') then  -- 白名单：缺失/null/空串/未知值/production 一律不读覆盖
@@ -52,8 +53,9 @@ begin
   return floor((v #>> '{}')::numeric)::int;
 end
 $fn$;
-revoke all on function entries_max_value(uuid) from public, anon, authenticated;
-grant execute on function entries_max_value(uuid) to authenticated, service_role;
+-- 不对 authenticated 撤权：五个 invoker RPC 以调用者身份执行，需要 EXECUTE 才能调用本 definer 辅助函数。
+revoke all on function entries_max_value() from public, anon;
+grant execute on function entries_max_value() to authenticated, service_role;
 
 -- 草稿签名 (jsonb, int) 的 p_max 作废：上限只读 system_config。
 drop function if exists entry_insert_capped(jsonb, int);
@@ -139,7 +141,7 @@ begin
     raise exception 'NOT_FOUND' using errcode = 'P0001';
   end if;
 
-  v_cap := entries_max_value(v_uid);
+  v_cap := entries_max_value();
   if v_cap is not null then
     select count(*)::int into v_n
       from entry e
