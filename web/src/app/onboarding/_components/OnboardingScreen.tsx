@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
-import { ApiError, fillCopy, resolveError } from '@/lib/errors';
+import { useToast } from '@/components/ui/Toast';
+import { RoleArt } from '@/components/ui/Xiaoji';
+import { ApiError, fillCopy, handleApiError } from '@/lib/errors';
 import { completeOnboarding, type RoleKey } from '@/lib/auth/api';
 import {
   canConfirm,
@@ -15,15 +17,21 @@ import {
 import { ROUTES } from '@/lib/auth/routes';
 import { track } from '@/lib/track';
 
+/** RoleArt 资产是 role-dev，岗位 key 是 data_dev。 */
+const ROLE_ART = {
+  bigdata: 'bigdata',
+  data_dev: 'dev',
+  dw: 'dw',
+} as const satisfies Record<RoleKey, 'bigdata' | 'dev' | 'dw'>;
+
 export function OnboardingScreen() {
   const router = useRouter();
+  const toast = useToast();
   const [sel, setSel] = useState<RoleKey[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const submit = async (roles: RoleKey[]) => {
     setBusy(true);
-    setError(null);
     try {
       await completeOnboarding(roles);
       track('onboarding_complete', { roles, skipped: roles.length === 0 });
@@ -34,8 +42,10 @@ export function OnboardingScreen() {
         router.replace(ROUTES.knowledge);
         return;
       }
-      // TODO(FE-1): 换公共 toast；401 由 FE-1 全局处理回登录页
-      setError(e instanceof ApiError ? resolveError(e).text : fillCopy('common.error'));
+      // 401：client refresh 失败已 notifySessionExpired，全局 toast 并回登录
+      if (e instanceof ApiError && (e.status === 401 || e.code === 'UNAUTHORIZED')) return;
+      const r = handleApiError(e);
+      toast(r.text, r.key);
     } finally {
       setBusy(false);
     }
@@ -62,7 +72,6 @@ export function OnboardingScreen() {
             const on = sel.includes(r.key);
             return (
               <li key={r.key}>
-                {/* TODO(FE-1): 岗位卡插图 role-bigdata/role-dev/role-dw 与选中浮雕 */}
                 <button
                   type="button"
                   role="checkbox"
@@ -71,6 +80,7 @@ export function OnboardingScreen() {
                   onClick={() => setSel((s) => toggleRole(s, r.key))}
                   className={`flex w-full flex-col items-start gap-2 rounded-card p-4 text-left ${on ? 'bg-primary-soft shadow-emboss-primary' : 'bg-muted shadow-emboss-raised'}`}
                 >
+                  <RoleArt role={ROLE_ART[r.key]} />
                   <span className="text-base text-ink">{r.name}</span>
                   <span className="text-xs text-fg-3">{r.subtitle}</span>
                   <span className="text-xs text-fg-2">
@@ -103,11 +113,6 @@ export function OnboardingScreen() {
           >
             跳过
           </Button>
-          {error && (
-            <p role="alert" className="text-xs text-pink-deep">
-              {error}
-            </p>
-          )}
         </div>
         <p className="mt-4 text-xs text-fg-3">
           跳过后只保留系统自带的「读书」空间，知识库显示空态；之后登录不再出现此页

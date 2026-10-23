@@ -4,9 +4,10 @@
  * jsdom 不做布局，因此不断言 scrollWidth，只检查宽度 class，并在这三个 innerWidth 下走完登录。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { server } from '@/mocks/node';
 import { MOCK_OTP, authHandlers, mockAuth } from '@/mocks/fe-b-auth';
+import { renderWithProviders } from './render-with-providers';
 
 const replace = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace, push: vi.fn() }) }));
@@ -59,7 +60,7 @@ afterEach(() => {
 describe('FE-2 P01 登录页窄屏', () => {
   for (const width of WIDTHS) {
     it(`AC-01-9 宽度 ${width}：登录页与邮箱弹层无固定宽度类，且能完成登录`, async () => {
-      render(<LoginScreen />);
+      renderWithProviders(<LoginScreen />);
       setViewport(width);
       assertShell();
       assertNoFixedWidth();

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { server } from '@/mocks/node';
 import { MOCK_OTP, authHandlers, mockAuth } from '@/mocks/fe-b-auth';
 import * as track from '@/lib/track';
+import { renderWithProviders } from './render-with-providers';
 
 const replace = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace, push: vi.fn() }) }));
@@ -31,7 +32,7 @@ const nonConfig = () =>
 
 describe('FE-2 P01 登录页', () => {
   it('AC-01-1 未勾选协议点邮箱登录：提示 auth.terms_required，不开弹层、无请求', async () => {
-    render(<LoginScreen />);
+    renderWithProviders(<LoginScreen />);
     fireEvent.click(screen.getByTestId('email-login'));
     expect(screen.getByRole('alert').dataset.copyKey).toBe('auth.terms_required');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -39,9 +40,9 @@ describe('FE-2 P01 登录页', () => {
   });
   it('AC-02-1 勾选/未勾选点微信都只弹 auth.wechat_soon + 埋点，不弹协议提示、不发请求', async () => {
     const spy = vi.spyOn(track, 'track');
-    render(<LoginScreen />);
+    renderWithProviders(<LoginScreen />);
     fireEvent.click(screen.getByTestId('wechat-login'));
-    expect(screen.getByRole('status').dataset.copyKey).toBe('auth.wechat_soon');
+    expect(document.querySelector('[data-copy-key="auth.wechat_soon"]')).not.toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.click(screen.getByTestId('terms'));
     fireEvent.click(screen.getByTestId('wechat-login'));
@@ -49,12 +50,12 @@ describe('FE-2 P01 登录页', () => {
     expect(nonConfig()).toEqual([]);
   });
   it('AC-02-0 邮箱为主按钮，微信为次按钮且带「即将开放」', () => {
-    render(<LoginScreen />);
+    renderWithProviders(<LoginScreen />);
     expect(screen.getByTestId('email-login').className).toContain('bg-primary');
     expect(screen.getByTestId('wechat-login').textContent).toContain('即将开放');
   });
   it('AC-01-7 完整流程：发码 → 倒计时 → 新用户登录跳 /onboarding', async () => {
-    render(<LoginScreen />);
+    renderWithProviders(<LoginScreen />);
     fireEvent.click(screen.getByTestId('terms'));
     fireEvent.click(screen.getByTestId('email-login'));
     fireEvent.change(screen.getByTestId('email'), { target: { value: 'new@example.com' } });
@@ -71,7 +72,7 @@ describe('FE-2 P01 登录页', () => {
     expect(localStorage.length).toBe(0);
   });
   it('AC-01-10 白名单外：弹层正文显示 S25 auth.not_invited', async () => {
-    render(<LoginScreen />);
+    renderWithProviders(<LoginScreen />);
     fireEvent.click(screen.getByTestId('terms'));
     fireEvent.click(screen.getByTestId('email-login'));
     fireEvent.change(screen.getByTestId('email'), { target: { value: 'outsider@example.com' } });
@@ -85,7 +86,7 @@ describe('FE-2 P01 登录页', () => {
     );
   });
   it('AC-01-6 验证码错误显示还可尝试 n 次', async () => {
-    render(<LoginScreen />);
+    renderWithProviders(<LoginScreen />);
     fireEvent.click(screen.getByTestId('terms'));
     fireEvent.click(screen.getByTestId('email-login'));
     fireEvent.change(screen.getByTestId('email'), { target: { value: 'new@example.com' } });
@@ -104,7 +105,7 @@ describe('FE-2 P01 登录页', () => {
 
 describe('FE-2 P03 引导页', () => {
   it('AC-03-3 卡面数字来自模板（8/7/7）', () => {
-    render(<OnboardingScreen />);
+    renderWithProviders(<OnboardingScreen />);
     const txt = ['bigdata', 'data_dev', 'dw'].map(
       (k) => document.querySelector(`[data-role-key="${k}"]`)?.textContent,
     );
@@ -113,7 +114,7 @@ describe('FE-2 P03 引导页', () => {
     expect(txt[2]).toContain('7 个默认分类');
   });
   it('AC-03-4 未选：主按钮置灰并提示 onboarding.need_role（S28）', () => {
-    render(<OnboardingScreen />);
+    renderWithProviders(<OnboardingScreen />);
     expect((screen.getByTestId('onboarding-confirm') as HTMLButtonElement).disabled).toBe(true);
     expect(document.querySelector('[data-cell="S28"]')).not.toBeNull();
   });

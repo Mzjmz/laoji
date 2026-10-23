@@ -2,13 +2,13 @@
 /** P01/P02 页面状态：把 otpReducer 接到真实接口上。冷却放在 P01 层，关闭弹层不重置倒计时。 */
 import { useCallback, useEffect, useReducer, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { usePublicConfig } from '@/lib/api/hooks';
 import { ApiError } from '@/lib/errors';
-import { getPublicConfig, sendOtp, verifyOtp } from '@/lib/auth/api';
+import { sendOtp, verifyOtp } from '@/lib/auth/api';
 import { cooldownLeft, initialOtpState, otpReducer } from '@/lib/auth/otp-machine';
 import { afterLoginPath } from '@/lib/auth/routes';
 import { track } from '@/lib/track';
 
-const FALLBACK_TERMS = 'v1'; // TODO(FE-1): usePublicConfig() 稳定后去掉兜底
 const toEvent = (e: unknown, now: number) =>
   e instanceof ApiError
     ? {
@@ -23,19 +23,12 @@ const toEvent = (e: unknown, now: number) =>
 export function useLogin() {
   const router = useRouter();
   const [s, dispatch] = useReducer(otpReducer, undefined, () => initialOtpState());
-  const [terms, setTerms] = useState(FALLBACK_TERMS);
-  const [wechatEnabled, setWechatEnabled] = useState(false);
+  const { data: config } = usePublicConfig();
+  // 配置未到时用 v1：空版本会被拒；禁用发码会让 /config/public 返回前的点击没有反应。
+  const terms = config?.terms_version || 'v1';
+  const wechatEnabled = !!config?.wechat_login_enabled;
   const [now, setNow] = useState(() => Date.now());
 
-  useEffect(() => {
-    getPublicConfig()
-      .then((c) => {
-        const cfg = c as { terms_version?: string; wechat_login_enabled?: boolean };
-        if (cfg.terms_version) setTerms(cfg.terms_version);
-        setWechatEnabled(!!cfg.wechat_login_enabled);
-      })
-      .catch(() => undefined);
-  }, []);
   // 倒计时每秒刷新
   useEffect(() => {
     if (cooldownLeft(s, now) <= 0) return;
