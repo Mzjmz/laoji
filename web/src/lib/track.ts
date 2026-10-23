@@ -2,7 +2,11 @@
  * 前端埋点最小封装（PRD 附录 D「上报方=前端」的事件；服务端事件不在这里报）。
  * 隐私：props 只允许白名单键，值只能是 number/boolean/短枚举字符串；JD、简历、自述、题目、正文、检索词一律不进。
  */
+import packageJson from '../../package.json';
 import { request } from '@/lib/api/client';
+
+/** 与 web/package.json version 对齐；构建可由 NEXT_PUBLIC_APP_VERSION 覆盖。 */
+export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || packageJson.version;
 
 export const FRONTEND_EVENTS = {
   page_view: ['page'],
@@ -23,12 +27,26 @@ export const FRONTEND_EVENTS = {
 } as const;
 export type FrontendEvent = keyof typeof FRONTEND_EVENTS;
 type Val = string | number | boolean | null | string[];
-/** 形状对齐 openapi EventInput（name/props/page/client_ts）。session_id/device/browser/app_version 见问题清单 Q-EV-1。 */
+/** 形状对齐 openapi EventInput（name/props/page/client_ts）。 */
 export interface TrackedEvent {
   name: FrontendEvent;
   props: Record<string, Val>;
   client_ts: string;
   page?: string;
+}
+/**
+ * 批次请求体上的公共上下文。page / app_version / session_id 不进 props
+ *（props 仍按事件白名单过滤，避免正文和未声明键）。
+ */
+export interface TrackContext {
+  page: string;
+  app_version: string;
+  session_id: string;
+}
+export interface TrackRequestBody {
+  anon_id: string;
+  events: TrackedEvent[];
+  ctx: TrackContext;
 }
 
 const MAX_BATCH = 50,
@@ -36,7 +54,7 @@ const MAX_BATCH = 50,
   MAX_STR = 64;
 const queue: TrackedEvent[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
-let sender: (body: { anon_id: string; events: unknown[] }) => Promise<unknown> = (body) =>
+let sender: (body: TrackRequestBody) => Promise<unknown> = (body) =>
   request('post', '/events', { body });
 export const _setSender = (fn: typeof sender) => {
   sender = fn;
@@ -45,6 +63,37 @@ export const _queue = () => queue;
 
 const rid = () => globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
 const store = () => (typeof localStorage === 'undefined' ? null : localStorage);
+const SESSION_KEY = 'laoji_session_id';
+let memSession: string | null = null;
+
+/** 当前页路径，最长 100（对齐 EventInput.page）。无 location 时为空串。 */
+export function currentPage(): string {
+  if (typeof location === 'undefined' || !location?.pathname) return '';
+  return location.pathname.slice(0, 100);
+}
+
+/**
+ * 本次浏览器会话 id。优先 sessionStorage（关标签即失效）；
+ * 无 sessionStorage（单测 / SSR）时用模块内内存，不写入 localStorage。
+ */
+export function sessionId(): string {
+  const ss = typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  if (!ss) {
+    memSession ??= rid();
+    return memSession;
+  }
+  let v = ss.getItem(SESSION_KEY);
+  if (!v) {
+    v = rid();
+    ss.setItem(SESSION_KEY, v);
+  }
+  return v;
+}
+
+/** 单测隔离：清掉无 sessionStorage 时的内存会话。 */
+export function _resetSession() {
+  memSession = null;
+}
 export function anonId(): string {
   const s = store();
   let v = s?.getItem('laoji_anon_id');
@@ -97,7 +146,7 @@ export function track(name: FrontendEvent, props: Record<string, unknown> = {}) 
     name,
     props: sanitize(name, { ...common(), ...props }),
     client_ts: new Date().toISOString(),
-    page: typeof location === 'undefined' ? undefined : location.pathname.slice(0, 100),
+    page: currentPage() || undefined,
   };
   if (JSON.stringify(ev).length > MAX_BYTES) return;
   queue.push(ev);
@@ -113,7 +162,11 @@ export async function flush() {
   while (queue.length) {
     const batch = queue.splice(0, MAX_BATCH);
     try {
-      await sender({ anon_id: anonId(), events: batch });
+      await sender({
+        anon_id: anonId(),
+        events: batch,
+        ctx: { page: currentPage(), app_version: APP_VERSION, session_id: sessionId() },
+      });
     } catch {
       /* 埋点失败不影响业务，丢弃 */
     }

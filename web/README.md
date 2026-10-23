@@ -1,7 +1,7 @@
 # laoji-web（FE-1 脚手架）
 
 Next.js 15（App Router）+ React 19 + TypeScript strict + Tailwind 3 + shadcn/ui + TanStack Query + MSW。包管理 pnpm（见 `packageManager`）。
-契约源文件不复制进仓库：`/workspace/laoji/api/openapi.yaml`（2.2.0）、`design-v7/错误码-UI对照表.md`、`PRD-v2.7.md` 附录 F。
+契约源文件不复制进仓库：`/workspace/laoji/api/openapi.yaml`（2.2.0）。错误码对照表与 PRD 附录 F 优先读仓库 `docs/spec/`（`错误码-UI对照表.md`、`PRD-v2.7.md`）。TODO(FE-1)：架构师尚未放入时，仍读仓库外 `design-v7/错误码-UI对照表.md` 与 `PRD-v2.7.md`。
 
 ## 运行
 
@@ -9,7 +9,7 @@ Next.js 15（App Router）+ React 19 + TypeScript strict + Tailwind 3 + shadcn/u
 pnpm install
 pnpm dev                                  # 连真实 /api/v1
 NEXT_PUBLIC_API_MOCKING=enabled pnpm dev  # 浏览器走 MSW mock（不调任何外部服务 / LLM）
-pnpm lint        # next lint + check-tokens + prettier --check + 错误映射与来源一致性检查
+pnpm lint        # eslint . --max-warnings 0 + check-tokens + prettier --check + 错误映射一致性检查
 pnpm typecheck   # tsc --noEmit
 pnpm test --run  # vitest（node；组件测试文件头 // @vitest-environment jsdom）
 pnpm build       # CI 中 TEST_HOOKS_ENABLED 置空后构建
@@ -62,7 +62,7 @@ ctx 取 `default|prep|resume|qa|ppt|organize|export|space|job_cards`，用来在
 
 **mock 场景**：URL 加 `?mock=step2_fail`、请求头 `x-mock-scenario`，或 `setMockScenario()`。场景：ok、step1/2/3_fail、quota_exhausted、task_in_progress、retry_expired、retry_limit_card/user、circuit_open、too_fast、redact_failed、resume_upload_disabled、ppt_file_deleted、ppt_entry_closed、ppt_link_limit、unauthorized、account_disabled、not_invited、otp_invalid、name_exists。
 
-**埋点**：`import { track } from '@/lib/track'; track('question_expand', { category })`。只能报 `FRONTEND_EVENTS` 里的事件，props 不在白名单的键会丢掉；正文、JD、简历、检索词不要传。
+**埋点**：`import { track } from '@/lib/track'; track('question_expand', { category })`。只能报 `FRONTEND_EVENTS` 里的事件，props 不在白名单的键会丢掉；正文、JD、简历、检索词不要传。批量上报的请求体自动带 `ctx: { page, app_version, session_id }`（page 为当前路径，最长 100；session_id 存在 sessionStorage）。
 
 ## FE-1 追加（17:30 之后）
 - 会话：`src/lib/api/session.ts` 只在内存存 access token；`client.ts` 遇到 401 自动 POST /auth/refresh 一次并重放，仍失败则 `notifySessionExpired()`（Providers 里接成 toast `common.session_expired` 并跳转 /login）。

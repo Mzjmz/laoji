@@ -1,4 +1,3 @@
-import { t } from './i18n';
 import { COPY, ERROR_TABLE, type CopyKey } from './generated/error-map';
 import type { components } from '@/api/generated/schema';
 

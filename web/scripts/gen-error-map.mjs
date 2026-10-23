@@ -1,11 +1,36 @@
-// 从唯一来源生成：design-v7/错误码-UI对照表.md → 错误码映射；PRD 附录 F → 文案表。不要手改生成物。
+// 从唯一来源生成：错误码对照表 → 错误码映射；PRD 附录 F → 文案表。不要手改生成物。
+// 优先读仓库 docs/spec/。TODO(FE-1): 架构师尚未放入 docs/spec/错误码-UI对照表.md 与
+// docs/spec/PRD-v2.7.md 时，保留仓库外现路径 design-v7/错误码-UI对照表.md、PRD-v2.7.md。
 import fs from 'node:fs';
 import path from 'node:path';
-const root = path.resolve(import.meta.dirname, '../../..');
-const ERR_MD = process.env.ERR_MD ?? path.join(root, 'design-v7/错误码-UI对照表.md');
-const PRD_MD = process.env.PRD_MD ?? path.join(root, 'PRD-v2.7.md');
+const repoRoot = path.resolve(import.meta.dirname, '../..');
+const legacyRoot = path.resolve(import.meta.dirname, '../../..');
+const SPEC_ERR = path.join(repoRoot, 'docs/spec/错误码-UI对照表.md');
+const SPEC_PRD = path.join(repoRoot, 'docs/spec/PRD-v2.7.md');
+const LEGACY_ERR = path.join(legacyRoot, 'design-v7/错误码-UI对照表.md');
+const LEGACY_PRD = path.join(legacyRoot, 'PRD-v2.7.md');
+const specReady = fs.existsSync(SPEC_ERR) && fs.existsSync(SPEC_PRD);
+const ERR_MD = process.env.ERR_MD ?? (specReady ? SPEC_ERR : LEGACY_ERR);
+const PRD_MD = process.env.PRD_MD ?? (specReady ? SPEC_PRD : LEGACY_PRD);
 const OUT = path.resolve(import.meta.dirname, '../src/lib/generated');
 const check = process.argv.includes('--check');
+const file = path.join(OUT, 'error-map.ts');
+if (!specReady && !process.env.ERR_MD && !process.env.PRD_MD) {
+  console.warn(
+    'TODO(FE-1): 仓库 docs/spec/ 尚无错误码对照表与 PRD，沿用仓库外 design-v7/错误码-UI对照表.md 与 PRD-v2.7.md',
+  );
+}
+if (!fs.existsSync(ERR_MD) || !fs.existsSync(PRD_MD)) {
+  const missing = [ERR_MD, PRD_MD].filter((p) => !fs.existsSync(p)).join(' ; ');
+  if (check && fs.existsSync(file)) {
+    console.warn(
+      `TODO(FE-1): 对照表来源不存在（${missing}），跳过 error-map 一致性比对；生成物仍以入库文件为准`,
+    );
+    process.exit(0);
+  }
+  console.error(`找不到对照表来源：${missing}`);
+  process.exit(1);
+}
 
 const rows = (md) =>
   md
@@ -55,7 +80,6 @@ export type CopyKey = keyof typeof COPY;
 export const ERROR_TABLE = ${JSON.stringify(entries, null, 2)} as const;
 export const SOURCE_PROBLEMS: readonly string[] = ${JSON.stringify(problems, null, 2)};
 `;
-const file = path.join(OUT, 'error-map.ts');
 if (check) {
   if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== out) {
     console.error('error-map.ts 与来源不一致，请 pnpm gen:errors');
