@@ -1,12 +1,108 @@
 #!/usr/bin/env bash
-# BE-1/BE-3：空库重放迁移 0001–0006、0008 + 幂等重放 0006 + 冒烟断言。需本机 Postgres 17 + pgvector；0007(pg_cron) 仅在 Supabase 验证。
+# BE-1/BE-3：按 migrations/ 实际文件名顺序重放（不写死编号），再跑冒烟。
+# 需本机 Postgres + pgvector。含 create extension pg_cron 的文件在扩展不可用时跳过（0007 仅 Supabase）。
+# smoke_0008.sql 仅当 migrations 里存在 0008_*.sql 时执行。
+# smoke_0009.sql 仅当 migrations 里存在 0009_*.sql 时执行。smoke_be1.sql 只断言 0001–0007。
+# 本机无 pg_cron 时：先建最小 cron 桩（cron.job + schedule/unschedule），再去掉 0007 的 create extension 行后照常执行，
+# 这样 0007 的 SQL 本身也被执行过；smoke_0007.sql 直接以 service_role 调 quota_release_expired() 断言释放逻辑。
+# 第二轮：在同一个库上重放 0006/0008/0009，任何报错即失败，锁住幂等性。
 set -euo pipefail
-D="$(cd "$(dirname "$0")" && pwd)"; M="$D/../migrations"; DB=be1test
+
+D="$(cd "$(dirname "$0")" && pwd)"
+M="$D/../migrations"
+DB=be1test
 PSQL=(sudo -u postgres psql -q -X -v ON_ERROR_STOP=1 -d "$DB")
-sudo -u postgres dropdb --if-exists "$DB"; sudo -u postgres createdb "$DB"
+
+sudo -u postgres dropdb --if-exists "$DB"
+sudo -u postgres createdb "$DB"
 "${PSQL[@]}" -f "$D/supabase_stub.sql"
-for f in "$M"/000[1-6]_*.sql; do echo "apply $(basename "$f")"; "${PSQL[@]}" -f "$f" 2>&1 | { grep -v NOTICE || true; }; done
-echo "re-apply 0006（幂等检查）"; "${PSQL[@]}" -f "$M"/0006_*.sql 2>&1 | { grep -v NOTICE || true; }
-for f in "$M"/0008_*.sql; do echo "apply $(basename "$f")"; "${PSQL[@]}" -f "$f" 2>&1 | { grep -v NOTICE || true; }; done
+
+has_pg_cron=0
+if "${PSQL[@]}" -tAc "select 1 from pg_available_extensions where name = 'pg_cron'" | grep -q 1; then
+  has_pg_cron=1
+fi
+
+CRON_EXT_RE='create[[:space:]]+extension[[:space:]]+(if[[:space:]]+not[[:space:]]+exists[[:space:]]+)?pg_cron'
+
+# 从 stdin 读 SQL 执行；出错则打印输出并以 psql 的退出码退出
+apply_sql() {
+  local name="$1" out status
+  set +e
+  out="$("${PSQL[@]}" -f - 2>&1)"
+  status=$?
+  set -e
+  printf '%s\n' "$out" | grep -v 'NOTICE:' || true
+  if [ "$status" -ne 0 ]; then
+    echo "FAIL $name" >&2
+    exit "$status"
+  fi
+}
+
+# 最小 pg_cron 桩：只够 0007 的 schedule/unschedule 与 smoke_0007 查询 cron.job
+ensure_cron_stub() {
+  "${PSQL[@]}" <<'SQL'
+create schema if not exists cron;
+create table if not exists cron.job (
+  jobid bigserial primary key, schedule text not null, command text not null, jobname text unique
+);
+create or replace function cron.schedule(p_name text, p_schedule text, p_command text) returns bigint
+language sql as $$
+  insert into cron.job(jobname, schedule, command) values (p_name, p_schedule, p_command)
+  on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command
+  returning jobid $$;
+create or replace function cron.unschedule(p_jobid bigint) returns boolean
+language plpgsql as $$ begin delete from cron.job where jobid = p_jobid; return found; end $$;
+create or replace function cron.unschedule(p_name text) returns boolean
+language plpgsql as $$ begin delete from cron.job where jobname = p_name; return found; end $$;
+SQL
+}
+
+shopt -s nullglob
+mapfile -t files < <(printf '%s\n' "$M"/*.sql | sort)
+if [ "${#files[@]}" -eq 0 ]; then
+  echo "无迁移文件"
+  exit 1
+fi
+
+has_0008=0
+has_0009=0
+for f in "${files[@]}"; do
+  base="$(basename "$f")"
+  if [[ "$base" == 0008_* ]]; then
+    has_0008=1
+  fi
+  if [[ "$base" == 0009_* ]]; then
+    has_0009=1
+  fi
+  if [ "$has_pg_cron" -eq 0 ] && grep -E -qi "$CRON_EXT_RE" "$f"; then
+    echo "apply $base（本机无 pg_cron：cron 桩 + 去掉 create extension）"
+    ensure_cron_stub
+    apply_sql "$base" < <(grep -E -vi "$CRON_EXT_RE" "$f")
+    continue
+  fi
+  echo "apply $base"
+  apply_sql "$base" < "$f"
+done
+
 "${PSQL[@]}" -f "$D/smoke_be1.sql"
-"${PSQL[@]}" -f "$D/smoke_0008.sql"
+if [ "$has_0008" -eq 1 ]; then
+  "${PSQL[@]}" -f "$D/smoke_0008.sql"
+else
+  echo "skip smoke_0008（migrations 中无 0008）"
+fi
+if [ "$has_0009" -eq 1 ]; then
+  "${PSQL[@]}" -f "$D/smoke_0009.sql"
+else
+  echo "skip smoke_0009（migrations 中无 0009）"
+fi
+"${PSQL[@]}" -f "$D/smoke_0007.sql"
+
+# 第二轮：重放 0006/0008/0009（要求可重复执行），任一报错即失败
+echo "== 第二轮：重放 0006/0008/0009 =="
+for p in 0006 0008 0009; do
+  for f in "$M"/${p}_*.sql; do
+    echo "reapply $(basename "$f")"
+    apply_sql "reapply $(basename "$f")" < "$f"
+  done
+done
+echo "run_empty_db ok"
