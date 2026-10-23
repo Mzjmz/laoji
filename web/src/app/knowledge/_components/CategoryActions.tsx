@@ -148,9 +148,15 @@ export function RenameCategory({ cat, onDone }: { cat: Category; onDone: () => v
 export function useDeleteCategory(all: Category[]) {
   const refresh = useInvalidateKb();
   const [pending, setPending] = useState<{ cat: Category; count: number } | null>(null);
+  const [asking, setAsking] = useState<Category | null>(null);
   const [err, setErr] = useState<Err | null>(null);
-  const start = async (cat: Category) => {
+  /** 先轻量确认（空分类也要二次确认，裁定） */
+  const start = (cat: Category) => {
     setErr(null);
+    setAsking(cat);
+  };
+  const run = async (cat: Category) => {
+    setAsking(null);
     try {
       await deleteCategory(cat.id!);
       refresh();
@@ -160,18 +166,35 @@ export function useDeleteCategory(all: Category[]) {
       else setErr(toErr(e));
     }
   };
-  const dialog = pending ? (
-    <DeleteCategoryDialog
-      cat={pending.cat}
-      count={pending.count}
-      others={all.filter((c) => c.id !== pending.cat.id)}
-      onClose={() => setPending(null)}
-      onDone={() => {
-        setPending(null);
-        refresh();
-      }}
-    />
+  const confirm = asking ? (
+    <Dialog
+      open
+      onClose={() => setAsking(null)}
+      footer={
+        <div className="flex justify-end">
+          <Button type="button" data-testid="delete-category-ask" onClick={() => void run(asking)}>
+            删除
+          </Button>
+        </div>
+      }
+    >
+      <p className="text-sm text-ink">确定删除分类「{asking.name}」？</p>
+    </Dialog>
   ) : null;
+  const dialog =
+    confirm ??
+    (pending ? (
+      <DeleteCategoryDialog
+        cat={pending.cat}
+        count={pending.count}
+        others={all.filter((c) => c.id !== pending.cat.id)}
+        onClose={() => setPending(null)}
+        onDone={() => {
+          setPending(null);
+          refresh();
+        }}
+      />
+    ) : null);
   return { start, dialog, err: err ? <ErrLine e={err} /> : null };
 }
 

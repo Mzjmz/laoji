@@ -124,7 +124,7 @@ export function SpaceNav() {
                         type="button"
                         aria-label={`删除 ${c.name}`}
                         className="text-xs text-fg-3"
-                        onClick={() => void del.start(c)}
+                        onClick={() => del.start(c)}
                       >
                         ✕
                       </button>

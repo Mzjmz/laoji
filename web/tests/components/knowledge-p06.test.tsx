@@ -129,8 +129,10 @@ describe('FE-3 P04 空间与分类操作', () => {
   it('AC-04-2 删除有条目的分类：弹窗显示 entry_count，必须选移到其他分类或一起删除', async () => {
     renderP04();
     await screen.findAllByTestId('category-item');
+    fireEvent.click(screen.getByLabelText('删除 数据建模'));
+    expect(screen.getByRole('dialog').textContent).toContain('确定删除分类「数据建模」？');
     await act(async () => {
-      fireEvent.click(screen.getByLabelText('删除 数据建模'));
+      fireEvent.click(screen.getByTestId('delete-category-ask'));
     });
     const dlg = await screen.findByRole('dialog');
     expect(within(dlg).getByTestId('delete-category-count').textContent).toBe(
@@ -147,11 +149,19 @@ describe('FE-3 P04 空间与分类操作', () => {
     expect(alive()[0]!.category_id).toBe(st.categories[0]!.id);
   });
 
-  it('删除空分类直接删，不弹窗', async () => {
+  it('AC-04-2 删除空分类也要二次确认：关闭不删，确认后删除且不弹 mode 选择', async () => {
     renderP04();
     await screen.findAllByTestId('category-item');
+    fireEvent.click(screen.getByLabelText('删除 OLAP（ClickHouse）'));
+    expect(screen.getByRole('dialog').textContent).toContain(
+      '确定删除分类「OLAP（ClickHouse）」？',
+    );
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(st.categories).toHaveLength(2);
+    fireEvent.click(screen.getByLabelText('删除 OLAP（ClickHouse）'));
     await act(async () => {
-      fireEvent.click(screen.getByLabelText('删除 OLAP（ClickHouse）'));
+      fireEvent.click(screen.getByTestId('delete-category-ask'));
     });
     await waitFor(() => expect(st.categories).toHaveLength(1));
     expect(screen.queryByRole('dialog')).toBeNull();
