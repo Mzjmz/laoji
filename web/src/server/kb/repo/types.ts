@@ -10,6 +10,7 @@ export interface ProfileRow {
   email: string;
   nickname: string | null;
   avatar_url: string | null;
+  avatar_file_id: string | null;
   target_roles: RoleKey[];
   onboarded: boolean;
   status: 'active' | 'disabled';
@@ -102,10 +103,8 @@ export interface Repo {
   getProfile(userId: string): Promise<ProfileRow | null>;
   updateProfile(
     userId: string,
-    patch: Partial<Pick<ProfileRow, 'nickname' | 'avatar_url'>>,
+    patch: Partial<Pick<ProfileRow, 'nickname' | 'avatar_url' | 'avatar_file_id'>>,
   ): Promise<ProfileRow>;
-  /** 本人头像文件（upload_file）存在时返回可访问 URL；不存在返回 null。 */
-  resolveAvatarUrl(userId: string, fileId: string): Promise<string | null>;
 
   getPublicConfig(): Promise<Record<string, unknown>>;
   /** system_config.feature_questions_enabled（service_role 读取，只读）。 */

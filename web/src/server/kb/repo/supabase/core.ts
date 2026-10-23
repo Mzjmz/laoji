@@ -29,22 +29,13 @@ export class SupabaseCoreRepo extends SupabaseBase implements RestRepo {
       await this.db.from('profile').select(PROFILE_COLS).eq('id', u).maybeSingle(),
     ) as ProfileRow | null;
   }
-  async updateProfile(u: string, patch: Partial<Pick<ProfileRow, 'nickname' | 'avatar_url'>>) {
+  async updateProfile(
+    u: string,
+    patch: Partial<Pick<ProfileRow, 'nickname' | 'avatar_url' | 'avatar_file_id'>>,
+  ) {
     return must(
       await this.db.from('profile').update(patch).eq('id', u).select(PROFILE_COLS).single(),
     ) as ProfileRow;
-  }
-  async resolveAvatarUrl(u: string, fileId: string) {
-    // TODO(BE-2/L2): 头像上传（/me/avatar）与存储桶未定，暂按本人 upload_file 存在返回 storage_key 的公开路径。
-    const f = check(
-      await this.db
-        .from('upload_file')
-        .select('storage_key')
-        .eq('id', fileId)
-        .eq('user_id', u)
-        .maybeSingle(),
-    ) as { storage_key: string } | null;
-    return f ? `avatars/${f.storage_key}` : null;
   }
 
   /** 60 秒进程级缓存：命中直接返回；并发未命中共用一次回源；回源失败不写缓存（下次重试）。 */

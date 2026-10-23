@@ -6,7 +6,8 @@ import { UniqueViolation } from '../types';
 export type R<T> = { data: T | null; error: { code?: string; message?: string } | null };
 export const ENTRY_COLS =
   'id,user_id,space_id,category_id,title,question,key_points,content_md,tags,difficulty,source_type,source_ref_id,status,embedding_status,version,created_at,updated_at,deleted_at';
-export const PROFILE_COLS = 'id,email,nickname,avatar_url,target_roles,onboarded,status,created_at';
+export const PROFILE_COLS =
+  'id,email,nickname,avatar_url,avatar_file_id,target_roles,onboarded,status,created_at';
 
 /** 错误只带 code，不带原文（开发规范 §8）；23505 唯一冲突转 UniqueViolation。 */
 export function check<T>(r: R<T>): T | null {
