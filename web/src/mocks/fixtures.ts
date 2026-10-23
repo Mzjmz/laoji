@@ -21,6 +21,8 @@ export function newJobCard(over: Partial<JobCard> = {}): JobCard {
     match_basis: null,
     confidence: null,
     progress: 0,
+    // 未受理没有第五态。done = 没有可重试的失败步；重试只看 awaiting_retry。
+    phase: 'done',
     updated_at: now(),
     jd_text: '（mock JD）',
     jd_file_id: null,

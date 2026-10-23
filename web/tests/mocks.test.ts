@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { request } from '@/lib/api/client';
 import { ApiError, resolveError } from '@/lib/errors';
-import { isJobCardInFlight, type JobCard } from '@/lib/api/hooks';
+import { canRetryJobCard, isJobCardInFlight, type JobCard } from '@/lib/api/hooks';
+import { _eventPosts, injectEvents429 } from '@/mocks/handlers';
 import { ROUTES } from '@/mocks/generated/routes';
 
 const call = (m: string, p: string, scenario?: string) =>
@@ -44,24 +45,83 @@ describe('岗位卡 step_status 轮询', () => {
     }
     return c!;
   };
-  it('成功：服务端自动推进 1→2→3 到 ready', async () => {
+  it('成功：轮询推进 phase running → done', async () => {
     const c = await create();
-    await request('post', '/job-cards/{jobCardId}/breakdown', { params: { jobCardId: c.id! } });
-    const done = await poll(c.id!);
-    expect(done.analyze_status).toBe('ready');
-    expect(done.step_status).toEqual({ breakdown: 'ok', match: 'ok', plan: 'ok' });
+    expect(c.phase).toBe('done');
+    expect(canRetryJobCard(c)).toBe(false);
+    const accepted = await request<JobCard>('post', '/job-cards/{jobCardId}/breakdown', {
+      params: { jobCardId: c.id! },
+    });
+    expect(accepted.phase).toBe('running');
+    expect(canRetryJobCard(accepted)).toBe(false);
+    const phases: JobCard['phase'][] = [];
+    let done: JobCard | undefined;
+    for (let i = 0; i < 10; i++) {
+      done = await request<JobCard>('get', '/job-cards/{jobCardId}', {
+        params: { jobCardId: c.id! },
+      });
+      phases.push(done.phase);
+      if (!isJobCardInFlight(done)) break;
+    }
+    expect(phases).toContain('running');
+    expect(phases.at(-1)).toBe('done');
+    expect(done!.analyze_status).toBe('ready');
+    expect(done!.step_status).toEqual({ breakdown: 'ok', match: 'ok', plan: 'ok' });
+    expect(canRetryJobCard(done)).toBe(false);
   });
-  it('步骤 2 失败 → partial，plan=skipped；重试后 ready（刷新=继续轮询同一 id）', async () => {
+  it('步骤 2 失败 → awaiting_retry；running 时拒绝重试；重试后 done', async () => {
     const c = await create();
-    await fetch(`http://localhost/api/v1/job-cards/${c.id}/breakdown`, {
-      method: 'POST',
+    const accepted = await request<JobCard>('post', '/job-cards/{jobCardId}/breakdown', {
+      params: { jobCardId: c.id! },
       headers: { 'x-mock-scenario': 'step2_fail' },
     });
+    expect(accepted.phase).toBe('running');
+    expect((await call('post', `/job-cards/${c.id}/retry`)).status).toBe(409);
     const p = await poll(c.id!);
     expect(p.analyze_status).toBe('partial');
+    expect(p.phase).toBe('awaiting_retry');
     expect(p.step_status).toEqual({ breakdown: 'ok', match: 'failed', plan: 'skipped' });
-    await request('post', '/job-cards/{jobCardId}/retry', { params: { jobCardId: c.id! } });
-    expect((await poll(c.id!)).analyze_status).toBe('ready');
+    expect(canRetryJobCard(p)).toBe(true);
+    const retried = await request<JobCard>('post', '/job-cards/{jobCardId}/retry', {
+      params: { jobCardId: c.id! },
+    });
+    expect(retried.phase).toBe('running');
+    const done = await poll(c.id!);
+    expect(done.analyze_status).toBe('ready');
+    expect(done.phase).toBe('done');
+    expect(canRetryJobCard(done)).toBe(false);
+  });
+  it('步骤 1 失败 → phase=failed，不可重试；步骤 3 失败 → awaiting_retry', async () => {
+    const c1 = await create();
+    await request('post', '/job-cards/{jobCardId}/breakdown', {
+      params: { jobCardId: c1.id! },
+      headers: { 'x-mock-scenario': 'step1_fail' },
+    });
+    const failed = await poll(c1.id!);
+    expect(failed.analyze_status).toBe('failed');
+    expect(failed.phase).toBe('failed');
+    expect(canRetryJobCard(failed)).toBe(false);
+    expect((await call('post', `/job-cards/${c1.id}/retry`)).status).toBe(409);
+    const c3 = await create();
+    await request('post', '/job-cards/{jobCardId}/breakdown', {
+      params: { jobCardId: c3.id! },
+      headers: { 'x-mock-scenario': 'step3_fail' },
+    });
+    const partial = await poll(c3.id!);
+    expect(partial.phase).toBe('awaiting_retry');
+    expect(partial.step_status?.plan).toBe('failed');
+    expect(canRetryJobCard(partial)).toBe(true);
+  });
+  it('POST /events 429 注入带 Retry-After，用完次数后恢复 202', async () => {
+    injectEvents429(1, 4);
+    const e = await errOf(
+      request('post', '/events', { body: { events: [{ name: 'page_view' }] } }),
+    );
+    expect(e.status).toBe(429);
+    expect(e.code).toBe('RATE_LIMITED');
+    expect(e.retryAfter).toBe(4);
+    await request('post', '/events', { body: { events: [{ name: 'page_view' }] } });
+    expect(_eventPosts().map((p) => p.status)).toEqual([429, 202]);
   });
   it('AC-09-53 J25 确认后额度已满 429 quota.exhausted', async () => {
     const c = await create();

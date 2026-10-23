@@ -34,10 +34,17 @@ export const makeQueryClient = () =>
   });
 
 export const POLL_MS = 2000;
-/** 岗位卡还在推进中（服务端自动 1→2→3），前端继续轮询。刷新页面后重新挂载即继续轮询。 */
-export function isJobCardInFlight(c?: Pick<JobCard, 'analyze_status' | 'step_status'>) {
+export type JobCardPhase = JobCard['phase'];
+
+/** 只有 phase=awaiting_retry 允许「重试此步」。running / done / failed 以及还没拿到卡时都不允许。 */
+export function canRetryJobCard(c?: { phase?: JobCardPhase | null } | null): boolean {
+  return c?.phase === 'awaiting_retry';
+}
+
+/** 岗位卡还在推进中（phase=running，服务端自动 1→2→3），前端继续轮询。刷新页面后重新挂载即继续轮询。 */
+export function isJobCardInFlight(c?: Pick<JobCard, 'analyze_status' | 'step_status' | 'phase'>) {
   if (!c) return false;
-  if (c.analyze_status === 'generating') return true;
+  if (c.phase === 'running' || c.analyze_status === 'generating') return true;
   const s = c.step_status;
   return !!s && Object.values(s).some((v) => v === 'running');
 }
@@ -89,12 +96,26 @@ export const useJobCard = (id: string, opts: { pollMs?: number } = {}) =>
   });
 
 type JobAction = 'breakdown' | 'match' | 'retry' | 'questions';
-/** 生成/重新生成/重试：成功后写入缓存并开始轮询；失败抛 ApiError，交给 handleApiError(e, 'prep')。 */
+/**
+ * 生成/重新生成/重试：成功后写入缓存并开始轮询；失败抛 ApiError，交给 handleApiError(e, 'prep')。
+ * retry 在发出请求前读缓存：只有 phase=awaiting_retry 才请求，否则 409 STATE_CONFLICT，不打网络。
+ */
 export function useJobCardAction(id: string, action: JobAction) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () =>
-      request<JobCard>('post', `/job-cards/{jobCardId}/${action}`, { params: { jobCardId: id } }),
+    mutationFn: () => {
+      if (action === 'retry' && !canRetryJobCard(qc.getQueryData<JobCard>(qk.jobCard(id)))) {
+        return Promise.reject(
+          new ApiError(409, {
+            code: 'STATE_CONFLICT',
+            message: '仅 phase=awaiting_retry 时可以重试',
+          }),
+        );
+      }
+      return request<JobCard>('post', `/job-cards/{jobCardId}/${action}`, {
+        params: { jobCardId: id },
+      });
+    },
     onSuccess: (card) => {
       qc.setQueryData(qk.jobCard(id), card);
       qc.invalidateQueries({ queryKey: qk.quota });

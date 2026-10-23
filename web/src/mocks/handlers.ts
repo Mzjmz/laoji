@@ -33,6 +33,15 @@ export type Scenario =
   | 'sse_no_kb'
   | 'search_degraded';
 let current: Scenario = 'ok';
+/** POST /events 连续返回多少次 429。injectEvents429(n, seconds) 注入，每次命中减一，之后恢复 202。 */
+let events429Left = 0;
+let eventsRetryAfter = 1;
+const eventPosts: { status: number; body: unknown }[] = [];
+export const injectEvents429 = (times: number, retryAfter = 1) => {
+  events429Left = times;
+  eventsRetryAfter = retryAfter;
+};
+export const _eventPosts = () => eventPosts;
 export const setMockScenario = (s: Scenario) => {
   current = s;
 };
@@ -53,18 +62,32 @@ export const registerMockReset = (fn: () => void) => {
 export const resetMockState = () => {
   cards.clear();
   current = 'ok';
+  events429Left = 0;
+  eventsRetryAfter = 1;
+  eventPosts.length = 0;
   resetHooks.forEach((f) => f());
 };
 const ORDER = ['breakdown', 'match', 'plan'] as const;
+/** 轮询推进时同步 phase：generating→running，partial→awaiting_retry，failed→failed，ready→done。 */
+function applyPhase(c: JobCard) {
+  if (c.analyze_status === 'generating') c.phase = 'running';
+  else if (c.analyze_status === 'partial') c.phase = 'awaiting_retry';
+  else if (c.analyze_status === 'failed') c.phase = 'failed';
+  else if (c.analyze_status === 'ready') c.phase = 'done';
+}
 function advance(st: { card: JobCard; scenario: Scenario; ticks: number }) {
   const c = st.card;
   const ss = c.step_status!;
   if (c.analyze_status !== 'generating') return;
   const i = ORDER.findIndex((k) => ss[k] === 'running' || ss[k] === 'pending');
-  if (i < 0) return;
+  if (i < 0) {
+    applyPhase(c);
+    return;
+  }
   const k = ORDER[i];
   if (ss[k] === 'pending') {
     ss[k] = 'running';
+    applyPhase(c);
     return;
   }
   const fail =
@@ -83,6 +106,7 @@ function advance(st: { card: JobCard; scenario: Scenario; ticks: number }) {
     }
     c.last_error = 'AI_UPSTREAM_ERROR';
     st.scenario = 'ok'; // 失败一次后，重试可成功
+    applyPhase(c);
     return;
   }
   ss[k] = 'ok';
@@ -93,11 +117,13 @@ function advance(st: { card: JobCard; scenario: Scenario; ticks: number }) {
     c.match_basis = 'none';
     c.last_error = null;
   }
+  applyPhase(c);
 }
 function startRun(id: string, s: Scenario, fromStep?: (typeof ORDER)[number]) {
   const st = cards.get(id) ?? { card: newJobCard({ id }), scenario: s, ticks: 0 };
   st.scenario = s;
   st.card.analyze_status = 'generating';
+  applyPhase(st.card);
   const from = fromStep ? ORDER.indexOf(fromStep) : 0;
   ORDER.forEach((k, i) => {
     if (i >= from) st.card.step_status![k] = 'pending';
@@ -235,9 +261,32 @@ const special: HttpHandler[] = [
     const e = precheck(s, true);
     if (e) return e;
     const st = cards.get(String(params.jobCardId));
-    if (!st || st.card.analyze_status !== 'partial') return err(409, 'STATE_CONFLICT');
+    // 只有 phase=awaiting_retry（步骤 2/3 失败）可以重试；running / done / failed 都是 409。
+    if (!st || st.card.phase !== 'awaiting_retry') return err(409, 'STATE_CONFLICT');
     const from = st.card.step_status!.match === 'failed' ? 'match' : 'plan';
     return HttpResponse.json(startRun(st.card.id!, s, from), { status: 202 });
+  }),
+  http.post(toMsw('/events'), async ({ request }) => {
+    let body: unknown = null;
+    try {
+      body = await request.json();
+    } catch {
+      body = null;
+    }
+    if (events429Left > 0) {
+      events429Left -= 1;
+      eventPosts.push({ status: 429, body });
+      return err(
+        429,
+        'RATE_LIMITED',
+        { scope: 'events' },
+        {
+          'Retry-After': String(eventsRetryAfter),
+        },
+      );
+    }
+    eventPosts.push({ status: 202, body });
+    return new HttpResponse(null, { status: 202 });
   }),
   http.post(toMsw('/files'), ({ request }) => {
     const s = scenarioOf(request);

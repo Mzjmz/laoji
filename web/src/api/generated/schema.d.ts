@@ -879,7 +879,8 @@ export interface paths {
          * @description 事件表以 PRD v2.7.3 附录 D 为准（props 白名单写在代码常量，BE3-疑问裁定第3条）。面试准备：服务端记 jobcard_create、jd_analyze_done / jd_analyze_fail、skill_match_done、questions_generate；
          *     前端报 question_expand、question_mark、checklist_item_check、checklist_to_entry（prep_phase2_click 已删除）。另有 wechat_login_placeholder_click、export_md 等。
          *     **JD、简历、自述、题目文本不得进入埋点**：props 只允许计数、枚举、分段（服务端按事件名白名单过滤 props 键，超出的键丢弃）。
-         *     单次最多 50 条，props ≤4KB，按 IP 限流。
+         *     单次最多 50 条，props ≤4KB。
+         *     限流（v2.3.0）：每 IP 120 次/分钟；登录时另按用户 60 次/分钟，两者同时生效，任一超限返回 429 RATE_LIMITED，带 Retry-After 头（秒）。
          */
         post: operations["trackEvents"];
         delete?: never;
@@ -1132,6 +1133,11 @@ export interface components {
         JobCardSummary: {
             /** Format: uuid */
             id?: string;
+            /**
+             * @description 任务阶段；前端仅在 phase=awaiting_retry 时允许重试
+             * @enum {string}
+             */
+            phase: "running" | "awaiting_retry" | "done" | "failed";
             title?: string;
             company?: string | null;
             has_resume?: boolean;
@@ -3004,6 +3010,12 @@ export interface operations {
             content: {
                 "application/json": {
                     anon_id?: string;
+                    /** @description 由前端 track 自动填充 */
+                    ctx?: {
+                        page: string;
+                        app_version: string;
+                        session_id: string;
+                    };
                     events: components["schemas"]["EventInput"][];
                 };
             };
@@ -3017,7 +3029,17 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["Error"];
-            429: components["responses"]["Error"];
+            /** @description 请求过于频繁（RATE_LIMITED）。每 IP 120 次/分钟；登录时另按用户 60 次/分钟，两者同时生效。 */
+            429: {
+                headers: {
+                    /** @description 需等待的秒数（整数） */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
 }

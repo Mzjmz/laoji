@@ -3,7 +3,9 @@
  * 隐私：props 只允许白名单键，值只能是 number/boolean/短枚举字符串；JD、简历、自述、题目、正文、检索词一律不进。
  */
 import packageJson from '../../package.json';
+import type { operations } from '@/api/generated/schema';
 import { request } from '@/lib/api/client';
+import { ApiError } from '@/lib/errors';
 
 /** 与 web/package.json version 对齐；构建可由 NEXT_PUBLIC_APP_VERSION 覆盖。 */
 export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || packageJson.version;
@@ -35,25 +37,25 @@ export interface TrackedEvent {
   page?: string;
 }
 /**
- * 批次请求体上的公共上下文。page / app_version / session_id 不进 props
- *（props 仍按事件白名单过滤，避免正文和未声明键）。
+ * POST /events 请求体。ctx 的字段对齐 openapi 2.3.0（page / app_version / session_id 必填）。
+ * schema 里整段 ctx 可选；前端 track 每次都带上，所以这里收成必填。
  */
-export interface TrackContext {
-  page: string;
-  app_version: string;
-  session_id: string;
-}
-export interface TrackRequestBody {
-  anon_id: string;
-  events: TrackedEvent[];
-  ctx: TrackContext;
-}
+type EventsRequestBody = NonNullable<
+  operations['trackEvents']['requestBody']
+>['content']['application/json'];
+export type TrackContext = NonNullable<EventsRequestBody['ctx']>;
+export type TrackRequestBody = Omit<EventsRequestBody, 'ctx'> & { ctx: TrackContext };
 
 const MAX_BATCH = 50,
   MAX_BYTES = 4096,
   MAX_STR = 64;
 const queue: TrackedEvent[] = [];
+/** 429 时整批留在这里，不放回队列，避免和后续 flush 各发一次。 */
+let held: TrackedEvent[] | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+/** 串行 flush：同一批不会并发再发。 */
+let tail: Promise<void> = Promise.resolve();
 let sender: (body: TrackRequestBody) => Promise<unknown> = (body) =>
   request('post', '/events', { body });
 export const _setSender = (fn: typeof sender) => {
@@ -90,9 +92,25 @@ export function sessionId(): string {
   return v;
 }
 
-/** 单测隔离：清掉无 sessionStorage 时的内存会话。 */
+/** 单测隔离：清掉无 sessionStorage 时的内存会话，以及未发出的批次和退避计时器。 */
 export function _resetSession() {
   memSession = null;
+}
+export function _resetTrack() {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  held = null;
+  queue.length = 0;
+  memSession = null;
+  tail = Promise.resolve();
+}
+function retryDelayMs(retryAfter: number | undefined): number {
+  if (typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter > 0) {
+    return retryAfter * 1000;
+  }
+  return 1000;
 }
 export function anonId(): string {
   const s = store();
@@ -151,24 +169,50 @@ export function track(name: FrontendEvent, props: Record<string, unknown> = {}) 
   if (JSON.stringify(ev).length > MAX_BYTES) return;
   queue.push(ev);
   if (queue.length >= MAX_BATCH) void flush();
-  else if (!timer) timer = setTimeout(() => void flush(), 5000);
+  else if (!timer)
+    timer = setTimeout(() => {
+      timer = null;
+      void flush();
+    }, 5000);
 }
 
-export async function flush() {
+async function drain() {
+  // 退避窗口内不再发：held 那批留着，新事件留在队列，等计时器到点。
+  if (retryTimer) return;
   if (timer) {
     clearTimeout(timer);
     timer = null;
   }
-  while (queue.length) {
-    const batch = queue.splice(0, MAX_BATCH);
+  while (held || queue.length) {
+    const batch = held ?? queue.splice(0, MAX_BATCH);
+    held = batch;
     try {
       await sender({
         anon_id: anonId(),
         events: batch,
         ctx: { page: currentPage(), app_version: APP_VERSION, session_id: sessionId() },
       });
-    } catch {
-      /* 埋点失败不影响业务，丢弃 */
+      held = null;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 429) {
+        const ms = retryDelayMs(e.retryAfter);
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          void flush();
+        }, ms);
+        return;
+      }
+      held = null; // 非 429 不影响业务，丢弃这一批
     }
   }
+}
+
+/** 串行上报。429 时本调用在排好退避后返回；同一批只在退避结束后再发一次。 */
+export function flush(): Promise<void> {
+  const job = tail.then(() => drain());
+  tail = job.then(
+    () => undefined,
+    () => undefined,
+  );
+  return job;
 }

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { request } from '@/lib/api/client';
+import { ApiError } from '@/lib/errors';
+import { _eventPosts, injectEvents429 } from '@/mocks/handlers';
 import {
-  _queue,
-  _resetSession,
+  _resetTrack,
   _setSender,
   APP_VERSION,
   flush,
@@ -17,11 +19,11 @@ describe('埋点封装', () => {
     _setSender(async (b) => {
       sent.push(b);
     });
-    _queue().length = 0;
-    _resetSession();
+    _resetTrack();
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
   it('AC-09-13 只保留白名单键，丢弃正文类字段', () => {
     expect(
@@ -78,5 +80,61 @@ describe('埋点封装', () => {
     await flush();
     expect(sent[0].ctx.page).toHaveLength(100);
     expect(sent[0].events[0].props).toEqual({});
+  });
+  it('429 按 retryAfter 退避，不重复上报，也不丢退避期间的新事件', async () => {
+    vi.useFakeTimers();
+    const bodies: TrackRequestBody[] = [];
+    let calls = 0;
+    _setSender(async (b) => {
+      calls += 1;
+      if (calls === 1) throw new ApiError(429, { code: 'RATE_LIMITED', message: 'limited' }, 2);
+      bodies.push(b);
+    });
+    track('question_mark', { status: 'viewed' });
+    const first = flush();
+    const second = flush();
+    await first;
+    await second;
+    expect(calls).toBe(1);
+    expect(bodies).toHaveLength(0);
+    track('question_expand', { category: 'sql' });
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(bodies).toHaveLength(2);
+    const names = bodies.flatMap((b) => b.events.map((e) => e.name));
+    expect(names).toEqual(['question_mark', 'question_expand']);
+    expect(calls).toBe(3);
+  });
+  it('没有 Retry-After 时按 1 秒退避', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    _setSender(async () => {
+      calls += 1;
+      if (calls === 1) throw new ApiError(429, { code: 'RATE_LIMITED', message: 'limited' });
+    });
+    track('question_mark', { status: 'viewed' });
+    await flush();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toBe(2);
+  });
+  it('MSW 429 注入带 Retry-After，同一批只再成功上报一次', async () => {
+    injectEvents429(1, 1);
+    _setSender((body) => request('post', '/events', { body }));
+    track('question_mark', { status: 'viewed' });
+    const started = Date.now();
+    await flush();
+    expect(_eventPosts().map((p) => p.status)).toEqual([429]);
+    await vi.waitFor(
+      () => {
+        expect(_eventPosts().map((p) => p.status)).toEqual([429, 202]);
+      },
+      { timeout: 2500 },
+    );
+    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+    const names = _eventPosts().map((p) => (p.body as TrackRequestBody).events.map((e) => e.name));
+    expect(names).toEqual([['question_mark'], ['question_mark']]);
   });
 });

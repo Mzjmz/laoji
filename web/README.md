@@ -1,7 +1,7 @@
 # laoji-web（FE-1 脚手架）
 
 Next.js 15（App Router）+ React 19 + TypeScript strict + Tailwind 3 + shadcn/ui + TanStack Query + MSW。包管理 pnpm（见 `packageManager`）。
-契约源文件不复制进仓库：`/workspace/laoji/api/openapi.yaml`（2.2.0）。错误码对照表与 PRD 附录 F 优先读仓库 `docs/spec/`（`错误码-UI对照表.md`、`PRD-v2.7.md`）。TODO(FE-1)：架构师尚未放入时，仍读仓库外 `design-v7/错误码-UI对照表.md` 与 `PRD-v2.7.md`。
+契约：仓库 `api/openapi.yaml`（2.3.0）。`pnpm gen:api` 读 `../api/openapi.yaml`。错误码对照表与 PRD 附录 F 优先读仓库 `docs/spec/`（`错误码-UI对照表.md`、`PRD-v2.7.md`）。TODO(FE-1)：架构师尚未放入时，仍读仓库外 `design-v7/错误码-UI对照表.md` 与 `PRD-v2.7.md`。
 
 ## 运行
 
@@ -30,10 +30,10 @@ src/api/generated/       openapi-typescript 生成的类型 schema.d.ts（禁止
 src/api/{client,errors,hooks}.ts  旧路径兼容 re-export（@deprecated，新代码用 src/lib）
 src/components/ui/       公共组件（PascalCase.tsx），FE-A 维护
 src/lib/api/client.ts    fetch 封装：Bearer、错误体 → ApiError（含 Retry-After）
-src/lib/api/hooks.ts     TanStack Query：makeQueryClient、useJobCard（step_status 轮询）、useJobCardAction 等
+src/lib/api/hooks.ts     TanStack Query：makeQueryClient、useJobCard（phase=running 时轮询）、canRetryJobCard、useJobCardAction 等
 src/lib/errors.ts        resolveError(err, ctx) → { key, text, display, cell }；fillCopy(key, vars)
 src/lib/generated/error-map.ts  由 scripts/gen-error-map.mjs 从对照表 + 附录 F 生成（禁止手改）
-src/lib/track.ts         前端埋点封装（白名单 props、批量 ≤50、≤4KB）
+src/lib/track.ts         前端埋点封装（白名单 props、批量 ≤50、≤4KB、ctx、429 按 Retry-After 退避）
 src/mocks/               MSW：handlers.ts（场景）、fixtures.ts、generated/routes.ts（openapi 全部 58 个一期接口）
 scripts/                 gen-error-map / gen-mock-routes / check-tokens
 tests/                   vitest；tests/stubs/server-only.ts 在测试里替代 server-only
@@ -49,8 +49,9 @@ tests/                   vitest；tests/stubs/server-only.ts 在测试里替代 
 ```ts
 import { request } from '@/lib/api/client';
 import { useJobCard, useJobCardAction } from '@/lib/api/hooks';
-const card = useJobCard(id);              // 生成中自动每 2s 轮询，刷新页面后重新挂载即继续
+const card = useJobCard(id);              // phase=running 时每 2s 轮询，刷新页面后重新挂载即继续
 const regen = useJobCardAction(id, 'breakdown');
+const retry = useJobCardAction(id, 'retry'); // 仅 canRetryJobCard(card)（phase=awaiting_retry）才会发请求
 ```
 
 **错误码 → 文案**：只按 `code` 分支，不解析 message。
@@ -60,9 +61,9 @@ const r = resolveError(e as ApiError, 'prep', { 功能: '岗位解析' });  // r
 ```
 ctx 取 `default|prep|resume|qa|ppt|organize|export|space|job_cards`，用来在对照表同一行的多个 key 里选（如 RATE_LIMITED 在 prep 下 → `prep.too_fast`）。文案改动只改对照表 / PRD 附录 F 后 `pnpm gen:errors`，不要在代码里写第二份。
 
-**mock 场景**：URL 加 `?mock=step2_fail`、请求头 `x-mock-scenario`，或 `setMockScenario()`。场景：ok、step1/2/3_fail、quota_exhausted、task_in_progress、retry_expired、retry_limit_card/user、circuit_open、too_fast、redact_failed、resume_upload_disabled、ppt_file_deleted、ppt_entry_closed、ppt_link_limit、unauthorized、account_disabled、not_invited、otp_invalid、name_exists。
+**mock 场景**：URL 加 `?mock=step2_fail`、请求头 `x-mock-scenario`，或 `setMockScenario()`。场景：ok、step1/2/3_fail、quota_exhausted、task_in_progress、retry_expired、retry_limit_card/user、circuit_open、too_fast、redact_failed、resume_upload_disabled、ppt_file_deleted、ppt_entry_closed、ppt_link_limit、unauthorized、account_disabled、not_invited、otp_invalid、name_exists。岗位卡轮询会推进 `phase`（running → awaiting_retry / done / failed）。`injectEvents429(times, retryAfterSeconds)` 让接下来若干次 `POST /events` 返回 429，并带 `Retry-After`。
 
-**埋点**：`import { track } from '@/lib/track'; track('question_expand', { category })`。只能报 `FRONTEND_EVENTS` 里的事件，props 不在白名单的键会丢掉；正文、JD、简历、检索词不要传。批量上报的请求体自动带 `ctx: { page, app_version, session_id }`（page 为当前路径，最长 100；session_id 存在 sessionStorage）。
+**埋点**：`import { track } from '@/lib/track'; track('question_expand', { category })`。只能报 `FRONTEND_EVENTS` 里的事件，props 不在白名单的键会丢掉；正文、JD、简历、检索词不要传。批量上报的请求体按 openapi `trackEvents.ctx` 自动带 `ctx: { page, app_version, session_id }`（page 为当前路径，最长 100；session_id 存在 sessionStorage）。`POST /events` 收到 429 时按 `Retry-After` 的秒数退避后重发同一批，退避期间不重复发，新事件留在队列里。
 
 ## FE-1 追加（17:30 之后）
 - 会话：`src/lib/api/session.ts` 只在内存存 access token；`client.ts` 遇到 401 自动 POST /auth/refresh 一次并重放，仍失败则 `notifySessionExpired()`（Providers 里接成 toast `common.session_expired` 并跳转 /login）。
