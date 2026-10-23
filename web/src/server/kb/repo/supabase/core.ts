@@ -186,6 +186,17 @@ export class SupabaseCoreRepo extends SupabaseBase implements RestRepo {
         .maybeSingle(),
     ) as CategoryRow | null;
   }
+  async getCategoriesByIds(u: string, ids: string[]) {
+    if (!ids.length) return [];
+    return (check(
+      await this.db
+        .from('category')
+        .select('*')
+        .eq('user_id', u)
+        .in('id', ids)
+        .is('deleted_at', null),
+    ) ?? []) as CategoryRow[];
+  }
   async insertCategory(row: Omit<CategoryRow, 'id' | 'created_at' | 'updated_at' | 'deleted_at'>) {
     return must(await this.db.from('category').insert(row).select('*').single()) as CategoryRow;
   }

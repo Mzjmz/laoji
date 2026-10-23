@@ -1,5 +1,5 @@
 import { HttpError, notFound } from '@/server/http/respond';
-import type { EntryQuery, EntryRow, Repo } from '../types';
+import type { EmbeddingRow, EntryQuery, EntryRow, Repo, SearchHitRow, SearchQuery } from '../types';
 import { ENTRY_COLS, SupabaseBase, check, must, q } from './base';
 import type { R } from './base';
 
@@ -33,10 +33,14 @@ export const ENTRY_METHODS = [
   'countEntries',
   'listEntries',
   'getEntry',
+  'getEntriesByIds',
   'insertEntry',
   'insertEntryCapped',
   'updateEntry',
   'softDeleteEntry',
+  'searchEntries',
+  'upsertEmbedding',
+  'setEmbeddingStatus',
 ] as const satisfies readonly (keyof Repo)[];
 export type EntryMethod = (typeof ENTRY_METHODS)[number];
 export type EntriesRepo = Pick<Repo, EntryMethod>;
@@ -86,6 +90,17 @@ export class SupabaseEntriesRepo extends SupabaseBase implements EntriesRepo {
         .is('deleted_at', null)
         .maybeSingle(),
     ) as EntryRow | null;
+  }
+  async getEntriesByIds(u: string, ids: string[]) {
+    if (!ids.length) return [];
+    return (check(
+      await this.db
+        .from('entry')
+        .select(ENTRY_COLS)
+        .eq('user_id', u)
+        .in('id', ids)
+        .is('deleted_at', null),
+    ) ?? []) as EntryRow[];
   }
   async insertEntry(
     row: Omit<
@@ -140,5 +155,70 @@ export class SupabaseEntriesRepo extends SupabaseBase implements EntriesRepo {
         .select('id'),
     ) as { id: string }[] | null;
     return (r?.length ?? 0) > 0;
+  }
+
+  /** 向量表无写策略，必须走 service_role。主键 (entry_id, chunk_index, model)。 */
+  async upsertEmbedding(row: EmbeddingRow) {
+    check(
+      await this.svc
+        .from('entry_embedding')
+        .upsert(row, { onConflict: 'entry_id,chunk_index,model' }),
+    );
+  }
+  async setEmbeddingStatus(
+    u: string,
+    id: string,
+    status: EntryRow['embedding_status'],
+    retryDelta = 0,
+  ) {
+    let embedding_retry: number | undefined;
+    if (retryDelta) {
+      const cur = check(
+        await this.db
+          .from('entry')
+          .select('embedding_retry')
+          .eq('user_id', u)
+          .eq('id', id)
+          .maybeSingle(),
+      ) as { embedding_retry?: number } | null;
+      embedding_retry = (cur?.embedding_retry ?? 0) + retryDelta;
+    }
+    const patch =
+      embedding_retry === undefined
+        ? { embedding_status: status }
+        : { embedding_status: status, embedding_retry };
+    return check(
+      await this.db
+        .from('entry')
+        .update(patch)
+        .eq('user_id', u)
+        .eq('id', id)
+        .is('deleted_at', null)
+        .select(ENTRY_COLS)
+        .maybeSingle(),
+    ) as EntryRow | null;
+  }
+  /** 0005 签名。security invoker，RLS 限本人，函数不收 user id。tags/difficulty 由服务层再滤。 */
+  async searchEntries(_u: string, q: SearchQuery) {
+    const raw = check(
+      await this.db.rpc('search_entries', {
+        p_query: q.query,
+        p_query_vec: q.query_vec,
+        p_model: q.model,
+        p_space_ids: q.space_ids?.length ? q.space_ids : null,
+        p_category_ids: q.category_ids?.length ? q.category_ids : null,
+        p_limit: q.limit,
+        p_offset: q.offset,
+      }),
+    );
+    const rows = (Array.isArray(raw) ? raw : []) as SearchHitRow[];
+    const hits =
+      q.mode === 'semantic'
+        ? rows.filter((h) => h.vec_score > 0)
+        : q.mode === 'keyword'
+          ? rows.filter((h) => h.kw_score > 0)
+          : rows.filter((h) => h.kw_score > 0 || h.vec_score > 0);
+    // TODO(0011): 0011 合入后改调 search_entries_with_total（同参数 + total 列）。当前 total 只能按本页返回行数估计。
+    return { hits, total: hits.length };
   }
 }
