@@ -1,0 +1,101 @@
+/**
+ * POST /files。
+ * job_card_id 可选：带上时，解析失败或脱敏中会写到那张卡。
+ * 未删除的简历份数达到 resume_files_max 时拒绝。
+ */
+import { HttpResponse } from 'msw';
+import { err } from '../utils';
+import {
+  JD_DEFAULT,
+  RESUME_TEXT,
+  activeResumes,
+  cards,
+  fileView,
+  files,
+  makeFile,
+  scenarioOf,
+  st,
+  type FileRec,
+} from './state';
+
+function resumeCap() {
+  return err(409, 'LIMIT_EXCEEDED', { key: 'resume_files', limit: st.resumeFilesMax });
+}
+
+function overResumeCap(purpose: FileRec['purpose']) {
+  return purpose === 'resume' && activeResumes().length >= st.resumeFilesMax;
+}
+
+/** 可选的岗位卡。不存在就忽略，不因为这个字段失败。 */
+function linkCard(cardId: string, notice: 'pending' | 'parse_failed', fileId: string | null) {
+  if (!cardId) return;
+  const rec = cards.get(cardId);
+  if (!rec) return;
+  rec.card.notice = notice;
+  rec.card.has_resume = false;
+  if (notice === 'pending' && fileId) rec.card.resume_file_id = fileId;
+}
+
+export async function upload(req: Request) {
+  const scenario = scenarioOf(req);
+  if (scenario === 'resume_upload_disabled') return err(403, 'RESUME_UPLOAD_DISABLED');
+  if (scenario === 'redact_failed') {
+    st.pendingNotice = 'redact_failed';
+    return err(422, 'RESUME_REDACT_FAILED', { redact_fail_reason: 'strong_rule_hit' });
+  }
+  const ct = req.headers.get('content-type') ?? '';
+  if (!ct.includes('multipart/form-data')) {
+    if (overResumeCap('resume')) return resumeCap();
+    const f = makeFile('resume', 'mock.pdf', 100, 'ok');
+    files.set(f.id, f);
+    return HttpResponse.json(fileView(f), { status: 201 });
+  }
+  let fd: FormData;
+  try {
+    fd = await req.formData();
+  } catch {
+    if (!st.uploadEnabled) return err(403, 'RESUME_UPLOAD_DISABLED');
+    return err(400, 'VALIDATION_ERROR', { field: 'file' });
+  }
+  const purpose = String(fd.get('purpose') ?? 'entry') as FileRec['purpose'];
+  const rawCard = fd.get('job_card_id');
+  const cardId = typeof rawCard === 'string' ? rawCard : '';
+  const raw = fd.get('file');
+  const file = raw instanceof File ? raw : null;
+  const name = file?.name ?? 'upload.txt';
+  const ext = (name.split('.').pop() ?? '').toLowerCase();
+  if (purpose === 'resume' && !st.uploadEnabled) return err(403, 'RESUME_UPLOAD_DISABLED');
+  if (!['pdf', 'md', 'txt'].includes(ext)) return err(415, 'UNSUPPORTED_FILE_TYPE', { ext });
+  const size = file?.size ?? 0;
+  if (size > 10 * 1024 * 1024) return err(413, 'PAYLOAD_TOO_LARGE');
+  if (scenario === 'scanned' || (ext === 'pdf' && scenario === 'scanned_pdf'))
+    return err(422, 'SCANNED_PDF');
+  if (overResumeCap(purpose)) return resumeCap();
+  let text = '';
+  if (file && typeof file.text === 'function') {
+    try {
+      text = await file.text();
+    } catch {
+      text = '';
+    }
+  }
+  if (scenario === 'parse_failed') {
+    const f = makeFile(purpose, name, size, 'parse_failed');
+    f.extracted_text = null;
+    files.set(f.id, f);
+    st.pendingNotice = 'parse_failed';
+    linkCard(cardId, 'parse_failed', null);
+    return HttpResponse.json(fileView(f), { status: 201 });
+  }
+  if (scenario === 'resume_pending') {
+    const f = makeFile(purpose, name, size, 'pending');
+    files.set(f.id, f);
+    linkCard(cardId, 'pending', f.id);
+    return HttpResponse.json(fileView(f), { status: 201 });
+  }
+  const f = makeFile(purpose, name, size, 'ok');
+  f.extracted_text = text || (purpose === 'jd' ? JD_DEFAULT : RESUME_TEXT);
+  if (purpose === 'resume') f.resume_text_redacted = f.extracted_text;
+  files.set(f.id, f);
+  return HttpResponse.json(fileView(f), { status: 201 });
+}
