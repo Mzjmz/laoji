@@ -10,6 +10,7 @@ import { useCategories, useSpaces } from '@/lib/knowledge/queries';
 import { LoadFailed } from './LoadFailed';
 import { NewCategory, RenameCategory, useDeleteCategory } from './CategoryActions';
 import { useComposer } from './composer';
+import { iconTarget, touchTarget } from '@/lib/responsive';
 import { SPACE_LIMIT } from './limits';
 import { kbHref, useKbSelection } from './use-kb-selection';
 
@@ -24,7 +25,10 @@ export function SpaceNav() {
   const del = useDeleteCategory(cats.data ?? []);
   const full = (spaces.data?.length ?? 0) >= SPACE_LIMIT;
   return (
-    <div className="flex flex-col gap-4 p-4" data-testid="space-nav">
+    <div
+      className="flex w-full min-w-0 flex-col gap-4 overflow-x-hidden p-4"
+      data-testid="space-nav"
+    >
       <div>
         <h2 className="mb-2 text-xs text-fg-3">空间</h2>
         {spaces.isPending ? (
@@ -44,12 +48,12 @@ export function SpaceNav() {
                   data-testid="space-item"
                   aria-current={s.id === spaceId ? 'true' : undefined}
                   className={cn(
-                    'flex items-center justify-between rounded px-4 py-2 text-sm text-ink',
+                    'flex min-h-11 min-w-0 items-center justify-between gap-2 break-words rounded px-4 py-2 text-sm text-ink',
                     s.id === spaceId && 'bg-primary-soft text-primary-deep',
                   )}
                 >
-                  <span className="flex flex-col">
-                    <span>{s.name}</span>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="break-words">{s.name}</span>
                     <span className="text-xs text-fg-3">
                       {s.is_system || s.type === 'reading'
                         ? '系统空间'
@@ -69,6 +73,7 @@ export function SpaceNav() {
               size="sm"
               variant="secondary"
               data-testid="nav-create-space"
+              className={touchTarget}
               disabled={full}
               onClick={() => composer.setCreateSpaceOpen(true)}
             >
@@ -96,26 +101,26 @@ export function SpaceNav() {
                   {renaming === c.id ? (
                     <RenameCategory cat={c} onDone={() => setRenaming(null)} />
                   ) : (
-                    <div className="flex items-center gap-1">
+                    <div className="flex min-w-0 items-center gap-1">
                       <Link
                         href={kbHref(spaceId, c.id)}
                         data-testid="category-item"
                         aria-current={c.id === categoryId ? 'true' : undefined}
                         className={cn(
-                          'flex flex-1 items-center justify-between rounded px-4 py-2 text-sm text-ink',
+                          'flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 break-words rounded px-4 py-2 text-sm text-ink',
                           c.id === categoryId && 'bg-primary-soft text-primary-deep',
                         )}
                       >
-                        <span className="flex items-center gap-2">
-                          <span aria-hidden className="h-2 w-2 rounded-full bg-primary" />
-                          {c.name}
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+                          <span className="break-words">{c.name}</span>
                         </span>
                         <span className="text-xs text-fg-3">{c.entry_count ?? 0}</span>
                       </Link>
                       <button
                         type="button"
                         aria-label={`重命名 ${c.name}`}
-                        className="text-xs text-fg-3"
+                        className={`${iconTarget} text-xs text-fg-3`}
                         onClick={() => setRenaming(c.id!)}
                       >
                         ✎
@@ -123,7 +128,7 @@ export function SpaceNav() {
                       <button
                         type="button"
                         aria-label={`删除 ${c.name}`}
-                        className="text-xs text-fg-3"
+                        className={`${iconTarget} text-xs text-fg-3`}
                         onClick={() => del.start(c)}
                       >
                         ✕

@@ -11,6 +11,7 @@ import { t } from '@/lib/i18n';
 import { ApiError } from '@/lib/errors';
 import type { Difficulty } from '@/lib/knowledge/api';
 import { DIFFICULTY_LABEL, hhmm } from '@/lib/knowledge/labels';
+import { narrowPage, touchTarget } from '@/lib/responsive';
 import { cn } from '@/lib/utils';
 import { entryPath, useEntryEditor } from './use-entry-editor';
 
@@ -26,9 +27,13 @@ export function EntryEditor({ entryId }: { entryId: string }) {
   if (!f) return <Skeleton className="h-64" />;
 
   return (
-    <section data-page="P05-edit" className="flex flex-col gap-4">
+    <section data-page="P05-edit" className={`flex flex-col gap-4 ${narrowPage}`}>
       {ed.conflict && (
-        <div data-cell="S41" className="flex items-center gap-2" data-testid="version-conflict">
+        <div
+          data-cell="S41"
+          className="flex flex-wrap items-center gap-2"
+          data-testid="version-conflict"
+        >
           <ErrorText copyKey="entry.version_conflict" />
           <Button type="button" size="sm" variant="secondary" onClick={() => void ed.refresh()}>
             刷新
@@ -39,9 +44,11 @@ export function EntryEditor({ entryId }: { entryId: string }) {
         <div
           role="status"
           data-testid="draft-restore"
-          className="flex items-center gap-2 rounded bg-muted px-4 py-2 text-xs text-fg-2"
+          className="flex flex-wrap items-center gap-2 rounded bg-muted px-4 py-2 text-xs text-fg-2"
         >
-          <span>有 {hhmm(ed.restore.savedAt)} 自动保存的草稿，和当前内容不同</span>
+          <span className="min-w-0 break-words">
+            有 {hhmm(ed.restore.savedAt)} 自动保存的草稿，和当前内容不同
+          </span>
           <Button type="button" size="sm" onClick={ed.restoreDraft}>
             恢复草稿
           </Button>
@@ -50,7 +57,7 @@ export function EntryEditor({ entryId }: { entryId: string }) {
           </Button>
         </div>
       )}
-      <header className="flex items-center justify-between">
+      <header className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-fg-3" data-testid="autosave">
           {ed.savedAt ? `✓ 草稿已自动保存 ${hhmm(ed.savedAt)}` : ''}
         </span>
@@ -111,14 +118,20 @@ export function EntryEditor({ entryId }: { entryId: string }) {
           详解
           <button
             type="button"
-            className={cn('text-xs', !preview && 'text-primary-deep')}
+            className={cn(
+              'inline-flex min-h-11 items-center text-xs',
+              !preview && 'text-primary-deep',
+            )}
             onClick={() => setPreview(false)}
           >
             编辑 Markdown
           </button>
           <button
             type="button"
-            className={cn('text-xs', preview && 'text-primary-deep')}
+            className={cn(
+              'inline-flex min-h-11 items-center text-xs',
+              preview && 'text-primary-deep',
+            )}
             onClick={() => setPreview(true)}
           >
             预览
@@ -127,7 +140,7 @@ export function EntryEditor({ entryId }: { entryId: string }) {
         {preview ? (
           <div
             data-testid="preview"
-            className="whitespace-pre-wrap rounded bg-card p-4 text-sm text-ink"
+            className="whitespace-pre-wrap break-words rounded bg-card p-4 text-sm text-ink"
           >
             {f.content_md}
           </div>
@@ -140,13 +153,14 @@ export function EntryEditor({ entryId }: { entryId: string }) {
           />
         )}
       </div>
-      <div className="flex items-center gap-2 text-xs text-fg-2">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-fg-2">
         难度
         {DIFFS.map((d) => (
           <Button
             key={d}
             type="button"
             size="sm"
+            className={touchTarget}
             variant={f.difficulty === d ? 'primary' : 'secondary'}
             aria-pressed={f.difficulty === d}
             onClick={() => ed.update({ difficulty: f.difficulty === d ? null : d })}
@@ -176,7 +190,7 @@ export function EntryEditor({ entryId }: { entryId: string }) {
         onClose={ed.cancelLeave}
         title="还有未保存的修改"
         footer={
-          <div className="flex justify-end gap-2">
+          <div className="flex w-full min-w-0 flex-wrap justify-end gap-2">
             <Button
               type="button"
               variant="secondary"
@@ -200,7 +214,7 @@ export function EntryEditor({ entryId }: { entryId: string }) {
         onClose={ed.cancelStale}
         title="恢复草稿"
         footer={
-          <div className="flex justify-end gap-2">
+          <div className="flex w-full min-w-0 flex-wrap justify-end gap-2">
             <Button
               type="button"
               variant="secondary"
