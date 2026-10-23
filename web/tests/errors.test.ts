@@ -36,7 +36,7 @@ const ALL: Code[] = [
   'INTERNAL_ERROR',
 ];
 
-describe('错误码映射（来源 design-v7/错误码-UI对照表.md）', () => {
+describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
   it('openapi 全部 29 个错误码都在对照表里', () => {
     const inTable = new Set(ERROR_TABLE.map((r) => r.code));
     expect(ALL.filter((c) => !inTable.has(c))).toEqual([]);

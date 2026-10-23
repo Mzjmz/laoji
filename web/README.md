@@ -1,7 +1,7 @@
 # laoji-web（FE-1 脚手架）
 
 Next.js 15（App Router）+ React 19 + TypeScript strict + Tailwind 3 + shadcn/ui + TanStack Query + MSW。包管理 pnpm（见 `packageManager`）。
-契约：仓库 `api/openapi.yaml`（2.3.0）。`pnpm gen:api` 读 `../api/openapi.yaml`。错误码对照表与 PRD 附录 F 优先读仓库 `docs/spec/`（`错误码-UI对照表.md`、`PRD-v2.7.md`）。TODO(FE-1)：架构师尚未放入时，仍读仓库外 `design-v7/错误码-UI对照表.md` 与 `PRD-v2.7.md`。
+契约：仓库 `api/openapi.yaml`（2.3.0）。`pnpm gen:api` 读 `../api/openapi.yaml`。错误码与文案的唯一来源是仓库 `docs/spec/error-codes.json`（`pnpm gen:errors` 生成映射和 `docs/spec/error-codes.md`）。
 
 ## 运行
 
@@ -32,7 +32,7 @@ src/components/ui/       公共组件（PascalCase.tsx），FE-A 维护
 src/lib/api/client.ts    fetch 封装：Bearer、错误体 → ApiError（含 Retry-After）
 src/lib/api/hooks.ts     TanStack Query：makeQueryClient、useJobCard（phase=running 时轮询）、canRetryJobCard、useJobCardAction 等
 src/lib/errors.ts        resolveError(err, ctx) → { key, text, display, cell }；fillCopy(key, vars)
-src/lib/generated/error-map.ts  由 scripts/gen-error-map.mjs 从对照表 + 附录 F 生成（禁止手改）
+src/lib/generated/error-map.ts  由 scripts/gen-error-map.mjs 从 docs/spec/error-codes.json 生成（禁止手改）
 src/lib/track.ts         前端埋点封装（白名单 props、批量 ≤50、≤4KB、ctx、429 按 Retry-After 退避）
 src/mocks/               MSW：handlers.ts（场景）、fixtures.ts、generated/routes.ts（openapi 全部 58 个一期接口）
 scripts/                 gen-error-map / gen-mock-routes / check-tokens
@@ -59,7 +59,7 @@ const retry = useJobCardAction(id, 'retry'); // 仅 canRetryJobCard(card)（phas
 import { resolveError, ApiError } from '@/lib/errors';
 const r = resolveError(e as ApiError, 'prep', { 功能: '岗位解析' });  // r.key / r.text / r.display / r.cell
 ```
-ctx 取 `default|prep|resume|qa|ppt|organize|export|space|job_cards`，用来在对照表同一行的多个 key 里选（如 RATE_LIMITED 在 prep 下 → `prep.too_fast`）。文案改动只改对照表 / PRD 附录 F 后 `pnpm gen:errors`，不要在代码里写第二份。
+ctx 取 `default|prep|resume|qa|ppt|organize|export|space|job_cards`，用来在对照表同一行的多个 key 里选（如 RATE_LIMITED 在 prep 下 → `prep.too_fast`）。文案改动只改 `docs/spec/error-codes.json` 后 `pnpm gen:errors`，不要在代码里写第二份。
 
 **mock 场景**：URL 加 `?mock=step2_fail`、请求头 `x-mock-scenario`，或 `setMockScenario()`。场景：ok、step1/2/3_fail、quota_exhausted、task_in_progress、retry_expired、retry_limit_card/user、circuit_open、too_fast、redact_failed、resume_upload_disabled、ppt_file_deleted、ppt_entry_closed、ppt_link_limit、unauthorized、account_disabled、not_invited、otp_invalid、name_exists。岗位卡轮询会推进 `phase`（running → awaiting_retry / done / failed）。`injectEvents429(times, retryAfterSeconds)` 让接下来若干次 `POST /events` 返回 429，并带 `Retry-After`。
 
