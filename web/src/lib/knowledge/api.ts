@@ -89,9 +89,12 @@ export const deleteEntry = (entryId: string) =>
 export interface ConflictDetails {
   reason?: string;
   current_version?: number;
+  /** reason=mode_required 时：分类下条目数，弹窗展示 */
+  entry_count?: number;
 }
 export interface LimitDetails {
-  resource?: string;
+  /** 单数：space / category / entry */
+  resource?: 'space' | 'category' | 'entry' | (string & {});
   limit?: number;
 }
 const conflict = (e: unknown) =>
@@ -103,7 +106,10 @@ export const isVersionConflict = (e: unknown) => conflict(e)?.reason === 'versio
 export const currentVersionOf = (e: unknown) => conflict(e)?.current_version;
 /** 删非空分类未带 mode → 弹窗选 move / delete_all */
 export const isModeRequired = (e: unknown) => conflict(e)?.reason === 'mode_required';
-/** LIMIT_EXCEEDED 的资源：读 details.resource（spaces / categories ...），不读 key */
+/** mode_required 时的条目数 */
+export const modeRequiredCountOf = (e: unknown) =>
+  isModeRequired(e) ? conflict(e)?.entry_count : undefined;
+/** LIMIT_EXCEEDED：读 details.resource（space / category / entry）与 limit，不读 key */
 export const limitOf = (e: unknown) =>
   e instanceof ApiError && e.code === 'LIMIT_EXCEEDED' ? ((e.details ?? {}) as LimitDetails) : null;
 

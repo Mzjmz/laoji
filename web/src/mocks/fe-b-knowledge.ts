@@ -138,7 +138,7 @@ export const knowledgeHandlers: HttpHandler[] = [
     const name = (b.name ?? '').trim();
     if (!name || name.length > 20) return err(400, 'VALIDATION_ERROR', { field: 'name' });
     if (st.spaces.length >= SPACE_MAX)
-      return err(409, 'LIMIT_EXCEEDED', { resource: 'spaces', limit: SPACE_MAX });
+      return err(409, 'LIMIT_EXCEEDED', { resource: 'space', limit: SPACE_MAX });
     if (st.spaces.some((s) => s.name === name)) return err(409, 'CONFLICT_NAME_EXISTS');
     const s: Space = {
       id: uuid(),
@@ -184,7 +184,7 @@ export const knowledgeHandlers: HttpHandler[] = [
     const { name } = (await request.json()) as { name: string };
     const mine = st.categories.filter((c) => c.space_id === params.spaceId);
     if (mine.length >= CATEGORY_MAX)
-      return err(409, 'LIMIT_EXCEEDED', { resource: 'categories', limit: CATEGORY_MAX });
+      return err(409, 'LIMIT_EXCEEDED', { resource: 'category', limit: CATEGORY_MAX });
     if (mine.some((c) => c.name === name)) return err(409, 'CONFLICT_NAME_EXISTS');
     const c: Category = {
       id: uuid(),
@@ -224,7 +224,8 @@ export const knowledgeHandlers: HttpHandler[] = [
     const text = await request.text();
     const b = (text ? JSON.parse(text) : {}) as { mode?: string; target_category_id?: string };
     const inside = st.entries.filter((e) => e.category_id === c.id && !e.deleted);
-    if (inside.length && !b.mode) return err(409, 'STATE_CONFLICT', { reason: 'mode_required' });
+    if (inside.length && !b.mode)
+      return err(409, 'STATE_CONFLICT', { reason: 'mode_required', entry_count: inside.length });
     if (b.mode === 'move') {
       if (!b.target_category_id)
         return err(400, 'VALIDATION_ERROR', { field: 'target_category_id' });

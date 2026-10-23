@@ -32,7 +32,7 @@ describe('spaces / categories', () => {
     );
     for (let i = 1; i < SPACE_MAX; i++) await k.createSpace({ name: `s${i}`, type: 'custom' });
     const e = await fail(k.createSpace({ name: 'over', type: 'custom' }));
-    expect(k.limitOf(e)).toEqual({ resource: 'spaces', limit: SPACE_MAX });
+    expect(k.limitOf(e)).toEqual({ resource: 'space', limit: SPACE_MAX });
     const s2 = (await k.listSpaces())[1]!;
     expect((await fail(k.deleteSpace(s2.id!, 'wrong'))).code).toBe('VALIDATION_ERROR');
     await k.deleteSpace(s2.id!, s2.name!);
@@ -49,6 +49,7 @@ describe('spaces / categories', () => {
     expect((await k.listCategories(sp!.id!))[0]!.name).toBe('任务调度');
     const e = await fail(k.deleteCategory(cats[0]!.id!));
     expect(k.isModeRequired(e)).toBe(true);
+    expect(k.modeRequiredCountOf(e)).toBe(1);
     await k.deleteCategory(cats[0]!.id!, { mode: 'move', target_category_id: c.id! });
     expect((await k.listCategories(sp!.id!)).find((x) => x.id === c.id)!.entry_count).toBe(1);
   });
