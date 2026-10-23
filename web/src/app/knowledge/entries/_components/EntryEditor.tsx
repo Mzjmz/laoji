@@ -1,0 +1,200 @@
+'use client';
+/** P05 编辑（P05-entry-edit-leave）：S10 离开未保存、S41 版本冲突、草稿恢复、AC-05-1 标题必填。 */
+import { useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Input, Textarea } from '@/components/ui/Input';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { t } from '@/lib/i18n';
+import { ApiError } from '@/lib/errors';
+import type { Difficulty } from '@/lib/knowledge/api';
+import { DIFFICULTY_LABEL, hhmm } from '@/lib/knowledge/labels';
+import { cn } from '@/lib/utils';
+import { entryPath, useEntryEditor } from './use-entry-editor';
+
+const DIFFS: Difficulty[] = ['junior', 'mid', 'senior'];
+
+export function EntryEditor({ entryId }: { entryId: string }) {
+  const ed = useEntryEditor(entryId);
+  const [preview, setPreview] = useState(false);
+  const f = ed.fields;
+
+  if (ed.entry.isError && ed.entry.error instanceof ApiError && ed.entry.error.status === 404)
+    return <EmptyState title={t('common.not_found')} />;
+  if (!f) return <Skeleton className="h-64" />;
+
+  return (
+    <section data-page="P05-edit" className="flex flex-col gap-4">
+      {ed.conflict && (
+        <div data-cell="S41" className="flex items-center gap-2" data-testid="version-conflict">
+          <ErrorText copyKey="entry.version_conflict" />
+          <Button type="button" size="sm" variant="secondary" onClick={() => void ed.refresh()}>
+            刷新
+          </Button>
+        </div>
+      )}
+      {ed.restore && (
+        <div
+          role="status"
+          data-testid="draft-restore"
+          className="flex items-center gap-2 rounded bg-muted px-4 py-2 text-xs text-fg-2"
+        >
+          <span>有 {hhmm(ed.restore.savedAt)} 自动保存的草稿，和当前内容不同</span>
+          <Button type="button" size="sm" onClick={ed.restoreDraft}>
+            恢复草稿
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={ed.discardDraft}>
+            丢弃
+          </Button>
+        </div>
+      )}
+      <header className="flex items-center justify-between">
+        <span className="text-xs text-fg-3" data-testid="autosave">
+          {ed.savedAt ? `✓ 草稿已自动保存 ${hhmm(ed.savedAt)}` : ''}
+        </span>
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            data-testid="cancel"
+            onClick={() => ed.requestLeave(entryPath(entryId))}
+          >
+            取消
+          </Button>
+          <Button
+            type="button"
+            data-testid="save"
+            disabled={!ed.titleOk || ed.saving}
+            onClick={() => void ed.save()}
+          >
+            {ed.saving ? '保存中…' : '保存'}
+          </Button>
+        </div>
+      </header>
+      {ed.error && <ErrorText error={ed.error} />}
+      <label className="flex flex-col gap-1 text-xs text-fg-2">
+        标题
+        <Input
+          data-testid="title"
+          maxLength={100}
+          value={f.title ?? ''}
+          aria-invalid={!ed.titleOk}
+          onChange={(e) => ed.update({ title: e.target.value })}
+        />
+        {!ed.titleOk && (
+          <span data-testid="title-required" className="text-xs text-pink-deep">
+            标题必填
+          </span>
+        )}
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-fg-2">
+        问题
+        <Textarea
+          data-testid="question"
+          maxCount={500}
+          value={f.question ?? ''}
+          onChange={(e) => ed.update({ question: e.target.value })}
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-fg-2">
+        要点（每行一条）
+        <Textarea
+          data-testid="key-points"
+          value={(f.key_points ?? []).join('\n')}
+          onChange={(e) => ed.update({ key_points: e.target.value.split('\n').slice(0, 10) })}
+        />
+      </label>
+      <div className="flex flex-col gap-1 text-xs text-fg-2">
+        <div className="flex items-center gap-2">
+          详解
+          <button
+            type="button"
+            className={cn('text-xs', !preview && 'text-primary-deep')}
+            onClick={() => setPreview(false)}
+          >
+            编辑 Markdown
+          </button>
+          <button
+            type="button"
+            className={cn('text-xs', preview && 'text-primary-deep')}
+            onClick={() => setPreview(true)}
+          >
+            预览
+          </button>
+        </div>
+        {preview ? (
+          <div
+            data-testid="preview"
+            className="whitespace-pre-wrap rounded bg-card p-4 text-sm text-ink"
+          >
+            {f.content_md}
+          </div>
+        ) : (
+          <Textarea
+            data-testid="content"
+            maxCount={20000}
+            value={f.content_md ?? ''}
+            onChange={(e) => ed.update({ content_md: e.target.value })}
+          />
+        )}
+      </div>
+      <div className="flex items-center gap-2 text-xs text-fg-2">
+        难度
+        {DIFFS.map((d) => (
+          <Button
+            key={d}
+            type="button"
+            size="sm"
+            variant={f.difficulty === d ? 'primary' : 'secondary'}
+            aria-pressed={f.difficulty === d}
+            onClick={() => ed.update({ difficulty: f.difficulty === d ? null : d })}
+          >
+            {DIFFICULTY_LABEL[d]}
+          </Button>
+        ))}
+      </div>
+      <label className="flex flex-col gap-1 text-xs text-fg-2">
+        标签（逗号分隔，最多 10 个）
+        <Input
+          data-testid="tags"
+          value={(f.tags ?? []).join(',')}
+          onChange={(e) =>
+            ed.update({
+              tags: e.target.value
+                .split(/[,，]/)
+                .map((s) => s.trim().slice(0, 10))
+                .filter(Boolean)
+                .slice(0, 10),
+            })
+          }
+        />
+      </label>
+      <Dialog
+        open={!!ed.leaveTo}
+        onClose={ed.cancelLeave}
+        title="还有未保存的修改"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="leave-confirm"
+              onClick={ed.confirmLeave}
+            >
+              离开
+            </Button>
+            <Button type="button" data-testid="leave-cancel" onClick={ed.cancelLeave}>
+              继续编辑
+            </Button>
+          </div>
+        }
+      >
+        <p data-cell="S10" className="text-sm text-fg-2">
+          {t('entry.leave_unsaved')}
+        </p>
+      </Dialog>
+    </section>
+  );
+}
