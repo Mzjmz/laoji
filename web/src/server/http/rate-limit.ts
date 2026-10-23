@@ -79,8 +79,10 @@ async function postgresRateLimit(
 }
 
 /**
- * 已注入 service 客户端时走 Postgres rate_limit_hit，否则走本进程内存窗口。
- * 客户端来自 web/src/server/db/supabase.ts 的 getServiceRpcClient（prod 无客户端时抛 INTERNAL_ERROR）。
+ * 已注入或已配置的 service 客户端走 Postgres rate_limit_hit。
+ * getServiceRpcClient 只在 isNonProdAppEnv 且缺 service key / URL 时返回 null，此时退回本进程内存窗口。
+ * 生产以及其余非白名单缺 key 时，getServiceRpcClient 抛 HttpError INTERNAL_ERROR（500）；
+ * 这里不捕获，不能吞掉后退回内存。
  */
 export async function rateLimit(input: RateLimitInput): Promise<RateLimitResult> {
   const client = getServiceRpcClient();
