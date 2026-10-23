@@ -75,14 +75,14 @@ describe('entries', () => {
       details: { reason: 'version_conflict', current_version: 2 },
     });
   });
-  it('更新：改分类时空间跟随；内容变化重置 embedding_status', async () => {
+  it('更新：改分类时空间跟随；内容变化后向量化成功为 done', async () => {
     const { ctx, cat, sp2, cat2 } = await setup();
     const e = await createEntry(ctx, { title: 't', category_id: cat.id });
     const u = await updateEntry(ctx, e.id, { version: 1, category_id: cat2.id, content_md: 'x' });
     expect(u).toMatchObject({
       space_id: sp2.id,
       category_id: cat2.id,
-      embedding_status: 'pending',
+      embedding_status: 'done',
     });
   });
   it('他人条目 / 已删除 → 404', async () => {

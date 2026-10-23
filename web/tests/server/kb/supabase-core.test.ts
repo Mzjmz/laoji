@@ -29,6 +29,15 @@ afterEach(() => {
 });
 
 describe('SupabaseCoreRepo', () => {
+  it('getCategoriesByIds：空列表不查库，有 id 走 in', async () => {
+    const u = fake({ category: { data: [{ id: 'c' }] } });
+    const repo = core(u);
+    expect(await repo.getCategoriesByIds('u1', [])).toEqual([]);
+    expect(u.log).toHaveLength(0);
+    expect(await repo.getCategoriesByIds('u1', ['c'])).toEqual([{ id: 'c' }]);
+    expect(u.log.some((l) => l.startsWith('category.in'))).toBe(true);
+  });
+
   it('/config/public 60 秒缓存：60 秒内不重复查库，过期后重查', async () => {
     let t = 0;
     let hits = 0;

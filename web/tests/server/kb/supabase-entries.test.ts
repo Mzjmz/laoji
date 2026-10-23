@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getDeps, registerDepsFactory } from '@/server/kb/context';
+import { MockEmbedder } from '@/server/kb/embed';
 import {
   ENTRY_METHODS,
   SupabaseEntriesRepo,
@@ -104,12 +105,80 @@ describe('composeRepo / registerSupabaseDeps', () => {
     expect(ENTRY_METHODS).toContain('listEntries');
   });
   it('注册后 getDeps 走 Supabase 工厂；缺环境变量时转 INTERNAL_ERROR', () => {
-    registerSupabaseDeps(() => rest);
+    registerSupabaseDeps(() => rest, new MockEmbedder());
     expect(() => getDeps()).toThrow(expect.objectContaining({ code: 'INTERNAL_ERROR' }));
   });
   it('token 校验走 auth.getUser', async () => {
     const v = supabaseTokenVerifier(fake({}).client);
     expect(await v.verify('good')).toBe('u1');
     expect(await v.verify('bad')).toBeNull();
+  });
+});
+
+describe('search_entries / embedding', () => {
+  const hit = [{ entry_id: 'e1', kw_score: 0.5, vec_score: 0.2, score: 0.32 }];
+  const q = {
+    query: 'q',
+    mode: 'hybrid' as const,
+    sort: 'relevance' as const,
+    offset: 2,
+    limit: 5,
+    space_ids: ['s1'],
+    category_ids: ['c1'],
+    query_vec: [0.1],
+    model: 'xai:v1@1024',
+  };
+  const rpcArgs = (log: string[]) => {
+    const line = log.find((l) => l.startsWith('rpc:search_entries:'));
+    return JSON.parse(line!.slice('rpc:search_entries:'.length)) as Record<string, unknown>;
+  };
+
+  it('RPC 名与 0005 参数；空过滤为 null；total 按本页行数', async () => {
+    const u = fake({ 'rpc:search_entries': { data: hit } });
+    expect(await repoOf(u).searchEntries('u1', q)).toEqual({ hits: hit, total: 1 });
+    expect(rpcArgs(u.log)).toEqual({
+      p_query: 'q',
+      p_query_vec: [0.1],
+      p_model: 'xai:v1@1024',
+      p_space_ids: ['s1'],
+      p_category_ids: ['c1'],
+      p_limit: 5,
+      p_offset: 2,
+    });
+    const kw = fake({ 'rpc:search_entries': { data: hit } });
+    await repoOf(kw).searchEntries('u1', {
+      ...q,
+      mode: 'keyword',
+      query_vec: null,
+      space_ids: [],
+      category_ids: [],
+    });
+    const arg2 = rpcArgs(kw.log);
+    expect(arg2.p_query_vec).toBeNull();
+    expect(arg2.p_space_ids).toBeNull();
+    expect(arg2.p_category_ids).toBeNull();
+  });
+
+  it('upsert 走 service_role；失败累加 retry，成功不写 retry', async () => {
+    const user = fake({});
+    const svc = fake({ entry_embedding: { data: null } });
+    await new SupabaseEntriesRepo(user.client, svc.client).upsertEmbedding({
+      entry_id: 'e1',
+      chunk_index: 0,
+      user_id: 'u1',
+      space_id: 's',
+      chunk_text: 't',
+      model: 'xai:v1@1024',
+      embedding: [0.5],
+    });
+    expect(svc.log[0]).toBe('from:entry_embedding');
+    expect(svc.log.some((l) => l.startsWith('entry_embedding.upsert'))).toBe(true);
+    expect(JSON.stringify(user.log)).not.toContain('entry_embedding');
+    const failed = fake({ entry: { data: { id: 'e1', embedding_retry: 2 } } });
+    await repoOf(failed).setEmbeddingStatus('u1', 'e1', 'failed', 1);
+    expect(failed.log.some((l) => l.includes('"embedding_retry":3'))).toBe(true);
+    const done = fake({ entry: { data: { id: 'e1' } } });
+    await repoOf(done).setEmbeddingStatus('u1', 'e1', 'done');
+    expect(done.log.some((l) => l.includes('embedding_retry'))).toBe(false);
   });
 });
