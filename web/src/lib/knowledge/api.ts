@@ -36,11 +36,10 @@ export type DeleteCategoryBody = NonNullable<BodyOf<'deleteCategory'>>;
 
 // ---- spaces ----
 export const listSpaces = () => request<Space[]>('get', '/spaces');
-/** 生成类型把带 default 的 type 标成必填；这里默认 custom */
-export type NewSpace = Omit<SpaceInput, 'type'> & Partial<Pick<SpaceInput, 'type'>>;
-export const createSpace = (body: NewSpace) =>
-  request<Space>('post', '/spaces', { body: { type: 'custom', ...body, name: body.name.trim() } });
-export const updateSpace = (spaceId: string, body: NewSpace) =>
+/** openapi 不改（裁定）：调用方显式传 type */
+export const createSpace = (body: SpaceInput) =>
+  request<Space>('post', '/spaces', { body: { ...body, name: body.name.trim() } });
+export const updateSpace = (spaceId: string, body: SpaceInput) =>
   request<Space>('patch', '/spaces/{spaceId}', { params: { spaceId }, body });
 /** 删除需回传空间名确认；系统空间 403 */
 export const deleteSpace = (spaceId: string, confirmName: string) =>
@@ -86,10 +85,27 @@ export const updateEntry = (entryId: string, version: number, patch: EntryInput)
 export const deleteEntry = (entryId: string) =>
   request<void>('delete', '/entries/{entryId}', { params: { entryId } });
 
-export const isVersionConflict = (e: unknown) =>
-  e instanceof ApiError &&
-  e.code === 'STATE_CONFLICT' &&
-  (e.details as { reason?: string } | undefined)?.reason === 'version_conflict';
+/** 错误详情口径以后端实现为准（架构师裁定） */
+export interface ConflictDetails {
+  reason?: string;
+  current_version?: number;
+}
+export interface LimitDetails {
+  resource?: string;
+  limit?: number;
+}
+const conflict = (e: unknown) =>
+  e instanceof ApiError && e.code === 'STATE_CONFLICT'
+    ? ((e.details ?? {}) as ConflictDetails)
+    : null;
+export const isVersionConflict = (e: unknown) => conflict(e)?.reason === 'version_conflict';
+/** 版本冲突时服务端当前版本 */
+export const currentVersionOf = (e: unknown) => conflict(e)?.current_version;
+/** 删非空分类未带 mode → 弹窗选 move / delete_all */
+export const isModeRequired = (e: unknown) => conflict(e)?.reason === 'mode_required';
+/** LIMIT_EXCEEDED 的资源：读 details.resource（spaces / categories ...），不读 key */
+export const limitOf = (e: unknown) =>
+  e instanceof ApiError && e.code === 'LIMIT_EXCEEDED' ? ((e.details ?? {}) as LimitDetails) : null;
 
 // ---- files ----
 export const UPLOAD_MAX = 10 * 1024 * 1024;

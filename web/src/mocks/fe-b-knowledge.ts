@@ -8,6 +8,18 @@ import { MOCK_BASE, err } from './handlers';
 import type { Category, Entry, EntryInput, OrganizeResult, Space } from '@/lib/knowledge/api';
 
 const p = (path: string) => MOCK_BASE + path;
+/** 带 FE-A 场景（?mock= / x-mock-scenario）或请求体不合本 mock 口径时返回 undefined，交给 FE-A 通用 handler */
+const fallThrough = (r: Request) =>
+  !!r.headers.get('x-mock-scenario') || new URL(r.url).searchParams.has('mock');
+async function jsonOr<T>(r: Request, ok: (b: T) => boolean): Promise<T | undefined> {
+  if (fallThrough(r)) return undefined;
+  try {
+    const b = (await r.clone().json()) as T;
+    return b && ok(b) ? b : undefined;
+  } catch {
+    return undefined;
+  }
+}
 export const SPACE_MAX = 20;
 export const CATEGORY_MAX = 50;
 export const ORGANIZE_DAILY = 20;
@@ -125,7 +137,8 @@ export const knowledgeHandlers: HttpHandler[] = [
     };
     const name = (b.name ?? '').trim();
     if (!name || name.length > 20) return err(400, 'VALIDATION_ERROR', { field: 'name' });
-    if (st.spaces.length >= SPACE_MAX) return err(409, 'LIMIT_EXCEEDED', { key: 'spaces' });
+    if (st.spaces.length >= SPACE_MAX)
+      return err(409, 'LIMIT_EXCEEDED', { resource: 'spaces', limit: SPACE_MAX });
     if (st.spaces.some((s) => s.name === name)) return err(409, 'CONFLICT_NAME_EXISTS');
     const s: Space = {
       id: uuid(),
@@ -170,7 +183,8 @@ export const knowledgeHandlers: HttpHandler[] = [
   http.post(p('/spaces/:spaceId/categories'), async ({ params, request }) => {
     const { name } = (await request.json()) as { name: string };
     const mine = st.categories.filter((c) => c.space_id === params.spaceId);
-    if (mine.length >= CATEGORY_MAX) return err(409, 'LIMIT_EXCEEDED', { key: 'categories' });
+    if (mine.length >= CATEGORY_MAX)
+      return err(409, 'LIMIT_EXCEEDED', { resource: 'categories', limit: CATEGORY_MAX });
     if (mine.some((c) => c.name === name)) return err(409, 'CONFLICT_NAME_EXISTS');
     const c: Category = {
       id: uuid(),
@@ -184,7 +198,11 @@ export const knowledgeHandlers: HttpHandler[] = [
     return HttpResponse.json(c, { status: 201 });
   }),
   http.put(p('/spaces/:spaceId/categories/order'), async ({ request }) => {
-    const { category_ids } = (await request.json()) as { category_ids: string[] };
+    const b = await jsonOr<{ category_ids: string[] }>(request, (x) =>
+      Array.isArray(x.category_ids),
+    );
+    if (!b) return;
+    const { category_ids } = b;
     category_ids.forEach((id, i) => {
       const c = st.categories.find((x) => x.id === id);
       if (c) c.sort = i;
@@ -206,8 +224,7 @@ export const knowledgeHandlers: HttpHandler[] = [
     const text = await request.text();
     const b = (text ? JSON.parse(text) : {}) as { mode?: string; target_category_id?: string };
     const inside = st.entries.filter((e) => e.category_id === c.id && !e.deleted);
-    if (inside.length && !b.mode)
-      return err(409, 'STATE_CONFLICT', { reason: 'category_not_empty' });
+    if (inside.length && !b.mode) return err(409, 'STATE_CONFLICT', { reason: 'mode_required' });
     if (b.mode === 'move') {
       if (!b.target_category_id)
         return err(400, 'VALIDATION_ERROR', { field: 'target_category_id' });
@@ -257,7 +274,8 @@ export const knowledgeHandlers: HttpHandler[] = [
     const e = findEntry(params.entryId as string);
     if (!e) return err(404, 'NOT_FOUND');
     const { version, ...patch } = (await request.json()) as EntryInput & { version: number };
-    if (version !== e.version) return err(409, 'STATE_CONFLICT', { reason: 'version_conflict' });
+    if (version !== e.version)
+      return err(409, 'STATE_CONFLICT', { reason: 'version_conflict', current_version: e.version });
     Object.assign(e, patch, {
       version: e.version! + 1,
       excerpt: toExcerpt(patch.content_md ?? e.content_md),
@@ -275,6 +293,7 @@ export const knowledgeHandlers: HttpHandler[] = [
   }),
   // ---- files ----
   http.post(p('/files'), async ({ request }) => {
+    if (fallThrough(request) || !request.headers.get('content-type')?.includes('multipart')) return;
     const fd = await request.formData();
     const f = fd.get('file');
     if (!(f instanceof File)) return err(400, 'VALIDATION_ERROR', { field: 'file' });
@@ -302,10 +321,11 @@ export const knowledgeHandlers: HttpHandler[] = [
   http.delete(p('/files/:fileId'), () => new HttpResponse(null, { status: 204 })),
   // ---- organize（同步） ----
   http.post(p('/organize'), async ({ request }) => {
-    const b = (await request.json()) as {
+    const b = await jsonOr<{
       source: { text?: string; entry_id?: string; file_ids?: string[] };
       allow_split?: boolean;
-    };
+    }>(request, (x) => !!x?.source);
+    if (!b) return;
     if (st.organizeUsed >= ORGANIZE_DAILY)
       return err(429, 'QUOTA_EXCEEDED', { key: 'organize_daily' });
     const text =
@@ -362,13 +382,14 @@ export const knowledgeHandlers: HttpHandler[] = [
   }),
   // ---- search（关键词匹配；?mock=search_degraded 或 query 含 [mock:degraded] 时降级） ----
   http.post(p('/search'), async ({ request }) => {
-    const b = (await request.json()) as {
+    const b = await jsonOr<{
       query: string;
       mode?: 'hybrid' | 'keyword' | 'semantic';
       space_ids?: string[];
       offset?: number;
       limit?: number;
-    };
+    }>(request, (x) => typeof x?.query === 'string');
+    if (!b) return;
     const q = b.query.replace('[mock:degraded]', '').trim();
     const degraded = b.query.includes('[mock:degraded]') && (b.mode ?? 'hybrid') !== 'keyword';
     const hit = st.entries.filter(

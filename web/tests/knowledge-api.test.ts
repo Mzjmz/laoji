@@ -27,10 +27,12 @@ describe('spaces / categories', () => {
   it('列表、重名 409、上限 LIMIT_EXCEEDED、删除需确认名', async () => {
     const [sp] = await k.listSpaces();
     expect(sp!.name).toBe('数据开发');
-    expect((await fail(k.createSpace({ name: '数据开发' }))).code).toBe('CONFLICT_NAME_EXISTS');
-    for (let i = 1; i < SPACE_MAX; i++) await k.createSpace({ name: `s${i}` });
-    const e = await fail(k.createSpace({ name: 'over' }));
-    expect([e.code, e.details]).toEqual(['LIMIT_EXCEEDED', { key: 'spaces' }]);
+    expect((await fail(k.createSpace({ name: '数据开发', type: 'custom' }))).code).toBe(
+      'CONFLICT_NAME_EXISTS',
+    );
+    for (let i = 1; i < SPACE_MAX; i++) await k.createSpace({ name: `s${i}`, type: 'custom' });
+    const e = await fail(k.createSpace({ name: 'over', type: 'custom' }));
+    expect(k.limitOf(e)).toEqual({ resource: 'spaces', limit: SPACE_MAX });
     const s2 = (await k.listSpaces())[1]!;
     expect((await fail(k.deleteSpace(s2.id!, 'wrong'))).code).toBe('VALIDATION_ERROR');
     await k.deleteSpace(s2.id!, s2.name!);
@@ -46,7 +48,7 @@ describe('spaces / categories', () => {
     await k.reorderCategories(sp!.id!, [c.id!, cats[0]!.id!, cats[1]!.id!]);
     expect((await k.listCategories(sp!.id!))[0]!.name).toBe('任务调度');
     const e = await fail(k.deleteCategory(cats[0]!.id!));
-    expect(e.code).toBe('STATE_CONFLICT');
+    expect(k.isModeRequired(e)).toBe(true);
     await k.deleteCategory(cats[0]!.id!, { mode: 'move', target_category_id: c.id! });
     expect((await k.listCategories(sp!.id!)).find((x) => x.id === c.id)!.entry_count).toBe(1);
   });
@@ -66,6 +68,7 @@ describe('entries（excerpt + version 乐观锁）', () => {
     expect([u.version, u.excerpt]).toEqual([e!.version! + 1, '新内容']);
     const err = await fail(k.updateEntry(e!.id!, e!.version!, { title: 'x' }));
     expect(k.isVersionConflict(err)).toBe(true);
+    expect(k.currentVersionOf(err)).toBe(u.version);
     mockKnowledge.bumpVersion(e!.id!);
     expect(k.isVersionConflict(await fail(k.updateEntry(e!.id!, u.version!, {})))).toBe(true);
   });

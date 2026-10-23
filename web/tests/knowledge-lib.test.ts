@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { describe, expect, it, beforeEach } from 'vitest';
-import { fileExt, isVersionConflict, precheckFile, UPLOAD_MAX } from '@/lib/knowledge/api';
+import {
+  currentVersionOf,
+  fileExt,
+  isModeRequired,
+  isVersionConflict,
+  limitOf,
+  precheckFile,
+  UPLOAD_MAX,
+} from '@/lib/knowledge/api';
 import {
   AUTOSAVE_MS,
   clearDraft,
@@ -36,7 +44,16 @@ describe('FE-3 版本冲突识别', () => {
         typeof ApiError
       >[1]);
     expect(isVersionConflict(mk('STATE_CONFLICT', { reason: 'version_conflict' }))).toBe(true);
-    expect(isVersionConflict(mk('STATE_CONFLICT', { reason: 'category_not_empty' }))).toBe(false);
+    expect(isVersionConflict(mk('STATE_CONFLICT', { reason: 'mode_required' }))).toBe(false);
+    expect(isModeRequired(mk('STATE_CONFLICT', { reason: 'mode_required' }))).toBe(true);
+    expect(
+      currentVersionOf(mk('STATE_CONFLICT', { reason: 'version_conflict', current_version: 7 })),
+    ).toBe(7);
+    expect(limitOf(mk('LIMIT_EXCEEDED', { resource: 'spaces', limit: 20 }))).toEqual({
+      resource: 'spaces',
+      limit: 20,
+    });
+    expect(limitOf(mk('STATE_CONFLICT'))).toBeNull();
     expect(isVersionConflict(new Error('x'))).toBe(false);
   });
 });
