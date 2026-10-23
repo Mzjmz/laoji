@@ -28,12 +28,19 @@ export const q = (v: string) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"'
 export const CONFIG_TTL_MS = 60_000;
 export type ConfigCache = { at: number; cfg: Record<string, unknown>; questions: boolean };
 let configCache: ConfigCache | null = null;
+/** 同一进程内并发未命中只回源一次（GET /config/public 会并行读 cfg 与 questions）。 */
+let configInflight: Promise<ConfigCache> | null = null;
+export const getConfigInflight = (): Promise<ConfigCache> | null => configInflight;
+export function setConfigInflight(p: Promise<ConfigCache> | null): void {
+  configInflight = p;
+}
 export const getConfigCache = (): ConfigCache | null => configCache;
 export function setConfigCache(c: ConfigCache | null): void {
   configCache = c;
 }
 export function resetConfigCache(): void {
   configCache = null;
+  configInflight = null;
 }
 
 /**

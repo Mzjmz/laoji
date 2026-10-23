@@ -1,5 +1,5 @@
 import 'server-only';
-import { getInjectedServiceClient, type ServiceRpcClient } from '../db/supabase.js';
+import { getServiceRpcClient, type ServiceRpcClient } from '../db/supabase.js';
 
 export interface RateLimitInput {
   key: string;
@@ -80,10 +80,10 @@ async function postgresRateLimit(
 
 /**
  * 已注入 service 客户端时走 Postgres rate_limit_hit，否则走本进程内存窗口。
- * 客户端来自 web/src/server/db/supabase.ts（L3 合入前为注入点）。
+ * 客户端来自 web/src/server/db/supabase.ts 的 getServiceRpcClient（prod 无客户端时抛 INTERNAL_ERROR）。
  */
 export async function rateLimit(input: RateLimitInput): Promise<RateLimitResult> {
-  const client = getInjectedServiceClient();
+  const client = getServiceRpcClient();
   if (client) return postgresRateLimit(client, input);
   return memoryRateLimit(input);
 }
