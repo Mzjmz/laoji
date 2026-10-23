@@ -13,6 +13,7 @@ const gw = new LLMGateway({
 });
 const r = await gw.chat({ scene: 'job_analyze', step: 1, messages, user_id, job_card_id, expect_json: true });
 for await (const c of gw.stream({ scene: 'qa', messages })) { /* SSE 透传 c.text */ }
+const e = await gw.embed(['条款一', '条款二'], 'embed.kb', { user_id }); // 1024 维，model = xai:v1@1024
 ```
 失败统一抛 `LLMError`：`AI_UPSTREAM_ERROR` 502 / `AI_TIMEOUT` 504 / `AI_CIRCUIT_OPEN` 503。
 
@@ -25,7 +26,8 @@ for await (const c of gw.stream({ scene: 'qa', messages })) { /* SSE 透传 c.te
 - 熔断（circuit_enabled 且当日花费 ≥ daily_budget_usd）：抛 AI_CIRCUIT_OPEN，**不写 llm_call_log**，写 event `llm_circuit_open`（props：spent_usd、budget_usd、day），同一上海自然日每 5 分钟最多 1 条（按实例节流）。
 - 配置缓存：**标准 5 秒**（技术方案钩子 12）；AC-16-1 的 60 秒是验收上限，不是目标值。`invalidateConfigCaches()` 可立即清空本实例全部配置缓存，测试钩子 12 带 `flush_cache=true` 时调用；Vercel 多实例下其他实例仍最多 5 秒延迟。
 - 配置读取经 `server/testConfig` 的 `TestOverlayConfigSource` 时，TEST_HOOKS_ENABLED 关闭（或 prod）即完全忽略测试覆盖。
-- 测试钩子：`TEST_HOOKS_ENABLED=true` 时 `MOCK_LLM_FAULT=timeout|5xx|malformed`（只认这三个；旧别名 `error`、`bad_json` 已删除），可写 `job_match:timeout`。
+- 测试钩子：`TEST_HOOKS_ENABLED=true` 时 `MOCK_LLM_FAULT=timeout|5xx|malformed`（只认这三个；旧别名 `error`、`bad_json` 已删除），可写 `job_match:timeout`。embed 走同一钩子，仍须 testHooksActive 白名单；生产或未设 APP_ENV 不注入。
+- embed：场景 `embed.kb`，模型 `xai:v1@1024`，维度必须 1024。单批上限 `EMBED_BATCH_MAX`（64）。空数组或超批抛 `EmbedInputError`，不打上游、不写日志。同模型重试（无 4.7 降级），总调用 ≤3。维度不符按 malformed 重试。成本只按 input token（`DEFAULT_EMBED_PRICES`，默认 $1.25/百万，公开价未知，按 grok-4.3 输入价上界估）。日志字段与 chat 相同，`reasoning` 为 null，不记原文。熔断规则与 chat 相同。上游请求 `POST /v1/embeddings`，body.model 取 id 中间段 `v1`，`dimensions=1024`。
 
 ## 测试
 web 目录 `pnpm test`（vitest，用例在 `tests/server/llm/`）、`pnpm typecheck`。

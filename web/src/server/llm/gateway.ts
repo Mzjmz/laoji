@@ -1,12 +1,16 @@
-import { ConfigProvider, type GatewayConfig } from './config.js';
-import { calcCost } from './cost.js';
+import { ConfigProvider, EMBEDDING_DIM, type GatewayConfig } from './config.js';
+import { calcCost, calcEmbedCost } from './cost.js';
 import type { EventWriter, LlmCallLogWriter } from './log.js';
 import { faultFromEnv } from './testHooks.js';
 import {
+  EmbedInputError,
   LLMError,
   UpstreamError,
   type CallContext,
   type ChatMessage,
+  type ChatScene,
+  type EmbedScene,
+  type EmbeddingModelId,
   type LLMProvider,
   type ModelId,
   type ProviderRequest,
@@ -17,7 +21,7 @@ import {
 } from './types.js';
 
 export interface GatewayRequest extends CallContext {
-  scene: Scene;
+  scene: ChatScene;
   messages: ChatMessage[];
   reasoning?: Reasoning;
   json_schema?: unknown;
@@ -28,6 +32,16 @@ export interface GatewayRequest extends CallContext {
 export interface GatewayResult {
   content: string;
   model: ModelId;
+  attempts: number;
+  usage: Usage;
+  cost_usd: number;
+}
+export interface EmbedCallOptions extends CallContext {
+  signal?: AbortSignal;
+}
+export interface EmbedGatewayResult {
+  vectors: number[][];
+  model: EmbeddingModelId;
   attempts: number;
   usage: Usage;
   cost_usd: number;
@@ -71,6 +85,14 @@ export function planAttempts(
   return plan;
 }
 
+/** 条数对齐、每一维有限且长度等于要求。维度不符视为 malformed（可重试，与 expect_json 一致）。 */
+function vectorsMatch(vectors: number[][], n: number, dim: number): boolean {
+  if (vectors.length !== n) return false;
+  return vectors.every(
+    (v) => v.length === dim && v.every((x) => typeof x === 'number' && Number.isFinite(x)),
+  );
+}
+
 export class LLMGateway {
   private sleep: (ms: number) => Promise<void>;
   private now: () => number;
@@ -81,14 +103,18 @@ export class LLMGateway {
 
   private async preflight(): Promise<GatewayConfig> {
     const cfg = await this.d.config.get();
-    if (cfg.circuit_enabled) {
-      const spent = await this.d.log.todaySpendUsd();
-      if (spent >= cfg.daily_budget_usd) {
-        await this.recordCircuitOpen(spent, cfg.daily_budget_usd);
-        throw new LLMError('AI_CIRCUIT_OPEN', 503, 'daily budget circuit open');
-      }
-    }
+    await this.assertCircuit(cfg);
     return cfg;
+  }
+
+  /** 熔断在调用前判断。打开时抛 AI_CIRCUIT_OPEN，不写 llm_call_log。 */
+  private async assertCircuit(cfg: GatewayConfig): Promise<void> {
+    if (!cfg.circuit_enabled) return;
+    const spent = await this.d.log.todaySpendUsd();
+    if (spent >= cfg.daily_budget_usd) {
+      await this.recordCircuitOpen(spent, cfg.daily_budget_usd);
+      throw new LLMError('AI_CIRCUIT_OPEN', 503, 'daily budget circuit open');
+    }
   }
 
   private lastCircuitEvent?: { day: string; at: number };
@@ -115,8 +141,8 @@ export class LLMGateway {
   private backoff(
     attemptIdx: number,
     err: UpstreamError,
-    prevModel: ModelId,
-    nextModel: ModelId,
+    prevModel: string,
+    nextModel: string,
   ): number {
     if (prevModel !== nextModel) return 0; // 降级立即切换
     if (err.retryAfterMs) return err.retryAfterMs;
@@ -175,13 +201,13 @@ export class LLMGateway {
     if (!fault) return this.d.provider;
     // 测试钩子：包一层，每次调用都注入故障
     const inner = this.d.provider;
-    const inject = async (req: ProviderRequest) => {
+    const inject = async (signal: AbortSignal) => {
       if (fault === '5xx') throw new UpstreamError('5xx', 'hook 5xx');
       if (fault === 'timeout')
         await new Promise<never>((_, rej) =>
-          req.signal.aborted
+          signal.aborted
             ? rej(new UpstreamError('timeout', 'hook timeout'))
-            : req.signal.addEventListener(
+            : signal.addEventListener(
                 'abort',
                 () => rej(new UpstreamError('timeout', 'hook timeout')),
                 { once: true },
@@ -191,14 +217,23 @@ export class LLMGateway {
     return {
       name: `${inner.name}+fault`,
       chat: async (req) => {
-        await inject(req);
+        await inject(req.signal);
         if (fault === 'malformed')
           return { content: '{not json', usage: { tokens_in: 1, tokens_cached: 0, tokens_out: 1 } };
         return inner.chat(req);
       },
       stream: async function* (req) {
-        await inject(req);
+        await inject(req.signal);
         yield* inner.stream(req);
+      },
+      embed: async (req) => {
+        await inject(req.signal);
+        if (fault === 'malformed')
+          return {
+            vectors: req.texts.map(() => [0]),
+            usage: { tokens_in: 1, tokens_cached: 0, tokens_out: 0 },
+          };
+        return inner.embed(req);
       },
     };
   }
@@ -324,6 +359,121 @@ export class LLMGateway {
         );
         lastErr = err;
         if (started || !err.retryable || r.signal?.aborted) break;
+      } finally {
+        tc.done();
+      }
+    }
+    throw this.toFinal(lastErr);
+  }
+
+  private async logEmbed(
+    opts: EmbedCallOptions,
+    scene: EmbedScene,
+    cfg: GatewayConfig,
+    model: EmbeddingModelId,
+    n: number,
+    usage: Usage,
+    latency: number,
+    ok: boolean,
+    error: string | null,
+  ) {
+    await this.d.log.write({
+      user_id: opts.user_id ?? null,
+      job_card_id: opts.job_card_id ?? null,
+      scene,
+      step: opts.step ?? null,
+      model,
+      reasoning: null,
+      ...usage,
+      cost_usd: calcEmbedCost(model, usage, cfg.embed_prices),
+      latency_ms: latency,
+      ok,
+      counted: opts.counted ?? false,
+      redacted_count: opts.redacted_count ?? 0,
+      attempt: n,
+      error,
+    });
+  }
+
+  /**
+   * 向量：校验 texts 非空且不超过单批上限 → 熔断 → 同模型重试（无 4.7 降级）→ 维度必须为 1024。
+   * 日志字段与 chat 相同，reasoning 为空，不记原文。
+   */
+  async embed(
+    texts: string[],
+    scene: EmbedScene,
+    opts: EmbedCallOptions = {},
+  ): Promise<EmbedGatewayResult> {
+    const cfg = await this.d.config.get();
+    const route = cfg.embed_routes[scene];
+    if (!Array.isArray(texts) || texts.length === 0)
+      throw new EmbedInputError('empty', 'texts must be non-empty');
+    if (texts.length > route.batch_max)
+      throw new EmbedInputError('over_batch', `texts exceed batch limit ${route.batch_max}`);
+    await this.assertCircuit(cfg);
+    const provider = this.provider(scene);
+    const timeoutMs = this.d.timeoutMsOverride ?? route.timeout_ms;
+    const total = cfg.max_retries + 1;
+    let lastErr: unknown;
+    for (let i = 0; i < total; i++) {
+      const n = i + 1;
+      if (i > 0 && lastErr instanceof UpstreamError)
+        await this.sleep(this.backoff(i, lastErr, route.model, route.model));
+      const t0 = this.now();
+      const tc = this.timeoutCtl(timeoutMs, opts.signal);
+      try {
+        const res = await provider.embed({
+          model: route.model,
+          texts,
+          dimensions: EMBEDDING_DIM,
+          signal: tc.signal,
+          scene,
+        });
+        if (!vectorsMatch(res.vectors, texts.length, EMBEDDING_DIM))
+          throw Object.assign(new UpstreamError('malformed', 'embedding dimension'), {
+            usage: res.usage,
+          });
+        await this.logEmbed(
+          opts,
+          scene,
+          cfg,
+          route.model,
+          n,
+          res.usage,
+          this.now() - t0,
+          true,
+          null,
+        );
+        return {
+          vectors: res.vectors,
+          model: route.model,
+          attempts: n,
+          usage: res.usage,
+          cost_usd: calcEmbedCost(route.model, res.usage, cfg.embed_prices),
+        };
+      } catch (e) {
+        const err =
+          e instanceof UpstreamError
+            ? e
+            : new UpstreamError(tc.signal.aborted ? 'timeout' : 'network', 'provider error');
+        const usage: Usage = (e as { usage?: Usage }).usage ?? {
+          tokens_in: 0,
+          tokens_cached: 0,
+          tokens_out: 0,
+        };
+        await this.logEmbed(
+          opts,
+          scene,
+          cfg,
+          route.model,
+          n,
+          usage,
+          this.now() - t0,
+          false,
+          err.kind,
+        );
+        lastErr = err;
+        if (!err.retryable || opts.signal?.aborted) break;
       } finally {
         tc.done();
       }
