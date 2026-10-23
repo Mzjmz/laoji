@@ -1,0 +1,41 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 迁移编号检查
+        run: bash scripts/check-migrations.sh supabase/migrations
+      - uses: supabase/setup-cli@v1
+        with: { version: latest }
+      - name: 本地 Supabase 空库完整跑迁移
+        run: |
+          supabase start -x studio,imgproxy,inbucket,edge-runtime,logflare,vector
+          supabase db reset
+          supabase db lint --level error
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test --run
+      - name: 生产构建必须关闭 TEST_HOOKS
+        env: { TEST_HOOKS_ENABLED: "" }
+        run: |
+          test -z "${TEST_HOOKS_ENABLED}" || { echo "prod 构建禁止开启 TEST_HOOKS"; exit 1; }
+          pnpm build

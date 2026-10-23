@@ -1,0 +1,8 @@
+.next
+node_modules
+pnpm-lock.yaml
+public/mockServiceWorker.js
+src/api/generated
+src/lib/generated
+src/mocks/generated
+*.md

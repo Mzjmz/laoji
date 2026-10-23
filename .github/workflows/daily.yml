@@ -1,0 +1,44 @@
+name: daily
+on:
+  schedule:
+    - cron: "0 19 * * *"   # 北京时间 03:00
+  workflow_dispatch:
+    inputs:
+      env: { description: "staging|prod", default: staging }
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.env || 'staging' }}
+    steps:
+      - name: 原文件删除兜底（L11）与解析失败文件清理
+        run: |
+          for job in delete_originals cleanup_parse_failed; do
+            curl -fsS --retry 3 -X POST "$APP_URL/api/internal/cron?job=$job" \
+              -H "Authorization: Bearer $CRON_SECRET"
+          done
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.env || 'staging' }}
+    steps:
+      - name: 安装与 Supabase 同版本的 pg_dump（17）
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+      - name: pg_dump 并加密（同时保活，防免费版 7 天暂停）
+        run: |
+          f=laoji-$(date -u +%Y%m%d).dump
+          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" -Fc -n public -f "$f"
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" -c "$f"
+          rm -f "$f"
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      - uses: actions/upload-artifact@v4
+        with: { name: db-backup, path: "*.dump.gpg", retention-days: 14 }
+# 说明：不含 Storage 文件；配额释放走 pg_cron（0007），不在此处

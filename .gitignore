@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.env*
+!.env.example
+supabase/.temp/
+# 真实/虚构简历样本一律不入库
+private-samples/
+test-fixtures/real/
+*.dump
+*.dump.gpg
