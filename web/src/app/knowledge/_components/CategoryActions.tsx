@@ -1,7 +1,7 @@
 'use client';
 /**
  * 分类增 / 改 / 删。删除先不带 mode；收到 409 mode_required 时弹 S6：显示 entry_count，选「移到其他分类」或「一起删除」（AC-04-2）。
- * TODO(FE-3): 拖拽排序（reorderCategories 已封装，AC-04-5 列表按 sort 展示已覆盖）。
+ * 拖拽排序见 SpaceActions.tsx（FE-3b）。
  */
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';

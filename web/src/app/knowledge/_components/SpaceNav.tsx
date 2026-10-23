@@ -11,6 +11,7 @@ import { LoadFailed } from './LoadFailed';
 import { NewCategory, RenameCategory, useDeleteCategory } from './CategoryActions';
 import { useComposer } from './composer';
 import { iconTarget, touchTarget } from '@/lib/responsive';
+import { DeleteSpace, useCategoryDrag } from './SpaceActions';
 import { SPACE_LIMIT } from './limits';
 import { kbHref, useKbSelection } from './use-kb-selection';
 
@@ -23,6 +24,8 @@ export function SpaceNav() {
   const composer = useComposer();
   const [renaming, setRenaming] = useState<string | null>(null);
   const del = useDeleteCategory(cats.data ?? []);
+  const drag = useCategoryDrag(spaceId ?? '', cats.data ?? []);
+  const current = spaces.data?.find((s) => s.id === spaceId);
   const full = (spaces.data?.length ?? 0) >= SPACE_LIMIT;
   return (
     <div
@@ -80,6 +83,7 @@ export function SpaceNav() {
               新建空间
             </Button>
             {full && <ErrorText data-cell="S12" copyKey="space.limit" />}
+            {current && <DeleteSpace key={current.id} space={current} />}
           </div>
         )}
       </div>
@@ -97,7 +101,7 @@ export function SpaceNav() {
           ) : (
             <ul className="flex flex-col gap-1">
               {cats.data.map((c) => (
-                <li key={c.id}>
+                <li key={c.id} data-testid="category-row" {...drag.itemProps(c.id!)}>
                   {renaming === c.id ? (
                     <RenameCategory cat={c} onDone={() => setRenaming(null)} />
                   ) : (
@@ -139,6 +143,7 @@ export function SpaceNav() {
               ))}
             </ul>
           )}
+          {drag.err}
           {del.err}
           {del.dialog}
           <NewCategory spaceId={spaceId} />
