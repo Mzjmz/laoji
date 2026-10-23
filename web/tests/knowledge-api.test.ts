@@ -2,7 +2,12 @@
 /** FE-3 调用层 × 有状态 mock 集成测试 */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from '@/mocks/node';
-import { knowledgeHandlers, mockKnowledge, SPACE_MAX } from '@/mocks/fe-b-knowledge';
+import {
+  knowledgeHandlers,
+  mockKnowledge,
+  ORGANIZE_DAILY,
+  SPACE_MAX,
+} from '@/mocks/fe-b-knowledge';
 import * as k from '@/lib/knowledge/api';
 import { runOrganize } from '@/lib/knowledge/organize';
 import { ApiError } from '@/lib/errors';
@@ -103,7 +108,7 @@ describe('organize（同步）+ confirm', () => {
     const r = await runOrganize({ source: { text: '星型模型\n要点\n\n全新的段落' } });
     expect(r.items).toHaveLength(2);
     expect(r.duplicates?.[0]).toMatchObject({ item_index: 0, title: '星型模型和雪花模型的区别' });
-    expect(r.quota_remaining).toBe(19);
+    expect(r.quota_remaining).toBe(ORGANIZE_DAILY - 1);
     const saved = await k.confirmOrganize(r.task_id!, {
       items: [{ ...r.items![1]!, space_id: (await k.listSpaces())[0]!.id! }],
     });

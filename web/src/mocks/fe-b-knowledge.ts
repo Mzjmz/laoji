@@ -22,7 +22,7 @@ async function jsonOr<T>(r: Request, ok: (b: T) => boolean): Promise<T | undefin
 }
 export const SPACE_MAX = 20;
 export const CATEGORY_MAX = 50;
-export const ORGANIZE_DAILY = 20;
+export const ORGANIZE_DAILY = 30;
 
 let seq = 0;
 const uuid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`;

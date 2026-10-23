@@ -6,7 +6,10 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { DIFFICULTY_LABEL, mmdd, SOURCE_LABEL } from '@/lib/knowledge/labels';
 import { useCategories, useEntries, useSpaces } from '@/lib/knowledge/queries';
+import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { LoadFailed } from './LoadFailed';
+import { useComposer } from './composer';
+import { OrganizeCompare } from './OrganizeCompare';
 import { useKbSelection } from './use-kb-selection';
 
 function ListSkeleton() {
@@ -25,17 +28,23 @@ export function EntryList() {
   const cats = useCategories(spaceId);
   const cat = cats.data?.find((c) => c.id === categoryId);
   const entries = useEntries({ space_id: spaceId, category_id: categoryId });
+  const composer = useComposer();
+
+  if (composer.session) return <OrganizeCompare />;
 
   if (spaces.isPending) return <ListSkeleton />;
   if (spaces.isError) return <LoadFailed onRetry={() => void spaces.refetch()} />;
   if (!space)
     return (
       <div data-cell="S4">
-        {/* TODO(FE-3 P06 块): 新建空间弹窗（S38/S12） */}
         <EmptyState
           title="还没有空间，先建一个吧"
           action={
-            <Button type="button" data-testid="create-space" disabled>
+            <Button
+              type="button"
+              data-testid="create-space"
+              onClick={() => composer.setCreateSpaceOpen(true)}
+            >
               新建空间
             </Button>
           }
@@ -51,7 +60,17 @@ export function EntryList() {
           {space.name}
           {cat && <span className="text-fg-3"> / {cat.name}</span>}
         </h1>
-        {/* TODO(FE-3 P06 块): 录入抽屉、AI 整理（剩余次数用 FE-A QuotaBadge） */}
+        <div className="flex items-center gap-2">
+          <QuotaBadge quotaKey="organize_daily" />
+          <Button
+            type="button"
+            size="sm"
+            data-testid="open-drawer"
+            onClick={() => composer.openDrawer()}
+          >
+            录入
+          </Button>
+        </div>
       </header>
       {entries.isPending ? (
         <ListSkeleton />
@@ -62,7 +81,7 @@ export function EntryList() {
           <EmptyState
             title={cat ? `${cat.name} 还是空的` : '当前分类还没有条目'}
             action={
-              <Button type="button" data-testid="first-entry" disabled>
+              <Button type="button" data-testid="first-entry" onClick={() => composer.openDrawer()}>
                 录入第一条
               </Button>
             }
