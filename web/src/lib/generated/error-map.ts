@@ -70,6 +70,7 @@ export const COPY = {
   "common.session_expired": "登录已过期，请重新登录",
   "common.not_found": "这条内容找不到了，可能已经被删除",
   "common.error": "出了点问题，请稍后再试",
+  "config.load_failed": "登录配置加载失败，请重试",
   "prep.task_in_progress": "这张卡正在生成中，请等这次完成后再操作，本次不扣次数。",
   "ppt.link_expired": "下载入口已关闭（生成超过 7 天），请重新生成",
   "ppt.file_deleted": "文件已被清理，请重新生成",
@@ -83,18 +84,19 @@ export type CopyKey = keyof typeof COPY;
 export const ERROR_TABLE = [
   {
     "code": "VALIDATION_ERROR",
-    "status": null,
-    "details": "字段级",
+    "status": 400,
+    "details": "field=email → auth.email_invalid；其余字段级",
     "cell": "各表单内联（J6、S33 等）；兜底走 S39",
     "keys": [
-      "common.error"
+      "common.error",
+      "auth.email_invalid"
     ],
     "display": "字段下红字；兜底 toast",
-    "raw": "对应字段 key；兜底 common.error"
+    "raw": "field=email → auth.email_invalid；兜底 common.error"
   },
   {
     "code": "TERMS_NOT_AGREED",
-    "status": null,
+    "status": 400,
     "details": "—",
     "cell": "S1 / P01",
     "keys": [
@@ -171,7 +173,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "LIMIT_EXCEEDED",
-    "status": null,
+    "status": 409,
     "details": "空间 / 岗位卡 / details.key=categories",
     "cell": "S1（20 个空间）、J15、S40",
     "keys": [
@@ -184,7 +186,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "STATE_CONFLICT",
-    "status": null,
+    "status": 409,
     "details": "—",
     "cell": "S39",
     "keys": [
@@ -206,7 +208,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "PAYLOAD_TOO_LARGE",
-    "status": null,
+    "status": 413,
     "details": "—",
     "cell": "P06、S1、S33",
     "keys": [
@@ -217,7 +219,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "UNSUPPORTED_FILE_TYPE",
-    "status": null,
+    "status": 415,
     "details": "—",
     "cell": "P06、S1",
     "keys": [
@@ -228,7 +230,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "SCANNED_PDF",
-    "status": null,
+    "status": 422,
     "details": "—",
     "cell": "P06、S1；简历走 J21",
     "keys": [
@@ -240,7 +242,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "OTP_INVALID",
-    "status": null,
+    "status": 400,
     "details": "剩余次数 n",
     "cell": "P02",
     "keys": [
@@ -251,7 +253,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "OTP_EXPIRED",
-    "status": null,
+    "status": 400,
     "details": "—",
     "cell": "S1",
     "keys": [
@@ -262,7 +264,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "RATE_LIMITED",
-    "status": null,
+    "status": 429,
     "details": "—",
     "cell": "S27；prep 用 J8",
     "keys": [
@@ -285,7 +287,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "EMAIL_SEND_FAILED",
-    "status": null,
+    "status": 502,
     "details": "—",
     "cell": "S26",
     "keys": [
@@ -296,7 +298,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "AI_UPSTREAM_ERROR",
-    "status": null,
+    "status": 502,
     "details": "—",
     "cell": "J5、S2（问答中断、PPT 失败）",
     "keys": [
@@ -309,7 +311,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "AI_TIMEOUT",
-    "status": null,
+    "status": 504,
     "details": "—",
     "cell": "J5、S1（整理超时）",
     "keys": [
@@ -333,7 +335,7 @@ export const ERROR_TABLE = [
   },
   {
     "code": "FEATURE_DISABLED",
-    "status": null,
+    "status": 403,
     "details": "feature_*",
     "cell": "prep 五步「即将开放」灰态",
     "keys": [

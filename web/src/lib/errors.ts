@@ -34,6 +34,23 @@ export interface ResolvedError {
 const pick = (keys: readonly string[], want: string | undefined) =>
   (want && keys.find((k) => k === want)) || keys[0];
 
+/** VALIDATION_ERROR 的字段：details.field、details.fields、details.errors[].field，或 details 自带 email 键。 */
+function validationFields(d: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const push = (v: unknown) => {
+    if (typeof v === 'string' && v) out.push(v);
+  };
+  push(d.field);
+  if (Array.isArray(d.fields)) for (const f of d.fields) push(f);
+  if (Array.isArray(d.errors)) {
+    for (const item of d.errors) {
+      if (item && typeof item === 'object') push((item as { field?: unknown }).field);
+    }
+  }
+  if (Object.hasOwn(d, 'email')) out.push('email');
+  return out;
+}
+
 function chooseKey(
   code: string,
   keys: readonly string[],
@@ -74,6 +91,10 @@ function chooseKey(
           } as Record<string, string>
         )[ctx],
       );
+    case 'VALIDATION_ERROR':
+      return validationFields(d).some((name) => name === 'email' || name.endsWith('.email'))
+        ? 'auth.email_invalid'
+        : 'common.error';
     default:
       return keys[0];
   }

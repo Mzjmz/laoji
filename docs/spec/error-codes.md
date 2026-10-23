@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、34 行映射、77 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、34 行映射、78 条文案。
 
 ## 文案
 
@@ -75,6 +75,7 @@
 | common.session_expired | 登录已过期，请重新登录 |
 | common.not_found | 这条内容找不到了，可能已经被删除 |
 | common.error | 出了点问题，请稍后再试 |
+| config.load_failed | 登录配置加载失败，请重试 |
 | prep.task_in_progress | 这张卡正在生成中，请等这次完成后再操作，本次不扣次数。 |
 | ppt.link_expired | 下载入口已关闭（生成超过 7 天），请重新生成 |
 | ppt.file_deleted | 文件已被清理，请重新生成 |
@@ -88,29 +89,29 @@
 
 | code | HTTP | details | 文案 key | 提示方式 | 界面 |
 |---|---|---|---|---|---|
-| VALIDATION_ERROR |  | 字段级 | common.error | 字段下红字；兜底 toast | 各表单内联（J6、S33 等）；兜底走 S39 |
-| TERMS_NOT_AGREED |  | — | auth.terms_required | 协议行下红字 | S1 / P01 |
+| VALIDATION_ERROR | 400 | field=email → auth.email_invalid；其余字段级 | common.error、auth.email_invalid | 字段下红字；兜底 toast | 各表单内联（J6、S33 等）；兜底走 S39 |
+| TERMS_NOT_AGREED | 400 | — | auth.terms_required | 协议行下红字 | S1 / P01 |
 | UNAUTHORIZED | 401 | — | common.session_expired | toast，然后回登录页 | S39 |
 | FORBIDDEN | 403 | — | common.not_found | 页面空态；不透露内容是否存在 | S39 |
 | ACCOUNT_DISABLED | 403 | — | auth.account_disabled | 登录页按钮下红字，按钮置灰 | S37 |
 | NOT_INVITED | 403 | — | auth.not_invited | 登录页正文 | S25 |
 | NOT_FOUND | 404 | — | common.not_found | 页面空态 | S39 |
 | CONFLICT_NAME_EXISTS | 409 | — | space.name_exists | 输入框下红字，「创建」置灰 | S38 空间弹窗 |
-| LIMIT_EXCEEDED |  | 空间 / 岗位卡 / details.key=categories | space.limit、prep.job_cards_full、category.limit | 新建按钮置灰 + 红字 | S1（20 个空间）、J15、S40 |
-| STATE_CONFLICT |  | — | common.error | toast，并刷新数据 | S39 |
+| LIMIT_EXCEEDED | 409 | 空间 / 岗位卡 / details.key=categories | space.limit、prep.job_cards_full、category.limit | 新建按钮置灰 + 红字 | S1（20 个空间）、J15、S40 |
+| STATE_CONFLICT | 409 | — | common.error | toast，并刷新数据 | S39 |
 | STATE_CONFLICT | 409 | reason=version_conflict | entry.version_conflict | 编辑区顶部红字 +「刷新」，本地草稿保留，不弹 toast | S41（P05 顶部） |
-| PAYLOAD_TOO_LARGE |  | — | upload.too_large | 上传区红字 | P06、S1、S33 |
-| UNSUPPORTED_FILE_TYPE |  | — | upload.bad_type | 上传区红字 | P06、S1 |
-| SCANNED_PDF |  | — | upload.scanned_pdf、prep.resume_parse_failed | 上传区红字；简历用失败卡片 + 「重新上传」 | P06、S1；简历走 J21 |
-| OTP_INVALID |  | 剩余次数 n | auth.code_wrong | 验证码框下红字 | P02 |
-| OTP_EXPIRED |  | — | auth.code_expired | 验证码框下红字 | S1 |
-| RATE_LIMITED |  | — | auth.rate_limited、prep.too_fast | 红字 + 倒计时按钮 | S27；prep 用 J8 |
+| PAYLOAD_TOO_LARGE | 413 | — | upload.too_large | 上传区红字 | P06、S1、S33 |
+| UNSUPPORTED_FILE_TYPE | 415 | — | upload.bad_type | 上传区红字 | P06、S1 |
+| SCANNED_PDF | 422 | — | upload.scanned_pdf、prep.resume_parse_failed | 上传区红字；简历用失败卡片 + 「重新上传」 | P06、S1；简历走 J21 |
+| OTP_INVALID | 400 | 剩余次数 n | auth.code_wrong | 验证码框下红字 | P02 |
+| OTP_EXPIRED | 400 | — | auth.code_expired | 验证码框下红字 | S1 |
+| RATE_LIMITED | 429 | — | auth.rate_limited、prep.too_fast | 红字 + 倒计时按钮 | S27；prep 用 J8 |
 | QUOTA_EXCEEDED | 429 | kind | quota.exhausted | 按钮置灰 + hover 同句；已点击后才被拒（J25 确认、并发）时用 toast，旧预留保留 | S36、prep S36、J25（确认后已满） |
-| EMAIL_SEND_FAILED |  | — | auth.send_failed | 红字 + 「重新获取」 | S26 |
-| AI_UPSTREAM_ERROR |  | — | prep.failed、qa.interrupted、ppt.failed | 失败卡片 + 「重试」，不扣次数 | J5、S2（问答中断、PPT 失败） |
-| AI_TIMEOUT |  | — | prep.failed、organize.timeout | 同上 | J5、S1（整理超时） |
+| EMAIL_SEND_FAILED | 502 | — | auth.send_failed | 红字 + 「重新获取」 | S26 |
+| AI_UPSTREAM_ERROR | 502 | — | prep.failed、qa.interrupted、ppt.failed | 失败卡片 + 「重试」，不扣次数 | J5、S2（问答中断、PPT 失败） |
+| AI_TIMEOUT | 504 | — | prep.failed、organize.timeout | 同上 | J5、S1（整理超时） |
 | AI_CIRCUIT_OPEN | 503 | — | ai.circuit_open、prep.circuit_open | 全站 AI 入口红字，不扣次数；仅后期开启 | S35（prep 沿用） |
-| FEATURE_DISABLED |  | feature_* | prep.coming_soon | 入口灰态；直接调用时 toast | prep 五步「即将开放」灰态 |
+| FEATURE_DISABLED | 403 | feature_* | prep.coming_soon | 入口灰态；直接调用时 toast | prep 五步「即将开放」灰态 |
 | RESUME_REDACT_FAILED | 422 | redact_fail_reason | prep.resume_redact_failed | 失败卡片 + 「重新上传」，无小己 | J14 |
 | RETRY_LIMIT | 429 | scope=card | prep.retry_limit_card | 「重试此步」置灰 + 红字 + 「重新生成」 | J16a |
 | RETRY_LIMIT | 429 | scope=user | prep.retry_limit_user | 同上（10 读配置） | J16b |
