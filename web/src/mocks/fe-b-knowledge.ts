@@ -292,4 +292,129 @@ export const knowledgeHandlers: HttpHandler[] = [
     recount();
     return new HttpResponse(null, { status: 204 });
   }),
+  // ---- files ----
+  http.post(p('/files'), async ({ request }) => {
+    if (fallThrough(request) || !request.headers.get('content-type')?.includes('multipart')) return;
+    const fd = await request.formData();
+    const f = fd.get('file');
+    if (!(f instanceof File)) return err(400, 'VALIDATION_ERROR', { field: 'file' });
+    const ext = (f.name.split('.').pop() ?? '').toLowerCase();
+    if (!['md', 'txt', 'pdf'].includes(ext)) return err(415, 'UNSUPPORTED_FILE_TYPE', { ext });
+    if (f.size > 10 * 1024 * 1024) return err(413, 'PAYLOAD_TOO_LARGE');
+    if (f.name.includes('scanned')) return err(422, 'SCANNED_PDF');
+    return HttpResponse.json(
+      {
+        id: uuid(),
+        purpose: (fd.get('purpose') as string) ?? 'entry',
+        filename: f.name,
+        mime: f.type,
+        size: f.size,
+        parse_status: 'done',
+        extracted_text_len: f.size,
+        redact_status: null,
+        parse_fail_reason: null,
+        redact_fail_reason: null,
+        file_deleted_at: null,
+      },
+      { status: 201 },
+    );
+  }),
+  http.delete(p('/files/:fileId'), () => new HttpResponse(null, { status: 204 })),
+  // ---- organize（同步） ----
+  http.post(p('/organize'), async ({ request }) => {
+    const b = await jsonOr<{
+      source: { text?: string; entry_id?: string; file_ids?: string[] };
+      allow_split?: boolean;
+    }>(request, (x) => !!x?.source);
+    if (!b) return;
+    if (st.organizeUsed >= ORGANIZE_DAILY)
+      return err(429, 'QUOTA_EXCEEDED', { key: 'organize_daily' });
+    const text =
+      b.source.text ??
+      (b.source.entry_id ? findEntry(b.source.entry_id)?.content_md : '') ??
+      'mock file text';
+    if (text.includes('[mock:timeout]')) return err(504, 'AI_TIMEOUT');
+    const parts = (b.allow_split === false ? [text] : text.split(/\n{2,}/))
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 20);
+    const items: EntryInput[] = parts.map((s, i) => ({
+      title:
+        s
+          .split('\n')[0]!
+          .replace(/^#+\s*/, '')
+          .slice(0, 30) || `要点 ${i + 1}`,
+      content_md: s,
+      key_points: [s.slice(0, 20)],
+      tags: [],
+      difficulty: null,
+      source_type: b.source.text ? 'paste' : b.source.entry_id ? 'ai' : 'file',
+    }));
+    const titles = st.entries.filter((e) => !e.deleted);
+    const duplicates = items.flatMap((it, i) =>
+      titles
+        .filter(
+          (e) => e.title && it.title && (e.title.includes(it.title) || it.title.includes(e.title)),
+        )
+        .map((e) => ({ item_index: i, entry_id: e.id, title: e.title })),
+    );
+    st.organizeUsed += 1;
+    const r: OrganizeResult = {
+      task_id: uuid(),
+      original_text: text,
+      items,
+      duplicates,
+      quota_remaining: ORGANIZE_DAILY - st.organizeUsed,
+      warn80: st.organizeUsed === Math.ceil(ORGANIZE_DAILY * 0.8),
+    };
+    st.tasks.set(r.task_id!, r);
+    return HttpResponse.json(r);
+  }),
+  http.post(p('/organize/:taskId/confirm'), async ({ params, request }) => {
+    if (!st.tasks.has(params.taskId as string)) return err(404, 'NOT_FOUND');
+    const b = (await request.json()) as { items: EntryInput[]; replace_entry_id?: string };
+    if (b.replace_entry_id) {
+      const old = findEntry(b.replace_entry_id);
+      if (old) old.deleted = true;
+    }
+    const out = b.items.map((it) => addEntry({ ...it, status: 'active' }));
+    st.tasks.delete(params.taskId as string);
+    return HttpResponse.json(out, { status: 201 });
+  }),
+  // ---- search（关键词匹配；?mock=search_degraded 或 query 含 [mock:degraded] 时降级） ----
+  http.post(p('/search'), async ({ request }) => {
+    const b = await jsonOr<{
+      query: string;
+      mode?: 'hybrid' | 'keyword' | 'semantic';
+      space_ids?: string[];
+      offset?: number;
+      limit?: number;
+    }>(request, (x) => typeof x?.query === 'string');
+    if (!b) return;
+    const q = b.query.replace('[mock:degraded]', '').trim();
+    const degraded = b.query.includes('[mock:degraded]') && (b.mode ?? 'hybrid') !== 'keyword';
+    const hit = st.entries.filter(
+      (e) =>
+        !e.deleted &&
+        (!b.space_ids?.length || b.space_ids.includes(e.space_id!)) &&
+        `${e.title}\n${e.content_md}`.includes(q),
+    );
+    const off = b.offset ?? 0;
+    const lim = b.limit ?? 20;
+    const mark = (s: string) => s.split(q).join(`<mark>${q}</mark>`);
+    return HttpResponse.json({
+      items: hit.slice(off, off + lim).map((e) => ({
+        entry: listItem(e),
+        score: 1,
+        match_type: 'keyword' as const,
+        space_name: st.spaces.find((s) => s.id === e.space_id)?.name,
+        category_name: st.categories.find((c) => c.id === e.category_id)?.name ?? null,
+        highlights: [mark(e.excerpt ?? '')].filter((h) => h.includes('<mark>')),
+      })),
+      has_more: off + lim < hit.length,
+      total: hit.length,
+      mode_used: degraded ? 'keyword' : (b.mode ?? 'hybrid'),
+      degraded,
+    });
+  }),
 ];
