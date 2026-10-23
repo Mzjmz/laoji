@@ -296,8 +296,13 @@ export const knowledgeHandlers: HttpHandler[] = [
   http.post(p('/files'), async ({ request }) => {
     if (fallThrough(request) || !request.headers.get('content-type')?.includes('multipart')) return;
     const fd = await request.formData();
-    const f = fd.get('file');
-    if (!(f instanceof File)) return err(400, 'VALIDATION_ERROR', { field: 'file' });
+    const raw = fd.get('file');
+    // jsdom 里解析出的 File 和全局 File 不是同一个构造函数，instanceof 会把合法附件拒掉。
+    const f =
+      raw && typeof raw !== 'string' && typeof raw.size === 'number' && typeof raw.name === 'string'
+        ? raw
+        : null;
+    if (!f) return err(400, 'VALIDATION_ERROR', { field: 'file' });
     const ext = (f.name.split('.').pop() ?? '').toLowerCase();
     if (!['md', 'txt', 'pdf'].includes(ext)) return err(415, 'UNSUPPORTED_FILE_TYPE', { ext });
     if (f.size > 10 * 1024 * 1024) return err(413, 'PAYLOAD_TOO_LARGE');
