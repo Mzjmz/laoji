@@ -7,6 +7,7 @@
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import { MOCK_BASE, err } from './utils';
 import { STUB } from './fixtures';
+import { mockKnowledge } from './fe-b-knowledge';
 import {
   BOOK_MAX,
   CHAT_MAX,
@@ -25,6 +26,7 @@ import {
   type Message,
   type Scope,
 } from '@/lib/chat/api';
+import type { Entry, EntryInput } from '@/lib/knowledge/api';
 
 const p = (path: string) => MOCK_BASE + path;
 const feAScenario = (r: Request) =>
@@ -79,6 +81,7 @@ interface State {
     conversationId?: string;
     file_ids?: string[];
   } | null;
+  tasks: Map<string, { book: string; items: EntryInput[] }>;
 }
 const st: State = {
   convs: [],
@@ -87,6 +90,7 @@ const st: State = {
   warnLogged: false,
   prompts: [],
   lastSend: null,
+  tasks: new Map(),
 };
 let seq = 0;
 let armed: Arm | null = null;
@@ -104,6 +108,7 @@ function reset() {
   st.warnLogged = false;
   st.prompts = [];
   st.lastSend = null;
+  st.tasks.clear();
 }
 
 export const mockChat = {
@@ -177,6 +182,46 @@ function publicMessage(m: Stored): Message {
   delete rest.answer_status;
   return rest as Message;
 }
+
+function readingSpace() {
+  const ks = mockKnowledge.state;
+  let s = ks.spaces.find((x) => x.type === 'reading');
+  if (!s) {
+    s = {
+      id: uuid(),
+      name: '读书',
+      type: 'reading',
+      role_key: null,
+      description: null,
+      icon: null,
+      is_system: true,
+      entry_count: 0,
+      updated_at: iso(),
+    };
+    ks.spaces.unshift(s);
+  }
+  return s;
+}
+function bookCategory(spaceId: string, name: string) {
+  const ks = mockKnowledge.state;
+  let c = ks.categories.find((x) => x.space_id === spaceId && x.name === name);
+  if (!c) {
+    c = {
+      id: uuid(),
+      space_id: spaceId,
+      parent_id: null,
+      name,
+      sort: ks.categories.length,
+      entry_count: 0,
+    };
+    ks.categories.push(c);
+  }
+  return c;
+}
+const notesOf = (categoryId: string) =>
+  mockKnowledge.state.entries.filter(
+    (e) => !e.deleted && e.category_id === categoryId && e.source_type === 'reading',
+  );
 
 export const chatHandlers: HttpHandler[] = [
   http.get(p('/quota'), () => HttpResponse.json(quotaBody())),
@@ -382,6 +427,18 @@ export const chatHandlers: HttpHandler[] = [
     }
     const frames = [frame('delta', { text })];
     if (cites.length) frames.push(frame('citations', { citations: cites }));
+    if (c.type === 'reading' && content.includes('制作 PPT')) {
+      const payload = {
+        book_title: c.book_title,
+        purpose: '读书笔记',
+        pages: 12,
+        confirmed: false,
+      };
+      assistant.card_type = 'scope_confirm';
+      // openapi 的无字段 object 被生成成 Record<string, never>，卡片体只能断言进去。
+      assistant.card_payload = payload as unknown as Stored['card_payload'];
+      frames.push(frame('card', { card_type: 'scope_confirm', card_payload: payload }));
+    }
     frames.push(
       frame('done', {
         message_id: assistant.id,
@@ -391,5 +448,72 @@ export const chatHandlers: HttpHandler[] = [
       }),
     );
     return sse(frames);
+  }),
+  http.post(p('/organize'), async ({ request }) => {
+    let b: { source?: { conversation_id?: string } } | null = null;
+    try {
+      b = await request.clone().json();
+    } catch {
+      return undefined;
+    }
+    const id = b?.source?.conversation_id;
+    if (!id) return undefined;
+    const c = findConv(id);
+    if (!c || c.type !== 'reading') return err(404, 'NOT_FOUND');
+    if (mockKnowledge.state.organizeUsed >= 30)
+      return err(429, 'QUOTA_EXCEEDED', { key: 'organize_daily' });
+    const book = c.book_title || '未命名';
+    const space0 = mockKnowledge.state.spaces.find((s) => s.type === 'reading');
+    const cat0 =
+      space0 &&
+      mockKnowledge.state.categories.find((x) => x.space_id === space0.id && x.name === book);
+    const n = cat0 ? notesOf(cat0.id!).length : 0;
+    const items: EntryInput[] = ['观点', '金句', '感悟'].map((part) => ({
+      title: `${book}·${part}`,
+      content_md: `${part}来自《${book}》`,
+      source_type: 'reading',
+    }));
+    mockKnowledge.state.organizeUsed += 1;
+    const task_id = uuid();
+    st.tasks.set(task_id, { book: c.book_title || '未命名', items });
+    return HttpResponse.json({
+      task_id,
+      original_text: c.book_title,
+      items,
+      hint: n > 0 ? `这本书已经有 ${n} 条笔记` : undefined,
+      quota_remaining: 30 - mockKnowledge.state.organizeUsed,
+      warn80: false,
+    });
+  }),
+  http.post(p('/organize/:taskId/confirm'), async ({ params, request }) => {
+    const task = st.tasks.get(String(params.taskId));
+    if (!task) return undefined;
+    const b = (await request.json()) as { items?: EntryInput[] };
+    const picked = b.items?.length ? b.items : task.items;
+    const space = readingSpace();
+    const cat = bookCategory(space.id!, task.book);
+    const before = notesOf(cat.id!).length;
+    const out: Entry[] = picked.map((it) => {
+      const e: Entry = {
+        ...it,
+        id: uuid(),
+        space_id: space.id,
+        category_id: cat.id,
+        title: it.title,
+        source_type: 'reading',
+        status: 'active',
+        embedding_status: 'pending',
+        version: 1,
+        excerpt: (it.content_md ?? '').slice(0, 120),
+        created_at: iso(),
+        updated_at: iso(),
+      };
+      mockKnowledge.state.entries.push(e);
+      return e;
+    });
+    cat.entry_count = before + out.length;
+    space.entry_count = (space.entry_count ?? 0) + out.length;
+    st.tasks.delete(String(params.taskId));
+    return HttpResponse.json(out, { status: 201 });
   }),
 ];
