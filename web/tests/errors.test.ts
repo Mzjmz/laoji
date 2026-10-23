@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError, resolveError } from '@/lib/errors';
 import { COPY, ERROR_TABLE, SOURCE_PROBLEMS } from '@/lib/generated/error-map';
+import { t } from '@/lib/i18n';
 import type { components } from '@/api/generated/schema';
 
 type Code = components['schemas']['Error']['code'];
@@ -131,6 +132,19 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
   });
   it('config.load_failed 文案', () => {
     expect(COPY['config.load_failed']).toBe('登录配置加载失败，请重试');
+  });
+  it('加载、空态、分类重名、草稿覆盖文案', () => {
+    expect(COPY['common.loading']).toBe('加载中…');
+    expect(COPY['common.load_failed']).toBe('没加载出来，点一下重试');
+    expect(COPY['space.empty']).toBe('还没有空间，先建一个吧');
+    expect(t('category.empty', { 分类名: 'OLAP（ClickHouse）' })).toBe(
+      'OLAP（ClickHouse） 还是空的',
+    );
+    expect(COPY['category.name_exists']).toBe('分类名已存在');
+    expect(COPY['entry.draft_overwrite_title']).toBe('恢复草稿');
+    expect(t('entry.draft_overwrite_body', { n: 2 })).toBe('服务端已有更新（版本 2），继续将覆盖');
+    expect(COPY['entry.draft_overwrite_confirm']).toBe('继续');
+    expect(COPY['entry.draft_overwrite_cancel']).toBe('取消');
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(
