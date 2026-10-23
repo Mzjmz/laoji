@@ -1,0 +1,298 @@
+// BE-6 简历脱敏规则引擎（技术方案 §9 / PRD v2.3.1 F09；对照 test-fixtures/redact-reference.mjs）。纯规则，不调模型。
+export type SkipKind = 'phone' | 'email' | 'idcard';
+
+const BASIC_HEAD =
+  /(个人信息|基本信息|基本资料|个人资料|联系方式|联系信息|personal|contact|profile)/i;
+const EXP_HEAD = /(教育|工作|实习|项目|经历|education|experience|employment|work|project)/i;
+const PHONE_SRC = '(?<![\\dA-Za-z])(?:\\+?86[\\s-]?)?1[3-9]\\d(?:[\\s-]?\\d){8}(?![\\dA-Za-z])';
+const EMAIL_SRC = '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+';
+const IDCARD_SRC =
+  '(?<![\\dA-Za-z])[1-9]\\d{5}(?:18|19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])\\d{3}[\\dXx](?![\\dA-Za-z])';
+const phoneRe = (): RegExp => new RegExp(PHONE_SRC, 'g');
+const emailRe = (): RegExp => new RegExp(EMAIL_SRC, 'g');
+const idcardRe = (): RegExp => new RegExp(IDCARD_SRC, 'g');
+
+/** GB 11643-1999 校验位 */
+export function idChecksumOk(id: string): boolean {
+  const w = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+  const m = '10X98765432';
+  const s = [...id.slice(0, 17)].reduce((a, c, i) => a + Number(c) * w[i], 0);
+  return m[s % 11] === id[17].toUpperCase();
+}
+
+function isHeading(line: string): string | null {
+  const t = line.trim();
+  if (/^#{1,6}\s+/.test(t)) return t.replace(/^#{1,6}\s+/, '');
+  if (
+    t &&
+    t.length <= 20 &&
+    !/[，。；,.;:：|｜\d]/.test(t) &&
+    /^[【[]?[\u4e00-\u9fa5A-Za-z ]+[】\]]?$/.test(t)
+  )
+    return t;
+  return null;
+}
+
+/** 每行是否属于基本信息区 */
+export function splitRegions(lines: string[]): boolean[] {
+  const basic = new Array<boolean>(lines.length).fill(false);
+  let seenExp = false;
+  let inBasic = true;
+  lines.forEach((l, i) => {
+    const h = isHeading(l);
+    const level = (l.trim().match(/^(#+)\s/) ?? [, '##'])[1]?.length ?? 2;
+    if (h && level <= 2) {
+      if (BASIC_HEAD.test(h)) inBasic = true;
+      else if (EXP_HEAD.test(h)) {
+        seenExp = true;
+        inBasic = false;
+      } else inBasic = !seenExp;
+    }
+    basic[i] = inBasic;
+  });
+  return basic;
+}
+
+const LABELS: Array<[RegExp, string]> = [
+  [/姓名|name/i, '[姓名]'],
+  [/手机|电话|联系电话|座机|tel|phone|mobile/i, '[手机]'],
+  [/邮箱|e-?mail/i, '[邮箱]'],
+  [/身份证号?|证件号(码)?|护照号?|passport/i, '[证件号]'],
+  [/现居地址|现居住地|现居|住址|通讯地址|家庭住址|地址|address/i, 'ADDR'],
+  [/出生年月|出生日期|出生|生日|年龄|birth|age/i, '[出生日期]'],
+  [/微信|wechat|qq|个人主页|主页|博客|blog|linkedin|github|twitter|微博/i, '[联系方式]'],
+  [/民族|政治面貌|婚育状况|婚育|婚姻状况|宗教|信仰|身高|体重|籍贯/i, '[已移除]'],
+];
+function cityOf(v: string): string {
+  const m =
+    v.match(/^(北京|上海|天津|重庆|香港|澳门)/) ??
+    v.match(/(?:省|自治区)?([\u4e00-\u9fa5]{2,6}?)市/);
+  return m ? m[1] : '';
+}
+const PAIR = /([\u4e00-\u9fa5A-Za-z-]{1,8})\s*[:：]\s*([^|｜;；\n]*?)(?=\s*(?:[|｜;；]|\s{2,}|$))/g;
+const CELLPAIR = /(\|\s*)([\u4e00-\u9fa5A-Za-z-]{1,8})(\s*\|\s*)([^|\n]*?[^|\s][^|\n]*?)(?=\s*\|)/g;
+const SPACEPAIR = /^([\u4e00-\u9fa5A-Za-z-]{1,8})(\s{2,})(\S.*?)\s*$/;
+const FULLDATE =
+  /(?<!\d)(?:19|20)\d{2}[-./年](?:0?[1-9]|1[0-2])[-./月](?:0?[1-9]|[12]\d|3[01])日?(?!\d)/g;
+const ADDR_FREE =
+  /(?:[\u4e00-\u9fa5]{2,8}(?:省|自治区))?[\u4e00-\u9fa5]{2,6}市[\u4e00-\u9fa5]{1,8}(?:区|县)[\u4e00-\u9fa5A-Za-z0-9 ]{1,30}?(?:路|街|道|大道|弄|巷)[\u4e00-\u9fa5A-Za-z0-9 ]{0,30}?(?:号|室|栋|座|楼)(?:[\u4e00-\u9fa5A-Za-z0-9 ]{0,20}?(?:号|室|栋|座|楼))*/g;
+
+function isHeadingKw(t: string): boolean {
+  return BASIC_HEAD.test(t) || EXP_HEAD.test(t) || /简历|求职|resume|cv/i.test(t);
+}
+const CN_SUFFIX_OK =
+  /^[负参主带独作担在于与和及的等同先女为是曾将已也还把被对从向通获完设开牵推搭实提编了说认表现目个团所、，。；：！？（）()\s]/;
+
+export function nameVariants(fullName: string | null, enNames: string[] = []): string[] {
+  const v = new Set<string>();
+  if (fullName) {
+    v.add(fullName);
+    if (/ /.test(fullName)) v.add(fullName.replace(/ /g, ''));
+  }
+  for (const e of enNames) {
+    const parts = e.split(/\s+/);
+    if (parts.length >= 2) {
+      v.add(e);
+      v.add(parts.slice().reverse().join(' '));
+      v.add(parts.join(''));
+    }
+  }
+  if (fullName && /^[A-Za-z]+(?: [A-Za-z]+)+$/.test(fullName))
+    v.add(fullName.split(' ').reverse().join(' '));
+  return [...v].filter((x) =>
+    /^[\u4e00-\u9fa5]+$/.test(x) ? x.length >= 2 : /\s/.test(x) || x.length >= 6,
+  );
+}
+
+export function replaceName(
+  input: string,
+  fullName: string | null,
+  enNames: string[] = [],
+): { s: string; n: number } {
+  let s = input;
+  let n = 0;
+  for (const v of nameVariants(fullName, enNames).sort((a, b) => b.length - a.length)) {
+    if (/^[\u4e00-\u9fa5]+$/.test(v)) {
+      let out = '';
+      let i = 0;
+      let k: number;
+      while ((k = s.indexOf(v, i)) !== -1) {
+        const next = s.slice(k + v.length);
+        const longer = /[\u4e00-\u9fa5]/.test(next[0] ?? '') && !CN_SUFFIX_OK.test(next);
+        if (!longer) n++;
+        out += s.slice(i, k) + (longer ? v : '[姓名]');
+        i = k + v.length;
+      }
+      s = out + s.slice(i);
+    } else {
+      const re = new RegExp('(?<![A-Za-z])' + v.replace(/ /g, '\\s+') + '(?![A-Za-z])', 'gi');
+      s = s.replace(re, () => (n++, '[姓名]'));
+    }
+  }
+  return { s, n };
+}
+
+function labelPh(label: string, val: string): string | null {
+  if (!val || !val.trim() || /^\[.*\]$/.test(val.trim())) return null;
+  for (const [re, ph] of LABELS)
+    if (re.test(label) && label.replace(re, '').length <= 2) {
+      if (ph === '[姓名]') return null;
+      return ph === 'ADDR' ? `${cityOf(val)}[详细地址]` : ph;
+    }
+  return null;
+}
+
+export interface RedactResult {
+  text: string;
+  count: number;
+  fullName: string | null;
+}
+
+/** MOCK_REDACT_SKIP=phone|email|idcard（逗号分隔，测试钩子 13）；仅 TEST_HOOKS_ENABLED 时生效 */
+export function readSkipFromEnv(env: Record<string, string | undefined> = process.env): SkipKind[] {
+  if (!env.TEST_HOOKS_ENABLED || !env.MOCK_REDACT_SKIP) return [];
+  return env.MOCK_REDACT_SKIP.split(/[,|]/)
+    .map((x) => x.trim())
+    .filter((x): x is SkipKind => x === 'phone' || x === 'email' || x === 'idcard');
+}
+
+export function redact(input: string, opts: { skip?: SkipKind[] } = {}): RedactResult {
+  const skip = new Set(opts.skip ?? []);
+  let count = 0;
+  const text = input.replace(
+    /([\u4e00-\u9fa5]{2,6})[ \t]*\n(市[\u4e00-\u9fa5]{1,8}(?:区|县))/g,
+    '$1$2',
+  );
+  const lines = text.split('\n');
+  const basic = splitRegions(lines);
+  let fullName: string | null = null;
+  lines.forEach((l, i) => {
+    if (!fullName && basic[i]) {
+      const m = l.match(
+        /(?:姓名|name)\s*(?:[:：]|\||\s{2,})\s*([\u4e00-\u9fa5](?: ?[\u4e00-\u9fa5]){1,3}|[A-Za-z]+(?: [A-Za-z]+){1,2})(?![\u4e00-\u9fa5A-Za-z])/i,
+      );
+      if (m) fullName = m[1];
+    }
+  });
+  if (!fullName) {
+    for (let i = 0; i < Math.min(10, lines.length) && !fullName; i++) {
+      const t = lines[i].replace(/^#+\s*/, '').trim();
+      if (
+        basic[i] &&
+        /^([\u4e00-\u9fa5]{2,4}|[A-Za-z]+(?: [A-Za-z]+){1,2})$/.test(t) &&
+        !isHeadingKw(t)
+      )
+        fullName = t;
+    }
+  }
+  const firstL = (lines.find((l) => l.trim()) ?? '').replace(/^#+\s*/, '').trim();
+  const fm = firstL.match(/^([A-Za-z]+(?: [A-Za-z]+){1,2})\s*[（(]([\u4e00-\u9fa5]{2,4})[）)]$/);
+  const enNames: string[] = [];
+  if (!fullName && fm) {
+    fullName = fm[2];
+    enNames.push(fm[1]);
+  }
+  let spaced: string | null = null;
+  const fn0: string | null = fullName;
+  if (fn0 && /[\u4e00-\u9fa5] [\u4e00-\u9fa5]/.test(fn0)) {
+    spaced = fn0;
+    fullName = fn0.replace(/ /g, '');
+  }
+  lines.forEach((l, i) => {
+    if (basic[i] && /姓名|name/i.test(l)) {
+      const p = l.match(/[（(]([A-Za-z]+(?: [A-Za-z]+){1,2})[）)]/);
+      if (p) enNames.push(p[1]);
+    }
+  });
+  lines.forEach((l, i) => {
+    if (basic[i])
+      for (const m of l.matchAll(
+        /(?:英文名(?:变体)?|english\s*name|拼音)\s*(?:[:：]|\||\s{2,})\s*([A-Za-z]+(?: [A-Za-z]+){1,2})/gi,
+      ))
+        enNames.push(m[1]);
+  });
+  const skipLabel = (ph: string): boolean =>
+    (ph === '[手机]' && skip.has('phone')) ||
+    (ph === '[邮箱]' && skip.has('email')) ||
+    (ph === '[证件号]' && skip.has('idcard'));
+  const out = lines.map((line, i) => {
+    if (!basic[i]) return line;
+    let l = line.replace(
+      CELLPAIR,
+      (all: string, pre: string, label: string, sep: string, val: string) => {
+        const ph = labelPh(label, val);
+        if (!ph || skipLabel(ph)) return all;
+        count++;
+        return pre + label + sep + ph;
+      },
+    );
+    l = l.replace(SPACEPAIR, (all: string, label: string, sep: string, val: string) => {
+      const ph = labelPh(label, val);
+      if (!ph || skipLabel(ph)) return all;
+      count++;
+      return label + sep + ph;
+    });
+    l = l.replace(FULLDATE, () => (count++, '[出生日期]'));
+    l = l.replace(ADDR_FREE, (m: string, off: number, str: string) => {
+      if (
+        /^\s*[\u4e00-\u9fa5A-Za-z（()]{0,12}?(有限公司|公司|大厦|园区|研发中心|机房|办公室)/.test(
+          str.slice(off + m.length),
+        ) ||
+        /公司地址|company/i.test(str.slice(off + m.length, off + m.length + 12))
+      )
+        return m;
+      count++;
+      return `${cityOf(m)}[详细地址]`;
+    });
+    return l.replace(PAIR, (all: string, label: string, val: string) => {
+      if (!val.trim() || /^\[.*\]$/.test(val.trim())) return all;
+      for (const [re, ph] of LABELS)
+        if (re.test(label) && label.replace(re, '').length <= 2) {
+          if (skipLabel(ph)) return all;
+          count++;
+          const repl = ph === 'ADDR' ? `${cityOf(val)}[详细地址]` : ph;
+          return all.slice(0, all.length - val.length) + repl;
+        }
+      return all;
+    });
+  });
+  let s = out.join('\n');
+  if (!skip.has('phone')) s = s.replace(phoneRe(), () => (count++, '[手机]'));
+  if (!skip.has('email')) s = s.replace(emailRe(), () => (count++, '[邮箱]'));
+  if (!skip.has('idcard'))
+    s = s.replace(idcardRe(), (m) => (idChecksumOk(m) ? (count++, '[证件号]') : m));
+  if (spaced) {
+    count += s.split(spaced).length - 1;
+    s = s.split(spaced).join('[姓名]');
+  }
+  const r = replaceName(s, fullName, enNames);
+  return { text: r.s, count: count + r.n, fullName };
+}
+
+/** 兜底：NFKC + 去掉数字之间的空白和短横，再跑三类正则；返回命中数（>0 ⇒ RESUME_REDACT_FAILED） */
+export function residual(text: string): number {
+  const t = text.normalize('NFKC').replace(/(?<=\d)[\s\-‐‑‒–—−]+(?=\d)/g, '');
+  return (
+    (t.match(phoneRe()) ?? []).length +
+    (t.match(emailRe()) ?? []).length +
+    (t.match(idcardRe()) ?? []).filter(idChecksumOk).length
+  );
+}
+
+/** AC-09-29 经历区逐字比对 */
+export function experienceUnchanged(src: string, out: string, fullName: string | null): number[] {
+  const a = src.split('\n');
+  const b = out.split('\n');
+  const basic = splitRegions(a);
+  const diffs: number[] = [];
+  a.forEach((l, i) => {
+    if (basic[i]) return;
+    let e = l
+      .replace(phoneRe(), '[手机]')
+      .replace(emailRe(), '[邮箱]')
+      .replace(idcardRe(), (m) => (idChecksumOk(m) ? '[证件号]' : m));
+    if (fullName) e = replaceName(e, fullName).s;
+    if (e !== b[i]) diffs.push(i + 1);
+  });
+  return diffs;
+}
