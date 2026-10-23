@@ -122,7 +122,7 @@ do $$ begin
     raise exception 'ASSERT authenticated 不应能读 system_config';
   exception when insufficient_privilege then null;
   end;
-  if entries_max_value() is not null then
+  if entries_max_value(null) is not null then
     raise exception 'ASSERT entries_max=null 时 entries_max_value 应为空';
   end if;
   perform set_config('request.jwt.claim.sub', '', false);
@@ -524,8 +524,8 @@ declare
   n int;
 begin
   perform set_config('request.jwt.claim.sub', uc::text, false);
-  if entries_max_value() is distinct from 2 then
-    raise exception 'ASSERT authenticated 应读到上限 2，得 %', entries_max_value();
+  if entries_max_value(uc) is distinct from 2 then
+    raise exception 'ASSERT authenticated 应读到上限 2，得 %', entries_max_value(uc);
   end if;
   perform entry_insert_capped(jsonb_build_object('space_id', sc, 'category_id', cc, 'title', 'n1'));
   perform entry_insert_capped(jsonb_build_object('space_id', sc, 'category_id', cc, 'title', 'n2'));
@@ -552,7 +552,7 @@ declare
   n int;
 begin
   perform set_config('request.jwt.claim.sub', uc::text, false);
-  if entries_max_value() is not null then
+  if entries_max_value(uc) is not null then
     raise exception 'ASSERT 恢复 null 后应不限制';
   end if;
   perform entry_insert_capped(jsonb_build_object('space_id', sc, 'category_id', cc, 'title', 'n3'));
@@ -587,6 +587,68 @@ end $$;
 reset role;
 
 update system_config set value = 'null'::jsonb where key = 'entries_max';
+-- 钩子 12 库内口径：U1(uc) 用户级覆盖 N=2 → 第 3 条 ENTRIES_LIMIT；U2(ua) 不受影响；
+-- 过期覆盖忽略；用户级优先于全局；app_env=production 时忽略全部覆盖。
+do $$ begin
+  if (select value from system_config where key = 'app_env') is distinct from '"production"'::jsonb then
+    raise exception 'ASSERT 0009 应把 app_env 缺省种成 production（失败安全）';
+  end if;
+end $$;
+update system_config set value = '"staging"'::jsonb where key = 'app_env';
+insert into test_config_override (key, value, scope_user_id, expires_at) values
+  ('entries_max', '2', 'c0900009-0009-0009-0009-000000000003', now() + interval '1 hour'),
+  ('entries_max', '0', 'a0900009-0009-0009-0009-000000000001', now() - interval '1 second'),
+  ('entries_max', '100', null, null);
+set role authenticated;
+do $$
+declare
+  uc uuid := 'c0900009-0009-0009-0009-000000000003';
+  sc uuid := 'c0900009-0009-0009-0009-000000000031';
+  cc uuid := 'c0900009-0009-0009-0009-000000000311';
+  ua uuid := 'a0900009-0009-0009-0009-000000000001';
+  sa uuid := 'a0900009-0009-0009-0009-000000000011';
+  c2 uuid := 'a0900009-0009-0009-0009-000000000112';
+  n int;
+begin
+  if entries_max_value(uc) is distinct from 2 then
+    raise exception 'ASSERT U1 用户级覆盖应为 2（优先于全局 100），得 %', entries_max_value(uc); end if;
+  if entries_max_value(ua) is distinct from 100 then
+    raise exception 'ASSERT U2 过期覆盖应忽略、落到全局 100，得 %', entries_max_value(ua); end if;
+  perform set_config('request.jwt.claim.sub', uc::text, false);
+  update entry set deleted_at = now() where user_id = uc and deleted_at is null;
+  perform entry_insert_capped(jsonb_build_object('space_id', sc, 'category_id', cc, 'title', 'o1'));
+  perform entry_insert_capped(jsonb_build_object('space_id', sc, 'category_id', cc, 'title', 'o2'));
+  begin
+    perform entry_insert_capped(jsonb_build_object('space_id', sc, 'category_id', cc, 'title', 'o3'));
+    raise exception 'ASSERT U1 覆盖 N=2 时第 3 条应拒绝';
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> 'ENTRIES_LIMIT' then
+      raise exception 'ASSERT U1 覆盖超限应为 ENTRIES_LIMIT，得 %', sqlerrm; end if;
+  end;
+  perform set_config('request.jwt.claim.sub', ua::text, false);
+  select count(*) into n from entry where user_id = ua and deleted_at is null;
+  if n < 2 then raise exception 'ASSERT U2 夹具不足'; end if;
+  perform entry_insert_capped(jsonb_build_object('space_id', sa, 'category_id', c2, 'title', 'u2-free'));
+end $$;
+reset role;
+update system_config set value = '"production"'::jsonb where key = 'app_env';
+set role authenticated;
+do $$
+declare
+  uc uuid := 'c0900009-0009-0009-0009-000000000003';
+  sc uuid := 'c0900009-0009-0009-0009-000000000031';
+  cc uuid := 'c0900009-0009-0009-0009-000000000311';
+  n int;
+begin
+  if entries_max_value(uc) is not null then
+    raise exception 'ASSERT production 下应忽略覆盖，得 %', entries_max_value(uc); end if;
+  perform set_config('request.jwt.claim.sub', uc::text, false);
+  perform entry_insert_capped(jsonb_build_object('space_id', sc, 'category_id', cc, 'title', 'o3'));
+  select count(*) into n from entry where user_id = uc and deleted_at is null;
+  if n <> 3 then raise exception 'ASSERT production 下 U1 应可写第 3 条，得 %', n; end if;
+end $$;
+reset role;
+delete from test_config_override where key = 'entries_max';
 set role service_role;
 do $$
 declare
@@ -614,8 +676,8 @@ do $$
 declare r record;
 begin
   select p.prosecdef, p.proconfig into r from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname = 'public' and p.proname = 'entries_max_value' and p.pronargs = 0;
-  if not found then raise exception 'ASSERT entries_max_value() 不存在'; end if;
+   where n.nspname = 'public' and p.proname = 'entries_max_value' and p.pronargs = 1;
+  if not found then raise exception 'ASSERT entries_max_value(uuid) 不存在'; end if;
   if not r.prosecdef then raise exception 'ASSERT entries_max_value 应为 security definer'; end if;
   if r.proconfig is null or not ('search_path=public' = any(r.proconfig)) then
     raise exception 'ASSERT entries_max_value 应 set search_path = public，实际 %', r.proconfig;

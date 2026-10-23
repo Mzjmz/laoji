@@ -11,13 +11,18 @@
 --   drop function if exists space_soft_delete(uuid);
 --   drop function if exists onboarding_complete(role_key[], jsonb);
 --   drop function if exists category_delete_move(uuid, uuid);
---   drop function if exists entries_max_value();
+--   drop function if exists entries_max_value(uuid);
 
 -- system_config 对 authenticated 无表权限（0005）。五个 RPC 保持 invoker，不能自己读上限。
--- 此辅助函数只返回 entries_max 的整数或 null（null / jsonb null / 非数字 = 不限制），不暴露其它配置。
+-- 此辅助函数只返回某用户的 entries_max 整数或 null（null / jsonb null / 非数字 = 不限制），不暴露其它配置。
+-- 口径与钩子 12（web/src/server/testConfig/resolve.ts）一致：
+--   用户级测试覆盖 → 全局测试覆盖 → system_config 正式值 → 默认 null；过期覆盖忽略。
+--   测试覆盖只在 system_config.app_env 存在且不是 'production' 时生效（库内判定，不读 TS 环境变量）；
+--   缺省按 production 处理（失败安全），staging/dev 由运维把 app_env 改成对应值。
 -- 口径与 entry_within_cap 一致：未删除条数 < 上限才允许再写。
+insert into system_config (key, value) values ('app_env', '"production"') on conflict (key) do nothing;
 drop function if exists entries_max_value();
-create or replace function entries_max_value()
+create or replace function entries_max_value(p_user_id uuid)
 returns int
 language plpgsql
 stable
@@ -26,16 +31,29 @@ set search_path = public
 as $fn$
 declare
   v jsonb;
+  v_env text;
 begin
-  select value into v from system_config where key = 'entries_max';
+  select value #>> '{}' into v_env from system_config where key = 'app_env';
+  if v_env is not null and v_env <> 'production' then
+    select o.value into v
+      from test_config_override o
+     where o.key = 'entries_max'
+       and (o.scope_user_id = p_user_id or o.scope_user_id is null)
+       and (o.expires_at is null or o.expires_at > now())
+     order by (o.scope_user_id is null), o.updated_at desc
+     limit 1;
+  end if;
+  if v is null then  -- 无有效覆盖（jsonb null 覆盖 = 显式不限制，不回落）
+    select value into v from system_config where key = 'entries_max';
+  end if;
   if v is null or v = 'null'::jsonb or jsonb_typeof(v) <> 'number' then
     return null;
   end if;
   return floor((v #>> '{}')::numeric)::int;
 end
 $fn$;
-revoke all on function entries_max_value() from public, anon, authenticated;
-grant execute on function entries_max_value() to authenticated, service_role;
+revoke all on function entries_max_value(uuid) from public, anon, authenticated;
+grant execute on function entries_max_value(uuid) to authenticated, service_role;
 
 -- 草稿签名 (jsonb, int) 的 p_max 作废：上限只读 system_config。
 drop function if exists entry_insert_capped(jsonb, int);
@@ -121,7 +139,7 @@ begin
     raise exception 'NOT_FOUND' using errcode = 'P0001';
   end if;
 
-  v_cap := entries_max_value();
+  v_cap := entries_max_value(v_uid);
   if v_cap is not null then
     select count(*)::int into v_n
       from entry e
