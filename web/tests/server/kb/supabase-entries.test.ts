@@ -1,0 +1,87 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { getDeps, registerDepsFactory } from '@/server/kb/context';
+import {
+  ENTRY_METHODS,
+  SupabaseEntriesRepo,
+  composeRepo,
+  registerSupabaseDeps,
+  supabaseTokenVerifier,
+} from '@/server/kb/repo/supabase';
+import type { RestRepo } from '@/server/kb/repo/supabase';
+import { fake } from './supabase-fake';
+
+const row = {
+  user_id: 'u1',
+  space_id: 's',
+  category_id: 'c',
+  title: 't',
+  question: null,
+  key_points: [],
+  content_md: null,
+  tags: [],
+  difficulty: null,
+  source_type: 'manual' as const,
+  source_ref_id: null,
+  status: 'draft' as const,
+};
+const repoOf = (u: ReturnType<typeof fake>) => new SupabaseEntriesRepo(u.client, fake({}).client);
+
+afterEach(() => registerDepsFactory(null));
+
+describe('SupabaseEntriesRepo', () => {
+  it('上限：有 max 走 entry_insert_capped RPC，返回 null 视为超限', async () => {
+    const u = fake({ 'rpc:entry_insert_capped': { data: null } });
+    expect(await repoOf(u).insertEntryCapped(row, 5)).toBe('limit_exceeded');
+    expect(u.log.some((l) => l.startsWith('rpc:entry_insert_capped:'))).toBe(true);
+  });
+  it('entries_max=null（未配置/读不到）→ 不限制，直接 insert，不调 RPC', async () => {
+    const u = fake({ entry: { data: { id: 'e1' } } });
+    expect(await repoOf(u).insertEntryCapped(row, null)).toEqual({ id: 'e1' });
+    expect(u.log.some((l) => l.startsWith('entry.insert'))).toBe(true);
+    expect(u.log.some((l) => l.startsWith('rpc:'))).toBe(false);
+  });
+  it('乐观锁：按 version 条件更新并 +1；无行返回 null', async () => {
+    const u = fake({ entry: { data: null } });
+    expect(await repoOf(u).updateEntry('u1', 'e1', 3, { title: 'x' })).toBeNull();
+    expect(u.log).toContain('entry.update([{"title":"x","version":4}])');
+    expect(u.log).toContain('entry.eq(["version",3])');
+  });
+  it('游标值加引号转义，防 PostgREST 注入', async () => {
+    const u = fake({ entry: { data: [] } });
+    await repoOf(u).listEntries('u1', {
+      sort: 'title_asc',
+      limit: 3,
+      after: { key: 'a,"b"', id: '00000000-0000-4000-8000-000000000000' },
+    });
+    expect(u.log.find((l) => l.startsWith('entry.or'))).toContain(
+      'title.gt.\\"a,\\\\\\"b\\\\\\"\\"',
+    );
+  });
+  it('其他 DB 错误只带 code；没有用户客户端时报错', async () => {
+    const e = repoOf(fake({ entry: { data: null, error: { code: '42501' } } }));
+    await expect(e.getEntry('u1', 'e1')).rejects.toThrow('db error 42501');
+    await expect(
+      new SupabaseEntriesRepo(null, fake({}).client).getEntry('u1', 'e1'),
+    ).rejects.toThrow('user client required');
+  });
+});
+
+describe('composeRepo / registerSupabaseDeps', () => {
+  const rest = { getProfile: async () => null } as unknown as RestRepo;
+  it('条目方法走 entries 实例，其余走 rest，且 this 绑定正确', async () => {
+    const u = fake({ entry: { data: { id: 'e1' } } });
+    const repo = composeRepo(repoOf(u), rest);
+    expect(await repo.getEntry('u1', 'e1')).toEqual({ id: 'e1' });
+    expect(await repo.getProfile('u1')).toBeNull();
+    expect(ENTRY_METHODS).toContain('listEntries');
+  });
+  it('注册后 getDeps 走 Supabase 工厂；缺环境变量时转 INTERNAL_ERROR', () => {
+    registerSupabaseDeps(() => rest);
+    expect(() => getDeps()).toThrow(expect.objectContaining({ code: 'INTERNAL_ERROR' }));
+  });
+  it('token 校验走 auth.getUser', async () => {
+    const v = supabaseTokenVerifier(fake({}).client);
+    expect(await v.verify('good')).toBe('u1');
+    expect(await v.verify('bad')).toBeNull();
+  });
+});

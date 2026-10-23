@@ -1,0 +1,110 @@
+import type { EntryQuery, EntryRow, Repo } from '../types';
+import { ENTRY_COLS, SupabaseBase, check, must, q } from './base';
+import type { R } from './base';
+
+export const ENTRY_METHODS = [
+  'countEntries',
+  'listEntries',
+  'getEntry',
+  'insertEntry',
+  'insertEntryCapped',
+  'updateEntry',
+  'softDeleteEntry',
+] as const satisfies readonly (keyof Repo)[];
+export type EntryMethod = (typeof ENTRY_METHODS)[number];
+export type EntriesRepo = Pick<Repo, EntryMethod>;
+
+/** 条目 / 检索（原 repo/supabase.ts 261–352 行）。 */
+export class SupabaseEntriesRepo extends SupabaseBase implements EntriesRepo {
+  async countEntries(u: string, by: { spaceId?: string; categoryId?: string }) {
+    let b = this.db
+      .from('entry')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', u)
+      .is('deleted_at', null);
+    if (by.spaceId) b = b.eq('space_id', by.spaceId);
+    if (by.categoryId) b = b.eq('category_id', by.categoryId);
+    const r = await b;
+    if (r.error) throw new Error(`db error ${r.error.code ?? 'unknown'}`);
+    return r.count ?? 0;
+  }
+  async listEntries(u: string, qy: EntryQuery) {
+    const col =
+      qy.sort === 'title_asc' ? 'title' : qy.sort === 'created_desc' ? 'created_at' : 'updated_at';
+    const asc = qy.sort === 'title_asc';
+    let b = this.db.from('entry').select(ENTRY_COLS).eq('user_id', u).is('deleted_at', null);
+    if (qy.space_id) b = b.eq('space_id', qy.space_id);
+    if (qy.category_id) b = b.eq('category_id', qy.category_id);
+    if (qy.tag) b = b.contains('tags', [qy.tag]);
+    if (qy.difficulty) b = b.eq('difficulty', qy.difficulty);
+    if (qy.status) b = b.eq('status', qy.status);
+    if (qy.after) {
+      const op = asc ? 'gt' : 'lt';
+      b = b.or(
+        `${col}.${op}.${q(qy.after.key)},and(${col}.eq.${q(qy.after.key)},id.${op}.${qy.after.id})`,
+      );
+    }
+    // TODO(collation): title_asc 的游标比较依赖 DB 排序规则，与内存实现 localeCompare 可能不同；联调时用 staging 验证。
+    return (check(
+      await b.order(col, { ascending: asc }).order('id', { ascending: asc }).limit(qy.limit),
+    ) ?? []) as EntryRow[];
+  }
+  async getEntry(u: string, id: string) {
+    return check(
+      await this.db
+        .from('entry')
+        .select(ENTRY_COLS)
+        .eq('user_id', u)
+        .eq('id', id)
+        .is('deleted_at', null)
+        .maybeSingle(),
+    ) as EntryRow | null;
+  }
+  async insertEntry(
+    row: Omit<
+      EntryRow,
+      'id' | 'created_at' | 'updated_at' | 'deleted_at' | 'version' | 'embedding_status'
+    >,
+  ) {
+    return must(await this.db.from('entry').insert(row).select(ENTRY_COLS).single()) as EntryRow;
+  }
+  async insertEntryCapped(
+    row: Omit<
+      EntryRow,
+      'id' | 'created_at' | 'updated_at' | 'deleted_at' | 'version' | 'embedding_status'
+    >,
+    max: number | null,
+  ) {
+    // entries_max 为 null（未配置 / 读不到）→ 不限制，直接 insert。
+    if (max === null) return this.insertEntry(row);
+    // TODO(0009): entry_insert_capped RPC 由 L1 在迁移 0009 提供，合入前带上限的插入不可用。
+    const r = check(
+      await this.db.rpc('entry_insert_capped', { p_row: row, p_max: max }),
+    ) as EntryRow | null;
+    return r ?? ('limit_exceeded' as const);
+  }
+  async updateEntry(u: string, id: string, version: number, patch: Partial<EntryRow>) {
+    const r = await this.db
+      .from('entry')
+      .update({ ...patch, version: version + 1 })
+      .eq('user_id', u)
+      .eq('id', id)
+      .eq('version', version)
+      .is('deleted_at', null)
+      .select(ENTRY_COLS)
+      .maybeSingle();
+    return check(r as R<EntryRow>);
+  }
+  async softDeleteEntry(u: string, id: string) {
+    const r = check(
+      await this.db
+        .from('entry')
+        .update({ deleted_at: new Date(this.now()).toISOString() })
+        .eq('user_id', u)
+        .eq('id', id)
+        .is('deleted_at', null)
+        .select('id'),
+    ) as { id: string }[] | null;
+    return (r?.length ?? 0) > 0;
+  }
+}
