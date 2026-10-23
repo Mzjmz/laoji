@@ -12,13 +12,14 @@ import { UploadZone } from '@/components/ui/UploadZone';
 import { createEntry, uploadFile, type UploadFile } from '@/lib/knowledge/api';
 import { uploadErrorKey } from '@/lib/knowledge/organize-errors';
 import { useCategories, useSpaces } from '@/lib/knowledge/queries';
+import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
 import { cn } from '@/lib/utils';
 import { useComposer } from './composer';
 import { useKbSelection } from './use-kb-selection';
 import { useOrganize } from './use-organize';
 
 type Tab = 'text' | 'file';
-const selectCls = 'h-10 rounded border border-border bg-card px-4 text-sm text-ink';
+const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-ink ${narrowSelect}`;
 
 export function EntryDrawer() {
   const c = useComposer();
@@ -100,8 +101,8 @@ export function EntryDrawer() {
 
   return (
     <Drawer open={c.drawerOpen} onClose={c.closeDrawer} title="录入">
-      <div data-page="P06-drawer" className="flex flex-col gap-4">
-        <div role="tablist" className="flex gap-2">
+      <div data-page="P06-drawer" className={`flex flex-col gap-4 ${narrowPage}`}>
+        <div role="tablist" className="flex flex-wrap gap-2">
           {(
             [
               ['text', '手写 / 粘贴'],
@@ -116,7 +117,7 @@ export function EntryDrawer() {
               data-testid={`tab-${k}`}
               onClick={() => setTab(k)}
               className={cn(
-                'rounded px-4 py-2 text-sm text-fg-2',
+                'min-h-11 rounded px-4 py-2 text-sm text-fg-2',
                 tab === k && 'bg-primary-soft text-primary-deep',
               )}
             >
@@ -124,7 +125,7 @@ export function EntryDrawer() {
             </button>
           ))}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row">
           <select
             aria-label="空间"
             data-testid="drawer-space"
@@ -196,13 +197,14 @@ export function EntryDrawer() {
         {org.error && (
           <ErrorText data-testid="organize-error" copyKey={org.error.key} vars={org.error.vars} />
         )}
-        <div className="flex items-center justify-between gap-2">
-          <QuotaBadge quotaKey="organize_daily" />
-          <div className="flex gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <QuotaBadge quotaKey="organize_daily" className="max-w-full" />
+          <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant="secondary"
               data-testid="direct-save"
+              className={touchTarget}
               disabled={!canSave}
               onClick={() => void directSave()}
             >
@@ -212,6 +214,7 @@ export function EntryDrawer() {
               type="button"
               data-testid="organize"
               data-cell={org.exhausted ? 'S36' : undefined}
+              className={touchTarget}
               disabled={!canOrganize}
               onClick={() => void organize()}
             >

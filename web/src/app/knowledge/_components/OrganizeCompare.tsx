@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/Toast';
 import { ApiError } from '@/lib/errors';
 import { confirmOrganize, type EntryInput } from '@/lib/knowledge/api';
 import { duplicatesByIndex } from '@/lib/knowledge/organize';
+import { narrowPage, touchTarget } from '@/lib/responsive';
 import { useComposer } from './composer';
 import { useOrganize } from './use-organize';
 
@@ -55,14 +56,14 @@ export function OrganizeCompare() {
   };
 
   return (
-    <section data-page="P06-compare" className="flex flex-col gap-4">
+    <section data-page="P06-compare" className={`flex flex-col gap-4 ${narrowPage}`}>
       {s.result.hint && <p className="text-xs text-fg-2">{s.result.hint}</p>}
-      <div className="flex flex-col gap-4 lg:flex-row">
+      <div data-testid="organize-columns" className="flex flex-col gap-4 lg:flex-row">
         <div className="min-w-0 flex-1">
           <h2 className="mb-2 text-xs text-fg-3">原文</h2>
           <div
             data-testid="original"
-            className="whitespace-pre-wrap rounded-card bg-card p-4 text-sm text-ink shadow-card"
+            className="whitespace-pre-wrap break-words rounded-card bg-card p-4 text-sm text-ink shadow-card"
           >
             {s.result.original_text}
           </div>
@@ -74,33 +75,36 @@ export function OrganizeCompare() {
               data-testid="organize-item"
               className="rounded-card bg-card p-4 shadow-card"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <Checkbox
+                  className="h-11 w-11 shrink-0 justify-center"
                   aria-label={`选择第 ${i + 1} 条`}
                   checked={!!checked[i]}
                   onChange={(e) =>
                     setChecked((xs) => xs.map((x, j) => (j === i ? e.target.checked : x)))
                   }
                 />
-                <Input
-                  aria-label={`第 ${i + 1} 条标题`}
-                  value={it.title ?? ''}
-                  maxLength={100}
-                  onChange={(e) =>
-                    setItems((xs) =>
-                      xs.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)),
-                    )
-                  }
-                />
+                <div className="min-w-0 flex-1">
+                  <Input
+                    aria-label={`第 ${i + 1} 条标题`}
+                    value={it.title ?? ''}
+                    maxLength={100}
+                    onChange={(e) =>
+                      setItems((xs) =>
+                        xs.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)),
+                      )
+                    }
+                  />
+                </div>
               </div>
-              <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs text-fg-2">
+              <p className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-xs text-fg-2">
                 {it.content_md}
               </p>
               {dups.get(i)?.map((d) => (
                 <p
                   key={d.entry_id}
                   data-testid="duplicate-hint"
-                  className="mt-2 text-xs text-orange-deep"
+                  className="mt-2 break-words text-xs text-orange-deep"
                 >
                   可能与已有条目重复：《{d.title}》
                 </p>
@@ -118,6 +122,7 @@ export function OrganizeCompare() {
         <Button
           type="button"
           variant="ghost"
+          className={touchTarget}
           disabled={org.running || org.exhausted}
           onClick={() => void reorganize()}
         >
@@ -126,6 +131,7 @@ export function OrganizeCompare() {
         <Button
           type="button"
           variant="secondary"
+          className={touchTarget}
           onClick={() => {
             c.setSession(null);
             c.openDrawer(s.text ?? '');
@@ -136,6 +142,7 @@ export function OrganizeCompare() {
         <Button
           type="button"
           data-testid="confirm-organize"
+          className={touchTarget}
           disabled={!n || saving}
           onClick={() => void confirm()}
         >
