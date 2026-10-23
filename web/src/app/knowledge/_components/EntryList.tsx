@@ -61,6 +61,9 @@ export function EntryList() {
           {cat && <span className="text-fg-3"> / {cat.name}</span>}
         </h1>
         <div className="flex items-center gap-2">
+          <Link href="/knowledge/search" data-testid="to-search" className="text-xs text-fg-2">
+            搜索
+          </Link>
           <QuotaBadge quotaKey="organize_daily" />
           <Button
             type="button"
