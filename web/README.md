@@ -43,7 +43,7 @@ tests/                   vitest；tests/stubs/server-only.ts 在测试里替代 
 
 **设计 token**：只用 Tailwind 里锁定的类。字号 `text-xs`(12) `text-sm`(14) `text-base`(16) `text-title`(28)；圆角 `rounded`/`rounded-card`(16) 或 `rounded-pill`；颜色 `bg-primary` `text-ink` `text-fg-2` `bg-muted` `border-border` 等 token 名；阴影 `shadow-emboss-*`。`text-lg/xl`、`rounded-md/lg`、任意值 `text-[13px]`/`bg-[#..]`、默认色板 `bg-gray-100` 都会被 `check-tokens` 拦下。缺 token 找我加，不要自己写 HEX。
 
-**组件**：`import { Button } from '@/components/ui/Button'`（variant primary/secondary/ghost，size sm/md/lg）；`ErrorText` 行内红字。新增 shadcn 组件由我改成 token 版后放进 `components/ui`。
+**组件**：`import { Button } from '@/components/ui/Button'`（variant primary/secondary/ghost，size sm/md/lg）；`ErrorText` 行内红字，`variant="body"` 为正文。新增 shadcn 组件由我改成 token 版后放进 `components/ui`。
 
 **接口**：
 ```ts
@@ -70,5 +70,5 @@ ctx 取 `default|prep|resume|qa|ppt|organize|export|space|job_cards`，用来在
 - `t(key, vars)`：`src/lib/i18n.ts`；`handleApiError(e, ctx, vars)`：`src/lib/errors.ts`（toast 类直接弹，红字类返回给页面渲染）。
 - SSE：`streamMessage(convId, body, { onDelta, onCitations, onCard, onDone, onError, signal })`，在 `src/lib/api/stream.ts`；没收到 done 就断开时回调 `INTERRUPTED`。
 - Hooks：`usePublicConfig()`、`useQuota()`（`item(key)`；`applyRemaining(key, n, warn80)` 返回 true 时提示一次 quota.warn80）、`QUOTA_LABEL`。
-- 组件：Button、Input/Textarea(maxCount)、Dialog/Drawer（focus trap、Esc 关闭、initialFocusRef）、Toast(useToast)、Checkbox、ErrorText(error | copyKey+vars)、XiaojiPose/XiaojiMini/XiaojiFamily/RoleArt、EmptyState、Skeleton、Countdown、UploadZone(precheckFile)、QuotaBadge；shell：AppShell（secondary/aside/topRight 插槽）、RouteGuard(decide)。动画类：`animate-shake`。
+- 组件：Button、Input/Textarea(maxCount)、Dialog/Drawer（focus trap、Esc 关闭、initialFocusRef）、Toast(useToast)、Checkbox、ErrorText(error | copyKey+vars，variant="body" 正文)、XiaojiPose/XiaojiMini/XiaojiFamily/RoleArt、EmptyState、Skeleton、Countdown、UploadZone(precheckFile)、QuotaBadge；shell：AppShell（secondary/aside/topRight 插槽）、RouteGuard(decide)。动画类：`animate-shake`。
 - MSW：`src/mocks/index.ts` 是总入口（前置合并 `@/mocks/fe-b-auth`，并注册 `mockAuth.reset`）。通用注入：`?mock_error=CODE[&mock_status=&mock_details=JSON]`、`?mock_delay=ms`，也可以用请求头 `x-mock-error` / `x-mock-delay`；场景另有 sse_interrupt、sse_error、sse_no_kb、search_degraded。

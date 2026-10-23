@@ -46,6 +46,28 @@ describe('ErrorText', () => {
     expect(cls).toContain('text-sm');
   });
 
+  it('variant=body 用正文样式，不用行内红字', () => {
+    const { container } = render(<ErrorText copyKey="auth.not_invited" variant="body" />);
+    const el = within(container).getByRole('alert');
+    expect(el.className).toContain('text-sm');
+    expect(el.className).toContain('text-ink');
+    expect(el.className).not.toContain('text-xs');
+    expect(el.className).not.toContain('text-pink-deep');
+    expect(el.getAttribute('data-copy-key')).toBe('auth.not_invited');
+    expect(el.textContent).toContain('邀请名单');
+  });
+
+  it('variant=body 仍合并 className', () => {
+    const { container } = render(
+      <ErrorText copyKey="common.loading" variant="body" className="mt-4" />,
+    );
+    const cls = within(container).getByRole('alert').className;
+    expect(cls).toContain('text-sm');
+    expect(cls).toContain('text-ink');
+    expect(cls).toContain('mt-4');
+    expect(cls).not.toContain('text-pink-deep');
+  });
+
   it('key 为空时返回 null', () => {
     const { container: copyNull } = render(<ErrorText copyKey={null} />);
     expect(copyNull.firstChild).toBeNull();
