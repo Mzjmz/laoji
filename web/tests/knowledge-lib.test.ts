@@ -14,7 +14,6 @@ import {
   AUTOSAVE_MS,
   bindDraftOwner,
   clearDraft,
-  clearOwnerDrafts,
   draftKey,
   isDirty,
   loadDraft,
@@ -83,7 +82,7 @@ describe('FE-3 自动保存草稿（只写 localStorage）', () => {
     localStorage.setItem(k, '{bad');
     expect(loadDraft(k)).toBeNull();
   });
-  it('换账号清掉上一个用户的草稿，退出登录清掉当前用户草稿', () => {
+  it('换账号清掉上一个用户的草稿（退出登录由 FE-2 按前缀清理）', () => {
     bindDraftOwner('u1');
     saveDraft(draftKey('u1', { entryId: 'a' }), { title: 'a' }, 1);
     saveDraft(draftKey('u1', { newInSpace: 's' }), { title: 'b' }, null);
@@ -93,9 +92,6 @@ describe('FE-3 自动保存草稿（只写 localStorage）', () => {
     bindDraftOwner('u2');
     expect(loadDraft(draftKey('u1', { entryId: 'a' }))).toBeNull();
     expect(loadDraft(draftKey('u1', { newInSpace: 's' }))).toBeNull();
-    saveDraft(draftKey('u2', { entryId: 'a' }), { title: 'c' }, 1);
-    clearOwnerDrafts();
-    expect(loadDraft(draftKey('u2', { entryId: 'a' }))).toBeNull();
     expect(localStorage.getItem('other')).toBe('keep');
   });
   it('dirty 判断忽略 undefined 与空值差异；有差异才提示恢复', () => {

@@ -47,14 +47,6 @@ export function bindDraftOwner(userId: string) {
   s.setItem(OWNER_KEY, userId);
 }
 
-/** 退出登录：清掉当前用户的全部草稿 */
-export function clearOwnerDrafts() {
-  const s = store();
-  const owner = s?.getItem(OWNER_KEY);
-  if (!s || !owner) return;
-  clearUserDrafts(owner);
-  s.removeItem(OWNER_KEY);
-}
 export function saveDraft(
   key: string,
   fields: DraftFields,
