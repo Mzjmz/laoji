@@ -136,10 +136,43 @@ describe('FE-3 P05 编辑', () => {
     await screen.findByTestId('draft-restore');
     expect(screen.queryByTestId('version-conflict')).toBeNull();
     fireEvent.click(screen.getByText('恢复草稿'));
+    expect(screen.getByTestId('stale-text').textContent).toBe(
+      '服务端已有更新（版本 2），继续将覆盖',
+    );
     await act(async () => {
-      fireEvent.click(screen.getByTestId('save'));
+      fireEvent.click(screen.getByTestId('stale-confirm'));
     });
     await waitFor(() => expect(entry().title).toBe('我的版本'));
     expect(entry().version).toBe(3);
+  });
+  it('草稿版本比服务端旧：取消覆盖则保留草稿、不提交', async () => {
+    const k = draftKey('u1', { entryId });
+    localStorage.setItem(
+      k,
+      JSON.stringify({ fields: { title: '旧草稿' }, baseVersion: 1, savedAt: Date.now() }),
+    );
+    mockKnowledge.bumpVersion(entryId);
+    await openEditor();
+    fireEvent.click(await screen.findByText('恢复草稿'));
+    expect(screen.getByTestId('stale-text').textContent).toContain('版本 2');
+    fireEvent.click(screen.getByTestId('stale-cancel'));
+    expect(screen.queryByTestId('stale-text')).toBeNull();
+    expect((screen.getByTestId('title') as HTMLInputElement).value).toBe(
+      '星型模型和雪花模型的区别',
+    );
+    expect(loadDraft(k)?.fields.title).toBe('旧草稿');
+    expect(patches).toBe(0);
+  });
+
+  it('草稿版本与服务端一致：直接恢复，不弹覆盖确认', async () => {
+    const k = draftKey('u1', { entryId });
+    localStorage.setItem(
+      k,
+      JSON.stringify({ fields: { title: '同版本草稿' }, baseVersion: 1, savedAt: Date.now() }),
+    );
+    await openEditor();
+    fireEvent.click(await screen.findByText('恢复草稿'));
+    expect(screen.queryByTestId('stale-text')).toBeNull();
+    expect((screen.getByTestId('title') as HTMLInputElement).value).toBe('同版本草稿');
   });
 });

@@ -50,6 +50,10 @@ export function useEntryEditor(entryId: string) {
   const [error, setError] = useState<ApiError | null>(null);
   const [saving, setSaving] = useState(false);
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
+  /** 草稿版本比服务端旧：恢复前确认覆盖（裁定） */
+  const [staleConfirm, setStaleConfirm] = useState<{ draft: Draft; serverVersion: number } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (userId) bindDraftOwner(userId);
@@ -96,14 +100,15 @@ export function useEntryEditor(entryId: string) {
   const titleOk = !!fields?.title?.trim();
   const update = (patch: Partial<DraftFields>) => setFields((f) => (f ? { ...f, ...patch } : f));
 
-  const save = async () => {
-    if (!titleOk || !base || !fields || saving) return;
+  const save = async (override?: DraftFields) => {
+    const fields_ = override ?? fields;
+    if (!fields_?.title?.trim() || !base || saving) return;
     setSaving(true);
     setError(null);
     try {
       const r = await updateEntry(entryId, base.version, {
-        ...fields,
-        title: fields.title!.trim(),
+        ...fields_,
+        title: fields_.title!.trim(),
       });
       if (key) clearDraft(key);
       qc.setQueryData(kqk.entry(entryId), r);
@@ -112,7 +117,7 @@ export function useEntryEditor(entryId: string) {
       router.push(entryPath(entryId));
     } catch (e) {
       if (isVersionConflict(e)) {
-        if (key) setSavedAt(saveDraft(key, fields, base.version).savedAt);
+        if (key) setSavedAt(saveDraft(key, fields_, base.version).savedAt);
         setConflict(true);
       } else setError(e instanceof ApiError ? e : null);
     } finally {
@@ -129,9 +134,25 @@ export function useEntryEditor(entryId: string) {
   };
 
   const restoreDraft = () => {
-    if (restore) setFields({ ...restore.fields });
+    if (!restore || !base) return;
+    if (restore.baseVersion !== null && restore.baseVersion < base.version) {
+      setStaleConfirm({ draft: restore, serverVersion: base.version });
+      return;
+    }
+    setFields({ ...restore.fields });
     setRestore(null);
   };
+  /** 确认覆盖：用草稿内容 + 服务端当前 version 保存 */
+  const confirmStale = () => {
+    if (!staleConfirm) return;
+    const f = { ...staleConfirm.draft.fields };
+    setStaleConfirm(null);
+    setRestore(null);
+    setFields(f);
+    void save(f);
+  };
+  /** 取消：草稿保留在本地，不提交 */
+  const cancelStale = () => setStaleConfirm(null);
   const discardDraft = () => {
     if (key) clearDraft(key);
     setRestore(null);
@@ -164,5 +185,8 @@ export function useEntryEditor(entryId: string) {
     requestLeave,
     confirmLeave,
     cancelLeave: () => setLeaveTo(null),
+    staleConfirm,
+    confirmStale,
+    cancelStale,
   };
 }
