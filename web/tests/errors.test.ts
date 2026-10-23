@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError, resolveError } from '@/lib/errors';
-import { COPY, ERROR_TABLE, SOURCE_PROBLEMS } from '@/lib/generated/error-map';
+import { COPY, ERROR_TABLE, SOURCE_PROBLEMS, type CopyKey } from '@/lib/generated/error-map';
 import { t } from '@/lib/i18n';
 import type { components } from '@/api/generated/schema';
 
@@ -125,6 +125,34 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     ['VALIDATION_ERROR', { email: 'bad' }, 'default', 'auth.email_invalid'],
     ['VALIDATION_ERROR', { field: 'jd_text' }, 'default', 'prep.jd_too_short'],
     ['VALIDATION_ERROR', { reason: 'jd_text' }, 'prep', 'prep.jd_too_short'],
+    [
+      'VALIDATION_ERROR',
+      { field: 'company', reason: 'max_length_50' },
+      'prep',
+      'prep.company_too_long',
+    ],
+    [
+      'VALIDATION_ERROR',
+      { field: 'company', reason: 'too_long' },
+      'default',
+      'prep.company_too_long',
+    ],
+    [
+      'VALIDATION_ERROR',
+      { field: 'jd_text', reason: 'max_length_20000' },
+      'prep',
+      'prep.jd_too_long',
+    ],
+    ['VALIDATION_ERROR', { field: 'jd_text', reason: 'too_long' }, 'prep', 'prep.jd_too_long'],
+    [
+      'VALIDATION_ERROR',
+      { field: 'title', reason: 'max_length_50' },
+      'prep',
+      'prep.title_too_long',
+    ],
+    ['VALIDATION_ERROR', { field: 'title', reason: 'too_long' }, 'default', 'prep.title_too_long'],
+    ['VALIDATION_ERROR', { field: 'company' }, 'default', 'common.error'],
+    ['VALIDATION_ERROR', { field: 'title' }, 'default', 'common.error'],
     ['VALIDATION_ERROR', {}, 'default', 'common.error'],
     ['QUOTA_EXCEEDED', { key: 'ppt_link_reissue' }, 'ppt', 'ppt.link_limit'],
     ['QUOTA_EXCEEDED', { reason: 'ppt_link_reissue' }, 'default', 'ppt.link_limit'],
@@ -199,6 +227,39 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     );
     expect(r.key).toBe('auth.email_invalid');
     expect(r.text).toBe('邮箱格式不正确');
+  });
+  it('公司、JD、岗位名称过长不写死字数', () => {
+    const rows: [Record<string, unknown>, CopyKey, string, string][] = [
+      [
+        { field: 'company', reason: 'too_long' },
+        'prep.company_too_long',
+        '公司名称过长，请缩短后再试',
+        '岗位卡 · 公司',
+      ],
+      [
+        { field: 'jd_text', reason: 'max_length_20000' },
+        'prep.jd_too_long',
+        'JD 内容过长，请缩短后再试',
+        '岗位卡 · JD 过长',
+      ],
+      [
+        { field: 'title', reason: 'max_length_50' },
+        'prep.title_too_long',
+        '岗位名称过长，请缩短后再试',
+        '岗位卡 · 岗位名称',
+      ],
+    ];
+    for (const [details, key, text, cell] of rows) {
+      const r = resolveError({ code: 'VALIDATION_ERROR', message: '', details }, 'prep');
+      expect(r.key).toBe(key);
+      expect(r.text).toBe(text);
+      expect(r.text).not.toMatch(/\d/);
+      expect(r.cell).toBe(cell);
+      expect(COPY[key]).toBe(text);
+    }
+    expect(
+      resolveError({ code: 'VALIDATION_ERROR', message: '', details: { field: 'jd_text' } }).key,
+    ).toBe('prep.jd_too_short');
   });
   it('config.load_failed 文案', () => {
     expect(COPY['config.load_failed']).toBe('登录配置加载失败，请重试');

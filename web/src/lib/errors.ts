@@ -167,7 +167,12 @@ function chooseKey(
       );
     case 'VALIDATION_ERROR': {
       const signals = detailSignals(d);
-      if (signals.has('jd_text') && !signals.has('max_length')) return 'prep.jd_too_short';
+      if (signals.has('max_length')) {
+        if (signals.has('company')) return 'prep.company_too_long';
+        if (signals.has('jd_text')) return 'prep.jd_too_long';
+        if (signals.has('title')) return 'prep.title_too_long';
+      }
+      if (signals.has('jd_text')) return 'prep.jd_too_short';
       return validationFields(d).some((name) => name === 'email' || name.endsWith('.email'))
         ? 'auth.email_invalid'
         : 'common.error';

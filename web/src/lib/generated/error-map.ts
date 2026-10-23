@@ -38,6 +38,9 @@ export const COPY = {
   "ai.circuit_open": "AI 服务暂时维护中，请稍后再试，本次不扣次数。",
   "prep.no_card": "还没有岗位卡，粘贴一份 JD 开始备战",
   "prep.jd_too_short": "JD 太短了，至少 50 个字才能分析",
+  "prep.company_too_long": "公司名称过长，请缩短后再试",
+  "prep.jd_too_long": "JD 内容过长，请缩短后再试",
+  "prep.title_too_long": "岗位名称过长，请缩短后再试",
   "prep.generating": "正在分析岗位，大约需要 1 分钟…",
   "prep.failed": "生成失败，可以重试，本次不扣次数",
   "prep.circuit_open": "AI 服务暂时维护中，请稍后再试，本次不扣次数。",
@@ -113,6 +116,39 @@ export const ERROR_TABLE = [
     ],
     "display": "输入框下红字",
     "raw": "prep.jd_too_short"
+  },
+  {
+    "code": "VALIDATION_ERROR",
+    "status": 400,
+    "details": "field=company；reason=max_length*",
+    "cell": "岗位卡 · 公司",
+    "keys": [
+      "prep.company_too_long"
+    ],
+    "display": "输入框下红字",
+    "raw": "prep.company_too_long"
+  },
+  {
+    "code": "VALIDATION_ERROR",
+    "status": 400,
+    "details": "field=jd_text；reason=max_length*",
+    "cell": "岗位卡 · JD 过长",
+    "keys": [
+      "prep.jd_too_long"
+    ],
+    "display": "输入框下红字",
+    "raw": "prep.jd_too_long"
+  },
+  {
+    "code": "VALIDATION_ERROR",
+    "status": 400,
+    "details": "field=title；reason=max_length*",
+    "cell": "岗位卡 · 岗位名称",
+    "keys": [
+      "prep.title_too_long"
+    ],
+    "display": "输入框下红字",
+    "raw": "prep.title_too_long"
   },
   {
     "code": "TERMS_NOT_AGREED",
