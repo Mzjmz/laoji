@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { hasKey, t } from '@/lib/i18n';
+import { hasKey } from '@/lib/i18n';
 import { TermsCheckbox } from './LoginScreen';
 import type { useLogin } from './use-login';
 
@@ -47,8 +47,8 @@ export function EmailLoginDialog({
           </button>
         </div>
         {configState === 'error' && (
-          <div role="alert" data-testid="config-error" className="mt-4 flex items-center gap-2">
-            <ErrorText copyKey="common.error" />
+          <div data-testid="config-error" className="mt-4 flex items-center gap-2">
+            <ErrorText copyKey="config.load_failed" />
             <Button
               type="button"
               size="sm"
@@ -60,11 +60,8 @@ export function EmailLoginDialog({
             </Button>
           </div>
         )}
-        {/* TODO(FE-A): ErrorText 支持 ...rest 透传（data-cell/data-copy-key）后，S25 改用 ErrorText */}
         {err && err.cell === 'S25' && hasKey(err.key) ? (
-          <p role="alert" data-copy-key={err.key} data-cell="S25" className="mt-4 text-sm text-ink">
-            {t(err.key, err.vars)}
-          </p>
+          <ErrorText copyKey={err.key} vars={err.vars} data-cell="S25" className="mt-4" />
         ) : null}
         <form
           className="mt-4 flex flex-col gap-4"
