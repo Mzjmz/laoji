@@ -9,6 +9,13 @@ import { server } from '@/mocks/node';
 import { MOCK_OTP, authHandlers, mockAuth } from '@/mocks/fe-b-auth';
 import { renderWithProviders } from './render-with-providers';
 
+/** 等 /config/public 返回（发码按钮可用）；弹层未打开时直接返回。 */
+const configReady = () =>
+  waitFor(() => {
+    const b = screen.queryByTestId('send-code') as HTMLButtonElement | null;
+    if (b) expect(b.disabled).toBe(false);
+  });
+
 const replace = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace, push: vi.fn() }) }));
 import { LoginScreen } from '@/app/login/_components/LoginScreen';
@@ -67,6 +74,7 @@ describe('FE-2 P01 登录页窄屏', () => {
 
       fireEvent.click(screen.getByTestId('terms'));
       fireEvent.click(screen.getByTestId('email-login'));
+      await configReady();
       expect(screen.getByRole('dialog')).toBeTruthy();
       setViewport(width);
       assertShell();

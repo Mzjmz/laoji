@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { delay, http, HttpResponse } from 'msw';
 import { server } from '@/mocks/node';
 import { MOCK_OTP, authHandlers, mockAuth } from '@/mocks/fe-b-auth';
 import * as track from '@/lib/track';
 import { renderWithProviders } from './render-with-providers';
+
+/** 等 /config/public 返回（发码按钮可用）；弹层未打开时直接返回。 */
+const configReady = () =>
+  waitFor(() => {
+    const b = screen.queryByTestId('send-code') as HTMLButtonElement | null;
+    if (b) expect(b.disabled).toBe(false);
+  });
 
 const replace = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace, push: vi.fn() }) }));
@@ -34,6 +42,7 @@ describe('FE-2 P01 登录页', () => {
   it('AC-01-1 未勾选协议点邮箱登录：提示 auth.terms_required，不开弹层、无请求', async () => {
     renderWithProviders(<LoginScreen />);
     fireEvent.click(screen.getByTestId('email-login'));
+    await configReady();
     expect(screen.getByRole('alert').dataset.copyKey).toBe('auth.terms_required');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(nonConfig()).toEqual([]);
@@ -58,6 +67,7 @@ describe('FE-2 P01 登录页', () => {
     renderWithProviders(<LoginScreen />);
     fireEvent.click(screen.getByTestId('terms'));
     fireEvent.click(screen.getByTestId('email-login'));
+    await configReady();
     fireEvent.change(screen.getByTestId('email'), { target: { value: 'new@example.com' } });
     await act(async () => {
       fireEvent.click(screen.getByTestId('send-code'));
@@ -75,6 +85,7 @@ describe('FE-2 P01 登录页', () => {
     renderWithProviders(<LoginScreen />);
     fireEvent.click(screen.getByTestId('terms'));
     fireEvent.click(screen.getByTestId('email-login'));
+    await configReady();
     fireEvent.change(screen.getByTestId('email'), { target: { value: 'outsider@example.com' } });
     await act(async () => {
       fireEvent.click(screen.getByTestId('send-code'));
@@ -89,6 +100,7 @@ describe('FE-2 P01 登录页', () => {
     renderWithProviders(<LoginScreen />);
     fireEvent.click(screen.getByTestId('terms'));
     fireEvent.click(screen.getByTestId('email-login'));
+    await configReady();
     fireEvent.change(screen.getByTestId('email'), { target: { value: 'new@example.com' } });
     await act(async () => {
       fireEvent.click(screen.getByTestId('send-code'));
@@ -117,5 +129,86 @@ describe('FE-2 P03 引导页', () => {
     renderWithProviders(<OnboardingScreen />);
     expect((screen.getByTestId('onboarding-confirm') as HTMLButtonElement).disabled).toBe(true);
     expect(document.querySelector('[data-cell="S28"]')).not.toBeNull();
+  });
+});
+
+describe('FE-2 P02 /config/public 门禁（条款版本只用服务端值）', () => {
+  const cfg = (terms_version: string) => ({
+    terms_version,
+    wechat_login_enabled: false,
+    org_name: '老吉',
+  });
+  const openDialog = () => {
+    fireEvent.click(screen.getByTestId('terms'));
+    fireEvent.click(screen.getByTestId('email-login'));
+  };
+
+  it('加载中：发码与登录按钮禁用并显示加载状态，不发请求', async () => {
+    server.use(
+      http.get('*/config/public', async () => {
+        await delay('infinite');
+        return HttpResponse.json(cfg('x'));
+      }),
+    );
+    renderWithProviders(<LoginScreen />);
+    openDialog();
+    const btn = screen.getByTestId('send-code') as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.textContent).toBe('加载中…');
+    expect((screen.getByTestId('submit') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(btn);
+    expect(nonConfig()).toEqual([]);
+  });
+
+  it('失败 → 错误提示与重试入口；重试成功后可发码，且带服务端版本', async () => {
+    let calls = 0;
+    server.use(
+      http.get('*/config/public', () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json({ code: 'INTERNAL_ERROR', message: 'x' }, { status: 500 })
+          : HttpResponse.json(cfg('tv-2026-10'));
+      }),
+    );
+    const bodies: unknown[] = [];
+    server.events.on('request:start', async ({ request }) => {
+      if (request.url.endsWith('/auth/otp')) bodies.push(await request.clone().json());
+    });
+    renderWithProviders(<LoginScreen />);
+    openDialog();
+    await screen.findByTestId('config-error');
+    expect(document.querySelector('[data-copy-key="common.error"]')).not.toBeNull();
+    expect((screen.getByTestId('send-code') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('config-retry'));
+    await configReady();
+    expect(screen.queryByTestId('config-error')).toBeNull();
+    fireEvent.change(screen.getByTestId('email'), { target: { value: 'new@example.com' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send-code'));
+    });
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ agreed_terms_version: 'tv-2026-10' });
+  });
+
+  it('登录 verify 也用服务端版本，不出现 v1 兜底', async () => {
+    server.use(http.get('*/config/public', () => HttpResponse.json(cfg('tv-srv'))));
+    const bodies: Record<string, unknown>[] = [];
+    server.events.on('request:start', async ({ request }) => {
+      if (request.method === 'POST' && /\/auth\/(otp|verify)$/.test(request.url))
+        bodies.push(await request.clone().json());
+    });
+    renderWithProviders(<LoginScreen />);
+    openDialog();
+    await configReady();
+    fireEvent.change(screen.getByTestId('email'), { target: { value: 'new@example.com' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send-code'));
+    });
+    fireEvent.change(screen.getByTestId('code'), { target: { value: MOCK_OTP } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('submit'));
+    });
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies.map((b) => b.agreed_terms_version)).toEqual(['tv-srv', 'tv-srv']);
   });
 });

@@ -24,13 +24,19 @@ export function EmailLoginDialog({
   login: ReturnType<typeof useLogin>;
   onClose: () => void;
 }) {
-  const { s, dispatch, send, verify, left } = login;
+  const { s, dispatch, send, verify, left, configState, retryConfig } = login;
+  const configReady = configState === 'ready';
   const emailRef = useRef<HTMLInputElement>(null);
   const err = s.error;
-  const sendLabel =
-    left > 0 ? `${left}s 后重发` : s.needResend || s.codeSent ? '重新获取' : '获取验证码';
-  const sendDisabled = s.disabled || s.phase !== 'idle' || left > 0;
-  const loginDisabled = s.disabled || s.phase !== 'idle' || s.code.length !== 6;
+  const sendLabel = !configReady
+    ? '加载中…'
+    : left > 0
+      ? `${left}s 后重发`
+      : s.needResend || s.codeSent
+        ? '重新获取'
+        : '获取验证码';
+  const sendDisabled = !configReady || s.disabled || s.phase !== 'idle' || left > 0;
+  const loginDisabled = !configReady || s.disabled || s.phase !== 'idle' || s.code.length !== 6;
   return (
     <Dialog open onClose={onClose} title="邮箱登录" initialFocusRef={emailRef}>
       {/* 公共 Dialog 不转发 data-*，页面标记放在对话框内容根上；role=dialog 由 Dialog 提供 */}
@@ -40,6 +46,21 @@ export function EmailLoginDialog({
             ✕
           </button>
         </div>
+        {configState === 'error' && (
+          <div role="alert" data-testid="config-error" className="mt-4 flex items-center gap-2">
+            <ErrorText copyKey="common.error" />
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              data-testid="config-retry"
+              onClick={retryConfig}
+            >
+              重试
+            </Button>
+          </div>
+        )}
+        {/* TODO(FE-A): ErrorText 支持 ...rest 透传（data-cell/data-copy-key）后，S25 改用 ErrorText */}
         {err && err.cell === 'S25' && hasKey(err.key) ? (
           <p role="alert" data-copy-key={err.key} data-cell="S25" className="mt-4 text-sm text-ink">
             {t(err.key, err.vars)}

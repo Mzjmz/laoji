@@ -23,10 +23,17 @@ const toEvent = (e: unknown, now: number) =>
 export function useLogin() {
   const router = useRouter();
   const [s, dispatch] = useReducer(otpReducer, undefined, () => initialOtpState());
-  const { data: config } = usePublicConfig();
-  // 配置未到时用 v1：空版本会被拒；禁用发码会让 /config/public 返回前的点击没有反应。
-  const terms = config?.terms_version || 'v1';
-  const wechatEnabled = !!config?.wechat_login_enabled;
+  const config = usePublicConfig();
+  // 条款版本只用服务端 /config/public 给的值（裁定：去掉兜底）；未到或失败时禁止发码/登录。
+  const terms = config.data?.terms_version || undefined;
+  const configState: 'loading' | 'error' | 'ready' = terms
+    ? 'ready'
+    : config.isError
+      ? 'error'
+      : 'loading';
+  const { refetch } = config;
+  const retryConfig = useCallback(() => void refetch(), [refetch]);
+  const wechatEnabled = !!config.data?.wechat_login_enabled;
   const [now, setNow] = useState(() => Date.now());
 
   // 倒计时每秒刷新
@@ -37,6 +44,7 @@ export function useLogin() {
   }, [s, now]);
 
   const send = useCallback(async () => {
+    if (!terms) return;
     const t = Date.now();
     setNow(t);
     const next = otpReducer(s, { type: 'REQUEST_SEND', now: t });
@@ -51,6 +59,7 @@ export function useLogin() {
   }, [s, terms]);
 
   const verify = useCallback(async () => {
+    if (!terms) return;
     const next = otpReducer(s, { type: 'REQUEST_VERIFY' });
     dispatch({ type: 'REQUEST_VERIFY' });
     if (next.phase !== 'verifying') return;
@@ -66,5 +75,15 @@ export function useLogin() {
     }
   }, [s, terms, router]);
 
-  return { s, dispatch, send, verify, now, wechatEnabled, left: cooldownLeft(s, now) };
+  return {
+    s,
+    dispatch,
+    send,
+    verify,
+    now,
+    wechatEnabled,
+    configState,
+    retryConfig,
+    left: cooldownLeft(s, now),
+  };
 }
