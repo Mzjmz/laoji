@@ -70,7 +70,6 @@ export const COPY = {
   "common.session_expired": "登录已过期，请重新登录",
   "common.not_found": "这条内容找不到了，可能已经被删除",
   "common.error": "出了点问题，请稍后再试",
-  "config.load_failed": "登录配置加载失败，请重试",
   "prep.task_in_progress": "这张卡正在生成中，请等这次完成后再操作，本次不扣次数。",
   "ppt.link_expired": "下载入口已关闭（生成超过 7 天），请重新生成",
   "ppt.file_deleted": "文件已被清理，请重新生成",
