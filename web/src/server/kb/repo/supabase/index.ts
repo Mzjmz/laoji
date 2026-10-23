@@ -7,6 +7,7 @@ import type { EntriesRepo } from './entries';
 
 export { resetConfigCache } from './base';
 export { ENTRY_METHODS, SupabaseEntriesRepo } from './entries';
+export { SupabaseCoreRepo } from './core';
 export type { EntriesRepo, EntryMethod } from './entries';
 
 /** 条目以外的方法（spaces/categories/profile/quota/config/events/onboarding），C2b 提供实现。 */
