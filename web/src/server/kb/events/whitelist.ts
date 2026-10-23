@@ -1,0 +1,92 @@
+/**
+ * 埋点白名单（PRD v2.7.3 附录 D；BE3-疑问裁定 §3）。改白名单 = 改隐私口径，必须走 PR 与评审。
+ * client：前端可经 POST /events 上报；server：仅服务端记录（客户端上报会被丢弃）。
+ */
+export type EventSource = 'client' | 'server' | 'both';
+export interface EventSpec {
+  source: EventSource;
+  props: readonly string[];
+}
+
+/** 附录 D 公共属性（ts、user_id、anonymous_id 由服务端/行字段承载，不进 props）。 */
+export const COMMON_PROPS = ['session_id', 'page', 'device', 'browser', 'app_version'] as const;
+
+const c = (...props: string[]): EventSpec => ({ source: 'client', props });
+const s = (...props: string[]): EventSpec => ({ source: 'server', props });
+const b = (...props: string[]): EventSpec => ({ source: 'both', props });
+const ENTRY = ['source_type', 'split_count', 'confirmed_count', 'duration_ms', 'success'];
+const JD = ['job_card_id', 'duration_ms', 'skill_count', 'fail_reason'];
+
+export const EVENT_WHITELIST: Readonly<Record<string, EventSpec>> = {
+  page_view: c('page'),
+  login_click: c('method'),
+  login_success: c('method'),
+  login_code_send: s('result', 'email_domain'),
+  login_fail: c('fail_reason'),
+  wechat_login_placeholder_click: c('page', 'device', 'is_new_visitor'),
+  onboarding_complete: c('roles', 'skipped'),
+  space_create: s('type'),
+  category_create: s('type'),
+  entry_create: s(...ENTRY),
+  entry_ai_organize: s(...ENTRY),
+  entry_confirm: s(...ENTRY),
+  search: c('mode', 'result_count', 'latency_ms'),
+  qa_ask: s('scope', 'citation_count', 'no_kb_hit', 'status'),
+  qa_answer: s('scope', 'citation_count', 'no_kb_hit', 'status'),
+  qa_feedback: c('value', 'answer_id', 'job_card_id'),
+  chat_send: s('use_kb'),
+  jobcard_create: s('job_card_id', 'source', 'has_resume', 'has_self_intro', 'jd_len_bucket'),
+  jd_analyze_done: s(...JD),
+  jd_analyze_fail: s(...JD),
+  skill_match_done: s('job_card_id', 'score_bucket', 'basis', 'gap_count', 'evidence_count'),
+  questions_generate: s('job_card_id', 'question_count', 'generic'),
+  question_expand: c('category', 'status'),
+  question_mark: c('category', 'status'),
+  checklist_item_check: c('job_card_id', 'checklist_item_id'),
+  checklist_to_entry: c('job_card_id', 'checklist_item_id'),
+  ppt_download_link: s('result'),
+  reading_session_create: s('has_file'),
+  ppt_step_enter: c('step'),
+  ppt_generate: b('page_count', 'template_id', 'success', 'duration_ms'),
+  reading_to_kb: s('entry_count'),
+  export_md: s('scope', 'entry_count', 'success'),
+  jd_analyze_step_fail: s('step', 'fail_reason'),
+  jd_analyze_step_retry: s('step', 'fail_reason'),
+  evidence_validation: s('dropped_count', 'kept_count'),
+  resume_redact_result: s('upload_file_id', 'result', 'fail_reason', 'redacted_count'),
+  prep_retry_limit: s('job_card_id', 'scope'),
+  j14_free_regen_used: s('job_card_id'),
+  // PRD v2.7.4 附录 D 已确认（裁定 §3）。
+  late_result_discarded: s('job_card_id', 'step'),
+};
+
+const MAX_STR = 64;
+function scalar(v: unknown): boolean {
+  return (
+    (typeof v === 'number' && Number.isFinite(v)) ||
+    typeof v === 'boolean' ||
+    v === null ||
+    (typeof v === 'string' && [...v].length <= MAX_STR)
+  );
+}
+
+/**
+ * 按事件白名单过滤 props：只留白名单键 + 公共属性；值只允许标量（字符串 ≤64 字）或标量短数组（如 roles），
+ * 其余丢弃，防止正文进入埋点。未知事件返回 null。
+ */
+export function filterEventProps(
+  name: string,
+  props: Record<string, unknown>,
+  from: 'client' | 'server',
+): Record<string, unknown> | null {
+  const spec = EVENT_WHITELIST[name];
+  if (!spec) return null;
+  if (from === 'client' && spec.source === 'server') return null;
+  const allowed = new Set<string>([...spec.props, ...COMMON_PROPS]);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(props)) {
+    if (!allowed.has(k)) continue;
+    if (scalar(v) || (Array.isArray(v) && v.length <= 10 && v.every(scalar))) out[k] = v;
+  }
+  return out;
+}

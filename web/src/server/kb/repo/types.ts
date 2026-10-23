@@ -1,0 +1,177 @@
+/** 数据访问端口：行结构对齐 db/schema.sql v2.2。Supabase 实现见 TODO(supabase-adapter)。 */
+export type RoleKey = 'bigdata' | 'data_dev' | 'dw';
+export type SpaceType = 'role' | 'reading' | 'custom';
+export type Difficulty = 'junior' | 'mid' | 'senior';
+export type EntryStatus = 'draft' | 'organizing' | 'pending_confirm' | 'active';
+export type EntrySource = 'manual' | 'paste' | 'file' | 'ai' | 'reading' | 'interview';
+
+export interface ProfileRow {
+  id: string;
+  email: string;
+  nickname: string | null;
+  avatar_url: string | null;
+  target_roles: RoleKey[];
+  onboarded: boolean;
+  status: 'active' | 'disabled';
+  created_at: string;
+}
+export interface SpaceRow {
+  id: string;
+  user_id: string;
+  name: string;
+  type: SpaceType;
+  role_key: RoleKey | null;
+  description: string | null;
+  icon: string | null;
+  sort: number;
+  is_system: boolean;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+export interface CategoryRow {
+  id: string;
+  space_id: string;
+  user_id: string;
+  parent_id: string | null;
+  name: string;
+  sort: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+export interface EntryRow {
+  id: string;
+  user_id: string;
+  space_id: string;
+  category_id: string;
+  title: string;
+  question: string | null;
+  key_points: string[];
+  content_md: string | null;
+  tags: string[];
+  difficulty: Difficulty | null;
+  source_type: EntrySource;
+  source_ref_id: string | null;
+  status: EntryStatus;
+  embedding_status: 'pending' | 'done' | 'failed';
+  version: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+export interface QuotaUsageRow {
+  key: string;
+  used: number;
+  reserved: number;
+}
+export interface EventRow {
+  user_id: string | null;
+  anon_id: string | null;
+  name: string;
+  props: Record<string, unknown>;
+  page: string | null;
+  client_ts: string | null;
+}
+
+export type EntrySort = 'updated_desc' | 'created_desc' | 'title_asc';
+export interface EntryQuery {
+  space_id?: string;
+  category_id?: string;
+  tag?: string;
+  difficulty?: Difficulty;
+  status?: EntryStatus;
+  sort: EntrySort;
+  limit: number;
+  /** 上一页最后一行的 (排序键, id)，严格在其之后。 */
+  after?: { key: string; id: string };
+}
+
+export interface OnboardingPlan {
+  roles: RoleKey[];
+  spaces: {
+    name: string;
+    type: SpaceType;
+    role_key: RoleKey | null;
+    is_system: boolean;
+    categories: string[];
+  }[];
+}
+
+export interface Repo {
+  getProfile(userId: string): Promise<ProfileRow | null>;
+  updateProfile(
+    userId: string,
+    patch: Partial<Pick<ProfileRow, 'nickname' | 'avatar_url'>>,
+  ): Promise<ProfileRow>;
+  /** 本人头像文件（upload_file）存在时返回可访问 URL；不存在返回 null。 */
+  resolveAvatarUrl(userId: string, fileId: string): Promise<string | null>;
+
+  getPublicConfig(): Promise<Record<string, unknown>>;
+  /** system_config.feature_questions_enabled（service_role 读取，只读）。 */
+  getFeatureQuestionsEnabled(): Promise<boolean>;
+  /** system_config.entries_max（service_role 读取）；未配置返回 null。 */
+  getEntriesMax(): Promise<number | null>;
+  /** quota_config：用户覆盖优先，否则全局默认。 */
+  getQuotaLimits(userId: string): Promise<Record<string, number>>;
+  getQuotaUsage(userId: string, date: string): Promise<QuotaUsageRow[]>;
+  getQuotaWarnKinds(userId: string, date: string): Promise<string[]>;
+  insertEvents(rows: EventRow[]): Promise<void>;
+
+  /**
+   * 首次引导原子落库：建空间 + 默认分类，置 profile.onboarded=true、target_roles。
+   * 已引导过返回 null（不做任何写入）。Supabase 实现走 RPC（迁移草稿见汇报）。
+   */
+  completeOnboarding(userId: string, plan: OnboardingPlan): Promise<SpaceRow[] | null>;
+  listSpaces(userId: string): Promise<SpaceRow[]>;
+  getSpace(userId: string, id: string): Promise<SpaceRow | null>;
+  insertSpace(
+    row: Omit<SpaceRow, 'id' | 'created_at' | 'updated_at' | 'deleted_at'>,
+  ): Promise<SpaceRow>;
+  updateSpace(userId: string, id: string, patch: Partial<SpaceRow>): Promise<SpaceRow>;
+  /** 软删除空间及其分类、条目（同一事务）。 */
+  softDeleteSpace(userId: string, id: string): Promise<void>;
+
+  listCategories(userId: string, spaceId: string): Promise<CategoryRow[]>;
+  getCategory(userId: string, id: string): Promise<CategoryRow | null>;
+  insertCategory(
+    row: Omit<CategoryRow, 'id' | 'created_at' | 'updated_at' | 'deleted_at'>,
+  ): Promise<CategoryRow>;
+  updateCategory(userId: string, id: string, patch: Partial<CategoryRow>): Promise<CategoryRow>;
+  softDeleteCategory(userId: string, id: string): Promise<void>;
+  moveEntries(userId: string, fromCategoryId: string, toCategoryId: string): Promise<void>;
+  softDeleteEntriesInCategory(userId: string, categoryId: string): Promise<void>;
+
+  /** 未删除条目数，按空间 / 分类分组或总数。 */
+  countEntries(userId: string, by: { spaceId?: string; categoryId?: string }): Promise<number>;
+  /** 过滤 + 排序 + 游标分页；返回最多 limit 行。 */
+  listEntries(userId: string, q: EntryQuery): Promise<EntryRow[]>;
+  getEntry(userId: string, id: string): Promise<EntryRow | null>;
+  insertEntry(
+    row: Omit<
+      EntryRow,
+      'id' | 'created_at' | 'updated_at' | 'deleted_at' | 'version' | 'embedding_status'
+    >,
+  ): Promise<EntryRow>;
+  /** 带上限的原子插入（max=null 不限制）：超限返回 'limit_exceeded'，不插入。 */
+  insertEntryCapped(
+    row: Omit<
+      EntryRow,
+      'id' | 'created_at' | 'updated_at' | 'deleted_at' | 'version' | 'embedding_status'
+    >,
+    max: number | null,
+  ): Promise<EntryRow | 'limit_exceeded'>;
+  /** 原子保存分类顺序：ids 必须恰好是该空间全部未删除分类，否则返回 false 不改。 */
+  reorderCategories(userId: string, spaceId: string, ids: string[]): Promise<boolean>;
+  /** 乐观锁更新：version 不匹配返回 null；成功时 version+1。 */
+  updateEntry(
+    userId: string,
+    id: string,
+    version: number,
+    patch: Partial<EntryRow>,
+  ): Promise<EntryRow | null>;
+  softDeleteEntry(userId: string, id: string): Promise<boolean>;
+}
+
+/** 名称唯一冲突（对应唯一索引 *_name_uq）。 */
+export class UniqueViolation extends Error {}
