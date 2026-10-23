@@ -90,6 +90,7 @@
   },
   "errors": [
     {"code":"VALIDATION_ERROR","status":400,"details":"field=email → auth.email_invalid；其余字段级","cell":"各表单内联（J6、S33 等）；兜底走 S39","keys":["common.error","auth.email_invalid"],"display":"字段下红字；兜底 toast","raw":"field=email → auth.email_invalid；兜底 common.error"},
+    {"code":"VALIDATION_ERROR","status":400,"details":"field=jd_text","cell":"岗位卡 · JD 过短","keys":["prep.jd_too_short"],"display":"输入框下红字","raw":"prep.jd_too_short"},
     {"code":"TERMS_NOT_AGREED","status":400,"details":"—","cell":"S1 / P01","keys":["auth.terms_required"],"display":"协议行下红字","raw":"auth.terms_required"},
     {"code":"UNAUTHORIZED","status":401,"details":"—","cell":"S39","keys":["common.session_expired"],"display":"toast，然后回登录页","raw":"common.session_expired"},
     {"code":"FORBIDDEN","status":403,"details":"—","cell":"S39","keys":["common.not_found"],"display":"页面空态；不透露内容是否存在","raw":"common.not_found"},
@@ -97,7 +98,8 @@
     {"code":"NOT_INVITED","status":403,"details":"—","cell":"S25","keys":["auth.not_invited"],"display":"登录页正文","raw":"auth.not_invited"},
     {"code":"NOT_FOUND","status":404,"details":"—","cell":"S39","keys":["common.not_found"],"display":"页面空态","raw":"common.not_found"},
     {"code":"CONFLICT_NAME_EXISTS","status":409,"details":"—","cell":"S38 空间弹窗","keys":["space.name_exists"],"display":"输入框下红字，「创建」置灰","raw":"space.name_exists"},
-    {"code":"LIMIT_EXCEEDED","status":409,"details":"空间 / 岗位卡 / details.key=categories","cell":"S1（20 个空间）、J15、S40","keys":["space.limit","prep.job_cards_full","category.limit"],"display":"新建按钮置灰 + 红字","raw":"space.limit、prep.job_cards_full、category.limit"},
+    {"code":"LIMIT_EXCEEDED","status":409,"details":"空间 / 岗位卡","cell":"S1（20 个空间）、J15","keys":["space.limit","prep.job_cards_full"],"display":"新建按钮置灰 + 红字","raw":"space.limit、prep.job_cards_full"},
+    {"code":"LIMIT_EXCEEDED","status":409,"details":"key=categories","cell":"S40","keys":["category.limit"],"display":"新建按钮置灰 + 红字","raw":"category.limit"},
     {"code":"STATE_CONFLICT","status":409,"details":"—","cell":"S39","keys":["common.error"],"display":"toast，并刷新数据","raw":"common.error"},
     {"code":"STATE_CONFLICT","status":409,"details":"reason=version_conflict","cell":"S41（P05 顶部）","keys":["entry.version_conflict"],"display":"编辑区顶部红字 +「刷新」，本地草稿保留，不弹 toast","raw":"entry.version_conflict"},
     {"code":"PAYLOAD_TOO_LARGE","status":413,"details":"—","cell":"P06、S1、S33","keys":["upload.too_large"],"display":"上传区红字","raw":"upload.too_large、头像同 S33"},
