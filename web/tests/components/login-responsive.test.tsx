@@ -92,4 +92,33 @@ describe('FE-2 P01 登录页窄屏', () => {
       await waitFor(() => expect(replace).toHaveBeenCalledWith('/onboarding'));
     });
   }
+
+  it('AC-01-9 宽度 360：点微信后内容下移，顶部留白用 pt-24', () => {
+    renderWithProviders(<LoginScreen />);
+    setViewport(360);
+    const main = screen.getByRole('main');
+    expect(main.className).toContain('pt-12');
+    expect(main.getAttribute('data-toast-shift')).toBe('0');
+    fireEvent.click(screen.getByTestId('wechat-login'));
+    expect(main.getAttribute('data-toast-shift')).toBe('1');
+    expect(main.className).toContain('pt-24');
+    expect(main.className).toContain('justify-start');
+    assertNoFixedWidth();
+  });
+
+  it('AC-02-0 宽度 375：邮箱为主按钮，微信为次按钮并带即将开放', () => {
+    renderWithProviders(<LoginScreen />);
+    setViewport(375);
+    const email = screen.getByTestId('email-login');
+    const wechat = screen.getByTestId('wechat-login');
+    expect(email.className).toContain('bg-primary');
+    expect(email.className).toContain('h-12');
+    expect(email.className).toContain('w-full');
+    expect(wechat.className).toContain('shadow-emboss-raised');
+    expect(wechat.className).toContain('w-full');
+    expect(wechat.textContent).toContain('即将开放');
+    expect(screen.getByTestId('terms').closest('label')?.className).toContain('min-h-11');
+    assertShell();
+    assertNoFixedWidth();
+  });
 });
