@@ -50,3 +50,24 @@ export function getServiceClient(env: Env = process.env): SupabaseClient {
   });
   return service;
 }
+
+/** L1 rate-limit 依赖的最小 RPC 接口（合并 L1-0009-rpc-r2 时并入）。 */
+export interface ServiceRpcClient {
+  rpc(
+    fn: string,
+    args: Record<string, unknown>,
+  ): PromiseLike<{
+    data: unknown;
+    error: { message: string } | null;
+  }>;
+}
+
+let injected: ServiceRpcClient | null = null;
+/** 测试注入点（L1 单测用 setServiceClient 注入假客户端）。 */
+export function setServiceClient(client: ServiceRpcClient | null): void {
+  injected = client;
+}
+/** 合并兼容：读取注入的客户端（后续由 getServiceRpcClient 取代）。 */
+export function getInjectedServiceClient(): ServiceRpcClient | null {
+  return injected;
+}
