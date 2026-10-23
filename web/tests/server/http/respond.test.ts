@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  ERROR_CODES,
+  ERROR_STATUS,
+  HttpError,
+  errorResponse,
+  handle,
+  invalid,
+  json,
+  noContent,
+  notFound,
+  readJson,
+} from '@/server/http/respond';
+
+describe('HttpError.status', () => {
+  it('maps known codes', () => {
+    expect(new HttpError('VALIDATION_ERROR', 'x').status).toBe(400);
+    expect(new HttpError('UNAUTHORIZED', 'x').status).toBe(401);
+    expect(new HttpError('NOT_FOUND', 'x').status).toBe(404);
+    expect(new HttpError('STATE_CONFLICT', 'x').status).toBe(409);
+    expect(new HttpError('RATE_LIMITED', 'x').status).toBe(429);
+  });
+  it('maps every ErrorCode; only INTERNAL_ERROR is 500', () => {
+    expect(ERROR_CODES).toHaveLength(29);
+    for (const code of ERROR_CODES) {
+      const s = new HttpError(code, 'x').status;
+      expect(s, code).toBe(ERROR_STATUS[code]);
+      expect(s >= 400 && s < 600, code).toBe(true);
+      if (code !== 'INTERNAL_ERROR') expect(s, code).not.toBe(500);
+    }
+    expect(new HttpError('INTERNAL_ERROR', 'x').status).toBe(500);
+    expect(new HttpError('GONE', 'x').status).toBe(410);
+  });
+});
+
+describe('errorResponse', () => {
+  it('serialises HttpError with details, request id and headers', async () => {
+    const res = errorResponse(
+      new HttpError('RATE_LIMITED', '太频繁', { limit: 120 }, { 'retry-after': '5' }),
+      'rid-1',
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get('x-request-id')).toBe('rid-1');
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(await res.json()).toEqual({
+      code: 'RATE_LIMITED',
+      message: '太频繁',
+      details: { limit: 120 },
+      request_id: 'rid-1',
+    });
+  });
+  it('hides unknown errors as INTERNAL_ERROR and logs only id and code', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = errorResponse(new Error('secret'), 'rid-2');
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { code: string; message: string; error?: unknown };
+    expect(body.code).toBe('INTERNAL_ERROR');
+    expect(body.error).toBeUndefined();
+    expect(JSON.stringify(spy.mock.calls)).not.toContain('secret');
+    spy.mockRestore();
+  });
+});
+
+describe('helpers', () => {
+  it('notFound / invalid', () => {
+    expect(notFound().code).toBe('NOT_FOUND');
+    const e = invalid('name', 'required');
+    expect(e.code).toBe('VALIDATION_ERROR');
+    expect(e.details).toEqual({ field: 'name', reason: 'required' });
+  });
+  it('json / noContent', async () => {
+    const r = json({ a: 1 }, 201);
+    expect(r.status).toBe(201);
+    expect(await r.json()).toEqual({ a: 1 });
+    expect(noContent().status).toBe(204);
+  });
+});
+
+describe('readJson', () => {
+  const req = (body: string) => new Request('http://x/', { method: 'POST', body });
+  it('parses json', async () => {
+    expect(await readJson(req('{"a":1}'))).toEqual({ a: 1 });
+  });
+  it('empty body: required unless optional', async () => {
+    await expect(readJson(req(' '))).rejects.toMatchObject({ details: { reason: 'required' } });
+    expect(await readJson(req(''), true)).toEqual({});
+  });
+  it('invalid json', async () => {
+    await expect(readJson(req('{'))).rejects.toMatchObject({ details: { reason: 'invalid_json' } });
+  });
+});
+
+describe('handle', () => {
+  it('passes through responses and converts thrown errors', async () => {
+    const ok = handle(async () => json({ ok: true }));
+    expect((await ok(new Request('http://x/'), {})).status).toBe(200);
+    const bad = handle(async () => {
+      throw notFound();
+    });
+    const res = await bad(new Request('http://x/'), {});
+    expect(res.status).toBe(404);
+    expect(res.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
