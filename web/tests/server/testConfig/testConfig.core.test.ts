@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { TEST_CONFIG_KEY_LIST, isTestConfigKey } from '../../../src/server/testConfig/keys.js';
-import { secretMatches, testHooksActive } from '../../../src/server/testConfig/env.js';
+import {
+  isNonProdAppEnv,
+  secretMatches,
+  testHooksActive,
+} from '../../../src/server/testConfig/env.js';
 import {
   InMemoryTestConfigStore,
   PgTestConfigStore,
@@ -19,6 +23,28 @@ describe('钩子 12 键名单与环境', () => {
     expect(TEST_CONFIG_KEY_LIST).toHaveLength(17);
     expect(isTestConfigKey('price_table')).toBe(false);
     expect(isTestConfigKey('__proto__')).toBe(false);
+  });
+  it('isNonProdAppEnv 白名单：仅 staging/dev 且 VERCEL_ENV≠production', () => {
+    expect(isNonProdAppEnv({ APP_ENV: 'staging' })).toBe(true);
+    expect(isNonProdAppEnv({ APP_ENV: 'dev' })).toBe(true);
+    expect(isNonProdAppEnv({ APP_ENV: 'dev', VERCEL_ENV: 'preview' })).toBe(true);
+    const prodLike = [
+      {},
+      { APP_ENV: '' },
+      { APP_ENV: 'prod' },
+      { APP_ENV: 'production' },
+      { APP_ENV: 'Staging' },
+      { APP_ENV: 'stagin' },
+      { APP_ENV: ' staging' },
+      { APP_ENV: 'staging', VERCEL_ENV: 'production' },
+      { APP_ENV: 'dev', VERCEL_ENV: 'production' },
+    ];
+    for (const e of prodLike) {
+      expect(isNonProdAppEnv(e)).toBe(false);
+      expect(testHooksActive({ TEST_HOOKS_ENABLED: 'true', TEST_HOOKS_SECRET: 's', ...e })).toBe(
+        false,
+      );
+    }
   });
   it('prod 或未开启时钩子不生效；secret 比较', () => {
     expect(testHooksActive(ENV)).toBe(true);
