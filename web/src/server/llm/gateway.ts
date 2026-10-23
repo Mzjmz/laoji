@@ -1,0 +1,333 @@
+import { ConfigProvider, type GatewayConfig } from './config.js';
+import { calcCost } from './cost.js';
+import type { EventWriter, LlmCallLogWriter } from './log.js';
+import { faultFromEnv } from './testHooks.js';
+import {
+  LLMError,
+  UpstreamError,
+  type CallContext,
+  type ChatMessage,
+  type LLMProvider,
+  type ModelId,
+  type ProviderRequest,
+  type Reasoning,
+  type Scene,
+  type StreamChunk,
+  type Usage,
+} from './types.js';
+
+export interface GatewayRequest extends CallContext {
+  scene: Scene;
+  messages: ChatMessage[];
+  reasoning?: Reasoning;
+  json_schema?: unknown;
+  /** 结构化输出时校验内容是否合法 JSON，不合法按 malformed 处理（可重试/降级） */
+  expect_json?: boolean;
+  signal?: AbortSignal;
+}
+export interface GatewayResult {
+  content: string;
+  model: ModelId;
+  attempts: number;
+  usage: Usage;
+  cost_usd: number;
+}
+export interface GatewayDeps {
+  provider: LLMProvider;
+  config: ConfigProvider;
+  log: LlmCallLogWriter;
+  /** 熔断时写 event（llm_circuit_open），不写 llm_call_log；不传则不记 */
+  events?: EventWriter;
+  /** 熔断事件节流间隔，默认 5 分钟 */
+  circuitEventIntervalMs?: number;
+  env?: Record<string, string | undefined>;
+  sleep?: (ms: number) => Promise<void>;
+  /** 退避基数，默认 1000ms（1s、2s + 抖动） */
+  backoffBaseMs?: number;
+  /** 覆盖默认超时（测试用） */
+  timeoutMsOverride?: number;
+  now?: () => number;
+}
+
+/** grok-4.7 一律 low；4.3 默认 low，只允许显式传入的值。 */
+export function enforceReasoning(model: ModelId, requested?: Reasoning): Reasoning {
+  if (model === 'grok-4.7') return 'low';
+  return requested ?? 'low';
+}
+
+interface Attempt {
+  model: ModelId;
+  n: number;
+}
+/** 按技术方案 §6 生成调用计划：4.3 同模型重试；4.7 首败→降级 4.3→4.3 再退避一次。 */
+export function planAttempts(
+  primary: ModelId,
+  fallback: ModelId | undefined,
+  maxRetries: number,
+): Attempt[] {
+  const plan: Attempt[] = [{ model: primary, n: 1 }];
+  for (let i = 1; i <= maxRetries; i++)
+    plan.push({ model: primary === 'grok-4.7' ? (fallback ?? 'grok-4.3') : primary, n: i + 1 });
+  return plan;
+}
+
+export class LLMGateway {
+  private sleep: (ms: number) => Promise<void>;
+  private now: () => number;
+  constructor(private d: GatewayDeps) {
+    this.sleep = d.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.now = d.now ?? Date.now;
+  }
+
+  private async preflight(): Promise<GatewayConfig> {
+    const cfg = await this.d.config.get();
+    if (cfg.circuit_enabled) {
+      const spent = await this.d.log.todaySpendUsd();
+      if (spent >= cfg.daily_budget_usd) {
+        await this.recordCircuitOpen(spent, cfg.daily_budget_usd);
+        throw new LLMError('AI_CIRCUIT_OPEN', 503, 'daily budget circuit open');
+      }
+    }
+    return cfg;
+  }
+
+  private lastCircuitEvent?: { day: string; at: number };
+  /** 节流：同一上海自然日内每 interval（默认 5 分钟）最多 1 条；跨日立即可再记。写失败不影响熔断返回。 */
+  private async recordCircuitOpen(spent: number, budget: number) {
+    if (!this.d.events) return;
+    const t = this.now();
+    const day = new Date(t + 8 * 3600_000).toISOString().slice(0, 10);
+    const iv = this.d.circuitEventIntervalMs ?? 5 * 60_000;
+    const last = this.lastCircuitEvent;
+    if (last && last.day === day && t - last.at < iv) return;
+    this.lastCircuitEvent = { day, at: t };
+    try {
+      await this.d.events.write('llm_circuit_open', {
+        spent_usd: Math.round(spent * 1e4) / 1e4,
+        budget_usd: budget,
+        day,
+      });
+    } catch {
+      /* 记录失败不影响熔断 */
+    }
+  }
+
+  private backoff(
+    attemptIdx: number,
+    err: UpstreamError,
+    prevModel: ModelId,
+    nextModel: ModelId,
+  ): number {
+    if (prevModel !== nextModel) return 0; // 降级立即切换
+    if (err.retryAfterMs) return err.retryAfterMs;
+    const base = this.d.backoffBaseMs ?? 1000;
+    return base * 2 ** Math.max(0, attemptIdx - 1) * (0.8 + Math.random() * 0.4);
+  }
+
+  private baseReq(
+    r: GatewayRequest,
+    model: ModelId,
+    cfg: GatewayConfig,
+    signal: AbortSignal,
+  ): ProviderRequest {
+    const route = cfg.routes[r.scene];
+    return {
+      model,
+      reasoning: enforceReasoning(model, r.reasoning),
+      messages: r.messages,
+      max_tokens: route.max_tokens,
+      json_schema: r.json_schema,
+      signal,
+      scene: r.scene,
+    };
+  }
+
+  private async log(
+    r: GatewayRequest,
+    cfg: GatewayConfig,
+    model: ModelId,
+    n: number,
+    usage: Usage,
+    latency: number,
+    ok: boolean,
+    error: string | null,
+  ) {
+    await this.d.log.write({
+      user_id: r.user_id ?? null,
+      job_card_id: r.job_card_id ?? null,
+      scene: r.scene,
+      step: r.step ?? null,
+      model,
+      reasoning: enforceReasoning(model, r.reasoning),
+      ...usage,
+      cost_usd: calcCost(model, usage, cfg.prices),
+      latency_ms: latency,
+      ok,
+      counted: r.counted ?? false,
+      redacted_count: r.redacted_count ?? 0,
+      attempt: n,
+      error,
+    });
+  }
+
+  private provider(scene: Scene): LLMProvider {
+    const fault = faultFromEnv(scene, this.d.env ?? process.env);
+    if (!fault) return this.d.provider;
+    // 测试钩子：包一层，每次调用都注入故障
+    const inner = this.d.provider;
+    const inject = async (req: ProviderRequest) => {
+      if (fault === '5xx') throw new UpstreamError('5xx', 'hook 5xx');
+      if (fault === 'timeout')
+        await new Promise<never>((_, rej) =>
+          req.signal.aborted
+            ? rej(new UpstreamError('timeout', 'hook timeout'))
+            : req.signal.addEventListener(
+                'abort',
+                () => rej(new UpstreamError('timeout', 'hook timeout')),
+                { once: true },
+              ),
+        );
+    };
+    return {
+      name: `${inner.name}+fault`,
+      chat: async (req) => {
+        await inject(req);
+        if (fault === 'malformed')
+          return { content: '{not json', usage: { tokens_in: 1, tokens_cached: 0, tokens_out: 1 } };
+        return inner.chat(req);
+      },
+      stream: async function* (req) {
+        await inject(req);
+        yield* inner.stream(req);
+      },
+    };
+  }
+
+  private timeoutCtl(ms: number, outer?: AbortSignal) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), ms);
+    const onOuter = () => ctl.abort();
+    outer?.addEventListener('abort', onOuter, { once: true });
+    return {
+      signal: ctl.signal,
+      done: () => {
+        clearTimeout(t);
+        outer?.removeEventListener('abort', onOuter);
+      },
+    };
+  }
+
+  private toFinal(err: unknown): LLMError {
+    if (err instanceof LLMError) return err;
+    if (err instanceof UpstreamError && err.kind === 'timeout')
+      return new LLMError('AI_TIMEOUT', 504, 'model timeout');
+    return new LLMError('AI_UPSTREAM_ERROR', 502, 'model upstream error');
+  }
+
+  async chat(r: GatewayRequest): Promise<GatewayResult> {
+    const cfg = await this.preflight();
+    const route = cfg.routes[r.scene];
+    const plan = planAttempts(route.model, route.fallback, cfg.max_retries);
+    const provider = this.provider(r.scene);
+    const timeoutMs = this.d.timeoutMsOverride ?? route.timeout_ms;
+    let lastErr: unknown;
+    for (let i = 0; i < plan.length; i++) {
+      const { model, n } = plan[i]!;
+      if (i > 0 && lastErr instanceof UpstreamError)
+        await this.sleep(this.backoff(i, lastErr, plan[i - 1]!.model, model));
+      const t0 = this.now();
+      const tc = this.timeoutCtl(timeoutMs, r.signal);
+      try {
+        const res = await provider.chat(this.baseReq(r, model, cfg, tc.signal));
+        if (r.expect_json) {
+          try {
+            JSON.parse(res.content);
+          } catch {
+            throw Object.assign(new UpstreamError('malformed', 'bad json'), { usage: res.usage });
+          }
+        }
+        await this.log(r, cfg, model, n, res.usage, this.now() - t0, true, null);
+        return {
+          content: res.content,
+          model,
+          attempts: n,
+          usage: res.usage,
+          cost_usd: calcCost(model, res.usage, cfg.prices),
+        };
+      } catch (e) {
+        const err =
+          e instanceof UpstreamError
+            ? e
+            : new UpstreamError(tc.signal.aborted ? 'timeout' : 'network', 'provider error');
+        const usage: Usage = (e as { usage?: Usage }).usage ?? {
+          tokens_in: 0,
+          tokens_cached: 0,
+          tokens_out: 0,
+        };
+        await this.log(r, cfg, model, n, usage, this.now() - t0, false, err.kind);
+        lastErr = err;
+        if (!err.retryable || r.signal?.aborted) break;
+      } finally {
+        tc.done();
+      }
+    }
+    throw this.toFinal(lastErr);
+  }
+
+  /**
+   * 流式：首个 delta 发出前失败按同样的计划重试/降级；发出首个 delta 后出错不再重试，抛 LLMError（调用方标 interrupted）。
+   * 首字超时 = 路由 timeout_ms（问答类建议在 model_routes 配 15000）。
+   */
+  async *stream(r: GatewayRequest): AsyncIterable<StreamChunk & { model?: ModelId }> {
+    const cfg = await this.preflight();
+    const route = cfg.routes[r.scene];
+    const plan = planAttempts(route.model, route.fallback, cfg.max_retries);
+    const provider = this.provider(r.scene);
+    const timeoutMs = this.d.timeoutMsOverride ?? route.timeout_ms;
+    let lastErr: unknown;
+    for (let i = 0; i < plan.length; i++) {
+      const { model, n } = plan[i]!;
+      if (i > 0 && lastErr instanceof UpstreamError)
+        await this.sleep(this.backoff(i, lastErr, plan[i - 1]!.model, model));
+      const t0 = this.now();
+      const tc = this.timeoutCtl(timeoutMs, r.signal);
+      let started = false;
+      try {
+        for await (const c of provider.stream(this.baseReq(r, model, cfg, tc.signal))) {
+          if (c.type === 'delta') {
+            if (!started) {
+              started = true;
+              tc.done();
+            }
+            yield c;
+          } else {
+            await this.log(r, cfg, model, n, c.usage, this.now() - t0, true, null);
+            yield { ...c, model };
+            return;
+          }
+        }
+        throw new UpstreamError('malformed', 'stream ended without done');
+      } catch (e) {
+        const err =
+          e instanceof UpstreamError
+            ? e
+            : new UpstreamError(tc.signal.aborted ? 'timeout' : 'network', 'provider error');
+        await this.log(
+          r,
+          cfg,
+          model,
+          n,
+          { tokens_in: 0, tokens_cached: 0, tokens_out: 0 },
+          this.now() - t0,
+          false,
+          started ? `interrupted:${err.kind}` : err.kind,
+        );
+        lastErr = err;
+        if (started || !err.retryable || r.signal?.aborted) break;
+      } finally {
+        tc.done();
+      }
+    }
+    throw this.toFinal(lastErr);
+  }
+}
