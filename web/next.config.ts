@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import pkg from './package.json';
 /**
  * TEST_HOOKS_ENABLED：仅 staging/本地测试打开（技术方案测试钩子，BE-14）。生产构建必须为空，
  * CI 在 TEST_HOOKS_ENABLED 置空后构建。前端只通过 NEXT_PUBLIC_TEST_HOOKS 读取该布尔值。
@@ -16,6 +17,7 @@ const config: NextConfig = {
   env: {
     NEXT_PUBLIC_TEST_HOOKS_ENABLED: testHooks ? 'true' : '',
     NEXT_PUBLIC_API_MOCKING: process.env.NEXT_PUBLIC_API_MOCKING ?? '',
+    NEXT_PUBLIC_APP_VERSION: pkg.version,
   },
 };
 export default config;

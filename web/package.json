@@ -11,7 +11,7 @@
     "gen:errors": "node scripts/gen-error-map.mjs",
     "gen:mocks": "node scripts/gen-mock-routes.mjs",
     "gen": "pnpm gen:api && pnpm gen:errors && pnpm gen:mocks",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0 && node scripts/check-tokens.mjs && pnpm format:check && node scripts/gen-error-map.mjs --check",
     "lint:tokens": "node scripts/check-tokens.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
