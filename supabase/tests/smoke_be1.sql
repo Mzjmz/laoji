@@ -12,8 +12,17 @@ insert into profile(id,email,agreed_terms_version,agreed_at) values
  ('11111111-1111-1111-1111-111111111111','a@x.com','v1',now()),('22222222-2222-2222-2222-222222222222','b@x.com','v1',now());
 insert into job_card(id,user_id,title,jd_text) values ('aaaaaaaa-0000-0000-0000-000000000001','11111111-1111-1111-1111-111111111111','数据开发',repeat('JD',30));
 insert into storage.objects(bucket_id,name) values ('uploads','11111111-1111-1111-1111-111111111111/r.pdf');
-do $$ declare r uuid; t0 uuid; t1 uuid; u int; rv int; begin
-  select q.id into r from quota_reserve('11111111-1111-1111-1111-111111111111','jobprep_daily','aaaaaaaa-0000-0000-0000-000000000001','t1') q;  -- 0008 起返回 (id, warn80)
+do $$ declare r uuid; t0 uuid; t1 uuid; u int; rv int; j jsonb; begin
+  -- 只断言 0003 起的预留 id。0003 返回 uuid；0008 改为 (id, warn80) 后仍只取 id，不断言 warn80。
+  select to_jsonb(quota_reserve('11111111-1111-1111-1111-111111111111','jobprep_daily','aaaaaaaa-0000-0000-0000-000000000001','t1')) into j;
+  if j is null or j = 'null'::jsonb then
+    raise exception 'ASSERT 预留应成功';
+  elsif jsonb_typeof(j) = 'object' then
+    r := nullif(j->>'id', '')::uuid;
+  else
+    r := nullif(j #>> '{}', '')::uuid;
+  end if;
+  if r is null then raise exception 'ASSERT 预留 id 为空'; end if;
   select lease_token into t0 from quota_reservation where id=r;
   if not quota_step2_failed(r,t0) then raise exception 'ASSERT step2_failed 应成功'; end if;
   if quota_settle(r,t0) then raise exception 'ASSERT 旧 token 迟到结算应被拒绝（BE-R-02）'; end if;
