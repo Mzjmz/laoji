@@ -1,3 +1,4 @@
+import * as envMod from '../../../src/server/testConfig/env.js';
 import { describe, it, expect, vi } from 'vitest';
 import { TEST_CONFIG_KEY_LIST, isTestConfigKey } from '../../../src/server/testConfig/keys.js';
 import {
@@ -23,6 +24,9 @@ describe('钩子 12 键名单与环境', () => {
     expect(TEST_CONFIG_KEY_LIST).toHaveLength(17);
     expect(isTestConfigKey('price_table')).toBe(false);
     expect(isTestConfigKey('__proto__')).toBe(false);
+  });
+  it('isProd 黑名单已删除，只保留白名单判断', () => {
+    expect('isProd' in envMod).toBe(false);
   });
   it('isNonProdAppEnv 白名单：仅 staging/dev 且 VERCEL_ENV≠production', () => {
     expect(isNonProdAppEnv({ APP_ENV: 'staging' })).toBe(true);

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clearRateLimitMemory,
   memoryRateLimit,
@@ -9,10 +9,12 @@ import { setServiceClient, type ServiceRpcClient } from '../../../src/server/db/
 afterEach(() => {
   clearRateLimitMemory();
   setServiceClient(null);
+  vi.unstubAllEnvs();
 });
 
 describe('rateLimit 内存窗口', () => {
   it('上限 3 时第 1–3 次放行、第 4 次拒绝且 retryAfterSec>0', async () => {
+    vi.stubEnv('APP_ENV', 'dev');
     const key = 'ac-rl-3';
     for (let i = 1; i <= 3; i += 1) {
       const r = await rateLimit({ key, limit: 3, windowSec: 60 });
