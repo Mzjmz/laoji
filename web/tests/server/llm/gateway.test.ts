@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   LLMGateway,
   MockProvider,
@@ -266,5 +266,43 @@ describe('熔断事件 llm_circuit_open（§6.1）', () => {
     await expect(call()).rejects.toThrow();
     expect(events.rows).toHaveLength(3);
     expect(log.rows).toHaveLength(0);
+  });
+});
+
+describe('熔断打开（fake timers）', () => {
+  it('503 AI_CIRCUIT_OPEN、不写 llm_call_log、事件 5 分钟内至多一次、不计配额', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-23T02:00:00Z'));
+    try {
+      const provider = new MockProvider();
+      const log = new InMemoryLogWriter();
+      log.extraSpend = 20;
+      const events = new InMemoryEventWriter();
+      const gw = new LLMGateway({
+        provider,
+        log,
+        events,
+        env: {},
+        config: new ConfigProvider(
+          new StaticConfigSource({ circuit_enabled: true, daily_budget_usd: 15 }),
+          0,
+        ),
+      });
+      const call = () =>
+        gw.chat({ scene: 'job_match', messages: msgs, user_id: 'u1', counted: true });
+      const opened = () => events.rows.filter((e) => e.name === 'llm_circuit_open').length;
+      for (let i = 0; i < 5; i++) {
+        await expect(call()).rejects.toMatchObject({ code: 'AI_CIRCUIT_OPEN', httpStatus: 503 });
+        vi.advanceTimersByTime(60_000);
+      }
+      expect(opened()).toBe(1);
+      await expect(call()).rejects.toMatchObject({ code: 'AI_CIRCUIT_OPEN' });
+      expect(opened()).toBe(2);
+      expect(log.rows).toHaveLength(0);
+      expect(log.rows.filter((r) => r.counted)).toHaveLength(0);
+      expect(provider.calls).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
