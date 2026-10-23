@@ -648,6 +648,30 @@ begin
   if n <> 3 then raise exception 'ASSERT production 下 U1 应可写第 3 条，得 %', n; end if;
 end $$;
 reset role;
+-- app_env 白名单：仅 staging/dev 读覆盖；缺失、json null、空串、prod-typo、prod、production 均忽略
+do $$
+declare
+  uc uuid := 'c0900009-0009-0009-0009-000000000003';
+  e text;
+begin
+  delete from system_config where key = 'app_env';
+  if entries_max_value(uc) is not null then
+    raise exception 'ASSERT app_env 缺失时应忽略覆盖，得 %', entries_max_value(uc); end if;
+  insert into system_config (key, value) values ('app_env', 'null'::jsonb);
+  if entries_max_value(uc) is not null then
+    raise exception 'ASSERT app_env 为 null 时应忽略覆盖，得 %', entries_max_value(uc); end if;
+  foreach e in array array['', 'prod-typo', 'prod', 'production', 'Staging'] loop
+    update system_config set value = to_jsonb(e) where key = 'app_env';
+    if entries_max_value(uc) is not null then
+      raise exception 'ASSERT app_env=% 时应忽略覆盖，得 %', e, entries_max_value(uc); end if;
+  end loop;
+  foreach e in array array['staging', 'dev'] loop
+    update system_config set value = to_jsonb(e) where key = 'app_env';
+    if entries_max_value(uc) is distinct from 2 then
+      raise exception 'ASSERT app_env=% 时应读 U1 覆盖 2，得 %', e, entries_max_value(uc); end if;
+  end loop;
+  update system_config set value = '"production"'::jsonb where key = 'app_env';
+end $$;
 delete from test_config_override where key = 'entries_max';
 set role service_role;
 do $$

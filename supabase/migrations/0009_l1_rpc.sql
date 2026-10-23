@@ -17,7 +17,7 @@
 -- 此辅助函数只返回某用户的 entries_max 整数或 null（null / jsonb null / 非数字 = 不限制），不暴露其它配置。
 -- 口径与钩子 12（web/src/server/testConfig/resolve.ts）一致：
 --   用户级测试覆盖 → 全局测试覆盖 → system_config 正式值 → 默认 null；过期覆盖忽略。
---   测试覆盖只在 system_config.app_env 存在且不是 'production' 时生效（库内判定，不读 TS 环境变量）；
+--   测试覆盖只在 system_config.app_env 恰为 'staging' 或 'dev' 时生效（白名单，库内判定，不读 TS 环境变量）；
 --   缺省按 production 处理（失败安全），staging/dev 由运维把 app_env 改成对应值。
 -- 口径与 entry_within_cap 一致：未删除条数 < 上限才允许再写。
 insert into system_config (key, value) values ('app_env', '"production"') on conflict (key) do nothing;
@@ -34,7 +34,7 @@ declare
   v_env text;
 begin
   select value #>> '{}' into v_env from system_config where key = 'app_env';
-  if v_env is not null and v_env <> 'production' then
+  if v_env in ('staging', 'dev') then  -- 白名单：缺失/null/空串/未知值/production 一律不读覆盖
     select o.value into v
       from test_config_override o
      where o.key = 'entries_max'
