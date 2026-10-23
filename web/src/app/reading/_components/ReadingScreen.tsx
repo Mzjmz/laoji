@@ -6,6 +6,13 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/shell/AppShell';
+import {
+  NarrowFold,
+  SHELL_SECONDARY_MIN,
+  narrowPage,
+  touchTarget,
+  useMinWidth,
+} from '@/lib/responsive';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -104,22 +111,27 @@ export function ReadingScreen() {
   const messages = detail.data?.messages ?? [];
   const empty = list.isSuccess && (list.data.items?.length ?? 0) === 0 && !id;
   const dup = org?.hint?.match(/(\d+)/);
+  // TODO(FE-A): P13 右侧 PPT 四步面板不在本线。若面板放进 AppShell 右栏，窄屏需要和栏 2 一样的折叠入口。
+  const inShell = useMinWidth(SHELL_SECONDARY_MIN);
+  const conv = (
+    <ConvList type="reading" createLabel="+ 新建读书会话" onCreate={() => setOpen(true)} />
+  );
 
   return (
-    <AppShell
-      secondary={
-        <ConvList type="reading" createLabel="+ 新建读书会话" onCreate={() => setOpen(true)} />
-      }
-      topRight={<QuotaBadge quotaKey="qa_daily" />}
-    >
-      <div data-page="P13" className="flex min-h-full flex-col gap-4">
+    <AppShell secondary={inShell ? conv : undefined} topRight={<QuotaBadge quotaKey="qa_daily" />}>
+      <div data-page="P13" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
+        {!inShell && (
+          <NarrowFold title="读书会话" testId="narrow-reading">
+            {conv}
+          </NarrowFold>
+        )}
         {empty ? (
           <div data-cell="S32">
             <EmptyState
               pose="empty"
               title="还没有读书会话"
               action={
-                <Button type="button" onClick={() => setOpen(true)}>
+                <Button type="button" className="w-full max-w-full" onClick={() => setOpen(true)}>
                   新建读书会话
                 </Button>
               }
@@ -128,14 +140,15 @@ export function ReadingScreen() {
         ) : (
           <>
             <header className="flex flex-wrap items-center justify-between gap-2">
-              <h1 className="text-base text-ink">
+              <h1 className="min-w-0 break-words text-base text-ink">
                 {detail.data?.book_title ? `《${detail.data.book_title}》` : '读书'}
               </h1>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   size="sm"
                   variant="secondary"
+                  className={touchTarget}
                   disabled={!id}
                   onClick={() =>
                     id && void runOrganize({ source: { conversation_id: id } }).then(setOrg)
@@ -146,6 +159,7 @@ export function ReadingScreen() {
                 <Button
                   type="button"
                   size="sm"
+                  className={touchTarget}
                   disabled={!id}
                   onClick={() =>
                     setPpt({
@@ -245,7 +259,7 @@ export function ReadingScreen() {
             aria-label="笔记文件"
             type="file"
             accept=".md,.txt,.pdf"
-            className="text-xs text-fg-2"
+            className="block max-w-full text-xs text-fg-2"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
           {apiErr && <ErrorText error={apiErr} />}
