@@ -1,10 +1,16 @@
 'use client';
 /** P04 栏 2：空间列表（条目数、系统空间标记）+ 当前空间的分类（按 sort，含计数）。S29 骨架 / 失败重试。 */
 import Link from 'next/link';
+import { useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { cn } from '@/lib/utils';
 import { useCategories, useSpaces } from '@/lib/knowledge/queries';
 import { LoadFailed } from './LoadFailed';
+import { NewCategory, RenameCategory, useDeleteCategory } from './CategoryActions';
+import { useComposer } from './composer';
+import { SPACE_LIMIT } from './limits';
 import { kbHref, useKbSelection } from './use-kb-selection';
 
 const TYPE_LABEL = { role: '岗位空间', reading: '系统空间', custom: '自定义空间' } as const;
@@ -13,6 +19,10 @@ export function SpaceNav() {
   const spaces = useSpaces();
   const { spaceId, categoryId } = useKbSelection(spaces.data);
   const cats = useCategories(spaceId);
+  const composer = useComposer();
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const del = useDeleteCategory(cats.data ?? []);
+  const full = (spaces.data?.length ?? 0) >= SPACE_LIMIT;
   return (
     <div className="flex flex-col gap-4 p-4" data-testid="space-nav">
       <div>
@@ -52,6 +62,21 @@ export function SpaceNav() {
             ))}
           </ul>
         )}
+        {spaces.data && (
+          <div className="mt-2 flex flex-col gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              data-testid="nav-create-space"
+              disabled={full}
+              onClick={() => composer.setCreateSpaceOpen(true)}
+            >
+              新建空间
+            </Button>
+            {full && <ErrorText data-cell="S12" copyKey="space.limit" />}
+          </div>
+        )}
       </div>
       {spaceId && (
         <div>
@@ -68,25 +93,50 @@ export function SpaceNav() {
             <ul className="flex flex-col gap-1">
               {cats.data.map((c) => (
                 <li key={c.id}>
-                  <Link
-                    href={kbHref(spaceId, c.id)}
-                    data-testid="category-item"
-                    aria-current={c.id === categoryId ? 'true' : undefined}
-                    className={cn(
-                      'flex items-center justify-between rounded px-4 py-2 text-sm text-ink',
-                      c.id === categoryId && 'bg-primary-soft text-primary-deep',
-                    )}
-                  >
-                    <span className="flex items-center gap-2">
-                      <span aria-hidden className="h-2 w-2 rounded-full bg-primary" />
-                      {c.name}
-                    </span>
-                    <span className="text-xs text-fg-3">{c.entry_count ?? 0}</span>
-                  </Link>
+                  {renaming === c.id ? (
+                    <RenameCategory cat={c} onDone={() => setRenaming(null)} />
+                  ) : (
+                    <div className="flex items-center gap-1">
+                      <Link
+                        href={kbHref(spaceId, c.id)}
+                        data-testid="category-item"
+                        aria-current={c.id === categoryId ? 'true' : undefined}
+                        className={cn(
+                          'flex flex-1 items-center justify-between rounded px-4 py-2 text-sm text-ink',
+                          c.id === categoryId && 'bg-primary-soft text-primary-deep',
+                        )}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span aria-hidden className="h-2 w-2 rounded-full bg-primary" />
+                          {c.name}
+                        </span>
+                        <span className="text-xs text-fg-3">{c.entry_count ?? 0}</span>
+                      </Link>
+                      <button
+                        type="button"
+                        aria-label={`重命名 ${c.name}`}
+                        className="text-xs text-fg-3"
+                        onClick={() => setRenaming(c.id!)}
+                      >
+                        ✎
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`删除 ${c.name}`}
+                        className="text-xs text-fg-3"
+                        onClick={() => del.start(c)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
           )}
+          {del.err}
+          {del.dialog}
+          <NewCategory spaceId={spaceId} />
         </div>
       )}
     </div>
