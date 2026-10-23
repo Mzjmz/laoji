@@ -1,0 +1,308 @@
+import { describe, it, expect, vi } from 'vitest';
+import {
+  LLMGateway,
+  MockProvider,
+  ConfigProvider,
+  StaticConfigSource,
+  InMemoryLogWriter,
+  InMemoryEventWriter,
+  LLMError,
+  type MockFault,
+} from '../../../src/server/llm/index.js';
+
+const msgs = [{ role: 'user' as const, content: 'hello' }];
+function setup(
+  opts: {
+    faults?: MockFault[];
+    cfg?: Record<string, unknown>;
+    env?: Record<string, string>;
+    timeout?: number;
+  } = {},
+) {
+  const provider = new MockProvider({
+    faults: opts.faults,
+    usage: { tokens_in: 1000, tokens_out: 500 },
+  });
+  const src = new StaticConfigSource(opts.cfg ?? {});
+  const log = new InMemoryLogWriter();
+  const sleeps: number[] = [];
+  const gw = new LLMGateway({
+    provider,
+    config: new ConfigProvider(src, 0),
+    log,
+    env: opts.env ?? {},
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    timeoutMsOverride: opts.timeout,
+  });
+  return { gw, provider, log, src, sleeps };
+}
+
+describe('reasoning low 强制', () => {
+  it('grok-4.7 即使请求 high 也发 low', async () => {
+    const { gw, provider, log } = setup();
+    await gw.chat({ scene: 'job_analyze', messages: msgs, reasoning: 'high' });
+    expect(provider.calls[0]!.model).toBe('grok-4.7');
+    expect(provider.calls[0]!.reasoning).toBe('low');
+    expect(log.rows[0]!.reasoning).toBe('low');
+  });
+  it('配置把场景改到 4.7 时同样强制 low', async () => {
+    const { gw, provider } = setup({ cfg: { model_routes: { qa: { model: 'grok-4.7' } } } });
+    await gw.chat({ scene: 'qa', messages: msgs, reasoning: 'high' });
+    expect(provider.calls[0]!).toMatchObject({ model: 'grok-4.7', reasoning: 'low' });
+  });
+});
+
+describe('路由', () => {
+  it('默认路由', async () => {
+    const { gw, provider } = setup();
+    for (const s of ['job_analyze', 'job_questions', 'ppt_outline', 'ppt_content'] as const)
+      await gw.chat({ scene: s, messages: msgs });
+    for (const s of ['qa', 'organize', 'job_match', 'job_plan'] as const)
+      await gw.chat({ scene: s, messages: msgs });
+    expect(provider.calls.map((c) => c.model)).toEqual([
+      ...Array(4).fill('grok-4.7'),
+      ...Array(4).fill('grok-4.3'),
+    ]);
+  });
+  it('system_config.model_routes 覆盖，且 TTL 过后生效', async () => {
+    let t = 0;
+    const src = new StaticConfigSource({});
+    const cp = new ConfigProvider(src, 60_000, () => t);
+    const provider = new MockProvider();
+    const gw = new LLMGateway({ provider, config: cp, log: new InMemoryLogWriter(), env: {} });
+    await gw.chat({ scene: 'job_analyze', messages: msgs });
+    src.values = { model_routes: { job_analyze: { model: 'grok-4.3', max_tokens: 1234 } } };
+    t = 59_000;
+    await gw.chat({ scene: 'job_analyze', messages: msgs });
+    t = 60_001;
+    await gw.chat({ scene: 'job_analyze', messages: msgs });
+    expect(provider.calls.map((c) => c.model)).toEqual(['grok-4.7', 'grok-4.7', 'grok-4.3']);
+    expect(provider.calls[2]!.max_tokens).toBe(1234);
+  });
+});
+
+describe('重试与降级', () => {
+  it('4.3 5xx 一次后成功（含退避）', async () => {
+    const { gw, log, sleeps } = setup({ faults: ['5xx'] });
+    const r = await gw.chat({ scene: 'qa', messages: msgs });
+    expect(r.attempts).toBe(2);
+    expect(r.model).toBe('grok-4.3');
+    expect(sleeps.length).toBe(1);
+    expect(sleeps[0]).toBeGreaterThan(0);
+    expect(log.rows.map((x) => x.ok)).toEqual([false, true]);
+  });
+  it('4.7 首败降级 4.3 成功', async () => {
+    const { gw, log } = setup({ faults: ['5xx'] });
+    const r = await gw.chat({ scene: 'job_analyze', messages: msgs, step: 1 });
+    expect(r.model).toBe('grok-4.3');
+    expect(log.rows.map((x) => [x.model, x.ok, x.scene, x.step])).toEqual([
+      ['grok-4.7', false, 'job_analyze', 1],
+      ['grok-4.3', true, 'job_analyze', 1],
+    ]);
+  });
+  it('4.7 重试用尽：4.7→4.3→4.3，返回 AI_UPSTREAM_ERROR 502', async () => {
+    const { gw, provider } = setup({ faults: ['5xx', '5xx', '5xx'] });
+    const e = await gw.chat({ scene: 'ppt_outline', messages: msgs }).catch((x) => x);
+    expect(e).toBeInstanceOf(LLMError);
+    expect(e.code).toBe('AI_UPSTREAM_ERROR');
+    expect(e.httpStatus).toBe(502);
+    expect(provider.calls.map((c) => c.model)).toEqual(['grok-4.7', 'grok-4.3', 'grok-4.3']);
+  });
+  it('重试上限可配置', async () => {
+    const { gw, provider } = setup({ faults: ['5xx', '5xx', '5xx'], cfg: { llm_max_retries: 1 } });
+    await expect(gw.chat({ scene: 'qa', messages: msgs })).rejects.toMatchObject({
+      code: 'AI_UPSTREAM_ERROR',
+    });
+    expect(provider.calls.length).toBe(2);
+  });
+  it('expect_json 时 malformed 视为可重试', async () => {
+    const { gw } = setup({ faults: ['malformed'] });
+    const r = await gw.chat({ scene: 'job_match', messages: msgs, expect_json: true });
+    expect(r.attempts).toBe(2);
+  });
+  it('超时全部用尽 → AI_TIMEOUT 504', async () => {
+    const { gw, log } = setup({ faults: ['timeout', 'timeout', 'timeout'], timeout: 20 });
+    await expect(gw.chat({ scene: 'qa', messages: msgs })).rejects.toMatchObject({
+      code: 'AI_TIMEOUT',
+      httpStatus: 504,
+    });
+    expect(log.rows.map((r) => r.error)).toEqual(['timeout', 'timeout', 'timeout']);
+  });
+});
+
+describe('熔断', () => {
+  it('默认关闭：花费再高也放行', async () => {
+    const { gw, log } = setup();
+    log.extraSpend = 100;
+    await expect(gw.chat({ scene: 'qa', messages: msgs })).resolves.toBeTruthy();
+  });
+  it('开启且超预算 → 503 AI_CIRCUIT_OPEN，不调上游', async () => {
+    const { gw, log, provider } = setup({
+      cfg: { circuit_enabled: 'true', daily_budget_usd: '5' },
+    });
+    log.extraSpend = 5;
+    const e = await gw.chat({ scene: 'qa', messages: msgs }).catch((x) => x);
+    expect(e).toMatchObject({ code: 'AI_CIRCUIT_OPEN', httpStatus: 503 });
+    expect(provider.calls.length).toBe(0);
+    expect(log.rows.length).toBe(0);
+  });
+});
+
+describe('成本与日志', () => {
+  it('每次尝试写一行，字段齐全', async () => {
+    const { gw, log } = setup({ faults: ['5xx'] });
+    await gw.chat({
+      scene: 'job_match',
+      messages: msgs,
+      user_id: 'u1',
+      job_card_id: 'c1',
+      step: 2,
+      counted: true,
+      redacted_count: 3,
+    });
+    expect(log.rows.length).toBe(2);
+    expect(log.rows[1]).toMatchObject({
+      scene: 'job_match',
+      step: 2,
+      model: 'grok-4.3',
+      reasoning: 'low',
+      tokens_in: 1000,
+      tokens_out: 500,
+      cost_usd: 0.0025,
+      user_id: 'u1',
+      job_card_id: 'c1',
+      redacted_count: 3,
+      counted: true,
+      ok: true,
+      attempt: 2,
+    });
+    expect(log.rows[0]).toMatchObject({ ok: false, error: '5xx', attempt: 1 });
+  });
+});
+
+describe('测试钩子 MOCK_LLM_FAULT', () => {
+  it('TEST_HOOKS_ENABLED 未开时忽略', async () => {
+    const { gw } = setup({ env: { MOCK_LLM_FAULT: '5xx' } });
+    await expect(gw.chat({ scene: 'qa', messages: msgs })).resolves.toMatchObject({ attempts: 1 });
+  });
+  it('开启后注入 5xx', async () => {
+    const { gw } = setup({ env: { MOCK_LLM_FAULT: '5xx', TEST_HOOKS_ENABLED: 'true' } });
+    await expect(gw.chat({ scene: 'qa', messages: msgs })).rejects.toMatchObject({
+      code: 'AI_UPSTREAM_ERROR',
+    });
+  });
+  it('开启后注入 timeout', async () => {
+    const { gw } = setup({
+      env: { MOCK_LLM_FAULT: 'timeout', TEST_HOOKS_ENABLED: 'true' },
+      timeout: 10,
+    });
+    await expect(gw.chat({ scene: 'qa', messages: msgs })).rejects.toMatchObject({
+      code: 'AI_TIMEOUT',
+    });
+  });
+  it('开启后注入 malformed（expect_json）', async () => {
+    const { gw } = setup({ env: { MOCK_LLM_FAULT: 'malformed', TEST_HOOKS_ENABLED: 'true' } });
+    await expect(
+      gw.chat({ scene: 'job_plan', messages: msgs, expect_json: true }),
+    ).rejects.toMatchObject({ code: 'AI_UPSTREAM_ERROR' });
+  });
+});
+
+describe('流式', () => {
+  it('输出 delta 与 done，并记日志', async () => {
+    const { gw, log } = setup();
+    let text = '';
+    let done = false;
+    for await (const c of gw.stream({ scene: 'qa', messages: msgs })) {
+      if (c.type === 'delta') text += c.text;
+      else done = true;
+    }
+    expect(text).toContain('mock');
+    expect(done).toBe(true);
+    expect(log.rows[0]!.ok).toBe(true);
+  });
+  it('首个 delta 前失败会重试', async () => {
+    const { gw, log } = setup({ faults: ['5xx'] });
+    for await (const chunk of gw.stream({ scene: 'qa', messages: msgs })) {
+      expect(chunk.type === 'delta' || chunk.type === 'done').toBe(true);
+    }
+    expect(log.rows.map((r) => r.ok)).toEqual([false, true]);
+  });
+});
+
+describe('熔断事件 llm_circuit_open（§6.1）', () => {
+  it('熔断时不写 llm_call_log，写 event 且同日 5 分钟节流，跨日可再记', async () => {
+    const provider = new MockProvider();
+    const log = new InMemoryLogWriter();
+    log.extraSpend = 20;
+    const events = new InMemoryEventWriter();
+    let t = Date.parse('2026-10-23T02:00:00Z'); // 上海 10:00
+    const gw = new LLMGateway({
+      provider,
+      log,
+      events,
+      env: {},
+      now: () => t,
+      config: new ConfigProvider(
+        new StaticConfigSource({ circuit_enabled: true, daily_budget_usd: 15 }),
+        0,
+      ),
+    });
+    const call = () => gw.chat({ scene: 'qa', messages: msgs });
+    await expect(call()).rejects.toMatchObject({ code: 'AI_CIRCUIT_OPEN' });
+    t += 60_000;
+    await expect(call()).rejects.toMatchObject({ code: 'AI_CIRCUIT_OPEN' });
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]).toMatchObject({
+      name: 'llm_circuit_open',
+      props: { budget_usd: 15, day: '2026-10-23' },
+    });
+    t += 4 * 60_000;
+    await expect(call()).rejects.toThrow();
+    expect(events.rows).toHaveLength(2);
+    t = Date.parse('2026-10-23T16:00:30Z'); // 上海次日 00:00:30
+    await expect(call()).rejects.toThrow();
+    expect(events.rows).toHaveLength(3);
+    expect(log.rows).toHaveLength(0);
+  });
+});
+
+describe('熔断打开（fake timers）', () => {
+  it('503 AI_CIRCUIT_OPEN、不写 llm_call_log、事件 5 分钟内至多一次、不计配额', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-23T02:00:00Z'));
+    try {
+      const provider = new MockProvider();
+      const log = new InMemoryLogWriter();
+      log.extraSpend = 20;
+      const events = new InMemoryEventWriter();
+      const gw = new LLMGateway({
+        provider,
+        log,
+        events,
+        env: {},
+        config: new ConfigProvider(
+          new StaticConfigSource({ circuit_enabled: true, daily_budget_usd: 15 }),
+          0,
+        ),
+      });
+      const call = () =>
+        gw.chat({ scene: 'job_match', messages: msgs, user_id: 'u1', counted: true });
+      const opened = () => events.rows.filter((e) => e.name === 'llm_circuit_open').length;
+      for (let i = 0; i < 5; i++) {
+        await expect(call()).rejects.toMatchObject({ code: 'AI_CIRCUIT_OPEN', httpStatus: 503 });
+        vi.advanceTimersByTime(60_000);
+      }
+      expect(opened()).toBe(1);
+      await expect(call()).rejects.toMatchObject({ code: 'AI_CIRCUIT_OPEN' });
+      expect(opened()).toBe(2);
+      expect(log.rows).toHaveLength(0);
+      expect(log.rows.filter((r) => r.counted)).toHaveLength(0);
+      expect(provider.calls).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
