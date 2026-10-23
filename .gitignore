@@ -8,3 +8,4 @@ private-samples/
 test-fixtures/real/
 *.dump
 *.dump.gpg
+web/tsconfig.tsbuildinfo
