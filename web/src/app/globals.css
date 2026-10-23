@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 设计 token：取自 design-v7（与 check41 / tokens41 一致）。只在这里出现 HEX。 */
+:root {
+  --bg: #ede6fa;
+  --card: #ffffff;
+  --muted: #f6f2fd;
+  --border: #e6def6;
+  --ink: #2a1b4d;
+  --fg-2: #5e537a;
+  --fg-3: #6e6489;
+  --primary: #5b2ec8;
+  --primary-deep: #3f1e96;
+  --primary-soft: #efe8fc;
+  --primary-fg: #ffffff;
+  --blue: #4da3ff;
+  --blue-deep: #1a5bc0;
+  --blue-soft: #ddeeff;
+  --green: #3fcf86;
+  --green-deep: #12804d;
+  --green-soft: #d9f5e6;
+  --orange: #ff9a3c;
+  --orange-deep: #b0520c;
+  --orange-soft: #ffebd6;
+  --pink: #ff6fae;
+  --pink-deep: #b8215f;
+  --pink-soft: #ffe1ef;
+  --r: 16px;
+  --pill: 999px;
+  --font-ui: 'Nunito', 'Noto Sans CJK SC', sans-serif;
+  --font-num: 'Baloo 2', 'Nunito', sans-serif;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px -16px rgba(0, 0, 0, 0.18);
+  --emboss-card:
+    inset 0 4px 2px rgba(255, 255, 255, 0.95), inset 0 -6px 4px rgba(0, 0, 0, 0.06),
+    0 2px 0 rgba(0, 0, 0, 0.04), 0 32px 64px -24px rgba(0, 0, 0, 0.45);
+  --emboss-chip: inset 0 1px 1px rgba(255, 255, 255, 0.7), inset 0 -1px 1px rgba(0, 0, 0, 0.06);
+  --emboss-pressed:
+    inset 0 3px 6px rgba(0, 0, 0, 0.12), inset 0 1px 2px rgba(0, 0, 0, 0.08),
+    inset 0 -2px 1px rgba(255, 255, 255, 0.8);
+  --emboss-primary-lg:
+    inset 0 3px 1px rgba(255, 255, 255, 0.4), inset 0 -6px 2px var(--primary-deep),
+    0 4px 0 var(--primary-deep), 0 16px 24px -8px rgba(0, 0, 0, 0.45);
+  --emboss-primary:
+    inset 0 2px 1px rgba(255, 255, 255, 0.35), inset 0 -4px 2px var(--primary-deep),
+    0 2px 0 var(--primary-deep), 0 8px 16px -6px rgba(0, 0, 0, 0.4);
+  --emboss-raised:
+    inset 0 2px 1px rgba(255, 255, 255, 0.95), inset 0 -3px 2px rgba(0, 0, 0, 0.07),
+    0 1px 2px rgba(0, 0, 0, 0.08), 0 6px 12px -6px rgba(0, 0, 0, 0.22);
+  --rail-active: inset 4px 0 0 var(--primary);
+  --ring-focus: 0 0 0 2px var(--primary);
+}
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 14px;
+}

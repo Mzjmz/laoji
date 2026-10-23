@@ -1,0 +1,305 @@
+import { http, HttpResponse, delay, type HttpHandler } from 'msw';
+import { MOCK_BASE, err } from './utils';
+import { ERROR_STATUS, ROUTES } from './generated/routes';
+import { STUB, newJobCard, now, type JobCard } from './fixtures';
+import type { ErrorCode } from '@/lib/errors';
+export { MOCK_BASE, err };
+
+/** mock 场景：URL ?mock=xxx、请求头 x-mock-scenario 或 setMockScenario() 设置。 */
+export type Scenario =
+  | 'ok'
+  | 'step2_fail'
+  | 'step3_fail'
+  | 'step1_fail'
+  | 'quota_exhausted'
+  | 'task_in_progress'
+  | 'retry_expired'
+  | 'retry_limit_card'
+  | 'retry_limit_user'
+  | 'circuit_open'
+  | 'too_fast'
+  | 'redact_failed'
+  | 'resume_upload_disabled'
+  | 'ppt_file_deleted'
+  | 'ppt_entry_closed'
+  | 'ppt_link_limit'
+  | 'unauthorized'
+  | 'account_disabled'
+  | 'not_invited'
+  | 'otp_invalid'
+  | 'name_exists'
+  | 'sse_interrupt'
+  | 'sse_error'
+  | 'sse_no_kb'
+  | 'search_degraded';
+let current: Scenario = 'ok';
+export const setMockScenario = (s: Scenario) => {
+  current = s;
+};
+const scenarioOf = (req: Request): Scenario =>
+  (req.headers.get('x-mock-scenario') as Scenario) ||
+  (new URL(req.url).searchParams.get('mock') as Scenario) ||
+  current;
+
+const toMsw = (p: string) => MOCK_BASE + p.replace(/\{(\w+)\}/g, ':$1');
+
+// ---- 岗位卡内存状态机：每次 GET 推进一步，模拟服务端自动推进 1→2→3 ----
+const cards = new Map<string, { card: JobCard; scenario: Scenario; ticks: number }>();
+const resetHooks: (() => void)[] = [];
+/** 其他线的有状态 mock（如 FE-B 的 mockAuth）在 src/mocks/index.ts 里注册 reset。 */
+export const registerMockReset = (fn: () => void) => {
+  resetHooks.push(fn);
+};
+export const resetMockState = () => {
+  cards.clear();
+  current = 'ok';
+  resetHooks.forEach((f) => f());
+};
+const ORDER = ['breakdown', 'match', 'plan'] as const;
+function advance(st: { card: JobCard; scenario: Scenario; ticks: number }) {
+  const c = st.card;
+  const ss = c.step_status!;
+  if (c.analyze_status !== 'generating') return;
+  const i = ORDER.findIndex((k) => ss[k] === 'running' || ss[k] === 'pending');
+  if (i < 0) return;
+  const k = ORDER[i];
+  if (ss[k] === 'pending') {
+    ss[k] = 'running';
+    return;
+  }
+  const fail =
+    (st.scenario === 'step1_fail' && k === 'breakdown') ||
+    (st.scenario === 'step2_fail' && k === 'match') ||
+    (st.scenario === 'step3_fail' && k === 'plan');
+  if (fail) {
+    ss[k] = 'failed';
+    if (k === 'breakdown') {
+      c.analyze_status = 'failed';
+      ss.match = 'skipped';
+      ss.plan = 'skipped';
+    } else {
+      c.analyze_status = 'partial';
+      if (k === 'match') ss.plan = 'skipped';
+    }
+    c.last_error = 'AI_UPSTREAM_ERROR';
+    st.scenario = 'ok'; // 失败一次后，重试可成功
+    return;
+  }
+  ss[k] = 'ok';
+  c.progress = k === 'breakdown' ? 50 : k === 'plan' ? 100 : c.progress;
+  if (k === 'plan') {
+    c.analyze_status = 'ready';
+    c.match_score = 72;
+    c.match_basis = 'none';
+    c.last_error = null;
+  }
+}
+function startRun(id: string, s: Scenario, fromStep?: (typeof ORDER)[number]) {
+  const st = cards.get(id) ?? { card: newJobCard({ id }), scenario: s, ticks: 0 };
+  st.scenario = s;
+  st.card.analyze_status = 'generating';
+  const from = fromStep ? ORDER.indexOf(fromStep) : 0;
+  ORDER.forEach((k, i) => {
+    if (i >= from) st.card.step_status![k] = 'pending';
+  });
+  st.card.updated_at = now();
+  cards.set(id, st);
+  return st.card;
+}
+/** 前置检查：生成类接口共用的错误场景。 */
+function precheck(s: Scenario, retry = false) {
+  if (s === 'circuit_open') return err(503, 'AI_CIRCUIT_OPEN');
+  if (s === 'too_fast')
+    return err(429, 'RATE_LIMITED', { scope: 'jobprep' }, { 'Retry-After': '60' });
+  if (s === 'redact_failed')
+    return err(422, 'RESUME_REDACT_FAILED', { redact_fail_reason: 'strong_rule_hit' });
+  if (s === 'task_in_progress') return err(409, 'TASK_IN_PROGRESS', { phase: 'running' });
+  if (!retry && s === 'quota_exhausted')
+    return err(429, 'QUOTA_EXCEEDED', {
+      key: 'jobprep_daily',
+      limit: 10,
+      remaining: 0,
+      reset_at: '2026-10-23T16:00:00Z',
+      kind: 'jobprep_daily',
+    });
+  if (retry && s === 'retry_expired') return err(409, 'RETRY_EXPIRED');
+  if (retry && s === 'retry_limit_card') return err(429, 'RETRY_LIMIT', { scope: 'card' });
+  if (retry && s === 'retry_limit_user') return err(429, 'RETRY_LIMIT', { scope: 'user' });
+  return null;
+}
+
+/**
+ * 通用注入（排在最前）：
+ * - ?mock_error=QUOTA_EXCEEDED 或头 x-mock-error：返回该错误码（状态码取 openapi x-error-codes；?mock_status 可覆盖），
+ *   附加 details 用 ?mock_details={"scope":"user"}（JSON）。
+ * - ?mock_delay=3000 或头 x-mock-delay：慢响应，延迟后继续走后续 handler。
+ */
+const injector: HttpHandler = http.all(MOCK_BASE + '/*', async ({ request }) => {
+  const u = new URL(request.url);
+  const ms = Number(u.searchParams.get('mock_delay') ?? request.headers.get('x-mock-delay') ?? 0);
+  if (ms > 0) await delay(ms);
+  const code = (u.searchParams.get('mock_error') ??
+    request.headers.get('x-mock-error')) as ErrorCode | null;
+  if (code) {
+    const status = Number(u.searchParams.get('mock_status')) || ERROR_STATUS[code] || 400;
+    let details: Record<string, unknown> | undefined;
+    try {
+      details = JSON.parse(u.searchParams.get('mock_details') ?? 'null') ?? undefined;
+    } catch {
+      details = undefined;
+    }
+    return err(
+      status,
+      code,
+      details,
+      code === 'RATE_LIMITED' ? { 'Retry-After': '60' } : undefined,
+    );
+  }
+  return undefined;
+});
+
+const sse = (events: [string, unknown][], cutAfter?: number) =>
+  new ReadableStream<Uint8Array>({
+    start(c) {
+      const enc = new TextEncoder();
+      events.forEach(([e, d], i) => {
+        if (cutAfter !== undefined && i >= cutAfter) return;
+        c.enqueue(enc.encode(`event: ${e}\ndata: ${JSON.stringify(d)}\n\n`));
+      });
+      c.close(); // cutAfter 时没有 done → 前端判定中断
+    },
+  });
+
+const special: HttpHandler[] = [
+  // SSE：mock=sse_interrupt 发两段 delta 后断开；mock=sse_error 推 error 事件；mock=sse_no_kb 无 citations
+  http.post(toMsw('/conversations/:conversationId/messages'), ({ request }) => {
+    const s = scenarioOf(request) as string;
+    const events: [string, unknown][] = [
+      ['delta', { text: '老己' }],
+      ['delta', { text: '觉得：' }],
+      ...(s === 'sse_no_kb'
+        ? []
+        : ([['citations', { citations: [{ entry_id: 'e1', title: '示例条目' }] }]] as [
+            string,
+            unknown,
+          ][])),
+      ['delta', { text: '这是 mock 回答。' }],
+      s === 'sse_error'
+        ? ['error', { code: 'AI_UPSTREAM_ERROR', message: 'mock' }]
+        : [
+            'done',
+            { message_id: 'm1', quota_remaining: 1, no_kb_hit: s === 'sse_no_kb', warn80: true },
+          ],
+    ];
+    return new HttpResponse(sse(events, s === 'sse_interrupt' ? 2 : undefined), {
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  }),
+  http.post(toMsw('/search'), ({ request }) => {
+    const degraded = scenarioOf(request) === ('search_degraded' as Scenario);
+    return HttpResponse.json({
+      ...STUB.search!,
+      degraded,
+      mode_used: degraded ? 'keyword' : 'hybrid',
+    });
+  }),
+  http.post(toMsw('/job-cards'), async ({ request }) => {
+    const s = scenarioOf(request);
+    if (s === 'resume_upload_disabled') return err(403, 'RESUME_UPLOAD_DISABLED');
+    const id = crypto.randomUUID();
+    const card = newJobCard({ id });
+    cards.set(id, { card, scenario: s, ticks: 0 });
+    return HttpResponse.json(card, { status: 201 });
+  }),
+  http.get(toMsw('/job-cards/:jobCardId'), ({ params }) => {
+    const st = cards.get(String(params.jobCardId));
+    if (!st) return err(404, 'NOT_FOUND');
+    advance(st);
+    return HttpResponse.json(st.card);
+  }),
+  http.post(toMsw('/job-cards/:jobCardId/breakdown'), ({ request, params }) => {
+    const s = scenarioOf(request);
+    const e = precheck(s);
+    if (e) return e;
+    // 重新生成（J25）：partial 时调本接口 = quota_regenerate；quota_exhausted 时旧预留保留、卡片保持 partial
+    return HttpResponse.json(startRun(String(params.jobCardId), s), { status: 202 });
+  }),
+  http.post(toMsw('/job-cards/:jobCardId/match'), ({ request, params }) => {
+    const s = scenarioOf(request);
+    const e = precheck(s);
+    if (e) return e;
+    return HttpResponse.json(startRun(String(params.jobCardId), s, 'match'), { status: 202 });
+  }),
+  http.post(toMsw('/job-cards/:jobCardId/retry'), ({ request, params }) => {
+    const s = scenarioOf(request);
+    const e = precheck(s, true);
+    if (e) return e;
+    const st = cards.get(String(params.jobCardId));
+    if (!st || st.card.analyze_status !== 'partial') return err(409, 'STATE_CONFLICT');
+    const from = st.card.step_status!.match === 'failed' ? 'match' : 'plan';
+    return HttpResponse.json(startRun(st.card.id!, s, from), { status: 202 });
+  }),
+  http.post(toMsw('/files'), ({ request }) => {
+    const s = scenarioOf(request);
+    if (s === 'resume_upload_disabled') return err(403, 'RESUME_UPLOAD_DISABLED');
+    if (s === 'redact_failed')
+      return err(422, 'RESUME_REDACT_FAILED', { redact_fail_reason: 'strong_rule_hit' });
+    return HttpResponse.json(
+      { id: crypto.randomUUID(), parse_status: 'done', redact_status: 'ok' },
+      { status: 201 },
+    );
+  }),
+  http.get(toMsw('/ppt/projects/:projectId/download'), ({ request }) => {
+    const s = scenarioOf(request);
+    if (s === 'ppt_file_deleted') return err(410, 'GONE', { reason: 'file_deleted' });
+    if (s === 'ppt_entry_closed') return err(410, 'GONE', { reason: 'entry_closed' });
+    if (s === 'ppt_link_limit') return err(429, 'RATE_LIMITED', { scope: 'ppt_download' });
+    return HttpResponse.json({ url: 'https://example.invalid/mock.pptx', expires_at: now() });
+  }),
+  http.post(toMsw('/ppt/projects/:projectId/download-link'), ({ request }) => {
+    const s = scenarioOf(request);
+    if (s === 'ppt_file_deleted') return err(410, 'GONE', { reason: 'file_deleted' });
+    if (s === 'ppt_entry_closed') return err(410, 'GONE', { reason: 'entry_closed' });
+    return HttpResponse.json({ url: 'https://example.invalid/mock.pptx', expires_at: now() });
+  }),
+  http.post(toMsw('/auth/otp'), ({ request }) => {
+    const s = scenarioOf(request);
+    if (s === 'not_invited') return err(403, 'NOT_INVITED');
+    if (s === 'account_disabled') return err(403, 'ACCOUNT_DISABLED');
+    if (s === 'too_fast') return err(429, 'RATE_LIMITED', undefined, { 'Retry-After': '120' });
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.post(toMsw('/auth/verify'), ({ request }) => {
+    if (scenarioOf(request) === 'otp_invalid')
+      return err(400, 'OTP_INVALID', { remaining_attempts: 3 });
+    return HttpResponse.json(STUB.verifyOtp!);
+  }),
+  http.post(toMsw('/spaces'), ({ request }) =>
+    scenarioOf(request) === 'name_exists'
+      ? err(409, 'CONFLICT_NAME_EXISTS')
+      : HttpResponse.json({ id: crypto.randomUUID(), name: 'new' }, { status: 201 }),
+  ),
+];
+
+/** 其余全部接口：按 openapi 自动生成的通用桩。 */
+const generic: HttpHandler[] = ROUTES.map((r) =>
+  http[r.method](toMsw(r.path), async ({ request }) => {
+    if (
+      scenarioOf(request) === 'unauthorized' &&
+      !r.path.startsWith('/auth') &&
+      r.path !== '/config/public'
+    )
+      return err(401, 'UNAUTHORIZED');
+    await delay(0);
+    if (r.status === 204 || (r.status === 202 && r.operationId === 'trackEvents'))
+      return new HttpResponse(null, { status: r.status });
+    return HttpResponse.json(
+      (STUB[r.operationId as keyof typeof STUB] ?? {}) as Record<string, never>,
+      {
+        status: r.status,
+      },
+    );
+  }),
+);
+
+export const handlers: HttpHandler[] = [injector, ...special, ...generic];

@@ -1,0 +1,87 @@
+'use client';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import type { ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+import { XiaojiMini } from '@/components/ui/Xiaoji';
+
+/* eslint-disable @next/next/no-img-element -- 静态导航图标 */
+export const NAV = [
+  { href: '/knowledge', label: '知识库', icon: '/assets/ic-kb.png' },
+  { href: '/chat', label: '对话', icon: '/assets/ic-chat.png' },
+  { href: '/prep', label: '面试准备', icon: '/assets/ic-read.png' },
+  { href: '/reading', label: '读书', icon: '/assets/ic-read.png' },
+  { href: '/settings', label: '设置', icon: '/assets/ic-set.png' },
+] as const;
+
+export interface AppShellProps {
+  /** 栏 2（空间/分类、会话列表等），可空 */
+  secondary?: ReactNode;
+  /** 右栏（问老己等），可空 */
+  aside?: ReactNode;
+  /** 顶栏右侧（QuotaBadge、头像等） */
+  topRight?: ReactNode;
+  children: ReactNode;
+}
+/** 全局外壳（FE2-疑问裁定 A1）：顶栏 + 左主导航 + 栏 2 + 主区 + 右栏四个插槽。FE-B 只填插槽，不改外壳。 */
+export function AppShell({ secondary, aside, topRight, children }: AppShellProps) {
+  const path = usePathname() ?? '';
+  return (
+    <div className="flex min-h-screen flex-col">
+      <header className="flex h-16 items-center justify-between bg-card px-6 shadow-card">
+        <Link href="/knowledge" className="flex items-center gap-2 text-base text-ink">
+          <XiaojiMini />
+          老己
+        </Link>
+        <div className="flex items-center gap-4">{topRight}</div>
+      </header>
+      <div className="flex flex-1">
+        <nav
+          aria-label="主导航"
+          className="hidden w-24 shrink-0 flex-col gap-2 bg-card py-4 md:flex"
+        >
+          {NAV.map((n) => (
+            <Link
+              key={n.href}
+              href={n.href}
+              aria-current={path.startsWith(n.href) ? 'page' : undefined}
+              className={cn(
+                'mx-2 flex flex-col items-center gap-1 rounded py-2 text-xs text-fg-2',
+                path.startsWith(n.href) && 'bg-primary-soft text-primary-deep shadow-rail-active',
+              )}
+            >
+              <img src={n.icon} alt="" aria-hidden width={32} height={32} />
+              {n.label}
+            </Link>
+          ))}
+        </nav>
+        {secondary && (
+          <section className="hidden w-64 shrink-0 border-r border-border bg-muted lg:block">
+            {secondary}
+          </section>
+        )}
+        <main className="min-w-0 flex-1 p-6">{children}</main>
+        {aside && (
+          <aside className="hidden w-80 shrink-0 border-l border-border bg-card xl:block">
+            {aside}
+          </aside>
+        )}
+      </div>
+      <nav
+        aria-label="底部导航"
+        className="sticky bottom-0 flex justify-around bg-card py-2 shadow-card md:hidden"
+      >
+        {NAV.map((n) => (
+          <Link
+            key={n.href}
+            href={n.href}
+            className="text-xs text-fg-2"
+            aria-current={path.startsWith(n.href) ? 'page' : undefined}
+          >
+            {n.label}
+          </Link>
+        ))}
+      </nav>
+    </div>
+  );
+}
