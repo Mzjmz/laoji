@@ -28,7 +28,7 @@ const sample = fs.readFileSync(
   path.resolve(__dirname, '../../fixtures/resume/resume-redact-sample.md'),
   'utf8',
 );
-function wire(enabled = true) {
+function wire(enabled = true, redactSkip?: ('phone' | 'email' | 'idcard')[]) {
   const f = makeFakes({ enabled });
   setResumeDeps({
     repo: f.repo,
@@ -36,6 +36,7 @@ function wire(enabled = true) {
     parser: textParser,
     log: makeLogger(f.sink),
     newKey: (u) => `${u}/x`,
+    ...(redactSkip ? { redactSkip } : {}),
   });
   return f;
 }
@@ -64,6 +65,18 @@ describe('BE-6 /api/v1/files 路由', () => {
     expect(body).toMatchObject({ redact_status: 'ok', purpose: 'resume' });
     for (const k of ['extracted_text', 'resume_text_redacted', 'storage_key', 'user_id'])
       expect(body).not.toHaveProperty(k);
+  });
+  it('AC-09-27 脱敏失败仍是 201，redact_status=failed，不是 422', async () => {
+    wire(true, ['phone']);
+    const res = await upload('resume');
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      redact_status: 'failed',
+      redact_fail_reason: 'strong_rule_hit',
+    });
+    expect(body).not.toHaveProperty('error');
+    expect(body).not.toHaveProperty('resume_text_redacted');
   });
   it('AC-09-37 开关关闭 403 RESUME_UPLOAD_DISABLED，带 request_id', async () => {
     wire(false);
