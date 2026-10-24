@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/server/profile/avatar', () => ({
+  bindAvatar: vi.fn(async () => undefined),
+  signAvatarUrl: vi.fn(async () => null),
+}));
+
 import * as cfgR from '@/app/api/v1/config/public/route';
 import * as evR from '@/app/api/v1/events/route';
 import * as onbR from '@/app/api/v1/me/onboarding/route';

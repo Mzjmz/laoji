@@ -13,6 +13,7 @@ export function memCtx(repo = new MemoryRepo(), userId = UID): Ctx & { repo: Mem
       email: 'a@example.com',
       nickname: null,
       avatar_url: null,
+      avatar_file_id: null,
       target_roles: [],
       onboarded: false,
       status: 'active',

@@ -1,11 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { invalid, notFound } from '@/server/http/respond';
 import { ROLE_TEMPLATES, roleTemplate } from '@/server/kb/role-templates';
 import { getPublicConfig } from '@/server/kb/services/config';
 import { READING_SPACE_NAME, completeOnboarding } from '@/server/kb/services/onboarding';
 import { getMe, updateMe } from '@/server/kb/services/profile';
 import { QUOTA_KEYS, getQuota } from '@/server/kb/services/quota';
 import { MemoryRepo } from '@/server/kb/repo/memory';
+import { bindAvatar, signAvatarUrl } from '@/server/profile/avatar';
 import { UID, err, memCtx } from './helpers';
+
+vi.mock('@/server/profile/avatar', () => ({
+  bindAvatar: vi.fn(),
+  signAvatarUrl: vi.fn(),
+}));
+
+const SIGNED = 'https://signed.example/avatar?token=t';
 
 const FILE = '44444444-4444-4444-8444-444444444444';
 
@@ -47,26 +56,90 @@ describe('quota', () => {
 });
 
 describe('profile', () => {
-  it('getMe 不返回 status；profile 缺失 401', async () => {
+  beforeEach(() => {
+    vi.mocked(bindAvatar).mockReset();
+    vi.mocked(signAvatarUrl).mockReset();
+    vi.mocked(signAvatarUrl).mockImplementation(async (ref) => {
+      if (!ref || typeof ref !== 'object' || !ref.avatar_file_id) return null;
+      return SIGNED;
+    });
+  });
+
+  it('getMe 现签；未绑定为 null；不返回 status；profile 缺失 401', async () => {
     const ctx = memCtx();
-    expect(await getMe(ctx)).not.toHaveProperty('status');
+    const row = ctx.repo.profiles.get(UID)!;
+    row.avatar_url = 'https://stale.example/old';
+    row.avatar_file_id = FILE;
+    const me = await getMe(ctx);
+    expect(me.avatar_url).toBe(SIGNED);
+    expect(me).not.toHaveProperty('status');
+    expect(vi.mocked(signAvatarUrl)).toHaveBeenCalledWith({ id: UID, avatar_file_id: FILE });
+
+    row.avatar_file_id = null;
+    vi.mocked(signAvatarUrl).mockClear();
+    expect((await getMe(ctx)).avatar_url).toBeNull();
+    expect(vi.mocked(signAvatarUrl)).toHaveBeenCalledWith({ id: UID, avatar_file_id: null });
+
     ctx.repo.profiles.clear();
     expect((await err(getMe(ctx))).status).toBe(401);
   });
-  it('updateMe：昵称 trim 1–20；头像须为本人文件；空 patch 400', async () => {
+
+  it('昵称 trim 1–20；不带 avatar_file_id 不调用 bindAvatar；空 patch 400', async () => {
     const ctx = memCtx();
     expect((await updateMe(ctx, { nickname: ' 小王 ' })).nickname).toBe('小王');
+    expect(vi.mocked(bindAvatar)).not.toHaveBeenCalled();
     expect((await err(updateMe(ctx, { nickname: 'x'.repeat(21) }))).status).toBe(400);
-    expect((await err(updateMe(ctx, { avatar_file_id: FILE }))).details).toEqual({
-      field: 'avatar_file_id',
-      reason: 'not_found',
-    });
-    ctx.repo.avatars.set(`${UID}:${FILE}`, 'avatars/k');
-    expect((await updateMe(ctx, { avatar_file_id: FILE })).avatar_url).toBe('avatars/k');
+    expect(vi.mocked(bindAvatar)).not.toHaveBeenCalled();
     expect((await err(updateMe(ctx, {}))).details).toEqual({
       field: 'body',
       reason: 'empty_patch',
     });
+  });
+
+  it('文件缺失或他人文件透传 404，且不写昵称', async () => {
+    const ctx = memCtx();
+    vi.mocked(bindAvatar).mockRejectedValue(notFound());
+    expect(await err(updateMe(ctx, { nickname: '小王', avatar_file_id: FILE }))).toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+    expect(vi.mocked(bindAvatar)).toHaveBeenCalledWith(UID, FILE);
+    expect(ctx.repo.profiles.get(UID)?.nickname).toBeNull();
+  });
+
+  it('格式不对透传 400（非 uuid / not_avatar）', async () => {
+    const ctx = memCtx();
+    vi.mocked(bindAvatar).mockRejectedValue(invalid('avatar_file_id', 'must_be_uuid'));
+    expect(await err(updateMe(ctx, { avatar_file_id: 'nope' }))).toMatchObject({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      details: { field: 'avatar_file_id', reason: 'must_be_uuid' },
+    });
+    expect(vi.mocked(bindAvatar)).toHaveBeenCalledWith(UID, 'nope');
+
+    vi.mocked(bindAvatar).mockRejectedValue(invalid('avatar_file_id', 'not_avatar'));
+    expect(await err(updateMe(ctx, { avatar_file_id: FILE }))).toMatchObject({
+      status: 400,
+      details: { field: 'avatar_file_id', reason: 'not_avatar' },
+    });
+    expect(vi.mocked(bindAvatar)).toHaveBeenCalledWith(UID, FILE);
+  });
+
+  it('绑定成功后 avatar_url 为现签 URL，bindAvatar(userId, fileId)', async () => {
+    const ctx = memCtx();
+    const row = ctx.repo.profiles.get(UID)!;
+    row.avatar_url = 'https://stale.example/old';
+    vi.mocked(bindAvatar).mockImplementation(async (userId, fileId) => {
+      const cur = ctx.repo.profiles.get(userId);
+      if (cur) ctx.repo.profiles.set(userId, { ...cur, avatar_file_id: fileId });
+    });
+    const me = await updateMe(ctx, { avatar_file_id: FILE, nickname: ' 小王 ' });
+    expect(me.avatar_url).toBe(SIGNED);
+    expect(me.nickname).toBe('小王');
+    expect(vi.mocked(bindAvatar)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(bindAvatar)).toHaveBeenCalledWith(UID, FILE);
+    expect(vi.mocked(signAvatarUrl)).toHaveBeenCalledWith({ id: UID, avatar_file_id: FILE });
+    expect(ctx.repo.profiles.get(UID)?.avatar_url).toBe('https://stale.example/old');
   });
 });
 
@@ -98,5 +171,24 @@ describe('onboarding', () => {
     expect((await completeOnboarding(ctx, { roles: [] })).map((s) => s.name)).toEqual([
       READING_SPACE_NAME,
     ]);
+  });
+
+  it('avatar_file_id=null 直接清空列，不调用 bindAvatar', async () => {
+    const ctx = memCtx();
+    const row = ctx.repo.profiles.get(UID)!;
+    row.avatar_file_id = FILE;
+    row.avatar_url = 'https://stale.example/old';
+    const me = await updateMe(ctx, { avatar_file_id: null });
+    expect(vi.mocked(bindAvatar)).not.toHaveBeenCalled();
+    expect(me.avatar_url).toBeNull();
+    expect(ctx.repo.profiles.get(UID)?.avatar_file_id).toBeNull();
+    expect(ctx.repo.profiles.get(UID)?.avatar_url).toBeNull();
+  });
+
+  it('签名失败时 avatar_url 降级为 null，不抛错', async () => {
+    const ctx = memCtx();
+    ctx.repo.profiles.get(UID)!.avatar_file_id = FILE;
+    vi.mocked(signAvatarUrl).mockRejectedValueOnce(new Error('sign failed'));
+    expect((await getMe(ctx)).avatar_url).toBeNull();
   });
 });

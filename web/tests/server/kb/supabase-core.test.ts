@@ -1,4 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/server/profile/avatar', () => ({
+  bindAvatar: vi.fn(),
+  signAvatarUrl: vi.fn(),
+}));
+
 import { getDeps, registerDepsFactory, setDeps } from '@/server/kb/context';
 import { SupabaseCoreRepo, resetConfigCache } from '@/server/kb/repo/supabase';
 import { UniqueViolation, type OnboardingPlan } from '@/server/kb/repo/types';
