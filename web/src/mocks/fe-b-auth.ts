@@ -78,7 +78,6 @@ const space = (name: string, type: 'role' | 'reading', role_key: string | null) 
 });
 const session = () => ({
   access_token: 'mock-access',
-  refresh_token: '', // 浏览器拿不到 refresh token（httpOnly cookie，裁定 C28）
   expires_at: Math.floor(st.clock() / 1000) + 3600,
 });
 const p = (path: string) => MOCK_BASE + path;
