@@ -828,7 +828,7 @@ function dialogueOf(messages: { role: string; content: string }[] | null | undef
 }
 
 describe('最近 10 个已完成轮', () => {
-  it.fails('AC-Q8-04-1: 中断助手进入了上下文，未按已完成轮排除', async () => {
+  it('AC-Q8-04-1: 中断助手进入了上下文，未按已完成轮排除', async () => {
     const id = await create({ type: 'chat' });
     await seedRounds(id, 1);
     st.llm.fault = 'interrupt';
@@ -894,7 +894,7 @@ describe('最近 10 个已完成轮', () => {
     expect(dialogueOf(messages)).toEqual(roundsDialogue(1, 10, '当前问'));
   });
 
-  it.fails('AC-Q8-04-5: 重试成功后上下文仍重复带上中断的脏轮', async () => {
+  it('AC-Q8-04-5: 重试成功后上下文仍重复带上中断的脏轮', async () => {
     const id = await create({ type: 'chat' });
     await seedRounds(id, 1);
     st.llm.fault = 'interrupt';
