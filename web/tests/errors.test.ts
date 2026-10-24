@@ -111,17 +111,87 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     ['AI_TIMEOUT', {}, 'organize', 'organize.timeout'],
     ['SCANNED_PDF', {}, 'resume', 'prep.resume_parse_failed'],
     ['LIMIT_EXCEEDED', {}, 'job_cards', 'prep.job_cards_full'],
+    ['LIMIT_EXCEEDED', {}, 'prep', 'prep.job_cards_full'],
+    ['LIMIT_EXCEEDED', {}, 'default', 'space.limit'],
+    ['LIMIT_EXCEEDED', { resource: 'space', limit: 20 }, 'default', 'space.limit'],
+    ['LIMIT_EXCEEDED', { resource: 'category', limit: 50 }, 'default', 'category.limit'],
+    ['LIMIT_EXCEEDED', { key: 'categories' }, 'job_cards', 'category.limit'],
+    ['LIMIT_EXCEEDED', { resource: 'category' }, 'prep', 'category.limit'],
     ['RESUME_REDACT_FAILED', {}, 'prep', 'prep.resume_redact_failed'],
     ['VALIDATION_ERROR', { field: 'email' }, 'default', 'auth.email_invalid'],
     ['VALIDATION_ERROR', { fields: ['nickname', 'email'] }, 'default', 'auth.email_invalid'],
     ['VALIDATION_ERROR', { errors: [{ field: 'email' }] }, 'default', 'auth.email_invalid'],
     ['VALIDATION_ERROR', { field: 'user.email' }, 'default', 'auth.email_invalid'],
     ['VALIDATION_ERROR', { email: 'bad' }, 'default', 'auth.email_invalid'],
-    ['VALIDATION_ERROR', { field: 'jd_text' }, 'default', 'common.error'],
+    ['VALIDATION_ERROR', { field: 'jd_text' }, 'default', 'prep.jd_too_short'],
+    ['VALIDATION_ERROR', { reason: 'jd_text' }, 'prep', 'prep.jd_too_short'],
     ['VALIDATION_ERROR', {}, 'default', 'common.error'],
+    ['QUOTA_EXCEEDED', { key: 'ppt_link_reissue' }, 'ppt', 'ppt.link_limit'],
+    ['QUOTA_EXCEEDED', { reason: 'ppt_link_reissue' }, 'default', 'ppt.link_limit'],
+    ['QUOTA_EXCEEDED', { kind: 'ppt_daily' }, 'ppt', 'quota.exhausted'],
+    ['STATE_CONFLICT', { reason: 'version_conflict' }, 'default', 'entry.version_conflict'],
+    ['STATE_CONFLICT', { reason: 'redacting' }, 'prep', 'common.error'],
+    ['STATE_CONFLICT', {}, 'default', 'common.error'],
   ];
   it.each(cases)('%s %j @%s → %s', (code, details, ctx, key) => {
     expect(resolveError({ code, message: '', details }, ctx).key).toBe(key);
+  });
+  it('details 命中对应行，不中退回该 code 的默认行', () => {
+    const jd = resolveError({
+      code: 'VALIDATION_ERROR',
+      message: '',
+      details: { field: 'jd_text' },
+    });
+    expect(jd.key).toBe('prep.jd_too_short');
+    expect(jd.text).toBe('JD 太短了，至少 50 个字才能分析');
+    expect(jd.cell).toBe('岗位卡 · JD 过短');
+    expect(
+      resolveError({ code: 'VALIDATION_ERROR', message: '', details: { reason: 'jd_text' } }).key,
+    ).toBe('prep.jd_too_short');
+
+    const category = resolveError({
+      code: 'LIMIT_EXCEEDED',
+      message: '',
+      details: { resource: 'category', limit: 50 },
+    });
+    expect(category.key).toBe('category.limit');
+    expect(category.text).toBe('每个空间最多 50 个分类，先合并或删除一些再建吧');
+    expect(category.cell).toBe('S40');
+
+    const link = resolveError({
+      code: 'QUOTA_EXCEEDED',
+      message: '',
+      details: { reason: 'ppt_link_reissue' },
+    });
+    expect(link.key).toBe('ppt.link_limit');
+    expect(link.text).toBe(
+      '今天这个文件的下载次数已用完（每天 10 次），明天再来下载吧，不扣生成次数。',
+    );
+    expect(link.cell).toBe('P13 ④「下载达上限」');
+    expect(
+      resolveError({ code: 'QUOTA_EXCEEDED', message: '', details: { kind: 'jobprep_daily' } })
+        .cell,
+    ).toBe('S36、prep S36、J25（确认后已满）');
+
+    const version = resolveError({
+      code: 'STATE_CONFLICT',
+      message: '',
+      details: { reason: 'version_conflict', current_version: 3 },
+    });
+    expect(version.key).toBe('entry.version_conflict');
+    expect(version.text).toBe('这条内容在别处改过了，你的草稿已保留。刷新后可以重新编辑。');
+    expect(version.cell).toBe('S41（P05 顶部）');
+    expect(
+      resolveError({ code: 'STATE_CONFLICT', message: '', details: { reason: 'redacting' } }).cell,
+    ).toBe('S39');
+
+    expect(
+      resolveError({ code: 'RETRY_LIMIT', message: '', details: { scope: 'user' } }).cell,
+    ).toBe('J16b');
+    expect(
+      resolveError({ code: 'GONE', message: '', details: { reason: 'file_deleted' } }).cell,
+    ).toBe('P13 ④「文件已清理」');
+    expect(resolveError({ code: 'GONE', message: '' }, 'export').cell).toBe('S2');
   });
   it('400 VALIDATION_ERROR 且 field 为 email → auth.email_invalid', () => {
     const r = resolveError(

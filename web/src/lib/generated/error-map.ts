@@ -104,6 +104,17 @@ export const ERROR_TABLE = [
     "raw": "field=email → auth.email_invalid；兜底 common.error"
   },
   {
+    "code": "VALIDATION_ERROR",
+    "status": 400,
+    "details": "field=jd_text",
+    "cell": "岗位卡 · JD 过短",
+    "keys": [
+      "prep.jd_too_short"
+    ],
+    "display": "输入框下红字",
+    "raw": "prep.jd_too_short"
+  },
+  {
     "code": "TERMS_NOT_AGREED",
     "status": 400,
     "details": "—",
@@ -183,15 +194,25 @@ export const ERROR_TABLE = [
   {
     "code": "LIMIT_EXCEEDED",
     "status": 409,
-    "details": "空间 / 岗位卡 / details.key=categories",
-    "cell": "S1（20 个空间）、J15、S40",
+    "details": "空间 / 岗位卡",
+    "cell": "S1（20 个空间）、J15",
     "keys": [
       "space.limit",
-      "prep.job_cards_full",
+      "prep.job_cards_full"
+    ],
+    "display": "新建按钮置灰 + 红字",
+    "raw": "space.limit、prep.job_cards_full"
+  },
+  {
+    "code": "LIMIT_EXCEEDED",
+    "status": 409,
+    "details": "key=categories",
+    "cell": "S40",
+    "keys": [
       "category.limit"
     ],
     "display": "新建按钮置灰 + 红字",
-    "raw": "space.limit、prep.job_cards_full、category.limit"
+    "raw": "category.limit"
   },
   {
     "code": "STATE_CONFLICT",

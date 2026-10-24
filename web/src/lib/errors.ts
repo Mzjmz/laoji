@@ -51,6 +51,79 @@ function validationFields(d: Record<string, unknown>): string[] {
   return out;
 }
 
+const DETAIL_PROPS = ['field', 'reason', 'scope', 'key', 'category', 'resource'] as const;
+
+/** 对照表 details 里的 field= / reason= / scope= / key= / category= / resource=。 */
+function constraintValues(details: string): string[] {
+  const re = /(?:details\.)?(?:field|reason|scope|key|category|resource)=([A-Za-z0-9_.*-]+)/g;
+  const out: string[] = [];
+  for (const m of details.matchAll(re)) if (m[1]) out.push(m[1]);
+  return out;
+}
+
+/**
+ * 参与选行的 details 值。category 与 categories 视为同一条限制。
+ * too_long、max_length、max_length_<n> 都记成超长，文案本身不写死数字。
+ */
+function detailSignals(d: Record<string, unknown>): Set<string> {
+  const out = new Set<string>();
+  for (const prop of DETAIL_PROPS) {
+    const v = d[prop];
+    if (typeof v === 'string' && v) out.add(v);
+  }
+  if ('category' in d || 'categories' in d || out.has('category') || out.has('categories')) {
+    out.add('category');
+    out.add('categories');
+  }
+  const lengthHit = [...out].some(
+    (v) => v === 'too_long' || v === 'max_length' || v.startsWith('max_length_'),
+  );
+  if (lengthHit) out.add('max_length');
+  return out;
+}
+
+function signalsMeet(expected: string, signals: Set<string>): boolean {
+  if (expected.endsWith('*')) {
+    const prefix = expected.slice(0, -1);
+    for (const value of signals) if (value.startsWith(prefix)) return true;
+    return false;
+  }
+  return signals.has(expected);
+}
+
+/** 约束全部命中时返回个数；没有约束的行是 0（该 code 的默认行）；对不上是 -1。 */
+function matchScore(details: string, signals: Set<string>): number {
+  const values = constraintValues(details);
+  if (values.length === 0) return 0;
+  return values.every((v) => signalsMeet(v, signals)) ? values.length : -1;
+}
+
+type MappedRow = (typeof ERROR_TABLE)[number];
+
+/** 约束更多的行优先。都不中时用没有约束的默认行；全是约束行则退回该 code 的第一行。 */
+function selectErrorRow(rows: readonly MappedRow[], signals: Set<string>): MappedRow | undefined {
+  if (rows.length === 0) return undefined;
+  let best: MappedRow | undefined;
+  let bestScore = 0;
+  let fallback: MappedRow | undefined;
+  for (const row of rows) {
+    const score = matchScore(row.details, signals);
+    if (score === 0) {
+      fallback ??= row;
+      continue;
+    }
+    if (score > bestScore) {
+      best = row;
+      bestScore = score;
+    }
+  }
+  return best ?? fallback ?? rows[0];
+}
+
+function isCategoryLimit(d: Record<string, unknown>): boolean {
+  return detailSignals(d).has('category');
+}
+
 function chooseKey(
   code: string,
   keys: readonly string[],
@@ -72,6 +145,7 @@ function chooseKey(
     case 'SCANNED_PDF':
       return pick(keys, ctx === 'resume' ? 'prep.resume_parse_failed' : 'upload.scanned_pdf');
     case 'LIMIT_EXCEEDED':
+      if (isCategoryLimit(d)) return 'category.limit';
       return pick(
         keys,
         ctx === 'job_cards' || ctx === 'prep' ? 'prep.job_cards_full' : 'space.limit',
@@ -91,10 +165,13 @@ function chooseKey(
           } as Record<string, string>
         )[ctx],
       );
-    case 'VALIDATION_ERROR':
+    case 'VALIDATION_ERROR': {
+      const signals = detailSignals(d);
+      if (signals.has('jd_text') && !signals.has('max_length')) return 'prep.jd_too_short';
       return validationFields(d).some((name) => name === 'email' || name.endsWith('.email'))
         ? 'auth.email_invalid'
         : 'common.error';
+    }
     default:
       return keys[0];
   }
@@ -113,17 +190,14 @@ export function resolveError(
 ): ResolvedError {
   const body = err instanceof ApiError ? err.body : err;
   const d = body.details ?? {};
+  const signals = detailSignals(d);
   const rows = ERROR_TABLE.filter((r) => r.code === body.code);
-  const row =
-    (body.code === 'RETRY_LIMIT'
-      ? rows.find((r) => r.details.includes(`scope=${d.scope ?? 'card'}`))
-      : undefined) ??
-    (body.code === 'GONE'
-      ? rows.find((r) => typeof d.reason === 'string' && r.details.includes(d.reason))
-      : undefined) ??
-    rows[0];
+  const row = selectErrorRow(rows, signals);
   const keys: readonly string[] = row?.keys ?? [];
-  const key = (chooseKey(body.code, keys, d, ctx) ?? 'common.error') as CopyKey;
+  // 命中的单 key 行直接用表里的文案；多 key 行仍按场景在 chooseKey 里选。
+  const specificKey =
+    row && matchScore(row.details, signals) > 0 && keys.length === 1 ? keys[0] : undefined;
+  const key = (specificKey ?? chooseKey(body.code, keys, d, ctx) ?? 'common.error') as CopyKey;
   const auto: Record<string, string | number> = {};
   if (typeof d.remaining_attempts === 'number') auto.n = d.remaining_attempts;
   return {

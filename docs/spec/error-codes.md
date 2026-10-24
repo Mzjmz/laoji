@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、34 行映射、87 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、36 行映射、87 条文案。
 
 ## 文案
 
@@ -99,6 +99,7 @@
 | code | HTTP | details | 文案 key | 提示方式 | 界面 |
 |---|---|---|---|---|---|
 | VALIDATION_ERROR | 400 | field=email → auth.email_invalid；其余字段级 | common.error、auth.email_invalid | 字段下红字；兜底 toast | 各表单内联（J6、S33 等）；兜底走 S39 |
+| VALIDATION_ERROR | 400 | field=jd_text | prep.jd_too_short | 输入框下红字 | 岗位卡 · JD 过短 |
 | TERMS_NOT_AGREED | 400 | — | auth.terms_required | 协议行下红字 | S1 / P01 |
 | UNAUTHORIZED | 401 | — | common.session_expired | toast，然后回登录页 | S39 |
 | FORBIDDEN | 403 | — | common.not_found | 页面空态；不透露内容是否存在 | S39 |
@@ -106,7 +107,8 @@
 | NOT_INVITED | 403 | — | auth.not_invited | 登录页正文 | S25 |
 | NOT_FOUND | 404 | — | common.not_found | 页面空态 | S39 |
 | CONFLICT_NAME_EXISTS | 409 | — | space.name_exists | 输入框下红字，「创建」置灰 | S38 空间弹窗 |
-| LIMIT_EXCEEDED | 409 | 空间 / 岗位卡 / details.key=categories | space.limit、prep.job_cards_full、category.limit | 新建按钮置灰 + 红字 | S1（20 个空间）、J15、S40 |
+| LIMIT_EXCEEDED | 409 | 空间 / 岗位卡 | space.limit、prep.job_cards_full | 新建按钮置灰 + 红字 | S1（20 个空间）、J15 |
+| LIMIT_EXCEEDED | 409 | key=categories | category.limit | 新建按钮置灰 + 红字 | S40 |
 | STATE_CONFLICT | 409 | — | common.error | toast，并刷新数据 | S39 |
 | STATE_CONFLICT | 409 | reason=version_conflict | entry.version_conflict | 编辑区顶部红字 +「刷新」，本地草稿保留，不弹 toast | S41（P05 顶部） |
 | PAYLOAD_TOO_LARGE | 413 | — | upload.too_large | 上传区红字 | P06、S1、S33 |
