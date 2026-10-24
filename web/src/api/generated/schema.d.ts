@@ -911,7 +911,7 @@ export interface components {
     schemas: {
         Error: {
             /** @enum {string} */
-            code: "VALIDATION_ERROR" | "TERMS_NOT_AGREED" | "UNAUTHORIZED" | "FORBIDDEN" | "ACCOUNT_DISABLED" | "NOT_INVITED" | "NOT_FOUND" | "CONFLICT_NAME_EXISTS" | "LIMIT_EXCEEDED" | "STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_FILE_TYPE" | "SCANNED_PDF" | "OTP_INVALID" | "OTP_EXPIRED" | "RATE_LIMITED" | "QUOTA_EXCEEDED" | "EMAIL_SEND_FAILED" | "AI_UPSTREAM_ERROR" | "AI_TIMEOUT" | "AI_CIRCUIT_OPEN" | "FEATURE_DISABLED" | "RETRY_LIMIT" | "RETRY_EXPIRED" | "TASK_IN_PROGRESS" | "RESUME_UPLOAD_DISABLED" | "GONE" | "INTERNAL_ERROR";
+            code: "VALIDATION_ERROR" | "TERMS_NOT_AGREED" | "UNAUTHORIZED" | "FORBIDDEN" | "ACCOUNT_DISABLED" | "NOT_INVITED" | "NOT_FOUND" | "CONFLICT_NAME_EXISTS" | "LIMIT_EXCEEDED" | "STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_FILE_TYPE" | "SCANNED_PDF" | "OTP_INVALID" | "OTP_EXPIRED" | "RATE_LIMITED" | "QUOTA_EXCEEDED" | "EMAIL_SEND_FAILED" | "AI_UPSTREAM_ERROR" | "AI_TIMEOUT" | "AI_CIRCUIT_OPEN" | "FEATURE_DISABLED" | "RETRY_LIMIT" | "RETRY_EXPIRED" | "TASK_IN_PROGRESS" | "RESUME_UPLOAD_DISABLED" | "GONE" | "EXPORT_EMPTY" | "INTERNAL_ERROR";
             /** @description 可直接展示给用户的中文提示 */
             message: string;
             details?: {
@@ -2998,7 +2998,15 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            422: components["responses"]["Error"];
+            /** @description 范围内没有未删除条目时 EXPORT_EMPTY（不预留配额、不创建任务、不上传）。scope=space 且缺少 space_id 时仍是 VALIDATION_ERROR。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             429: components["responses"]["Error"];
         };
     };

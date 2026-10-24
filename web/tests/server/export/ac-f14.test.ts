@@ -178,7 +178,7 @@ describe('F14 导出验收', () => {
     expect([...files.values()][0].toString('utf8')).toContain('二分/查找');
   });
 
-  it.fails('AC-14-3 没有条目时拒绝导出并提示 export.empty', async () => {
+  it('AC-14-3 没有条目时拒绝导出并提示 export.empty', async () => {
     const s = setup();
     await seedSpace(s.ctx.repo, '空空间', '空分类', []);
     let caught: unknown;
@@ -242,6 +242,7 @@ describe('F14 导出验收', () => {
 
   it('AC-14-5 当天第 6 次导出被拒绝', async () => {
     const s = setup();
+    await seedSpace(s.ctx.repo, '笔记', '算法', [{ title: '有条目' }]);
     expect((await s.ctx.repo.getQuotaLimits(UID)).export_daily).toBe(5);
     for (let n = 0; n < 5; n += 1) {
       const created = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);

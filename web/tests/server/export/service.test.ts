@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createExport, getExport, SIGNED_URL_SEC } from '@/server/export/service';
+import { createExport, getExport } from '@/server/export/service';
 import type { Schedule } from '@/server/export/service';
 import { MemoryRepo } from '@/server/kb/repo/memory';
 import { OTHER, UID, memCtx } from '../kb/helpers';
@@ -65,24 +65,37 @@ async function seed(
 }
 
 describe('createExport / getExport', () => {
-  it('空知识库得到仅含 README 的 zip，并结算配额', async () => {
+  it('空知识库 422 EXPORT_EMPTY，不预留、不建任务、不上传', async () => {
     const s = setup();
-    const created = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
-    expect(created).toMatchObject({
-      status: 'queued',
-      scope: 'all',
-      download_url: null,
-      expires_at: null,
+    await expect(createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports)).rejects.toMatchObject({
+      status: 422,
+      code: 'EXPORT_EMPTY',
     });
+    expect(s.quota.rows.size).toBe(0);
+    expect(s.jobs.rows.size).toBe(0);
     expect(s.storage.objects.size).toBe(0);
-    await s.flush();
-    const got = await getExport(s.ctx, created.id, s.ports);
-    expect(got.status).toBe('succeeded');
-    expect(got.expires_at).toBe('2026-10-29T02:00:00.000Z');
-    expect(got.download_url).toContain(`e=${SIGNED_URL_SEC}`);
-    const zip = s.storage.objects.get(`${UID}/${created.id}.zip`);
-    expect(unzip(zip!).get('README.md')?.toString('utf8')).toBe('本次导出没有条目。\n');
-    expect([...s.quota.rows.values()].map((r) => r.status)).toEqual(['settled']);
+    expect(s.tasks).toHaveLength(0);
+  });
+
+  it('指定空间没有条目时 422，其他空间的条目不计入', async () => {
+    const s = setup();
+    await seed(s.ctx.repo, UID, '有', 't', 'c');
+    const empty = await s.ctx.repo.insertSpace({
+      user_id: UID,
+      name: '空',
+      type: 'custom',
+      role_key: null,
+      description: null,
+      icon: null,
+      sort: 1,
+      is_system: false,
+    });
+    await expect(
+      createExport(s.ctx, { scope: 'space', space_id: empty.id }, s.schedule, s.ports),
+    ).rejects.toMatchObject({ status: 422, code: 'EXPORT_EMPTY' });
+    expect(s.quota.rows.size).toBe(0);
+    expect(s.jobs.rows.size).toBe(0);
+    expect(s.storage.objects.size).toBe(0);
   });
 
   it('导出自己的中文条目，不包含他人数据，超过一页也会全部收录', async () => {
@@ -123,13 +136,39 @@ describe('createExport / getExport', () => {
     expect(md).not.toContain('不要出现');
   });
 
-  it('已删除条目不进入压缩包', async () => {
+  it('已删除条目不进入压缩包，全部删除后 422', async () => {
     const s = setup();
-    const { entry } = await seed(s.ctx.repo, UID, '笔记', '会删', '正文');
+    const { space, entry } = await seed(s.ctx.repo, UID, '笔记', '会删', '不要出现');
+    const catId = (await s.ctx.repo.listCategories(UID, space.id))[0].id;
+    const live = await s.ctx.repo.insertEntry({
+      user_id: UID,
+      space_id: space.id,
+      category_id: catId,
+      title: '留下',
+      question: null,
+      key_points: [],
+      content_md: '留下正文',
+      tags: [],
+      difficulty: null,
+      source_type: 'manual',
+      source_ref_id: null,
+      status: 'active',
+    });
     await s.ctx.repo.softDeleteEntry(UID, entry.id);
     const created = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
     await s.flush();
-    expect(unzip(s.storage.objects.get(`${UID}/${created.id}.zip`)!).has('README.md')).toBe(true);
+    const text = [...unzip(s.storage.objects.get(`${UID}/${created.id}.zip`)!).values()]
+      .map((b) => b.toString('utf8'))
+      .join('\n');
+    expect(text).toContain('留下正文');
+    expect(text).not.toContain('不要出现');
+    await s.ctx.repo.softDeleteEntry(UID, live.id);
+    await expect(createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports)).rejects.toMatchObject({
+      status: 422,
+      code: 'EXPORT_EMPTY',
+    });
+    expect(s.storage.objects.size).toBe(1);
+    expect([...s.quota.rows.values()].filter((r) => r.status !== 'settled')).toEqual([]);
   });
 
   it('scope=space 缺 space_id 为 422，他人空间为 404，都不占配额', async () => {
@@ -157,6 +196,7 @@ describe('createExport / getExport', () => {
 
   it('超额 429，失败释放预留后可以再导出', async () => {
     const s = setup(1);
+    await seed(s.ctx.repo, UID, '笔记', '有条目', '正文');
     s.storage.failUpload = true;
     const failed = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
     await s.flush();
@@ -184,6 +224,7 @@ describe('createExport / getExport', () => {
 
   it('他人的任务 404，过期 410，未完成没有下载链接', async () => {
     const s = setup();
+    await seed(s.ctx.repo, UID, '笔记', '有条目', '正文');
     const queued = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
     expect(await getExport(s.ctx, queued.id, s.ports)).toMatchObject({
       status: 'queued',
@@ -218,6 +259,7 @@ describe('createExport / getExport', () => {
 
   it('写入任务失败时释放预留', async () => {
     const s = setup(1);
+    await seed(s.ctx.repo, UID, '笔记', '有条目', '正文');
     s.jobs.insert = async () => {
       throw new Error('insert failed');
     };

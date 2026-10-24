@@ -1,7 +1,7 @@
 // TODO(openapi): 等 app/api/openapi.yaml 2.3.0 的 PR 合入后，改成引用生成的类型
 //   import type { components } from '@/api/generated/schema';
 //   export type ErrorCode = components['schemas']['Error']['code'];
-/** 错误码 → HTTP 状态，以 openapi 2.3.2 x-error-codes 为准（28 个）。RESUME_REDACT_FAILED 只留在内部日志。 */
+/** 错误码 → HTTP 状态，以 openapi 2.3.4 x-error-codes 为准（29 个）。RESUME_REDACT_FAILED 只留在内部日志。 */
 export const ERROR_STATUS = {
   VALIDATION_ERROR: 400,
   TERMS_NOT_AGREED: 400,
@@ -30,6 +30,7 @@ export const ERROR_STATUS = {
   TASK_IN_PROGRESS: 409,
   RESUME_UPLOAD_DISABLED: 403,
   GONE: 410,
+  EXPORT_EMPTY: 422,
   INTERNAL_ERROR: 500,
 } as const satisfies Record<string, number>;
 
