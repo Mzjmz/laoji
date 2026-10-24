@@ -75,6 +75,9 @@ importers:
       eslint-config-next:
         specifier: ^15.5.28
         version: 15.5.28(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)
+      eslint-plugin-react-hooks:
+        specifier: 5.2.0
+        version: 5.2.0(eslint@9.39.5(jiti@1.21.7))
       jsdom:
         specifier: ^25.0.1
         version: 25.0.1
