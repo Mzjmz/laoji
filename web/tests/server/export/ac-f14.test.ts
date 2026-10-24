@@ -103,7 +103,7 @@ function yamlFront(md: string): { head: string; body: string } | null {
 }
 
 describe('F14 导出验收', () => {
-  it.fails('AC-14-1 两个空间共 10 条，zip 内为空间/分类/标题.md', async () => {
+  it('AC-14-1 两个空间共 10 条，zip 内为空间/分类/标题.md', async () => {
     const s = setup();
     const rows = [
       ...(await seedSpace(
@@ -127,7 +127,7 @@ describe('F14 导出验收', () => {
     );
   });
 
-  it.fails('AC-14-1 每个文件都有 YAML front matter', async () => {
+  it('AC-14-1 每个文件都有 YAML front matter', async () => {
     const s = setup();
     const rows = [
       ...(await seedSpace(
@@ -263,7 +263,7 @@ describe('F14 导出验收', () => {
     expect(s.storage.objects.size).toBe(5);
   });
 
-  it.fails('AC-G-11 重名标题生成「标题(2).md」', async () => {
+  it('AC-G-11 重名标题生成「标题(2).md」', async () => {
     const s = setup();
     await seedSpace(s.ctx.repo, '笔记', '算法', [
       { title: '标题', content: '第一篇正文' },
