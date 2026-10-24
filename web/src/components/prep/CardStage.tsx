@@ -1,0 +1,250 @@
+'use client';
+import Link from 'next/link';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
+import { request } from '@/lib/api/client';
+import { canRetryJobCard, qk, useJobCard, useJobCardAction, useQuota } from '@/lib/api/hooks';
+import { ApiError, handleApiError } from '@/lib/errors';
+import { t, type CopyKey } from '@/lib/i18n';
+import type { PrepCard } from '@/lib/prep/types';
+import { track } from '@/lib/track';
+import { AnalysisView } from './AnalysisView';
+import { FormBridge } from './FormBridge';
+import { MatchView } from './MatchView';
+
+type View = 'analysis' | 'match';
+
+const NOTICES: Partial<Record<NonNullable<PrepCard['notice']>, { cell: string; key: CopyKey }>> = {
+  pending: { cell: 'J17', key: 'prep.resume_pending' },
+  parse_failed: { cell: 'J21', key: 'prep.resume_parse_failed' },
+  redact_failed: { cell: 'J14', key: 'prep.resume_redact_failed' },
+  updated: { cell: 'J19a', key: 'prep.resume_updated' },
+  updated_free: { cell: 'J19b', key: 'prep.resume_updated_free' },
+  retry_expired: { cell: 'J23', key: 'prep.retry_expired' },
+  retry_limit_card: { cell: 'J16a', key: 'prep.retry_limit_card' },
+  retry_limit_user: { cell: 'J16b', key: 'prep.retry_limit_user' },
+  too_fast: { cell: 'J8', key: 'prep.too_fast' },
+  circuit: { cell: 'S35', key: 'prep.circuit_open' },
+};
+
+function isRedacting(e: unknown) {
+  return e instanceof ApiError && e.code === 'STATE_CONFLICT' && e.details.reason === 'redacting';
+}
+
+export function CardStage({
+  id,
+  view,
+  pollMs,
+  onProgress,
+}: {
+  id: string;
+  view: View;
+  pollMs?: number;
+  onProgress?: (n: number) => void;
+}) {
+  const q = useJobCard(id, { pollMs });
+  const card = q.data as PrepCard | undefined;
+  const gen = useJobCardAction(id, 'breakdown');
+  const retry = useJobCardAction(id, 'retry');
+  const quota = useQuota();
+  const job = quota.item('jobprep_daily');
+  const qc = useQueryClient();
+  const [inline, setInline] = useState<{ key: CopyKey; text: string } | null>(null);
+  const [holdRedact, setHoldRedact] = useState(false);
+  const [regen, setRegen] = useState(false);
+  const [form, setForm] = useState<'edit' | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const tracked = useRef(new Set<string>());
+  const report = (e: unknown) => {
+    if (isRedacting(e)) {
+      setHoldRedact(true);
+      setInline({ key: 'prep.resume_pending', text: t('prep.resume_pending') });
+      return;
+    }
+    const r = handleApiError(e, 'prep', { 功能: '岗位解析' });
+    setInline({ key: r.key, text: r.text });
+  };
+  useEffect(() => {
+    if (card) onProgress?.(card.progress ?? 0);
+  }, [card, onProgress]);
+  if (!card) return <p className="text-sm text-fg-3">加载岗位卡…</p>;
+  const running = card.phase === 'running' || card.analyze_status === 'generating';
+  const awaiting = canRetryJobCard(card);
+  const exhausted = !!job && (job.remaining ?? 0) <= 0 && !awaiting;
+  const pending = card.notice === 'pending' || holdRedact;
+  const checklist = card.plan?.checklist ?? [];
+  async function runGenerate() {
+    try {
+      await gen.mutateAsync();
+      setInline(null);
+      setHoldRedact(false);
+    } catch (e) {
+      report(e);
+      void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
+    }
+  }
+  const notice = card.notice ? NOTICES[card.notice] : undefined;
+  return (
+    <div data-testid="card-stage">
+      <header className="mb-3">
+        <p className="text-xs text-fg-3">面试准备 · {card.title}</p>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-base text-ink">{view === 'analysis' ? '岗位解析' : '简历匹配度'}</h1>
+          {job && (
+            <span className="text-xs text-fg-3" data-testid="quota-left">
+              岗位解析今日剩 {job.remaining}/{job.limit}
+            </span>
+          )}
+        </div>
+        <p className="mt-1 text-xs text-fg-3">由 JD 生成 · 可重新生成（计次）</p>
+      </header>
+      <div className="mb-3 flex gap-3 text-sm">
+        <Link
+          href="/prep"
+          data-testid="tab-analysis"
+          className={view === 'analysis' ? 'text-primary-deep' : 'text-fg-2'}
+        >
+          1a 岗位拆解
+        </Link>
+        <Link
+          href="/prep/match"
+          data-testid="tab-match"
+          className={view === 'match' ? 'text-primary-deep' : 'text-fg-2'}
+        >
+          1c 简历匹配度
+        </Link>
+      </div>
+      {notice && (
+        <p data-cell={notice.cell} data-copy-key={notice.key} className="mb-3 text-sm text-fg-2">
+          {notice.key === 'prep.resume_pending' && (
+            <span
+              aria-hidden
+              className="mr-2 inline-block h-2 w-2 animate-pulse rounded-pill bg-primary"
+            />
+          )}
+          {t(notice.key)}
+        </p>
+      )}
+      {inline && (
+        <p
+          className="mb-2 text-sm text-pink-deep"
+          data-copy-key={inline.key}
+          data-cell={inline.key === 'prep.resume_pending' ? 'J17' : undefined}
+          data-testid="inline-error"
+        >
+          {inline.text}
+        </p>
+      )}
+      {exhausted && (
+        <p data-cell="S36" data-copy-key="quota.exhausted" className="mb-2 text-sm text-pink-deep">
+          {t('quota.exhausted', { 功能: '岗位解析' })}
+        </p>
+      )}
+      {view === 'analysis' ? (
+        <AnalysisView card={card} />
+      ) : (
+        <MatchView
+          card={card}
+          onUpload={() => setForm('edit')}
+          onToggle={async (item, done) => {
+            const items = checklist.map((it) =>
+              it.id === item.id ? { ...it, done } : { ...it, done: !!it.done },
+            );
+            const next = await request<PrepCard>('patch', '/job-cards/{jobCardId}/checklist', {
+              params: { jobCardId: id },
+              body: { items },
+            });
+            qc.setQueryData(qk.jobCard(id), next);
+            if (done && !tracked.current.has(item.id)) {
+              tracked.current.add(item.id);
+              track('checklist_item_check', { job_card_id: id, checklist_item_id: item.id });
+            }
+          }}
+        />
+      )}
+      <div className="mt-4 flex flex-wrap gap-2">
+        {running && (
+          <p
+            data-cell="J24"
+            data-copy-key="prep.task_in_progress"
+            className="w-full text-sm text-fg-2"
+          >
+            {t('prep.task_in_progress')}
+          </p>
+        )}
+        {awaiting && (
+          <Button
+            type="button"
+            data-testid="retry-step"
+            variant="secondary"
+            disabled={running}
+            onClick={() =>
+              void retry.mutateAsync().catch((e) => {
+                report(e);
+                void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
+              })
+            }
+          >
+            重试此步
+          </Button>
+        )}
+        <Button
+          type="button"
+          data-testid="generate"
+          disabled={exhausted || running || pending}
+          onClick={() => {
+            if (awaiting) setRegen(true);
+            else void runGenerate();
+          }}
+        >
+          {card.analyze_status === 'none' ? '生成' : '重新生成'}
+        </Button>
+      </div>
+      {regen && (
+        <Dialog
+          open
+          onClose={() => setRegen(false)}
+          title="重新生成这张卡？"
+          initialFocusRef={cancelRef}
+          footer={
+            <>
+              <Button
+                ref={cancelRef}
+                variant="secondary"
+                type="button"
+                onClick={() => setRegen(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="button"
+                data-testid="regen-confirm"
+                onClick={() => {
+                  setRegen(false);
+                  void runGenerate();
+                }}
+              >
+                确认重新生成
+              </Button>
+            </>
+          }
+        >
+          <p data-cell="J25" data-copy-key="prep.regenerate_confirm">
+            {t('prep.regenerate_confirm')}
+          </p>
+        </Dialog>
+      )}
+      {form === 'edit' && (
+        <FormBridge
+          mode="edit"
+          card={card}
+          jobsFull={false}
+          onClose={() => setForm(null)}
+          onSaved={() => setForm(null)}
+        />
+      )}
+    </div>
+  );
+}
