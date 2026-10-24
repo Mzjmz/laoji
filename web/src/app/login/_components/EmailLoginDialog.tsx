@@ -1,0 +1,136 @@
+'use client';
+/** P02 邮箱登录弹层：状态 S1/S2/S3/S25/S26/S27/S37。 */
+import { useRef } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { hasKey } from '@/lib/i18n';
+import { LOCAL_COPY } from '@/lib/auth/copy';
+import { TermsCheckbox } from './LoginScreen';
+import type { useLogin } from './use-login';
+
+function FieldError({ k, vars }: { k: string; vars?: Record<string, string | number> }) {
+  if (!hasKey(k)) return null;
+  return (
+    <div className="mt-2">
+      <ErrorText copyKey={k} vars={vars} />
+    </div>
+  );
+}
+
+export function EmailLoginDialog({
+  login,
+  onClose,
+}: {
+  login: ReturnType<typeof useLogin>;
+  onClose: () => void;
+}) {
+  const { s, dispatch, send, verify, left, configState, retryConfig } = login;
+  const configReady = configState === 'ready';
+  const emailRef = useRef<HTMLInputElement>(null);
+  const err = s.error;
+  const sendLabel = !configReady
+    ? '加载中…'
+    : left > 0
+      ? `${left}s 后重发`
+      : s.needResend || s.codeSent
+        ? '重新获取'
+        : '获取验证码';
+  const sendDisabled = !configReady || s.disabled || s.phase !== 'idle' || left > 0;
+  const loginDisabled = !configReady || s.disabled || s.phase !== 'idle' || s.code.length !== 6;
+  return (
+    <Dialog open onClose={onClose} title="邮箱登录" initialFocusRef={emailRef}>
+      {/* 公共 Dialog 不转发 data-*，页面标记放在对话框内容根上；role=dialog 由 Dialog 提供 */}
+      <div data-page="P02">
+        <div className="flex justify-end">
+          <button type="button" aria-label="关闭" onClick={onClose} className="text-sm text-fg-3">
+            ✕
+          </button>
+        </div>
+        {configState === 'error' && (
+          <div data-testid="config-error" className="mt-4 flex items-center gap-2">
+            {/* 样式与 ErrorText 一致；文案来自本线 LOCAL_COPY（不进生成物） */}
+            <p role="alert" data-copy-key="config.load_failed" className="text-xs text-pink-deep">
+              {LOCAL_COPY['config.load_failed']}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              data-testid="config-retry"
+              onClick={retryConfig}
+            >
+              重试
+            </Button>
+          </div>
+        )}
+        {err && err.cell === 'S25' && hasKey(err.key) ? (
+          <ErrorText copyKey={err.key} vars={err.vars} data-cell="S25" className="mt-4" />
+        ) : null}
+        <form
+          className="mt-4 flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void verify();
+          }}
+        >
+          <label className="flex flex-col gap-1 text-xs text-fg-2">
+            邮箱
+            <input
+              ref={emailRef}
+              data-testid="email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              maxLength={100}
+              value={s.email}
+              onChange={(e) => dispatch({ type: 'SET_EMAIL', value: e.target.value })}
+              className="h-10 rounded-card bg-muted px-4 text-sm text-ink shadow-emboss-pressed"
+            />
+            {err?.field === 'email' && <FieldError k={err.key} />}
+          </label>
+          <div className="flex flex-col gap-1 text-xs text-fg-2">
+            <label htmlFor="otp">验证码</label>
+            <div className="flex gap-2">
+              <input
+                id="otp"
+                data-testid="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={s.code}
+                onChange={(e) => dispatch({ type: 'SET_CODE', value: e.target.value })}
+                className="h-10 min-w-0 flex-1 rounded-card bg-muted px-4 text-sm text-ink shadow-emboss-pressed"
+              />
+              <Button
+                type="button"
+                data-testid="send-code"
+                variant="secondary"
+                disabled={sendDisabled}
+                onClick={() => void send()}
+              >
+                {sendLabel}
+              </Button>
+            </div>
+            {err?.field === 'code' && <FieldError k={err.key} vars={err.vars} />}
+          </div>
+          <TermsCheckbox
+            agreed={s.agreed}
+            shake={s.shake}
+            onChange={(v) => dispatch({ type: 'SET_AGREED', value: v })}
+          />
+          {err?.field === 'terms' && <FieldError k={err.key} />}
+          {err?.field === 'form' && err.cell !== 'S25' && (
+            <span data-cell={err.cell}>
+              <FieldError k={err.key} vars={err.vars} />
+            </span>
+          )}
+          <Button type="submit" data-testid="submit" size="lg" disabled={loginDisabled}>
+            {s.phase === 'verifying' ? '登录中…' : '登录'}
+          </Button>
+        </form>
+        <p className="mt-4 text-xs text-fg-3">未注册的邮箱验证后自动注册 · 验证码 10 分钟内有效</p>
+      </div>
+    </Dialog>
+  );
+}
