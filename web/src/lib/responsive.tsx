@@ -3,7 +3,8 @@
  * 窄屏折叠（FE-7）。断点与 AppShell 一致：栏 2 从 lg(1024) 起在外壳，右栏从 xl(1280) 起。
  * 更窄时外壳用 hidden 把插槽拿掉，本线把同一块放进主区，避免改 FE-A 的 AppShell。
  */
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Drawer } from '@/components/ui/Drawer';
 
 export const SHELL_SECONDARY_MIN = 1024;
 export const SHELL_ASIDE_MIN = 1280;
@@ -27,16 +28,28 @@ export function useMinWidth(px: number): boolean {
   );
 }
 
-/** 窄屏下原侧栏/右栏的落点。标题可空，避免和面板自己的标题重复。 */
+/**
+ * 窄屏下原侧栏/右栏的落点。
+ * card：知识库仍直接展开。drawer：对话 / 读书会话，默认收起，点标题打开同一套抽屉。
+ */
 export function NarrowFold({
   title,
   testId,
   children,
+  variant = 'card',
 }: {
   title?: string;
   testId: string;
   children: ReactNode;
+  variant?: 'card' | 'drawer';
 }) {
+  if (variant === 'drawer') {
+    return (
+      <NarrowDrawer title={title ?? ''} testId={testId}>
+        {children}
+      </NarrowDrawer>
+    );
+  }
   return (
     <section
       data-testid={testId}
@@ -46,5 +59,34 @@ export function NarrowFold({
       {title ? <h2 className="flex min-h-11 items-center px-4 text-sm text-ink">{title}</h2> : null}
       <div className="min-w-0">{children}</div>
     </section>
+  );
+}
+
+/** 会话列表抽屉。按钮名就是标题，打开后内容在 Drawer 里，遮罩关掉并卸载。 */
+function NarrowDrawer({
+  title,
+  testId,
+  children,
+}: {
+  title: string;
+  testId: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <div data-testid={testId} data-narrow-fold="1" className="w-full min-w-0 overflow-x-hidden">
+      <button
+        type="button"
+        className={`flex w-full items-center px-4 text-left text-sm text-ink ${touchTarget}`}
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        {title}
+      </button>
+      <Drawer open={open} onClose={close} title={title}>
+        {children}
+      </Drawer>
+    </div>
   );
 }
