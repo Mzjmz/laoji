@@ -223,6 +223,21 @@ describe('FE-4 P08 问老己', () => {
       true,
     );
   });
+
+  it('cite_invalid 回答展示 qa.non_kb_tag 且不渲染引用列表', async () => {
+    renderWithProviders(<AskPanel />);
+    await screen.findByRole('heading', { name: '问老己' });
+    mockChat.arm({ scenario: 'cite_invalid' });
+    await send('编号不合规的这一问');
+    const bubble = assistants().at(-1)!;
+    expect(bubble.querySelector('[data-copy-key="qa.non_kb_tag"]')?.textContent).toBe(
+      '非知识库内容',
+    );
+    expect(bubble.querySelector('ul')).toBeNull();
+    expect(bubble.querySelector('a[data-cite-card]')).toBeNull();
+    expect(bubble.querySelector('a[data-cite]')).toBeNull();
+    expect(bubble.getAttribute('data-status')).toBe('ok');
+  });
 });
 
 /** 额度缓存在 AskPanel 外面，renderWithProviders 不把 QueryClient 交出来。 */
