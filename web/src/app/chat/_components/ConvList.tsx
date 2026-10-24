@@ -5,18 +5,29 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { Input } from '@/components/ui/Input';
-import { touchTarget } from '@/lib/responsive';
 import {
   deleteConversation,
   groupByDay,
   listConversations,
+  RENAME_TITLE_MAX,
   updateConversation,
   type Conversation,
   type ConvType,
 } from '@/lib/chat/api';
+import { ApiError } from '@/lib/errors';
+import { touchTarget } from '@/lib/responsive';
 
 const rootOf = (type: ConvType) => (type === 'reading' ? '/reading' : '/chat');
+
+/** 列表顺序是界面顺序（今天，然后更早）。删掉当前条后，打开紧挨在后面的一条；没有就打开前面一条。 */
+function neighborAfterDelete(ordered: Conversation[], id: string): string | undefined {
+  const idx = ordered.findIndex((c) => c.id === id);
+  if (idx < 0) return undefined;
+  const rest = ordered.filter((c) => c.id !== id);
+  return rest[idx]?.id ?? rest[idx - 1]?.id;
+}
 
 export function ConvList({
   type,
@@ -33,6 +44,7 @@ export function ConvList({
   const [q, setQ] = useState('');
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const [renameError, setRenameError] = useState<ApiError | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const list = useQuery({
     queryKey: ['conversations', type, q],
@@ -43,16 +55,38 @@ export function ConvList({
   const refresh = () => qc.invalidateQueries({ queryKey: ['conversations', type] });
   const open = (id: string) => router.push(`${rootOf(type)}?c=${id}`);
 
+  const closeRename = () => {
+    setRenaming(null);
+    setRenameError(null);
+  };
   const rename = async () => {
     if (!renaming) return;
-    await updateConversation(renaming.id, { title: renaming.title.trim() });
-    setRenaming(null);
+    const title = renaming.title.trim();
+    if (!title || Array.from(title).length > RENAME_TITLE_MAX) {
+      closeRename();
+      return;
+    }
+    try {
+      await updateConversation(renaming.id, { title });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 400 && e.code === 'VALIDATION_ERROR') {
+        setRenameError(e);
+        return;
+      }
+      throw e;
+    }
+    closeRename();
     await refresh();
   };
   const remove = async () => {
     if (!deleting) return;
-    await deleteConversation(deleting);
-    if (current === deleting) router.push(rootOf(type));
+    const id = deleting;
+    const ordered = [...groups.today, ...groups.earlier];
+    await deleteConversation(id);
+    if (current === id) {
+      const neighbor = neighborAfterDelete(ordered, id);
+      router.push(neighbor ? `${rootOf(type)}?c=${neighbor}` : rootOf(type));
+    }
     setDeleting(null);
     await refresh();
   };
@@ -91,6 +125,7 @@ export function ConvList({
             variant="ghost"
             className={touchTarget}
             onClick={() => {
+              setRenameError(null);
               setRenaming({ id: c.id!, title: c.title || '' });
               setMenu(null);
             }}
@@ -141,11 +176,11 @@ export function ConvList({
       )}
       <Dialog
         open={!!renaming}
-        onClose={() => setRenaming(null)}
+        onClose={closeRename}
         title="重命名"
         footer={
           <>
-            <Button type="button" variant="secondary" onClick={() => setRenaming(null)}>
+            <Button type="button" variant="secondary" onClick={closeRename}>
               取消
             </Button>
             <Button type="button" onClick={() => void rename()}>
@@ -159,6 +194,7 @@ export function ConvList({
           value={renaming?.title ?? ''}
           onChange={(e) => renaming && setRenaming({ ...renaming, title: e.target.value })}
         />
+        {renameError && <ErrorText className="mt-2" error={renameError} />}
       </Dialog>
       <Dialog
         open={!!deleting}

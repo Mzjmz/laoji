@@ -186,7 +186,7 @@ describe('Q6-14 对话输入', () => {
     expect(screen.queryByTestId('conv-list')).toBeNull();
   });
 
-  it.fails('P12 软键盘升起后输入框留在 visualViewport 内，收起后余量为 0', async () => {
+  it('P12 软键盘升起后输入框留在 visualViewport 内，收起后余量为 0', async () => {
     setViewport(390);
     const vv = installVisualViewport(800);
     renderChat();
@@ -198,7 +198,7 @@ describe('Q6-14 对话输入', () => {
     expect(keyboardLift(box)).toBe(0);
   });
 
-  it.fails('P13 软键盘升起后输入框留在 visualViewport 内，收起后余量为 0', async () => {
+  it('P13 软键盘升起后输入框留在 visualViewport 内，收起后余量为 0', async () => {
     setViewport(390);
     const vv = installVisualViewport(800);
     await renderReading();
@@ -209,7 +209,7 @@ describe('Q6-14 对话输入', () => {
     expect(keyboardLift(box)).toBe(0);
   });
 
-  it.fails('Enter 发送；组字中的 Enter（isComposing）不发送', async () => {
+  it('Enter 发送；组字中的 Enter（isComposing）不发送', async () => {
     renderChat();
     const box = await screen.findByRole('textbox', { name: '继续说…' });
     fireEvent.change(box, { target: { value: '你好' } });
@@ -239,6 +239,18 @@ describe('Q6-14 对话输入', () => {
     expect(box.value).toContain('\n');
     expect(mockChat.state.messages).toHaveLength(0);
     expect(screen.getByRole('button', { name: '发送' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('Shift+Enter 不提交', async () => {
+    renderChat();
+    const box = await screen.findByRole('textbox', { name: '继续说…' });
+    fireEvent.change(box, { target: { value: '你好' } });
+    const event = keydown(box, { key: 'Enter', code: 'Enter', shiftKey: true });
+    expect(event.defaultPrevented).toBe(false);
+    await settle();
+    expect(mockChat.state.lastSend).toBeNull();
+    expect(mockChat.state.convs).toHaveLength(0);
+    expect(mockChat.state.messages).toHaveLength(0);
   });
 
   it('P12 恰好 CHAT_MAX 可发送，超出后计数变红且发送禁用', async () => {
@@ -275,7 +287,7 @@ describe('Q6-14 对话输入', () => {
     expect(mockChat.state.messages).toHaveLength(0);
   });
 
-  it.fails('计数与 CHAT_MAX 同一套码点：1000 个 emoji 未超限，计数不得报超限', async () => {
+  it('计数与 CHAT_MAX 同一套码点：1000 个 emoji 未超限，计数不得报超限', async () => {
     renderChat();
     const box = await screen.findByRole('textbox', { name: '继续说…' });
     fireEvent.change(box, { target: { value: '😀'.repeat(CHAT_MAX) } });
@@ -285,7 +297,7 @@ describe('Q6-14 对话输入', () => {
     expect(count.className).not.toContain('text-pink-deep');
   });
 
-  it.fails('P13 新建读书会话的笔记超过 NOTE_MAX 时不能创建', async () => {
+  it('P13 新建读书会话的笔记超过 NOTE_MAX 时不能创建', async () => {
     nav.pathname = '/reading';
     renderWithProviders(<ReadingScreen />);
     fireEvent.click(await screen.findByRole('button', { name: '+ 新建读书会话' }));
@@ -299,5 +311,19 @@ describe('Q6-14 对话输入', () => {
     expect(within(dlg).getByTestId('char-count').className).toContain('text-pink-deep');
     expect(within(dlg).getByRole('button', { name: '创建' }).hasAttribute('disabled')).toBe(true);
     expect(mockChat.state.convs).toHaveLength(0);
+  });
+
+  it('超限门闩与 Textarea 计数对同一串 emoji 用同一个 n', async () => {
+    renderChat();
+    const box = await screen.findByRole('textbox', { name: '继续说…' });
+    const value = '😀'.repeat(CHAT_MAX + 1);
+    const n = Array.from(value).length;
+    fireEvent.change(box, { target: { value } });
+    const count = screen.getByTestId('char-count');
+    expect(count.textContent).toBe(`${n}/${CHAT_MAX}`);
+    expect(count.className).toContain(n > CHAT_MAX ? 'text-pink-deep' : 'text-fg-3');
+    expect(screen.getByRole('button', { name: '发送' }).hasAttribute('disabled')).toBe(
+      n > CHAT_MAX,
+    );
   });
 });

@@ -202,6 +202,8 @@ function chooseKey(
           if (signals.has('company')) return 'prep.company_too_long';
           if (signals.has('jd_text')) return 'prep.jd_too_long';
           if (signals.has('title')) return 'prep.title_too_long';
+          if (signals.has('book_author')) return 'conversation.book_author_too_long';
+          if (signals.has('book_title')) return 'conversation.book_title_too_long';
         }
         return 'common.too_long';
       }

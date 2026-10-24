@@ -1,7 +1,7 @@
 'use client';
 /** 三条对话共用：流式（FE-A streamMessage）、气泡、引用 [n]、中断重试、输入框。 */
 import Link from 'next/link';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Textarea } from '@/components/ui/Input';
@@ -474,6 +474,35 @@ export function Bubbles({
   );
 }
 
+/** 布局视口底部被 visualViewport 挡住的像素（软键盘）。复原后为 0。 */
+function keyboardOverlap(vv: VisualViewport): number {
+  return Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+}
+
+/** 对话与读书共用：订阅 visualViewport，把输入条抬到键盘上方。收起后位移为 0。 */
+function useKeyboardLift<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const el = ref.current;
+    if (!vv || !el) return;
+    const apply = () => {
+      const lift = keyboardOverlap(vv);
+      // 内联 translate，jsdom 无布局时测试仍能从祖先样式读到余量。
+      el.style.transform = lift > 0 ? `translateY(-${lift}px)` : '';
+    };
+    apply();
+    vv.addEventListener('resize', apply);
+    vv.addEventListener('scroll', apply);
+    return () => {
+      vv.removeEventListener('resize', apply);
+      vv.removeEventListener('scroll', apply);
+      el.style.transform = '';
+    };
+  }, []);
+  return ref;
+}
+
 export function Composer({
   value,
   onChange,
@@ -495,12 +524,17 @@ export function Composer({
 }) {
   const over = Array.from(value).length > max;
   const empty = !value.trim();
+  const chromeRef = useKeyboardLift<HTMLFormElement>();
+  const send = () => {
+    if (disabled || busy || empty || over) return;
+    onSubmit(value);
+  };
   return (
     <form
+      ref={chromeRef}
       onSubmit={(e) => {
         e.preventDefault();
-        if (disabled || busy || empty || over) return;
-        onSubmit(value);
+        send();
       }}
       className="flex w-full min-w-0 flex-col gap-2"
     >
@@ -512,6 +546,13 @@ export function Composer({
         disabled={disabled || busy}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          // 部分输入法确认键 isComposing 已是 false，keyCode 仍为 229。
+          if (e.key !== 'Enter' || e.shiftKey) return;
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          send();
+        }}
       />
       <div className="flex items-center justify-end gap-2">
         {busy ? (
