@@ -1,5 +1,6 @@
 import { HttpError, invalid, notFound } from '@/server/http/respond';
 import type { Ctx } from '../context';
+import { writeEntryEmbedding } from '../embed';
 import type { Difficulty, EntryRow, EntrySort, EntrySource } from '../repo/types';
 import { limitExceeded } from './spaces';
 import {
@@ -130,8 +131,7 @@ export async function createEntry(ctx: Ctx, body: unknown) {
     max,
   );
   if (row === 'limit_exceeded') throw limitExceeded('entry', max!, `最多 ${max} 条条目`);
-  // TODO(BE-3): 入库后触发异步向量化（embedding_status=pending），等 BE-3 网关落地。
-  return toEntry(row);
+  return toEntry(await writeEntryEmbedding(ctx, row));
 }
 
 export async function getEntry(ctx: Ctx, id: string) {
@@ -155,9 +155,9 @@ export async function updateEntry(ctx: Ctx, id: string, body: unknown) {
   if (f.category_id !== undefined || f.space_id !== undefined) {
     Object.assign(patch, await resolvePlacement(ctx, f.space_id, f.category_id ?? cur.category_id));
   }
-  if (f.title !== undefined || f.question !== undefined || f.content_md !== undefined) {
-    patch.embedding_status = 'pending'; // TODO(BE-3): 内容变化后重新向量化
-  }
+  // 标题 / 问题 / 正文变化才重新向量化（search_text 含这三列）。失败不让本次保存失败。
+  const reembed = f.title !== undefined || f.question !== undefined || f.content_md !== undefined;
+  if (reembed) patch.embedding_status = 'pending';
   const row = await ctx.repo.updateEntry(ctx.userId, cur.id, version, patch);
   if (!row) {
     throw new HttpError(
@@ -169,7 +169,7 @@ export async function updateEntry(ctx: Ctx, id: string, body: unknown) {
       },
     );
   }
-  return toEntry(row);
+  return toEntry(reembed ? await writeEntryEmbedding(ctx, row) : row);
 }
 
 export async function deleteEntry(ctx: Ctx, id: string) {
