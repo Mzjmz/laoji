@@ -216,6 +216,12 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
       'entry.too_long',
     ],
     ['VALIDATION_ERROR', { resource: 'entry', reason: 'too_long' }, 'default', 'entry.too_long'],
+    [
+      'VALIDATION_ERROR',
+      { field: 'book_title', reason: 'max_length' },
+      'default',
+      'conversation.book_title_too_long',
+    ],
     // 无 resource：已知岗位卡字段仍走原行；其余超长走通用文案，不写死数字。
     ['VALIDATION_ERROR', { reason: 'max_length' }, 'default', 'common.too_long'],
     ['VALIDATION_ERROR', { reason: 'too_long' }, 'default', 'common.too_long'],
