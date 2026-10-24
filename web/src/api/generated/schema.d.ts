@@ -938,10 +938,10 @@ export interface components {
         PptStep: "scope" | "outline" | "template" | "generate";
         Scope: {
             /** @enum {string} */
-            mode?: "space" | "categories" | "all";
+            mode: "space" | "categories" | "all";
             /** Format: uuid */
-            space_id?: string;
-            category_ids?: string[];
+            space_id: string;
+            category_ids: string[];
         };
         Profile: {
             /** Format: uuid */
@@ -1095,33 +1095,33 @@ export interface components {
         };
         Conversation: {
             /** Format: uuid */
-            id?: string;
-            type?: components["schemas"]["ConvType"];
-            title?: string | null;
-            use_kb?: boolean;
-            space_scope?: components["schemas"]["Scope"];
-            book_title?: string | null;
-            book_author?: string | null;
+            id: string;
+            type: components["schemas"]["ConvType"];
+            title: string | null;
+            use_kb: boolean;
+            space_scope: components["schemas"]["Scope"];
+            book_title: string | null;
+            book_author: string | null;
             /** Format: date-time */
-            updated_at?: string;
+            updated_at: string;
         };
         Message: {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** @enum {string} */
-            role?: "user" | "assistant";
-            content?: string;
-            citations?: components["schemas"]["Citation"][];
-            no_kb_hit?: boolean;
+            role: "user" | "assistant";
+            content: string;
+            citations: components["schemas"]["Citation"][];
+            no_kb_hit: boolean;
             /** @enum {string|null} */
-            card_type?: "scope_confirm" | "outline" | null;
-            card_payload?: Record<string, never> | null;
+            card_type: "scope_confirm" | "outline" | null;
+            card_payload: Record<string, never> | null;
             /** @enum {string|null} */
-            feedback?: "up" | "down" | null;
+            feedback: "up" | "down" | null;
             /** @enum {string} */
-            status?: "ok" | "interrupted" | "failed";
+            status: "ok" | "interrupted" | "failed";
             /** Format: date-time */
-            created_at?: string;
+            created_at: string;
         };
         JobCardInput: {
             title?: string;

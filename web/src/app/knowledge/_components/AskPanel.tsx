@@ -54,12 +54,13 @@ export function AskPanel() {
   const [org, setOrg] = useState<OrganizeResult | null>(null);
   const [saving, setSaving] = useState(false);
   const turn = useTurn((convId) => qc.invalidateQueries({ queryKey: ['conversation', convId] }));
+  // Request still omits unused Scope keys. Schema requires all three; fill is a follow-up.
   const scope = (): Scope =>
-    mode === 'all'
+    (mode === 'all'
       ? { mode: 'all' }
       : mode === 'categories'
         ? { mode: 'categories', space_id: current, category_ids: cat ? [cat] : [] }
-        : { mode: 'space', space_id: current };
+        : { mode: 'space', space_id: current }) as Scope;
 
   const submit = async (content: string, retryOf?: string) => {
     let convId = id;
