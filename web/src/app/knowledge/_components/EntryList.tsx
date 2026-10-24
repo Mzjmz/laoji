@@ -10,6 +10,7 @@ import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { LoadFailed } from './LoadFailed';
 import { useComposer } from './composer';
 import { OrganizeCompare } from './OrganizeCompare';
+import { narrowPage, touchTarget } from '@/lib/responsive';
 import { useKbSelection } from './use-kb-selection';
 
 function ListSkeleton() {
@@ -54,14 +55,18 @@ export function EntryList() {
 
   const items = entries.data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <section data-page="P04" className="flex flex-col gap-4">
-      <header className="flex items-center justify-between">
-        <h1 className="text-base text-ink">
+    <section data-page="P04" className={`flex flex-col gap-4 ${narrowPage}`}>
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="min-w-0 break-words text-base text-ink">
           {space.name}
           {cat && <span className="text-fg-3"> / {cat.name}</span>}
         </h1>
-        <div className="flex items-center gap-2">
-          <Link href="/knowledge/search" data-testid="to-search" className="text-xs text-fg-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/knowledge/search"
+            data-testid="to-search"
+            className={`inline-flex items-center text-xs text-fg-2 ${touchTarget}`}
+          >
             搜索
           </Link>
           <QuotaBadge quotaKey="organize_daily" />
@@ -69,6 +74,7 @@ export function EntryList() {
             type="button"
             size="sm"
             data-testid="open-drawer"
+            className={touchTarget}
             onClick={() => composer.openDrawer()}
           >
             录入
@@ -99,8 +105,11 @@ export function EntryList() {
                 data-testid="entry-card"
                 className="rounded-card bg-card p-4 shadow-card"
               >
-                <div className="flex items-center gap-2">
-                  <Link href={`/knowledge/entries/${e.id}`} className="text-sm text-ink">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Link
+                    href={`/knowledge/entries/${e.id}`}
+                    className="min-w-0 break-words text-sm text-ink"
+                  >
                     {e.title}
                   </Link>
                   {e.difficulty && (
@@ -119,7 +128,7 @@ export function EntryList() {
                   {e.tags?.map((t) => (
                     <span key={t}>#{t}</span>
                   ))}
-                  <span className="ml-auto">
+                  <span className="min-w-0 break-words sm:ml-auto">
                     {e.source_type ? SOURCE_LABEL[e.source_type] : ''} · {mmdd(e.updated_at)}
                   </span>
                 </div>

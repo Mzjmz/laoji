@@ -50,7 +50,7 @@ export function CreateSpaceDialog({ onCreated }: { onCreated?: (id: string) => v
       onClose={close}
       title="新建空间"
       footer={
-        <div className="flex justify-end gap-2">
+        <div className="flex w-full min-w-0 flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" onClick={close}>
             取消
           </Button>

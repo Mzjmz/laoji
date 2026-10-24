@@ -10,6 +10,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Input } from '@/components/ui/Input';
 import { ApiError } from '@/lib/errors';
+import { touchTarget } from '@/lib/responsive';
 import {
   createCategory,
   deleteCategory,
@@ -58,6 +59,7 @@ export function NewCategory({ spaceId }: { spaceId: string }) {
         size="sm"
         variant="ghost"
         data-testid="new-category"
+        className={touchTarget}
         onClick={() => setOpen(true)}
       >
         + 新建分类
@@ -233,7 +235,7 @@ function DeleteCategoryDialog({
       onClose={onClose}
       title={`删除分类「${cat.name}」`}
       footer={
-        <div className="flex justify-end gap-2">
+        <div className="flex w-full min-w-0 flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
             取消
           </Button>
@@ -250,7 +252,7 @@ function DeleteCategoryDialog({
     >
       <div data-cell="S6" className="flex flex-col gap-2 text-sm text-ink">
         <p data-testid="delete-category-count">分类下有 {count} 条，请选择处理方式</p>
-        <label className="flex items-center gap-2">
+        <label className="flex min-h-11 items-center gap-2">
           <input
             type="radio"
             name="mode"
@@ -265,7 +267,7 @@ function DeleteCategoryDialog({
           <select
             aria-label="目标分类"
             data-testid="move-target"
-            className="h-10 rounded border border-border bg-card px-4 text-sm text-ink"
+            className="h-11 w-full min-w-0 max-w-full rounded border border-border bg-card px-4 text-sm text-ink"
             value={target}
             onChange={(e) => setTarget(e.target.value)}
           >
@@ -276,7 +278,7 @@ function DeleteCategoryDialog({
             ))}
           </select>
         )}
-        <label className="flex items-center gap-2">
+        <label className="flex min-h-11 items-center gap-2">
           <input
             type="radio"
             name="mode"
