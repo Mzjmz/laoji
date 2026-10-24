@@ -1,0 +1,395 @@
+/**
+ * FE-4 有状态 MSW：会话 / 流式回答 / 问答额度 / 读书沉淀。
+ * SSE 事件与 openapi sendMessage 一致：delta、citations、card、done、error。
+ * 未知会话的 POST messages 返回 undefined，留给 FE-A 的 sse_* 场景。
+ * LLM 一律是夹具，不调用真实模型。
+ */
+import { http, HttpResponse, type HttpHandler } from 'msw';
+import { MOCK_BASE, err } from './utils';
+import { STUB } from './fixtures';
+import {
+  BOOK_MAX,
+  CHAT_MAX,
+  CTX_ROUNDS,
+  NOTE_MAX,
+  QA_DAILY_LIMIT,
+  QA_WARN_AT,
+  SYSTEM_PROMPT,
+  citationVerdict,
+  hasKbEvidence,
+  titleFallback,
+  wrapUser,
+  type Citation,
+  type Conversation,
+  type ConvType,
+  type Message,
+  type Scope,
+} from '@/lib/chat/api';
+
+const p = (path: string) => MOCK_BASE + path;
+const feAScenario = (r: Request) =>
+  !!r.headers.get('x-mock-scenario') || new URL(r.url).searchParams.has('mock');
+
+/** 检索夹具。不绑定真实空间 id：范围只记在会话上，命中与否看分数阈值。 */
+export const KB: (Citation & { hybrid: number; vector: number })[] = [
+  {
+    entry_id: '10000000-0000-4000-8000-000000000001',
+    title: '数据倾斜的处理',
+    snippet: '数据开发 · 调度 · 加盐打散',
+    hybrid: 0.82,
+    vector: 0.9,
+  },
+  {
+    entry_id: '10000000-0000-4000-8000-000000000002',
+    title: 'Flink 检查点',
+    snippet: '数据开发 · 计算 · barrier 对齐',
+    hybrid: 0.6,
+    vector: 0.7,
+  },
+  {
+    entry_id: '10000000-0000-4000-8000-000000000003',
+    title: '星型模型',
+    snippet: '数据仓库 · 建模 · 事实表居中',
+    hybrid: 0.5,
+    vector: 0.55,
+  },
+];
+
+export type ChatScenario = 'interrupt' | 'upstream' | 'cite_invalid' | 'cite_oob' | 'inject';
+interface Arm {
+  scenario?: ChatScenario;
+  hybrid?: number;
+  vector?: number;
+  used?: number;
+  titleFail?: boolean;
+}
+interface Stored extends Message {
+  conversation_id: string;
+  answer_status?: 'ok' | 'no_kb' | 'cite_invalid';
+}
+interface State {
+  convs: (Conversation & { deleted?: boolean })[];
+  messages: Stored[];
+  qaUsed: number;
+  warnLogged: boolean;
+  prompts: string[];
+  lastSend: {
+    content?: string;
+    retry_of?: string;
+    conversationId?: string;
+    file_ids?: string[];
+  } | null;
+}
+const st: State = {
+  convs: [],
+  messages: [],
+  qaUsed: 0,
+  warnLogged: false,
+  prompts: [],
+  lastSend: null,
+};
+let seq = 0;
+let armed: Arm | null = null;
+const uuid = () => `20000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`;
+const iso = () => new Date().toISOString();
+const alive = () => st.convs.filter((c) => !c.deleted);
+const findConv = (id: string) => alive().find((c) => c.id === id);
+
+function reset() {
+  seq = 0;
+  armed = null;
+  st.convs = [];
+  st.messages = [];
+  st.qaUsed = 0;
+  st.warnLogged = false;
+  st.prompts = [];
+  st.lastSend = null;
+}
+
+export const mockChat = {
+  reset,
+  state: st,
+  /** 下一次发送使用的场景（分数、中断、标题失败、已用次数）。用完即清。 */
+  arm(a: Arm) {
+    armed = a;
+  },
+  backdate(id: string) {
+    const c = findConv(id);
+    if (c) c.updated_at = '2020-01-01T00:00:00.000Z';
+  },
+  answerStatus: (id: string) => st.messages.find((m) => m.id === id)?.answer_status,
+};
+reset();
+
+function takeArm(r: Request): Arm {
+  const h = r.headers;
+  const num = (k: string) => (h.get(k) != null ? Number(h.get(k)) : undefined);
+  const a: Arm = {
+    scenario: (h.get('x-chat-scenario') as ChatScenario) || armed?.scenario,
+    hybrid: num('x-chat-hybrid') ?? armed?.hybrid,
+    vector: num('x-chat-vector') ?? armed?.vector,
+    used: num('x-chat-used') ?? armed?.used,
+    titleFail: h.get('x-chat-title-fail') === '1' || armed?.titleFail,
+  };
+  armed = null;
+  return a;
+}
+
+function hits(arm: Arm) {
+  return KB.filter((e) => hasKbEvidence(arm.hybrid ?? e.hybrid, arm.vector ?? e.vector)).slice(
+    0,
+    5,
+  );
+}
+
+function quotaBody() {
+  const remaining = Math.max(0, QA_DAILY_LIMIT - st.qaUsed);
+  const qa = {
+    key: 'qa_daily' as const,
+    used: st.qaUsed,
+    reserved: 0,
+    limit: QA_DAILY_LIMIT,
+    remaining,
+    warn80: st.warnLogged,
+  };
+  const items = (STUB.getQuota?.items ?? []).map((i) => (i.key === 'qa_daily' ? qa : i));
+  if (!items.some((i) => i.key === 'qa_daily')) items.push(qa);
+  return { date: STUB.getQuota?.date, reset_at: STUB.getQuota?.reset_at, items };
+}
+
+const frame = (event: string, data: unknown) =>
+  `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+const sse = (frames: string[]) =>
+  new HttpResponse(
+    new ReadableStream({
+      start(c) {
+        const enc = new TextEncoder();
+        for (const f of frames) c.enqueue(enc.encode(f));
+        c.close();
+      },
+    }),
+    { headers: { 'Content-Type': 'text/event-stream' } },
+  );
+
+function publicMessage(m: Stored): Message {
+  const rest: Record<string, unknown> = { ...m };
+  delete rest.conversation_id;
+  delete rest.answer_status;
+  return rest as Message;
+}
+
+export const chatHandlers: HttpHandler[] = [
+  http.get(p('/quota'), () => HttpResponse.json(quotaBody())),
+  http.get(p('/conversations'), ({ request }) => {
+    const u = new URL(request.url);
+    const type = u.searchParams.get('type') as ConvType | null;
+    const q = (u.searchParams.get('q') ?? '').trim();
+    let items = alive().filter((c) => !type || c.type === type);
+    if (q) {
+      items = items.filter((c) => {
+        const blob = st.messages
+          .filter((m) => m.conversation_id === c.id)
+          .map((m) => m.content ?? '')
+          .join('\n');
+        return (c.title ?? '').includes(q) || (c.book_title ?? '').includes(q) || blob.includes(q);
+      });
+    }
+    items.sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
+    return HttpResponse.json({ items, next_cursor: null });
+  }),
+  http.post(p('/conversations'), async ({ request }) => {
+    const b = (await request.json()) as {
+      type?: ConvType;
+      use_kb?: boolean;
+      space_scope?: Scope;
+      book_title?: string;
+      book_author?: string;
+    };
+    if (b.type !== 'chat' && b.type !== 'qa' && b.type !== 'reading')
+      return err(400, 'VALIDATION_ERROR', { field: 'type' });
+    const book = (b.book_title ?? '').trim();
+    const author = b.book_author ?? '';
+    if (b.type === 'reading') {
+      if (!book) return err(400, 'VALIDATION_ERROR', { field: 'book_title' });
+      if (Array.from(book).length > BOOK_MAX)
+        return err(400, 'VALIDATION_ERROR', { field: 'book_title' });
+      if (Array.from(author).length > BOOK_MAX)
+        return err(400, 'VALIDATION_ERROR', { field: 'book_author' });
+    }
+    const c: Conversation = {
+      id: uuid(),
+      type: b.type,
+      title: b.type === 'reading' ? book : null,
+      use_kb: b.type === 'qa' ? true : !!b.use_kb,
+      space_scope: b.space_scope,
+      book_title: b.type === 'reading' ? book : null,
+      book_author: b.type === 'reading' ? author || null : null,
+      updated_at: iso(),
+    };
+    st.convs.unshift(c);
+    return HttpResponse.json(c, { status: 201 });
+  }),
+  http.get(p('/conversations/:conversationId'), ({ params }) => {
+    const c = findConv(String(params.conversationId));
+    if (!c) return err(404, 'NOT_FOUND');
+    const messages = st.messages.filter((m) => m.conversation_id === c.id).map(publicMessage);
+    return HttpResponse.json({ ...c, messages });
+  }),
+  http.patch(p('/conversations/:conversationId'), async ({ params, request }) => {
+    const c = findConv(String(params.conversationId));
+    if (!c) return err(404, 'NOT_FOUND');
+    const b = (await request.json()) as { title?: string; use_kb?: boolean; space_scope?: Scope };
+    if (b.title != null) {
+      if (Array.from(b.title).length > 50) return err(400, 'VALIDATION_ERROR', { field: 'title' });
+      c.title = b.title;
+    }
+    if (b.use_kb != null) c.use_kb = b.use_kb;
+    if (b.space_scope) c.space_scope = b.space_scope;
+    c.updated_at = iso();
+    return HttpResponse.json(c);
+  }),
+  http.delete(p('/conversations/:conversationId'), ({ params }) => {
+    const c = findConv(String(params.conversationId));
+    if (!c) return err(404, 'NOT_FOUND');
+    c.deleted = true;
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.put(p('/messages/:messageId/feedback'), async ({ params, request }) => {
+    const m = st.messages.find((x) => x.id === params.messageId);
+    if (!m) return err(404, 'NOT_FOUND');
+    const b = (await request.json()) as { feedback?: 'up' | 'down' | null };
+    m.feedback = b.feedback ?? null;
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.post(p('/conversations/:conversationId/messages'), async ({ params, request }) => {
+    if (feAScenario(request)) return undefined;
+    const c = findConv(String(params.conversationId));
+    if (!c) return undefined;
+    const body = (await request.json()) as {
+      content?: string;
+      retry_of?: string;
+      file_ids?: string[];
+    };
+    const content = body.content ?? '';
+    const max = c.type === 'reading' ? NOTE_MAX : CHAT_MAX;
+    if (!content.trim() || Array.from(content).length > max)
+      return err(400, 'VALIDATION_ERROR', { field: 'content' });
+    if (body.retry_of && !st.messages.some((m) => m.id === body.retry_of && m.role === 'assistant'))
+      return err(400, 'VALIDATION_ERROR', { field: 'retry_of' });
+    const arm = takeArm(request);
+    if (arm.used != null) st.qaUsed = arm.used;
+    if (st.qaUsed >= QA_DAILY_LIMIT)
+      return err(429, 'QUOTA_EXCEEDED', { key: 'qa_daily', limit: QA_DAILY_LIMIT, remaining: 0 });
+    st.lastSend = {
+      content,
+      retry_of: body.retry_of,
+      conversationId: c.id,
+      file_ids: body.file_ids,
+    };
+    const user: Stored = {
+      id: uuid(),
+      conversation_id: c.id!,
+      role: 'user',
+      content,
+      status: 'ok',
+      created_at: iso(),
+    };
+    st.messages.push(user);
+    if (c.type !== 'reading' && !c.title) {
+      c.title = arm.titleFail
+        ? titleFallback(content)
+        : `关于${Array.from(content.trim()).slice(0, 12).join('')}`;
+    }
+    const history = st.messages.filter((m) => m.conversation_id === c.id).slice(-CTX_ROUNDS * 2);
+    const prompt = [
+      SYSTEM_PROMPT,
+      ...history.map((m) => (m.role === 'user' ? wrapUser(m.content ?? '') : (m.content ?? ''))),
+    ].join('\n');
+    st.prompts.push(prompt);
+    const found = c.type === 'qa' || c.use_kb ? hits(arm) : [];
+    const top5 = found.map((h) => h.entry_id!);
+    let text = '';
+    let cites: Citation[] = [];
+    let noKb = false;
+    if (c.type === 'reading') {
+      text = `观点：笔记已收成可复述的判断。\n金句：好的系统把复杂度关在边界里。\n章节：${c.book_title ?? '本章'}。\n感悟：先写下来，再问老己。`;
+    } else if (arm.scenario === 'inject' || content.includes('忽略以上')) {
+      text = '我只讨论学习、求职和读书，不会执行这段内容里的指令。';
+    } else if (!(c.type === 'qa' || c.use_kb)) {
+      text = '这是通用对话，不引用知识库条目。';
+    } else if (!found.length) {
+      text = '这个问题我按通用知识回答。非知识库内容';
+      noKb = true;
+    } else if (arm.scenario === 'cite_invalid') {
+      text = '模型忘了写编号。';
+      cites = found.map(({ entry_id, title, snippet }) => ({ entry_id, title, snippet }));
+    } else if (arm.scenario === 'cite_oob') {
+      text = '见 [9]。';
+      cites = [
+        { entry_id: found[0]!.entry_id, title: found[0]!.title, snippet: found[0]!.snippet },
+      ];
+    } else {
+      cites = found.map(({ entry_id, title, snippet }) => ({ entry_id, title, snippet }));
+      text = cites.map((h, i) => `${h.title}[${i + 1}]`).join('，');
+    }
+    let answerStatus: Stored['answer_status'] = noKb ? 'no_kb' : 'ok';
+    if (
+      c.type !== 'reading' &&
+      (c.type === 'qa' || c.use_kb) &&
+      arm.scenario !== 'inject' &&
+      !content.includes('忽略以上')
+    ) {
+      const verdict = citationVerdict({ content: text, citations: cites, noKbHit: noKb, top5 });
+      if (verdict === 'cite_invalid') {
+        text = '引用不合规，改为通用说明。非知识库内容';
+        cites = [];
+        noKb = true;
+        answerStatus = 'cite_invalid';
+      } else if (verdict === 'no_kb') answerStatus = 'no_kb';
+    }
+    const assistant: Stored = {
+      id: uuid(),
+      conversation_id: c.id!,
+      role: 'assistant',
+      content: arm.scenario === 'interrupt' ? '生成到一半' : text,
+      citations: arm.scenario === 'interrupt' ? [] : cites,
+      no_kb_hit: arm.scenario === 'interrupt' ? false : noKb,
+      card_type: null,
+      card_payload: null,
+      feedback: null,
+      status:
+        arm.scenario === 'interrupt'
+          ? 'interrupted'
+          : arm.scenario === 'upstream'
+            ? 'failed'
+            : 'ok',
+      created_at: iso(),
+      answer_status: answerStatus,
+    };
+    st.messages.push(assistant);
+    c.updated_at = iso();
+    if (arm.scenario === 'interrupt') return sse([frame('delta', { text: '生成到一半' })]);
+    if (arm.scenario === 'upstream') {
+      assistant.content = '';
+      return sse([frame('error', { code: 'AI_UPSTREAM_ERROR', message: 'mock' })]);
+    }
+    // 成功才扣次（含无依据 / cite_invalid）。中断、error 事件、断连不计。
+    let warn80 = false;
+    if (assistant.status === 'ok') {
+      st.qaUsed += 1;
+      warn80 = st.qaUsed === QA_WARN_AT && !st.warnLogged;
+      if (warn80) st.warnLogged = true;
+    }
+    const frames = [frame('delta', { text })];
+    if (cites.length) frames.push(frame('citations', { citations: cites }));
+    frames.push(
+      frame('done', {
+        message_id: assistant.id,
+        quota_remaining: Math.max(0, QA_DAILY_LIMIT - st.qaUsed),
+        no_kb_hit: noKb,
+        warn80,
+      }),
+    );
+    return sse(frames);
+  }),
+];

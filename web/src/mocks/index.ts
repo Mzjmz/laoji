@@ -7,17 +7,20 @@ import { handlers, registerMockReset } from './handlers';
 import { authHandlers, mockAuth } from '@/mocks/fe-b-auth';
 import { mockPrep, prepHandlers } from '@/mocks/fe-a-prep';
 import { resumeLibrary } from '@/lib/prep/resumes';
+import { chatHandlers, mockChat } from '@/mocks/fe-b-chat';
 import { knowledgeHandlers, mockKnowledge } from '@/mocks/fe-b-knowledge';
 
 registerMockReset(() => mockAuth.reset());
 registerMockReset(() => mockPrep.reset());
 registerMockReset(() => resumeLibrary.reset());
 registerMockReset(() => mockKnowledge.reset());
+registerMockReset(() => mockChat.reset());
 /** prep 放在通用岗位卡桩之前，先匹配者生效。injector 仍最前，?mock_error 继续可用。 */
 export const allHandlers: HttpHandler[] = [
   handlers[0],
   ...prepHandlers,
   ...authHandlers,
+  ...chatHandlers,
   ...knowledgeHandlers,
   ...handlers.slice(1),
 ];
