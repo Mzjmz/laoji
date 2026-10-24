@@ -5,7 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
  * （NEXT_PUBLIC_API_MOCKING=enabled，不连外部服务）。
  * 本机浏览器目录由 PLAYWRIGHT_BROWSERS_PATH 指向，不要在配置里写死。
  */
-const PORT = 3312;
+const PORT = 3324;
 const baseURL = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
