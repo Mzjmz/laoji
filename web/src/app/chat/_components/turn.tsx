@@ -1,7 +1,7 @@
 'use client';
 /** 三条对话共用：流式（FE-A streamMessage）、气泡、引用 [n]、中断重试、输入框。 */
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Textarea } from '@/components/ui/Input';
@@ -109,32 +109,204 @@ export function TurnFailure({
   );
 }
 
-export function RichText({ content, citations }: { content: string; citations?: Citation[] }) {
-  const parts = content.split(/(\[\d+\])/g);
-  return (
-    <p className="whitespace-pre-wrap break-words text-sm text-ink">
-      {parts.map((part, i) => {
-        const m = /^\[(\d+)\]$/.exec(part);
-        if (!m) return <span key={i}>{part}</span>;
-        const n = Number(m[1]);
-        const hit = citations?.[n - 1];
-        return hit?.entry_id ? (
-          <Link
-            key={i}
-            href={`/knowledge/entries/${hit.entry_id}`}
-            data-cite={n}
-            className="text-primary-deep"
-          >
-            [{n}]
-          </Link>
-        ) : (
-          <span key={i} data-cite={n}>
-            [{n}]
-          </span>
-        );
-      })}
-    </p>
+const FENCE = /^\s*```/;
+
+/** 只接受没有空白和控制字符的 https://。其它写法保持原文字。 */
+function httpsHref(dest: string): string | null {
+  const href = dest.trim();
+  if (!/^https:\/\/\S+$/.test(href) || /["'<>`]/.test(href)) return null;
+  for (let i = 0; i < href.length; i += 1) {
+    const code = href.charCodeAt(i);
+    if (code < 32 || code === 127) return null;
+  }
+  return href;
+}
+
+/** 同一行上的 [label](dest)。跨行或不闭合则不算，避免流式半成品抛错或吞掉后面的 [n]。 */
+function bracketSpan(
+  text: string,
+  start: number,
+): { label: string; dest: string; end: number } | null {
+  if (text[start] !== '[') return null;
+  const close = text.indexOf(']', start + 1);
+  if (close < 0 || text[close + 1] !== '(') return null;
+  const end = text.indexOf(')', close + 2);
+  if (end < 0 || text.slice(start, end).includes('\n')) return null;
+  return { label: text.slice(start + 1, close), dest: text.slice(close + 2, end), end: end + 1 };
+}
+
+function citeNode(n: number, citations: Citation[] | undefined, key: string) {
+  const hit = citations?.[n - 1];
+  const label = `[${n}]`;
+  return hit?.entry_id ? (
+    <Link
+      key={key}
+      href={`/knowledge/entries/${hit.entry_id}`}
+      data-cite={n}
+      className="text-primary-deep"
+    >
+      {label}
+    </Link>
+  ) : (
+    <span key={key} data-cite={n}>
+      {label}
+    </span>
   );
+}
+
+/** 行内只产出 React 文本节点。原始 HTML 不解析；图片留下 alt 和地址，不生成 img。 */
+function parseInline(text: string, citations: Citation[] | undefined, key: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let buf = '';
+  let i = 0;
+  let n = 0;
+  const flush = () => {
+    if (!buf) return;
+    out.push(buf);
+    buf = '';
+  };
+  while (i < text.length) {
+    if (text.startsWith('![', i)) {
+      const img = bracketSpan(text, i + 1);
+      if (img) {
+        buf += text.slice(i, img.end);
+        i = img.end;
+        continue;
+      }
+    }
+    if (text[i] === '[') {
+      const link = bracketSpan(text, i);
+      if (link) {
+        const href = httpsHref(link.dest);
+        if (href) {
+          flush();
+          out.push(
+            <a
+              key={`${key}-a${n}`}
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary-deep"
+            >
+              {link.label}
+            </a>,
+          );
+          n += 1;
+        } else buf += text.slice(i, link.end);
+        i = link.end;
+        continue;
+      }
+      const cite = /^\[(\d+)\]/.exec(text.slice(i));
+      if (cite && text[i + cite[0].length] !== '(') {
+        flush();
+        out.push(citeNode(Number(cite[1]), citations, `${key}-c${n}`));
+        n += 1;
+        i += cite[0].length;
+        continue;
+      }
+    }
+    buf += text[i];
+    i += 1;
+  }
+  flush();
+  return out;
+}
+
+function pipeCells(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|')) s = s.slice(0, -1);
+  return s.split('|').map((cell) => cell.trim());
+}
+
+function isRule(line: string): boolean {
+  if (!line.includes('|')) return false;
+  const cells = pipeCells(line);
+  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
+function tableAt(lines: string[], index: number): boolean {
+  const next = lines[index + 1];
+  return next != null && (lines[index] ?? '').includes('|') && isRule(next);
+}
+
+function renderRich(content: string, citations?: Citation[]): ReactNode[] {
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
+  const blocks: ReactNode[] = [];
+  let i = 0;
+  let k = 0;
+  while (i < lines.length) {
+    const line = lines[i] ?? '';
+    if (FENCE.test(line)) {
+      const code: string[] = [];
+      i += 1;
+      while (i < lines.length && !FENCE.test(lines[i] ?? '')) {
+        code.push(lines[i] ?? '');
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      blocks.push(
+        <pre key={`code-${k}`} className="overflow-x-auto rounded bg-muted p-2 text-xs">
+          <code>{code.join('\n')}</code>
+        </pre>,
+      );
+      k += 1;
+      continue;
+    }
+    if (tableAt(lines, i)) {
+      const head = pipeCells(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && (lines[i] ?? '').includes('|') && !FENCE.test(lines[i] ?? '')) {
+        rows.push(pipeCells(lines[i] ?? ''));
+        i += 1;
+      }
+      blocks.push(
+        <div key={`table-${k}`} className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead>
+              <tr>
+                {head.map((cell, c) => (
+                  <th key={c} className="border border-border px-2 py-1 align-top">
+                    {parseInline(cell, citations, `th-${k}-${c}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, r) => (
+                <tr key={r}>
+                  {row.map((cell, c) => (
+                    <td key={c} className="border border-border px-2 py-1 align-top">
+                      {parseInline(cell, citations, `td-${k}-${r}-${c}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      k += 1;
+      continue;
+    }
+    const plain: string[] = [];
+    while (i < lines.length && !FENCE.test(lines[i] ?? '') && !tableAt(lines, i)) {
+      plain.push(lines[i] ?? '');
+      i += 1;
+    }
+    blocks.push(
+      <div key={`text-${k}`} className="whitespace-pre-wrap">
+        {parseInline(plain.join('\n'), citations, `text-${k}`)}
+      </div>,
+    );
+    k += 1;
+  }
+  return blocks;
+}
+
+export function RichText({ content, citations }: { content: string; citations?: Citation[] }) {
+  return <div className="break-words text-sm text-ink">{renderRich(content, citations)}</div>;
 }
 
 export function ScopeCard({ payload }: { payload: Record<string, unknown> }) {
