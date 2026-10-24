@@ -1,0 +1,178 @@
+'use client';
+/** P12 对话主区。/chat?q= 只预填输入框，不自动发送。 */
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { QuotaBadge } from '@/components/ui/QuotaBadge';
+import { QUOTA_LABEL } from '@/lib/api/hooks';
+import {
+  CHAT_MAX,
+  EXAMPLES,
+  createConversation,
+  getConversation,
+  listConversations,
+  setFeedback,
+  updateConversation,
+  type Message,
+  type Scope,
+} from '@/lib/chat/api';
+import { useSpaces } from '@/lib/knowledge/queries';
+import { Bubbles, Composer, Disclaimer, useTurn, userContentBefore } from './turn';
+
+export function ChatThread() {
+  const sp = useSearchParams();
+  const router = useRouter();
+  const id = sp.get('c') ?? '';
+  const qc = useQueryClient();
+  const spaces = useSpaces();
+  const list = useQuery({
+    queryKey: ['conversations', 'chat', ''],
+    queryFn: () => listConversations('chat'),
+  });
+  const detail = useQuery({
+    queryKey: ['conversation', id],
+    queryFn: () => getConversation(id),
+    enabled: !!id,
+  });
+  const [text, setText] = useState(() => sp.get('q') ?? '');
+  const [useKb, setUseKb] = useState(false);
+  const [spaceId, setSpaceId] = useState('');
+  useEffect(() => {
+    if (detail.data) setUseKb(!!detail.data.use_kb);
+  }, [detail.data]);
+  const settle = (convId: string) =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['conversation', convId] }),
+      qc.invalidateQueries({ queryKey: ['conversations', 'chat'] }),
+    ]);
+  const turn = useTurn(settle);
+  const kbOn = useKb;
+  const scopeId = spaceId || detail.data?.space_scope?.space_id || spaces.data?.[0]?.id || '';
+  const scope = (): Scope => ({ mode: 'space', space_id: scopeId || undefined });
+
+  const submit = async (content: string, retryOf?: string) => {
+    let convId = id;
+    if (!convId) {
+      const c = await createConversation({
+        type: 'chat',
+        use_kb: kbOn,
+        space_scope: kbOn ? scope() : undefined,
+      });
+      convId = c.id!;
+      router.replace(`/chat?c=${convId}`);
+    }
+    if (!retryOf) setText('');
+    turn.send(convId, content, retryOf);
+  };
+
+  const toggle = async (next: boolean) => {
+    setUseKb(next);
+    if (id) {
+      await updateConversation(id, { use_kb: next, space_scope: next ? scope() : undefined });
+      await qc.invalidateQueries({ queryKey: ['conversation', id] });
+    }
+  };
+  const pickSpace = async (next: string) => {
+    setSpaceId(next);
+    if (id)
+      await updateConversation(id, {
+        use_kb: true,
+        space_scope: { mode: 'space', space_id: next },
+      });
+  };
+
+  const empty = list.isSuccess && (list.data.items?.length ?? 0) === 0 && !id;
+  const messages = detail.data?.messages ?? [];
+
+  return (
+    <div data-page="P12" className="flex min-h-full flex-col gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-base text-ink">{detail.data?.title || '对话'}</h1>
+        <div className="flex items-center gap-2">
+          <QuotaBadge quotaKey="qa_daily" />
+          <Checkbox
+            label="引用知识库"
+            checked={kbOn}
+            onChange={(e) => void toggle(e.target.checked)}
+          />
+        </div>
+      </header>
+      {kbOn && (
+        <select
+          aria-label="范围"
+          className="h-10 max-w-xs rounded border border-border bg-card px-4 text-sm text-ink"
+          value={scopeId}
+          onChange={(e) => void pickSpace(e.target.value)}
+        >
+          {(spaces.data ?? []).map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {empty ? (
+        <div data-cell="S20">
+          <EmptyState
+            pose="wave"
+            title="想聊点什么？"
+            action={
+              <Button
+                type="button"
+                onClick={() =>
+                  void createConversation({ type: 'chat', use_kb: kbOn }).then(async (c) => {
+                    await qc.invalidateQueries({ queryKey: ['conversations', 'chat'] });
+                    router.replace(`/chat?c=${c.id}`);
+                  })
+                }
+              >
+                新建对话
+              </Button>
+            }
+          />
+          <div className="flex flex-col items-center gap-2">
+            {EXAMPLES.map((ex) => (
+              <Button key={ex} type="button" variant="secondary" onClick={() => void submit(ex)}>
+                {ex}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <Bubbles
+          messages={messages}
+          live={turn.live}
+          busy={turn.busy}
+          onRetry={(m) => {
+            const content = userContentBefore(messages, m.id!);
+            if (content) void submit(content, m.id);
+          }}
+          onFeedback={(m: Message, feedback) => {
+            void setFeedback(m.id!, feedback).then(() =>
+              qc.invalidateQueries({ queryKey: ['conversation', id] }),
+            );
+          }}
+        />
+      )}
+      {turn.exhausted && (
+        <ErrorText copyKey="quota.exhausted" vars={{ 功能: QUOTA_LABEL.qa_daily }} />
+      )}
+      {turn.err && <ErrorText error={turn.err} ctx="qa" vars={{ 功能: QUOTA_LABEL.qa_daily }} />}
+      <Disclaimer />
+      <Composer
+        value={text}
+        onChange={setText}
+        onSubmit={(v) => void submit(v)}
+        max={CHAT_MAX}
+        disabled={turn.exhausted}
+        busy={turn.busy}
+        onStop={turn.stop}
+        placeholder="继续说…"
+      />
+    </div>
+  );
+}

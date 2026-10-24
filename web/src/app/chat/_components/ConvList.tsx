@@ -1,0 +1,175 @@
+'use client';
+/** 会话栏：搜索、今天 / 更早、重命名、删除。对话和读书共用。 */
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
+import { Input } from '@/components/ui/Input';
+import {
+  deleteConversation,
+  groupByDay,
+  listConversations,
+  updateConversation,
+  type Conversation,
+  type ConvType,
+} from '@/lib/chat/api';
+
+const rootOf = (type: ConvType) => (type === 'reading' ? '/reading' : '/chat');
+
+export function ConvList({
+  type,
+  createLabel,
+  onCreate,
+}: {
+  type: ConvType;
+  createLabel: string;
+  onCreate: () => void;
+}) {
+  const router = useRouter();
+  const current = useSearchParams().get('c') ?? '';
+  const qc = useQueryClient();
+  const [q, setQ] = useState('');
+  const [menu, setMenu] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const list = useQuery({
+    queryKey: ['conversations', type, q],
+    queryFn: () => listConversations(type, q),
+  });
+  const items = list.data?.items ?? [];
+  const groups = groupByDay(items);
+  const refresh = () => qc.invalidateQueries({ queryKey: ['conversations', type] });
+  const open = (id: string) => router.push(`${rootOf(type)}?c=${id}`);
+
+  const rename = async () => {
+    if (!renaming) return;
+    await updateConversation(renaming.id, { title: renaming.title.trim() });
+    setRenaming(null);
+    await refresh();
+  };
+  const remove = async () => {
+    if (!deleting) return;
+    await deleteConversation(deleting);
+    if (current === deleting) router.push(rootOf(type));
+    setDeleting(null);
+    await refresh();
+  };
+
+  const row = (c: Conversation) => (
+    <li key={c.id} className="flex flex-col gap-1">
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => c.id && open(c.id)}
+          aria-current={c.id === current ? 'true' : undefined}
+          className={
+            c.id === current
+              ? 'min-w-0 flex-1 truncate rounded bg-primary-soft px-2 py-1 text-left text-sm text-primary-deep'
+              : 'min-w-0 flex-1 truncate rounded px-2 py-1 text-left text-sm text-ink'
+          }
+        >
+          {c.title || c.book_title || '未命名'}
+        </button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-label="会话菜单"
+          onClick={() => setMenu(menu === c.id ? null : (c.id ?? null))}
+        >
+          ···
+        </Button>
+      </div>
+      {menu === c.id && (
+        <div className="flex gap-1 px-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setRenaming({ id: c.id!, title: c.title || '' });
+              setMenu(null);
+            }}
+          >
+            重命名
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setDeleting(c.id!);
+              setMenu(null);
+            }}
+          >
+            删除
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+
+  return (
+    <div className="flex flex-col gap-4 p-4" data-testid="conv-list">
+      <Button type="button" size="sm" onClick={onCreate}>
+        {createLabel}
+      </Button>
+      <Input
+        aria-label="搜索会话"
+        placeholder="搜索会话"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
+      {list.isSuccess && items.length === 0 && q && (
+        <p className="text-xs text-fg-3">没有匹配的会话</p>
+      )}
+      {(['today', 'earlier'] as const).map((key) =>
+        groups[key].length ? (
+          <section key={key}>
+            <h2 className="mb-1 text-xs text-fg-3">{key === 'today' ? '今天' : '更早'}</h2>
+            <ul className="flex flex-col gap-1">{groups[key].map(row)}</ul>
+          </section>
+        ) : null,
+      )}
+      <Dialog
+        open={!!renaming}
+        onClose={() => setRenaming(null)}
+        title="重命名"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setRenaming(null)}>
+              取消
+            </Button>
+            <Button type="button" onClick={() => void rename()}>
+              保存
+            </Button>
+          </>
+        }
+      >
+        <Input
+          aria-label="会话标题"
+          value={renaming?.title ?? ''}
+          onChange={(e) => renaming && setRenaming({ ...renaming, title: e.target.value })}
+        />
+      </Dialog>
+      <Dialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title="删除会话？"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setDeleting(null)}>
+              取消
+            </Button>
+            <Button type="button" onClick={() => void remove()}>
+              删除
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-fg-2">删除后这份会话不再出现在列表里。</p>
+      </Dialog>
+    </div>
+  );
+}

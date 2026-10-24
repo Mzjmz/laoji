@@ -155,7 +155,6 @@ export function SearchScreen() {
                 title={t('search.empty', { q: params.query })}
                 action={
                   <Button asChild variant="secondary">
-                    {/* TODO(FE-4): 问答页接收 q 预填 */}
                     <Link href={`/chat?q=${encodeURIComponent(params.query)}`} data-testid="ask-ai">
                       去问 AI
                     </Link>
