@@ -313,9 +313,9 @@ describe('FE-4 会话列表与读书校验', () => {
     expect(mockChat.state.convs).toHaveLength(0);
   });
 
-  it('最近 10 轮：第 11 轮的提示里不再包含第 1 轮用户原文', async () => {
+  it('最近 10 轮：第 12 轮的提示里不再包含第 1 轮用户原文', async () => {
     const c = await createConversation({ type: 'chat', use_kb: false });
-    for (let i = 0; i < 11; i++) await talk(c.id!, `M${String(i).padStart(2, '0')}x问题`);
+    for (let i = 0; i < 12; i++) await talk(c.id!, `M${String(i).padStart(2, '0')}x问题`);
     const prompt = mockChat.state.prompts.at(-1) ?? '';
     expect(prompt).not.toContain('M00x问题');
     expect(prompt).toContain('M01x问题');

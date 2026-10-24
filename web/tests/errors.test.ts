@@ -33,10 +33,11 @@ const ALL: Code[] = [
   'TASK_IN_PROGRESS',
   'RESUME_UPLOAD_DISABLED',
   'GONE',
+  'EXPORT_EMPTY',
   'INTERNAL_ERROR',
 ];
 
-/** openapi 2.3.2 info.x-error-codes 的 HTTP 状态。RESUME_REDACT_FAILED 已移出公开契约。 */
+/** openapi 2.3.4 info.x-error-codes 的 HTTP 状态。RESUME_REDACT_FAILED 已移出公开契约。 */
 const HTTP: Record<Code, number> = {
   VALIDATION_ERROR: 400,
   TERMS_NOT_AGREED: 400,
@@ -65,16 +66,17 @@ const HTTP: Record<Code, number> = {
   TASK_IN_PROGRESS: 409,
   RESUME_UPLOAD_DISABLED: 403,
   GONE: 410,
+  EXPORT_EMPTY: 422,
   INTERNAL_ERROR: 500,
 };
 
 describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
-  it('openapi 全部 28 个错误码都在对照表里，且没有表外 code', () => {
+  it('openapi 全部 29 个错误码都在对照表里，且没有表外 code', () => {
     const inTable = new Set(ERROR_TABLE.map((r) => r.code));
     expect(ALL.filter((c) => !inTable.has(c))).toEqual([]);
     expect([...inTable].sort()).toEqual([...ALL].sort());
   });
-  it('每一行的 HTTP 状态与 openapi 2.3.2 x-error-codes 一致', () => {
+  it('每一行的 HTTP 状态与 openapi 2.3.4 x-error-codes 一致', () => {
     for (const row of ERROR_TABLE) expect(row.status).toBe(HTTP[row.code]);
   });
   it('对照表引用的 key 全在 PRD 附录 F', () => {
@@ -107,6 +109,7 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     ['GONE', { reason: 'expired' }, 'ppt', 'common.expired'],
     ['GONE', { reason: 'other' }, 'organize', 'common.expired'],
     ['GONE', { reason: 'expired' }, 'export', 'export.link_expired'],
+    ['EXPORT_EMPTY', {}, 'export', 'export.empty'],
     ['QUOTA_EXCEEDED', { kind: 'jobprep_daily' }, 'prep', 'quota.exhausted'],
     ['TASK_IN_PROGRESS', { phase: 'running' }, 'prep', 'prep.task_in_progress'],
     ['RETRY_LIMIT', { scope: 'card' }, 'prep', 'prep.retry_limit_card'],
