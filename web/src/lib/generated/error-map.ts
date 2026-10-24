@@ -95,7 +95,9 @@ export const COPY = {
   "profile.avatar_too_large": "头像不能超过 2MB",
   "profile.nickname_too_long": "昵称最多 20 个字",
   "reading.kb_dup": "这本书已经有 {n} 条笔记",
-  "conversation.book_title_too_long": "书名最多 50 个字"
+  "conversation.book_title_too_long": "书名最多 50 个字",
+  "entry.embedding_pending": "语义索引生成中，暂时只能被关键词搜到",
+  "entry.embedding_failed": "语义索引失败，可关键词检索"
 } as const;
 export type CopyKey = keyof typeof COPY;
 export const ERROR_TABLE = [

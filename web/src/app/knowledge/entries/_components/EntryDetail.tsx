@@ -6,11 +6,18 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ApiError } from '@/lib/errors';
 import { t } from '@/lib/i18n';
-import { DIFFICULTY_LABEL, indexHint, mmdd, SOURCE_LABEL } from '@/lib/knowledge/labels';
+import type { Entry } from '@/lib/knowledge/api';
+import { DIFFICULTY_LABEL, mmdd, SOURCE_LABEL } from '@/lib/knowledge/labels';
 import { useCategories, useEntry, useSpaces } from '@/lib/knowledge/queries';
 import { narrowPage, touchTarget } from '@/lib/responsive';
 import { kbHref } from '../../_components/use-kb-selection';
 import { LoadFailed } from '../../_components/LoadFailed';
+
+function embeddingCopyKey(status?: Entry['embedding_status']) {
+  if (status === 'pending') return 'entry.embedding_pending' as const;
+  if (status === 'failed') return 'entry.embedding_failed' as const;
+  return null;
+}
 
 export function EntryDetail({ entryId }: { entryId: string }) {
   const entry = useEntry(entryId);
@@ -26,7 +33,7 @@ export function EntryDetail({ entryId }: { entryId: string }) {
   const e = entry.data;
   const space = spaces.data?.find((s) => s.id === e.space_id);
   const cat = cats.data?.find((c) => c.id === e.category_id);
-  const hint = indexHint(e.embedding_status);
+  const embeddingKey = embeddingCopyKey(e.embedding_status);
   return (
     <article data-page="P05-detail" className={`flex flex-col gap-4 lg:flex-row ${narrowPage}`}>
       <div className="flex min-w-0 flex-1 flex-col gap-4">
@@ -87,9 +94,14 @@ export function EntryDetail({ entryId }: { entryId: string }) {
         <div>
           来源：{e.source_type ? SOURCE_LABEL[e.source_type] : ''} · {mmdd(e.created_at)}
         </div>
-        {hint && (
-          <div data-cell="S11" data-testid="index-hint" className="text-fg-3">
-            {hint}
+        {embeddingKey && (
+          <div
+            data-cell="S11"
+            data-testid="index-hint"
+            data-copy-key={embeddingKey}
+            className="text-fg-3"
+          >
+            {t(embeddingKey)}
           </div>
         )}
         {/* TODO(FE-3 P06 块): 「AI 整理此条目」+ 剩余次数、删除条目 */}

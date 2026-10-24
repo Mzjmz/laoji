@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、44 行映射、95 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、44 行映射、97 条文案。
 
 ## 文案
 
@@ -101,6 +101,8 @@
 | profile.nickname_too_long | 昵称最多 20 个字 |
 | reading.kb_dup | 这本书已经有 {n} 条笔记 |
 | conversation.book_title_too_long | 书名最多 50 个字 |
+| entry.embedding_pending | 语义索引生成中，暂时只能被关键词搜到 |
+| entry.embedding_failed | 语义索引失败，可关键词检索 |
 
 ## 错误码
 

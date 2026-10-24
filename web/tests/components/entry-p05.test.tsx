@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /** FE-3 P05 详情 / 编辑：AC-05-1、AC-05-4（S10 + 草稿恢复 + 自动保存不加 version）、S41 版本冲突、S11 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '@/mocks/node';
 import { knowledgeHandlers, mockKnowledge } from '@/mocks/fe-b-knowledge';
+import { COPY } from '@/lib/generated/error-map';
 import { AUTOSAVE_MS, draftKey, loadDraft } from '@/lib/knowledge/draft';
 import { renderWithProviders } from './render-with-providers';
 
@@ -14,6 +15,8 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/knowledge',
   useRouter: () => ({ push, replace: vi.fn() }),
 }));
+import { EntryList } from '@/app/knowledge/_components/EntryList';
+import { KnowledgeShell } from '@/app/knowledge/_components/KnowledgeShell';
 import { EntryDetail } from '@/app/knowledge/entries/_components/EntryDetail';
 import { EntryEditor } from '@/app/knowledge/entries/_components/EntryEditor';
 
@@ -51,7 +54,9 @@ describe('FE-3 P05 详情', () => {
   it('显示全文、所属与来源；S11 向量完成前显示索引中（AC-06-5 前半）', async () => {
     renderWithProviders(<EntryDetail entryId={entryId} />);
     expect((await screen.findByTestId('detail-content')).textContent).toContain('雪花模型');
-    expect(screen.getByTestId('index-hint').textContent).toBe('索引中 · 约 1 分钟');
+    const hint = screen.getByTestId('index-hint');
+    expect(hint.getAttribute('data-copy-key')).toBe('entry.embedding_pending');
+    expect(hint.textContent).toBe(COPY['entry.embedding_pending']);
     await waitFor(() => expect(document.body.textContent).toContain('数据开发 / 数据建模'));
   });
   it('条目不存在显示 common.not_found', async () => {
@@ -174,5 +179,72 @@ describe('FE-3 P05 编辑', () => {
     fireEvent.click(await screen.findByText('恢复草稿'));
     expect(screen.queryByTestId('stale-text')).toBeNull();
     expect((screen.getByTestId('title') as HTMLInputElement).value).toBe('同版本草稿');
+  });
+});
+
+const setEmbedding = (status: 'pending' | 'done' | 'failed') => {
+  const row = mockKnowledge.state.entries.find((e) => e.id === entryId);
+  if (!row) throw new Error('missing entry');
+  row.embedding_status = status;
+};
+
+const renderList = () =>
+  renderWithProviders(
+    <KnowledgeShell>
+      <EntryList />
+    </KnowledgeShell>,
+  );
+
+describe('Q7-05 向量状态徽章', () => {
+  it('详情 pending：未完成显示 entry.embedding_pending', async () => {
+    setEmbedding('pending');
+    renderWithProviders(<EntryDetail entryId={entryId} />);
+    const badge = await screen.findByTestId('index-hint');
+    expect(badge.getAttribute('data-copy-key')).toBe('entry.embedding_pending');
+    expect(badge.textContent).toBe(COPY['entry.embedding_pending']);
+  });
+
+  it('详情 ready：向量已完成不显示徽章', async () => {
+    setEmbedding('done');
+    renderWithProviders(<EntryDetail entryId={entryId} />);
+    await screen.findByTestId('detail-content');
+    expect(screen.queryByTestId('index-hint')).toBeNull();
+    expect(document.querySelector('[data-copy-key="entry.embedding_pending"]')).toBeNull();
+    expect(document.querySelector('[data-copy-key="entry.embedding_failed"]')).toBeNull();
+  });
+
+  it('详情 failed：失败显示 entry.embedding_failed', async () => {
+    setEmbedding('failed');
+    renderWithProviders(<EntryDetail entryId={entryId} />);
+    const badge = await screen.findByTestId('index-hint');
+    expect(badge.getAttribute('data-copy-key')).toBe('entry.embedding_failed');
+    expect(badge.textContent).toBe(COPY['entry.embedding_failed']);
+  });
+
+  it('列表 pending：未完成显示 entry.embedding_pending', async () => {
+    setEmbedding('pending');
+    renderList();
+    const card = await screen.findByTestId('entry-card');
+    const badge = within(card).getByTestId('index-hint');
+    expect(badge.getAttribute('data-copy-key')).toBe('entry.embedding_pending');
+    expect(badge.textContent).toBe(COPY['entry.embedding_pending']);
+  });
+
+  it('列表 ready：向量已完成不显示徽章', async () => {
+    setEmbedding('done');
+    renderList();
+    const card = await screen.findByTestId('entry-card');
+    expect(within(card).queryByTestId('index-hint')).toBeNull();
+    expect(card.querySelector('[data-copy-key="entry.embedding_pending"]')).toBeNull();
+    expect(card.querySelector('[data-copy-key="entry.embedding_failed"]')).toBeNull();
+  });
+
+  it('列表 failed：失败显示 entry.embedding_failed', async () => {
+    setEmbedding('failed');
+    renderList();
+    const card = await screen.findByTestId('entry-card');
+    const badge = within(card).getByTestId('index-hint');
+    expect(badge.getAttribute('data-copy-key')).toBe('entry.embedding_failed');
+    expect(badge.textContent).toBe(COPY['entry.embedding_failed']);
   });
 });
