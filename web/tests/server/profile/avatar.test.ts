@@ -10,6 +10,7 @@ import {
 } from '@/server/profile/port';
 import { setDeps, type Deps } from '@/server/kb/context';
 import { MockEmbedder } from '@/server/kb/embed';
+import { MockLlm } from '@/server/kb/llm';
 import type { Repo } from '@/server/kb/repo/types';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -39,6 +40,7 @@ const deps: Deps = {
   },
   rateLimit: async () => ({ ok: true, retryAfterSec: 0 }),
   embedder: new MockEmbedder(),
+  llm: new MockLlm(),
 };
 
 function jpeg(size = 32): Uint8Array {
