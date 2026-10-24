@@ -12,6 +12,11 @@ const config: NextConfig = {
   // msw/browser 只在浏览器 mock 模式下动态加载；服务端包里置空，避免 webpack 解析 exports 失败
   webpack: (cfg, { isServer }) => {
     if (isServer) cfg.resolve.alias = { ...cfg.resolve.alias, 'msw/browser': false };
+    // 源码以 .js/.mjs 后缀引用 .ts；webpack 需把这些后缀映射回 TypeScript
+    cfg.resolve.extensionAlias = {
+      '.js': ['.ts', '.tsx', '.js'],
+      '.mjs': ['.mts', '.mjs'],
+    };
     return cfg;
   },
   env: {
