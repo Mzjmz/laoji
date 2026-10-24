@@ -77,6 +77,10 @@ function seedUserMessage(conversationId: string, content: string) {
     role: 'user',
     content,
     citations: [],
+    no_kb_hit: false,
+    card_type: null,
+    card_payload: null,
+    feedback: null,
     status: 'ok',
     created_at: BEFORE_MIDNIGHT,
   });
