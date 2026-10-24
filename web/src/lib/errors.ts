@@ -148,8 +148,8 @@ function chooseKey(
     case 'GONE':
       if (d.reason === 'file_deleted') return 'ppt.file_deleted';
       if (d.reason === 'entry_closed') return 'ppt.link_expired';
-      // 无 reason 走通用已失效。导出页 ctx=export，以及其它 reason，仍用导出链接文案。
-      if (ctx === 'export' || d.reason) return 'export.link_expired';
+      // export.link_expired 只在 ctx=export。无 reason 或其它 reason 走通用已失效。
+      if (ctx === 'export') return 'export.link_expired';
       return 'common.expired';
     case 'RATE_LIMITED':
       return pick(

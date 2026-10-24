@@ -37,7 +37,7 @@ export const COPY = {
   "quota.warn80": "今天的{功能}还剩 {n} 次，明天 0 点恢复",
   "quota.exhausted": "今天的{功能}次数用完了，明天 0 点（北京时间）恢复",
   "ai.circuit_open": "AI 服务暂时维护中，请稍后再试，本次不扣次数。",
-  "ai.failed": "生成失败，请稍后再试，本次不扣次数",
+  "ai.failed": "生成失败，请稍后再试",
   "prep.no_card": "还没有岗位卡，粘贴一份 JD 开始备战",
   "prep.jd_too_short": "JD 太短了，至少 50 个字才能分析",
   "prep.company_too_long": "公司名称过长，请缩短后再试",
