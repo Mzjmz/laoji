@@ -119,6 +119,22 @@ export class MockLlm implements Llm {
   async chat(req: GatewayRequest): Promise<GatewayResult> {
     this.bump(req);
     this.throwFault();
+    if (req.scene === 'ppt_outline') {
+      const user = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+      const n = Number(/pages:\s*(\d+)/.exec(user)?.[1] ?? 12);
+      const pages = Math.min(30, Math.max(3, Number.isFinite(n) ? n : 12));
+      const outline = Array.from({ length: pages }, (_, i) => ({
+        title: `第${i + 1}页`,
+        points: ['要点一', '要点二'],
+      }));
+      return {
+        content: JSON.stringify(outline),
+        model: 'grok-4.7',
+        attempts: 1,
+        usage: { ...ZERO },
+        cost_usd: 0,
+      };
+    }
     const items = this.organizeItems ?? deriveOrganizeItems(req);
     return {
       content: JSON.stringify({ items }),
