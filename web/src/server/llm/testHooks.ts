@@ -3,7 +3,7 @@ import type { Scene } from './types.js';
 import { testHooksActive } from '../testConfig/env.js';
 /**
  * MOCK_LLM_FAULT=timeout|5xx|malformed（只认这三个名字；旧别名 error/bad_json 已按架构师决定删除），
- * 可按 scene 限定：`job_match:timeout`、`embed.kb:5xx`，多个用逗号分隔。chat 与 embed 都走这里。只在 testHooksActive（TEST_HOOKS_ENABLED=true 且 isNonProdAppEnv 白名单）时生效。
+ * 可按 scene 限定：`job_match:timeout`、`embedding:5xx`，多个用逗号分隔。chat 与 embed 都走这里。只在 testHooksActive（TEST_HOOKS_ENABLED=true 且 isNonProdAppEnv 白名单）时生效。
  */
 export function faultFromEnv(
   scene: Scene,

@@ -1,8 +1,8 @@
+import { embeddingUpstream } from './config.js';
 import {
   UpstreamError,
   type EmbedProviderRequest,
   type EmbedProviderResult,
-  type EmbeddingModelId,
   type LLMProvider,
   type ProviderRequest,
   type ProviderResult,
@@ -28,12 +28,6 @@ export interface MockOptions {
   usage?: Partial<Usage>;
   /** embed 返回的维度。默认用请求里的 dimensions；测维度不符时改小。 */
   embedDim?: number;
-}
-/** 产品 id `xai:v1@1024` → 上游 model。`xai:` 是提供方，`@1024` 是维度。 */
-export function embeddingUpstreamModel(id: EmbeddingModelId): string {
-  const rest = id.slice(id.indexOf(':') + 1);
-  const at = rest.indexOf('@');
-  return at >= 0 ? rest.slice(0, at) : rest;
 }
 export class MockProvider implements LLMProvider {
   readonly name = 'mock';
@@ -220,12 +214,13 @@ export class XaiProvider implements LLMProvider {
     yield { type: 'done', usage };
   }
   async embed(req: EmbedProviderRequest): Promise<EmbedProviderResult> {
+    const spec = embeddingUpstream(req.model);
     const res = await this.request(
       '/embeddings',
       JSON.stringify({
-        model: embeddingUpstreamModel(req.model),
+        model: spec.model,
         input: req.texts,
-        dimensions: req.dimensions,
+        dimensions: spec.dimensions,
       }),
       req.signal,
     );

@@ -15,7 +15,8 @@ import {
   buildConfig,
   calcEmbedCost,
   DEFAULT_EMBED_PRICES,
-  embeddingUpstreamModel,
+  EMBEDDING_UPSTREAM,
+  embeddingUpstream,
   type MockFault,
   type Usage,
 } from '../../../src/server/llm/index.js';
@@ -75,7 +76,7 @@ describe('embed 正常', () => {
   it('返回 1024 维向量、模型 id，并写一行成功日志且不含原文', async () => {
     const text = 'PROBE_EMBED_TEXT_NORMAL';
     const { gw, provider, log } = setup();
-    const r = await gw.embed([text, '另一条'], 'embed.kb', { user_id: 'u1' });
+    const r = await gw.embed([text, '另一条'], 'embedding', { user_id: 'u1' });
     expect(r).toMatchObject({
       model: 'xai:v1@1024',
       attempts: 1,
@@ -88,13 +89,13 @@ describe('embed 正常', () => {
     expect(provider.embedCalls[0]).toMatchObject({
       model: 'xai:v1@1024',
       dimensions: EMBEDDING_DIM,
-      scene: 'embed.kb',
+      scene: 'embedding',
       texts: [text, '另一条'],
     });
     expect(log.rows).toHaveLength(1);
     expect(log.rows[0]).toMatchObject({
       ok: true,
-      scene: 'embed.kb',
+      scene: 'embedding',
       model: 'xai:v1@1024',
       reasoning: null,
       user_id: 'u1',
@@ -109,7 +110,7 @@ describe('embed 正常', () => {
 describe('embed 入参', () => {
   it('空数组拒绝，不打上游、不写日志', async () => {
     const { gw, provider, log } = setup();
-    const e = await gw.embed([], 'embed.kb').catch((x: unknown) => x);
+    const e = await gw.embed([], 'embedding').catch((x: unknown) => x);
     expect(e).toBeInstanceOf(EmbedInputError);
     expect(e).toMatchObject({ reason: 'empty' });
     expect(e).not.toBeInstanceOf(LLMError);
@@ -119,12 +120,12 @@ describe('embed 入参', () => {
   it('超过单批上限拒绝；刚好上限放行', async () => {
     const { gw, provider, log } = setup();
     const over = Array.from({ length: EMBED_BATCH_MAX + 1 }, () => 'x');
-    await expect(gw.embed(over, 'embed.kb')).rejects.toMatchObject({ reason: 'over_batch' });
+    await expect(gw.embed(over, 'embedding')).rejects.toMatchObject({ reason: 'over_batch' });
     expect(provider.embedCalls).toHaveLength(0);
     expect(log.rows).toHaveLength(0);
     const ok = await gw.embed(
       Array.from({ length: EMBED_BATCH_MAX }, () => 'y'),
-      'embed.kb',
+      'embedding',
     );
     expect(ok.vectors).toHaveLength(EMBED_BATCH_MAX);
     expect(ok.vectors[0]).toHaveLength(EMBEDDING_DIM);
@@ -136,7 +137,7 @@ describe('embed 维度不符', () => {
   it('不是 1024 维则按 malformed 重试后 AI_UPSTREAM_ERROR，不把原文写入日志', async () => {
     const text = 'PROBE_EMBED_DIM';
     const { gw, provider, log } = setup({ embedDim: 3 });
-    const e = await gw.embed([text], 'embed.kb').catch((x: unknown) => x);
+    const e = await gw.embed([text], 'embedding').catch((x: unknown) => x);
     expect(e).toBeInstanceOf(LLMError);
     expect(e).toMatchObject({ code: 'AI_UPSTREAM_ERROR', httpStatus: 502 });
     expect(provider.embedCalls).toHaveLength(3);
@@ -155,7 +156,7 @@ describe('embed 熔断', () => {
       cfg: { circuit_enabled: 'true', daily_budget_usd: '5' },
     });
     log.extraSpend = 5;
-    const e = await gw.embed(['hello'], 'embed.kb').catch((x: unknown) => x);
+    const e = await gw.embed(['hello'], 'embedding').catch((x: unknown) => x);
     expect(e).toMatchObject({ code: 'AI_CIRCUIT_OPEN', httpStatus: 503 });
     expect(provider.embedCalls).toHaveLength(0);
     expect(log.rows).toHaveLength(0);
@@ -168,34 +169,36 @@ describe('embed 故障注入', () => {
   const on = { TEST_HOOKS_ENABLED: 'true', APP_ENV: 'staging' };
   it('白名单内 5xx / timeout / malformed 生效', async () => {
     const five = setup({ env: { ...on, MOCK_LLM_FAULT: '5xx' } });
-    await expect(five.gw.embed(['hello'], 'embed.kb')).rejects.toMatchObject({
+    await expect(five.gw.embed(['hello'], 'embedding')).rejects.toMatchObject({
       code: 'AI_UPSTREAM_ERROR',
     });
     expect(five.provider.embedCalls).toHaveLength(0);
     expect(five.log.rows.map((r) => r.error)).toEqual(['5xx', '5xx', '5xx']);
 
     const timed = setup({ env: { ...on, MOCK_LLM_FAULT: 'timeout', APP_ENV: 'dev' }, timeout: 20 });
-    await expect(timed.gw.embed(['hello'], 'embed.kb')).rejects.toMatchObject({
+    await expect(timed.gw.embed(['hello'], 'embedding')).rejects.toMatchObject({
       code: 'AI_TIMEOUT',
       httpStatus: 504,
     });
 
-    const bad = setup({ env: { ...on, MOCK_LLM_FAULT: 'embed.kb:malformed' } });
-    await expect(bad.gw.embed(['hello'], 'embed.kb')).rejects.toMatchObject({
+    const bad = setup({ env: { ...on, MOCK_LLM_FAULT: 'embedding:malformed' } });
+    await expect(bad.gw.embed(['hello'], 'embedding')).rejects.toMatchObject({
       code: 'AI_UPSTREAM_ERROR',
     });
     expect(bad.log.rows.every((r) => r.error === 'malformed')).toBe(true);
   });
   it('按 scene 限定时不影响 chat', async () => {
-    const { gw } = setup({ env: { ...on, MOCK_LLM_FAULT: 'embed.kb:5xx' } });
+    const { gw } = setup({ env: { ...on, MOCK_LLM_FAULT: 'embedding:5xx' } });
     await expect(
       gw.chat({ scene: 'qa', messages: [{ role: 'user', content: 'hi' }] }),
     ).resolves.toMatchObject({ attempts: 1 });
-    await expect(gw.embed(['hi'], 'embed.kb')).rejects.toMatchObject({ code: 'AI_UPSTREAM_ERROR' });
+    await expect(gw.embed(['hi'], 'embedding')).rejects.toMatchObject({
+      code: 'AI_UPSTREAM_ERROR',
+    });
   });
   it('mock 故障序列：5xx 一次后成功，含退避', async () => {
     const { gw, log, sleeps } = setup({ faults: ['5xx'] });
-    const r = await gw.embed(['hello'], 'embed.kb');
+    const r = await gw.embed(['hello'], 'embedding');
     expect(r.attempts).toBe(2);
     expect(r.vectors[0]).toHaveLength(EMBEDDING_DIM);
     expect(log.rows.map((x) => x.ok)).toEqual([false, true]);
@@ -220,7 +223,7 @@ describe('embed 生产环境钩子不生效', () => {
     ];
     for (const env of envs) {
       const { gw, log } = setup({ env });
-      await expect(gw.embed(['ok'], 'embed.kb')).resolves.toMatchObject({
+      await expect(gw.embed(['ok'], 'embedding')).resolves.toMatchObject({
         attempts: 1,
         model: 'xai:v1@1024',
       });
@@ -234,7 +237,7 @@ describe('embed 计费与日志字段', () => {
     const text = 'PROBE_EMBED_BILLING_DO_NOT_LOG';
     const usage = { tokens_in: 1_000_000, tokens_cached: 200_000, tokens_out: 50 };
     const { gw, log } = setup({ usage });
-    const r = await gw.embed([text], 'embed.kb', {
+    const r = await gw.embed([text], 'embedding', {
       user_id: 'u1',
       job_card_id: 'c1',
       step: 1,
@@ -247,7 +250,7 @@ describe('embed 计费与日志字段', () => {
     expect(log.rows[0]).toMatchObject({
       user_id: 'u1',
       job_card_id: 'c1',
-      scene: 'embed.kb',
+      scene: 'embedding',
       step: 1,
       model: 'xai:v1@1024',
       reasoning: null,
@@ -264,13 +267,13 @@ describe('embed 计费与日志字段', () => {
     expect(log.rows[0]!.latency_ms).toBeGreaterThanOrEqual(0);
     expect(JSON.stringify(log.rows)).not.toContain(text);
   });
-  it('price_table 覆盖向量单价；llm_timeout_ms 覆盖 embed.kb 超时', () => {
+  it('price_table 覆盖向量单价；llm_timeout_ms 覆盖 embedding 超时', () => {
     const c = buildConfig({
       price_table: { 'xai:v1@1024': { in: 0.2 } },
-      llm_timeout_ms: { 'embed.kb': 15000, bogus: 1 },
+      llm_timeout_ms: { embedding: 15000, bogus: 1 },
     });
     expect(c.embed_prices['xai:v1@1024'].in).toBe(0.2);
-    expect(c.embed_routes['embed.kb']).toMatchObject({
+    expect(c.embed_routes['embedding']).toMatchObject({
       model: 'xai:v1@1024',
       dimensions: 1024,
       timeout_ms: 15000,
@@ -285,11 +288,13 @@ describe('XaiProvider.embed（假 transport）', () => {
     model: 'xai:v1@1024' as const,
     texts,
     dimensions: EMBEDDING_DIM,
-    scene: 'embed.kb' as const,
+    scene: 'embedding' as const,
     signal,
   });
-  it('上游 model 取 v1，按 index 还原向量，错误信息不含密钥和原文', async () => {
-    expect(embeddingUpstreamModel('xai:v1@1024')).toBe('v1');
+  it('上游 model 与 dimensions 取自映射表，按 index 还原向量，错误信息不含密钥和原文', async () => {
+    const spec = embeddingUpstream('xai:v1@1024');
+    expect(spec).toEqual(EMBEDDING_UPSTREAM['xai:v1@1024']);
+    expect(spec).toEqual({ model: 'v1', dimensions: 1024 });
     let captured: { url: string; body: string; auth: string } | undefined;
     const fakeFetch: typeof fetch = async (url, init) => {
       const headers = new Headers(init?.headers);
@@ -310,7 +315,7 @@ describe('XaiProvider.embed（假 transport）', () => {
       );
     };
     const p = new XaiProvider('sk-SECRET', 'https://example.invalid/v1', fakeFetch);
-    const ok = await p.embed(req(['PROBE_INPUT', 'second']));
+    const ok = await p.embed({ ...req(['PROBE_INPUT', 'second']), dimensions: 8 });
     expect(ok.vectors).toEqual([
       [0.1, 0.4],
       [0.2, 0.3],
@@ -319,9 +324,9 @@ describe('XaiProvider.embed（假 transport）', () => {
     expect(captured?.url).toBe('https://example.invalid/v1/embeddings');
     expect(captured?.auth).toBe('Bearer sk-SECRET');
     expect(JSON.parse(captured?.body ?? '{}')).toEqual({
-      model: 'v1',
+      model: spec.model,
       input: ['PROBE_INPUT', 'second'],
-      dimensions: 1024,
+      dimensions: spec.dimensions,
     });
 
     const failFetch: typeof fetch = async () => new Response('oops', { status: 503 });
@@ -332,6 +337,22 @@ describe('XaiProvider.embed（假 transport）', () => {
     const msg = e instanceof Error ? e.message : '';
     expect(msg).not.toContain('SECRET');
     expect(msg).not.toContain('PROBE_INPUT');
+  });
+  it('未知产品 id 抛明确错误，不打上游', async () => {
+    expect(() => embeddingUpstream('xai:v1@512')).toThrow('unknown embedding model: xai:v1@512');
+    let calls = 0;
+    const fakeFetch: typeof fetch = async () => {
+      calls += 1;
+      return new Response('nope', { status: 500 });
+    };
+    const p = new XaiProvider('sk-SECRET', 'https://example.invalid/v1', fakeFetch);
+    const e = await p
+      .embed({ ...req(['PROBE_INPUT']), model: 'xai:missing@1024' as 'xai:v1@1024' })
+      .catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(e).not.toBeInstanceOf(UpstreamError);
+    expect((e as Error).message).toBe('unknown embedding model: xai:missing@1024');
+    expect(calls).toBe(0);
   });
   it('非法 JSON 视为 malformed', async () => {
     const fakeFetch: typeof fetch = async () => new Response('not-json', { status: 200 });
