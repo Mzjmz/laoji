@@ -137,8 +137,6 @@ function precheck(s: Scenario, retry = false) {
   if (s === 'circuit_open') return err(503, 'AI_CIRCUIT_OPEN');
   if (s === 'too_fast')
     return err(429, 'RATE_LIMITED', { scope: 'jobprep' }, { 'Retry-After': '60' });
-  if (s === 'redact_failed')
-    return err(422, 'RESUME_REDACT_FAILED', { redact_fail_reason: 'strong_rule_hit' });
   if (s === 'task_in_progress') return err(409, 'TASK_IN_PROGRESS', { phase: 'running' });
   if (!retry && s === 'quota_exhausted')
     return err(429, 'QUOTA_EXCEEDED', {
@@ -248,13 +246,23 @@ const special: HttpHandler[] = [
     const e = precheck(s);
     if (e) return e;
     // 重新生成（J25）：partial 时调本接口 = quota_regenerate；quota_exhausted 时旧预留保留、卡片保持 partial
-    return HttpResponse.json(startRun(String(params.jobCardId), s), { status: 202 });
+    const card = startRun(String(params.jobCardId), s);
+    if (s === 'redact_failed') {
+      card.has_resume = false;
+      card.redact_status = 'failed';
+    }
+    return HttpResponse.json(card, { status: 202 });
   }),
   http.post(toMsw('/job-cards/:jobCardId/match'), ({ request, params }) => {
     const s = scenarioOf(request);
     const e = precheck(s);
     if (e) return e;
-    return HttpResponse.json(startRun(String(params.jobCardId), s, 'match'), { status: 202 });
+    const card = startRun(String(params.jobCardId), s, 'match');
+    if (s === 'redact_failed') {
+      card.has_resume = false;
+      card.redact_status = 'failed';
+    }
+    return HttpResponse.json(card, { status: 202 });
   }),
   http.post(toMsw('/job-cards/:jobCardId/retry'), ({ request, params }) => {
     const s = scenarioOf(request);
@@ -292,7 +300,15 @@ const special: HttpHandler[] = [
     const s = scenarioOf(request);
     if (s === 'resume_upload_disabled') return err(403, 'RESUME_UPLOAD_DISABLED');
     if (s === 'redact_failed')
-      return err(422, 'RESUME_REDACT_FAILED', { redact_fail_reason: 'strong_rule_hit' });
+      return HttpResponse.json(
+        {
+          id: crypto.randomUUID(),
+          parse_status: 'done',
+          redact_status: 'failed',
+          redact_fail_reason: 'strong_rule_hit',
+        },
+        { status: 201 },
+      );
     return HttpResponse.json(
       { id: crypto.randomUUID(), parse_status: 'done', redact_status: 'ok' },
       { status: 201 },

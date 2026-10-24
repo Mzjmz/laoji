@@ -559,14 +559,14 @@ export interface paths {
         put?: never;
         /**
          * ① 岗位解析（三步串行；步骤 1、2 都 ok 时计 1 次 jobprep_daily；也用于「重新生成」整卡重跑）
-         * @description 前置检查顺序：全局熔断（仅 circuit_enabled=true 时判断；503 AI_CIRCUIT_OPEN，前端 prep.circuit_open，不扣次）→ 脱敏兜底（简历/自述/JD 发送前再跑手机、邮箱、身份证正则，简历仍命中 422 RESUME_REDACT_FAILED，不扣次；自述/JD 命中则替换为占位符）→ 频控（整卡生成与单步重试合计每用户每分钟 2 次，第 3 次 429 RATE_LIMITED，details.scope=jobprep，前端 prep.too_fast，不计次）
+         * @description 前置检查顺序：全局熔断（仅 circuit_enabled=true 时判断；503 AI_CIRCUIT_OPEN，前端 prep.circuit_open，不扣次）→ 脱敏兜底（简历 redact_status=failed，或发送前兜底仍命中手机/邮箱/身份证：绝不把简历文本发给模型，丢掉简历后按无简历继续；岗位卡照常保存，响应 redact_status=failed，本轮计 1 次，不返回错误状态；自述/JD 命中则替换为占位符；内部只记 resume_redact_guard_hit 与原因，不记原文）→ 频控（整卡生成与单步重试合计每用户每分钟 2 次，第 3 次 429 RATE_LIMITED，details.scope=jobprep，前端 prep.too_fast，不计次）
          *     → 预留 jobprep_daily（默认 10；按用户事务锁判定 settled+reserved < limit，否则 429 QUOTA_EXCEEDED；idem_key=kind:job_card_id:task_id，重复受理返回同一预留；按受理日 Asia/Shanghai 计，跨 0 点仍计受理日）。受理时写 job_card.config_snapshot，本轮各步只读快照；同卡同类任务互斥：已有 reserved 且 phase=running → 409 TASK_IN_PROGRESS。
          *     「重新生成」（本卡 partial、预留 phase=awaiting_retry，用户确认后调本接口）：DB 函数 quota_regenerate 在一个事务内释放旧预留（release_reason=user_regenerate）并预留新一轮（新 task_id）；新预留超限则整体回滚，旧预留保持 awaiting_retry（仍可重试），返回 429 QUOTA_EXCEEDED。
          *     v2.2.0 预留生命周期（一轮 = 步骤 1–3 = 1 次）：受理 reserved(phase=running, expires=+15min, 新 lease_token) → 步骤 1 失败 released → 步骤 2 ok settled(used+1) → 步骤 2 失败 partial：保持 reserved，phase=awaiting_retry，expires=受理日 24:00 → 步骤 3 失败/重试：已 settled，不释放、不重扣。受理日结束未重试成功或删卡 → released。
          *     迟到结果（lease_token 不符或已过期/已释放）丢弃：不写结果、不结算，记 late_result_discarded，本轮作废。
          *     后台串行建 ai_task：步骤 1 job_analyze（grok-4.7，拆解+真相局+技能权重，max_tokens 4000）→ 步骤 2 job_match（grok-4.3，一次批量结构化调用，max_tokens 3000；模型只给档位与证据 {type, ref_id, quote}，不含 score，服务端校验 quote 后按公式算分）→ 步骤 3 job_plan（grok-4.3，备战清单 + 策略，max_tokens 4000）。每次调用超时 60s。
          *     状态：step_status{breakdown,match,plan} 取 pending/running/ok/failed/skipped（步骤 2 failed 时步骤 3=skipped）；analyze_status = ready（三步 ok）/ partial（步骤 1 ok 且后续 failed）/ failed（步骤 1 failed）。
-         *     计次：步骤 1、2 都 ok → settle(commit)；步骤 1 或 2 失败 → settle(rollback)。返回 202，前端轮询 GET /job-cards/{id}。
+         *     计次：步骤 1、2 都 ok → settle(commit)；步骤 1 或 2 失败 → settle(rollback)。简历脱敏失败仍按无简历走完本轮并计 1 次。返回 202，前端轮询 GET /job-cards/{id}。422 只用于 J6 输入校验（VALIDATION_ERROR）和 SCANNED_PDF。
          */
         post: operations["generateJobCardAnalysis"];
         delete?: never;
@@ -588,7 +588,7 @@ export interface paths {
         put?: never;
         /**
          * 仅重算匹配度 + 策略（补简历/自述后），计 1 次 jobprep_daily
-         * @description 需 analyze_status=ready（否则 409）。熔断、频控、配额规则同 /breakdown；失败不扣次。
+         * @description 需 analyze_status=ready（否则 409）。熔断、频控、配额规则同 /breakdown；失败不扣次。简历脱敏失败同 /breakdown：不返回错误，丢掉简历后按无简历继续，响应 redact_status=failed，本轮计 1 次。
          *     job_match 为一次批量结构化调用（grok-4.3，json_schema，所有技能一次判档），后台执行，max_tokens 3000，硬超时 60s。
          *     依据：resume（有简历，normal）；kb（无简历、知识库命中，reference_only）；self（无简历、仅自述，reference_only）；none（三样都没有，不出分）。
          *     知识库为空或条目少不拦截；证据只存 entry_id 且必须属于当前用户。
@@ -910,7 +910,7 @@ export interface components {
     schemas: {
         Error: {
             /** @enum {string} */
-            code: "VALIDATION_ERROR" | "TERMS_NOT_AGREED" | "UNAUTHORIZED" | "FORBIDDEN" | "ACCOUNT_DISABLED" | "NOT_INVITED" | "NOT_FOUND" | "CONFLICT_NAME_EXISTS" | "LIMIT_EXCEEDED" | "STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_FILE_TYPE" | "SCANNED_PDF" | "OTP_INVALID" | "OTP_EXPIRED" | "RATE_LIMITED" | "QUOTA_EXCEEDED" | "EMAIL_SEND_FAILED" | "AI_UPSTREAM_ERROR" | "AI_TIMEOUT" | "AI_CIRCUIT_OPEN" | "FEATURE_DISABLED" | "RESUME_REDACT_FAILED" | "RETRY_LIMIT" | "RETRY_EXPIRED" | "TASK_IN_PROGRESS" | "RESUME_UPLOAD_DISABLED" | "GONE" | "INTERNAL_ERROR";
+            code: "VALIDATION_ERROR" | "TERMS_NOT_AGREED" | "UNAUTHORIZED" | "FORBIDDEN" | "ACCOUNT_DISABLED" | "NOT_INVITED" | "NOT_FOUND" | "CONFLICT_NAME_EXISTS" | "LIMIT_EXCEEDED" | "STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_FILE_TYPE" | "SCANNED_PDF" | "OTP_INVALID" | "OTP_EXPIRED" | "RATE_LIMITED" | "QUOTA_EXCEEDED" | "EMAIL_SEND_FAILED" | "AI_UPSTREAM_ERROR" | "AI_TIMEOUT" | "AI_CIRCUIT_OPEN" | "FEATURE_DISABLED" | "RETRY_LIMIT" | "RETRY_EXPIRED" | "TASK_IN_PROGRESS" | "RESUME_UPLOAD_DISABLED" | "GONE" | "INTERNAL_ERROR";
             /** @description 可直接展示给用户的中文提示 */
             message: string;
             details?: {
@@ -1044,7 +1044,7 @@ export interface components {
             parse_status?: "pending" | "done" | "failed" | "scanned_pdf";
             extracted_text_len?: number;
             /**
-             * @description 仅 purpose=resume；解析失败/超时/扫描件时保持 null（脱敏未开始）；脱敏超时>30s 或命中强规则为 failed（J14）
+             * @description 仅 purpose=resume；解析失败/超时/扫描件时保持 null（脱敏未开始）；脱敏超时>30s 或命中强规则为 failed（J14，仍是该接口的成功状态，不是错误码）
              * @enum {string|null}
              */
             redact_status?: "pending" | "ok" | "failed" | null;
@@ -1215,6 +1215,11 @@ export interface components {
             resume_file_id?: string | null;
             /** @description J14 后免费重新生成每卡一次；true 表示已用，再生成按正常配额 */
             j14_free_regen_used?: boolean;
+            /**
+             * @description 本轮简历脱敏状态。failed 时按无简历分析并计 1 次，前端用 prep.resume_redact_failed 展示 J14
+             * @enum {string|null}
+             */
+            redact_status?: "pending" | "ok" | "failed" | null;
             self_intro?: string | null;
             stale?: boolean;
             last_error?: string | null;
@@ -2064,7 +2069,7 @@ export interface operations {
                      */
                     job_card_id?: string;
                     /**
-                     * @description upload_file.purpose（PRD 附录 C）。resume：resume_upload_enabled=false 时 403 RESUME_UPLOAD_DISABLED；解析失败/超时/损坏仍返回 201（parse_status=failed，parse_fail_reason=timeout|corrupt|unsupported，前端 J21，不扣次）；扫描件 422 SCANNED_PDF；脱敏同步计时 30s，超时记 redact_fail_reason=timeout 并返回 422 RESUME_REDACT_FAILED；解析后服务端立即脱敏（PRD v2.3.1：只去个人信息，经历正文原样保留，见技术方案 §9）写 resume_text_redacted 并清空原文 extracted_text；兜底正则仍命中则 redact_status=failed，返回 422 RESUME_REDACT_FAILED
+                     * @description upload_file.purpose（PRD 附录 C）。resume：resume_upload_enabled=false 时 403 RESUME_UPLOAD_DISABLED；解析失败/超时/损坏仍返回 201（parse_status=failed，parse_fail_reason=timeout|corrupt|unsupported，前端 J21，不扣次）；扫描件 422 SCANNED_PDF；脱敏同步计时 30s，超时或兜底正则仍命中手机/邮箱/身份证时仍返回 201（redact_status=failed，redact_fail_reason=timeout|strong_rule_hit|model_error，清空简历字段并立即删除原文件，上传不扣次）；解析后服务端立即脱敏（PRD v2.3.1：只去个人信息，经历正文原样保留，见技术方案 §9）写 resume_text_redacted 并清空原文 extracted_text
                      * @default entry
                      * @enum {string}
                      */

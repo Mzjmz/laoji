@@ -28,7 +28,6 @@ const ALL: Code[] = [
   'AI_TIMEOUT',
   'AI_CIRCUIT_OPEN',
   'FEATURE_DISABLED',
-  'RESUME_REDACT_FAILED',
   'RETRY_LIMIT',
   'RETRY_EXPIRED',
   'TASK_IN_PROGRESS',
@@ -37,7 +36,7 @@ const ALL: Code[] = [
   'INTERNAL_ERROR',
 ];
 
-/** openapi 2.3.1 info.x-error-codes 的 HTTP 状态（与仓库 api/openapi.yaml 2.3.0 一致）。 */
+/** openapi 2.3.2 info.x-error-codes 的 HTTP 状态。RESUME_REDACT_FAILED 已移出公开契约。 */
 const HTTP: Record<Code, number> = {
   VALIDATION_ERROR: 400,
   TERMS_NOT_AGREED: 400,
@@ -61,7 +60,6 @@ const HTTP: Record<Code, number> = {
   AI_TIMEOUT: 504,
   AI_CIRCUIT_OPEN: 503,
   FEATURE_DISABLED: 403,
-  RESUME_REDACT_FAILED: 422,
   RETRY_LIMIT: 429,
   RETRY_EXPIRED: 409,
   TASK_IN_PROGRESS: 409,
@@ -71,12 +69,12 @@ const HTTP: Record<Code, number> = {
 };
 
 describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
-  it('openapi 全部 29 个错误码都在对照表里，且没有表外 code', () => {
+  it('openapi 全部 28 个错误码都在对照表里，且没有表外 code', () => {
     const inTable = new Set(ERROR_TABLE.map((r) => r.code));
     expect(ALL.filter((c) => !inTable.has(c))).toEqual([]);
     expect([...inTable].sort()).toEqual([...ALL].sort());
   });
-  it('每一行的 HTTP 状态与 openapi 2.3.1 x-error-codes 一致', () => {
+  it('每一行的 HTTP 状态与 openapi 2.3.2 x-error-codes 一致', () => {
     for (const row of ERROR_TABLE) expect(row.status).toBe(HTTP[row.code]);
   });
   it('对照表引用的 key 全在 PRD 附录 F', () => {
@@ -139,7 +137,6 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     // 分类限制仍优先于 resource=entry。
     ['LIMIT_EXCEEDED', { resource: 'entry', key: 'categories' }, 'job_cards', 'category.limit'],
     ['LIMIT_EXCEEDED', { resource: 'entry', category: 'x' }, 'prep', 'category.limit'],
-    ['RESUME_REDACT_FAILED', {}, 'prep', 'prep.resume_redact_failed'],
     ['VALIDATION_ERROR', { field: 'email' }, 'default', 'auth.email_invalid'],
     ['VALIDATION_ERROR', { fields: ['nickname', 'email'] }, 'default', 'auth.email_invalid'],
     ['VALIDATION_ERROR', { errors: [{ field: 'email' }] }, 'default', 'auth.email_invalid'],
@@ -442,6 +439,10 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
         'prep',
       ).key,
     ).toBe('category.limit');
+  });
+  it('J14 文案仍在，但不再挂在 RESUME_REDACT_FAILED 上', () => {
+    expect(COPY['prep.resume_redact_failed']).toContain('没有简历');
+    expect(ERROR_TABLE.some((row) => (row.code as string) === 'RESUME_REDACT_FAILED')).toBe(false);
   });
   it('config.load_failed 文案', () => {
     expect(COPY['config.load_failed']).toBe('登录配置加载失败，请重试');

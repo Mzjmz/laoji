@@ -69,6 +69,12 @@ export function JobCardForm({
     if (card?.id) fd.set('job_card_id', card.id);
     try {
       const up = await request<UploadFile>('post', '/files', { body: fd });
+      if (up.redact_status === 'failed') {
+        setResumeId(null);
+        setFileName('');
+        setLocalKey('prep.resume_redact_failed');
+        return;
+      }
       rememberFile(up);
       if (up.parse_status === 'failed' || up.parse_status === 'scanned_pdf') {
         setLocalKey('prep.resume_parse_failed');
@@ -96,7 +102,6 @@ export function JobCardForm({
       }
       const r = handleApiError(e, 'resume', { 功能: '岗位解析' });
       setLocalKey(r.key);
-      if (r.key === 'prep.resume_redact_failed') setResumeId(null);
     }
   }
   async function onJdFile(f: File) {

@@ -21,7 +21,7 @@ describe('HttpError.status', () => {
     expect(new HttpError('RATE_LIMITED', 'x').status).toBe(429);
   });
   it('maps every ErrorCode; only INTERNAL_ERROR is 500', () => {
-    expect(ERROR_CODES).toHaveLength(29);
+    expect(ERROR_CODES).toHaveLength(28);
     for (const code of ERROR_CODES) {
       const s = new HttpError(code, 'x').status;
       expect(s, code).toBe(ERROR_STATUS[code]);

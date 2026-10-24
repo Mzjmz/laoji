@@ -41,7 +41,14 @@ export async function upload(req: Request) {
   if (scenario === 'resume_upload_disabled') return err(403, 'RESUME_UPLOAD_DISABLED');
   if (scenario === 'redact_failed') {
     st.pendingNotice = 'redact_failed';
-    return err(422, 'RESUME_REDACT_FAILED', { redact_fail_reason: 'strong_rule_hit' });
+    const f = makeFile('resume', 'redact-failed.txt', 32, 'ok');
+    f.redact_status = 'failed';
+    f.redact_fail_reason = 'strong_rule_hit';
+    f.extracted_text = null;
+    f.resume_text_redacted = null;
+    f.file_deleted_at = new Date(st.clock()).toISOString();
+    files.set(f.id, f);
+    return HttpResponse.json(fileView(f), { status: 201 });
   }
   const ct = req.headers.get('content-type') ?? '';
   if (!ct.includes('multipart/form-data')) {
