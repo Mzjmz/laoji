@@ -525,13 +525,16 @@ export function Composer({
   const over = Array.from(value).length > max;
   const empty = !value.trim();
   const chromeRef = useKeyboardLift<HTMLFormElement>();
+  const send = () => {
+    if (disabled || busy || empty || over) return;
+    onSubmit(value);
+  };
   return (
     <form
       ref={chromeRef}
       onSubmit={(e) => {
         e.preventDefault();
-        if (disabled || busy || empty || over) return;
-        onSubmit(value);
+        send();
       }}
       className="flex w-full min-w-0 flex-col gap-2"
     >
@@ -543,6 +546,13 @@ export function Composer({
         disabled={disabled || busy}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          // 部分输入法确认键 isComposing 已是 false，keyCode 仍为 229。
+          if (e.key !== 'Enter' || e.shiftKey) return;
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          send();
+        }}
       />
       <div className="flex items-center justify-end gap-2">
         {busy ? (
