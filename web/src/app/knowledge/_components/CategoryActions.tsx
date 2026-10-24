@@ -3,7 +3,7 @@
  * 分类增 / 改 / 删。删除先不带 mode；收到 409 mode_required 时弹 S6：显示 entry_count，选「移到其他分类」或「一起删除」（AC-04-2）。
  * 拖拽排序见 SpaceActions.tsx（FE-3b）。
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -149,6 +149,7 @@ export function RenameCategory({ cat, onDone }: { cat: Category; onDone: () => v
 /** 删除：先直接删；非空时服务端回 mode_required，再弹 S6 让用户选 */
 export function useDeleteCategory(all: Category[]) {
   const refresh = useInvalidateKb();
+  const askCancelRef = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState<{ cat: Category; count: number } | null>(null);
   const [asking, setAsking] = useState<Category | null>(null);
   const [err, setErr] = useState<Err | null>(null);
@@ -172,8 +173,17 @@ export function useDeleteCategory(all: Category[]) {
     <Dialog
       open
       onClose={() => setAsking(null)}
+      initialFocusRef={askCancelRef}
       footer={
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          <Button
+            ref={askCancelRef}
+            type="button"
+            variant="secondary"
+            onClick={() => setAsking(null)}
+          >
+            取消
+          </Button>
           <Button type="button" data-testid="delete-category-ask" onClick={() => void run(asking)}>
             删除
           </Button>
@@ -213,6 +223,7 @@ function DeleteCategoryDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<'move' | 'delete_all' | null>(null);
   const [target, setTarget] = useState(others[0]?.id ?? '');
   const [err, setErr] = useState<Err | null>(null);
@@ -234,9 +245,10 @@ function DeleteCategoryDialog({
       open
       onClose={onClose}
       title={`删除分类「${cat.name}」`}
+      initialFocusRef={cancelRef}
       footer={
         <div className="flex w-full min-w-0 flex-wrap justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button ref={cancelRef} type="button" variant="secondary" onClick={onClose}>
             取消
           </Button>
           <Button

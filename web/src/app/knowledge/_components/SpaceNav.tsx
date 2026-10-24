@@ -55,13 +55,12 @@ export function SpaceNav() {
                     s.id === spaceId && 'bg-primary-soft text-primary-deep',
                   )}
                 >
-                  <span className="flex min-w-0 flex-col">
-                    <span className="break-words">{s.name}</span>
-                    <span className="text-xs text-fg-3">
-                      {s.is_system || s.type === 'reading'
+                  <span className="min-w-0 break-words">
+                    {`${s.name} · ${
+                      s.is_system || s.type === 'reading'
                         ? '系统空间'
-                        : TYPE_LABEL[s.type ?? 'custom']}
-                    </span>
+                        : TYPE_LABEL[s.type ?? 'custom']
+                    }`}
                   </span>
                   <span className="text-xs text-fg-3">{s.entry_count ?? 0}</span>
                 </Link>

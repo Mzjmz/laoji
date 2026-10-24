@@ -102,7 +102,12 @@ export function OnboardingScreen() {
             {confirmLabel(sel)}
           </Button>
           {!ok && (
-            <p data-copy-key="onboarding.need_role" data-cell="S28" className="text-xs text-fg-3">
+            <p
+              role="alert"
+              data-copy-key="onboarding.need_role"
+              data-cell="S28"
+              className="text-xs text-fg-3"
+            >
               {fillCopy('onboarding.need_role')}
             </p>
           )}

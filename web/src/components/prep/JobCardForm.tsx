@@ -52,6 +52,7 @@ export function JobCardForm({
   const [jdErr, setJdErr] = useState<'short' | 'long' | null>(null);
   const [selfErr, setSelfErr] = useState(false);
   const [titleBad, setTitleBad] = useState(false);
+  const [titleErr, setTitleErr] = useState<CopyKey | null>(null);
   const [localKey, setLocalKey] = useState<CopyKey | null>(null);
   const [capHit, setCapHit] = useState(false);
   const [askDeleteResume, setAskDeleteResume] = useState(false);
@@ -123,8 +124,10 @@ export function JobCardForm({
     setJdErr(null);
     setSelfErr(false);
     setTitleBad(false);
+    setTitleErr(null);
     if (title.trim().length < 1 || title.length > 50) {
       setTitleBad(true);
+      if (title.length > 50) setTitleErr('prep.title_too_long');
       return;
     }
     const issue = jdLengthIssue(jd);
@@ -224,9 +227,11 @@ export function JobCardForm({
             aria-label="岗位名"
             value={title}
             aria-invalid={titleBad}
+            aria-describedby={titleErr ? 'prep-title-error' : undefined}
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
+        {titleErr && <ErrorText id="prep-title-error" copyKey={titleErr} />}
         <label className="mt-3 block text-ink">
           公司 · 可选
           <Input aria-label="公司" value={company} onChange={(e) => setCompany(e.target.value)} />

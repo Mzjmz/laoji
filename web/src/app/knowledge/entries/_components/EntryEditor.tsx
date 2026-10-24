@@ -1,6 +1,6 @@
 'use client';
 /** P05 编辑（P05-entry-edit-leave）：S10 离开未保存、S41 版本冲突、草稿恢复、AC-05-1 标题必填。 */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -19,6 +19,7 @@ const DIFFS: Difficulty[] = ['junior', 'mid', 'senior'];
 
 export function EntryEditor({ entryId }: { entryId: string }) {
   const ed = useEntryEditor(entryId);
+  const leaveSafeRef = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState(false);
   const f = ed.fields;
 
@@ -88,10 +89,16 @@ export function EntryEditor({ entryId }: { entryId: string }) {
           maxLength={100}
           value={f.title ?? ''}
           aria-invalid={!ed.titleOk}
+          aria-describedby={!ed.titleOk ? 'entry-title-error' : undefined}
           onChange={(e) => ed.update({ title: e.target.value })}
         />
         {!ed.titleOk && (
-          <span data-testid="title-required" className="text-xs text-pink-deep">
+          <span
+            id="entry-title-error"
+            role="alert"
+            data-testid="title-required"
+            className="text-xs text-pink-deep"
+          >
             标题必填
           </span>
         )}
@@ -189,6 +196,7 @@ export function EntryEditor({ entryId }: { entryId: string }) {
         open={!!ed.leaveTo}
         onClose={ed.cancelLeave}
         title="还有未保存的修改"
+        initialFocusRef={leaveSafeRef}
         footer={
           <div className="flex w-full min-w-0 flex-wrap justify-end gap-2">
             <Button
@@ -199,7 +207,12 @@ export function EntryEditor({ entryId }: { entryId: string }) {
             >
               离开
             </Button>
-            <Button type="button" data-testid="leave-cancel" onClick={ed.cancelLeave}>
+            <Button
+              ref={leaveSafeRef}
+              type="button"
+              data-testid="leave-cancel"
+              onClick={ed.cancelLeave}
+            >
               继续编辑
             </Button>
           </div>
