@@ -114,7 +114,7 @@ describe('SSE streamMessage', () => {
     expect(onCitations).toHaveBeenCalledOnce();
     expect(onDone.mock.calls[0][0]).toMatchObject({ message_id: 'm1', warn80: true });
   });
-  it('AC-08 中断：无 done 即 onError INTERRUPTED', async () => {
+  it('AC-08-4 中断：无 done 即 onError INTERRUPTED', async () => {
     const onError = vi.fn();
     const onDone = vi.fn();
     server.use(
