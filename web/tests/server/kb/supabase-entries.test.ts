@@ -115,8 +115,9 @@ describe('composeRepo / registerSupabaseDeps', () => {
   });
 });
 
-describe('search_entries / embedding', () => {
-  const hit = [{ entry_id: 'e1', kw_score: 0.5, vec_score: 0.2, score: 0.32 }];
+describe('search_entries_with_total / embedding', () => {
+  const scored = { entry_id: 'e1', kw_score: 0.5, vec_score: 0.2, score: 0.32 };
+  const hit = [{ ...scored, total: 9 }];
   const q = {
     query: 'q',
     mode: 'hybrid' as const,
@@ -128,14 +129,17 @@ describe('search_entries / embedding', () => {
     query_vec: [0.1],
     model: 'xai:v1@1024',
   };
+  const RPC = 'rpc:search_entries_with_total:';
   const rpcArgs = (log: string[]) => {
-    const line = log.find((l) => l.startsWith('rpc:search_entries:'));
-    return JSON.parse(line!.slice('rpc:search_entries:'.length)) as Record<string, unknown>;
+    const line = log.find((l) => l.startsWith(RPC));
+    return JSON.parse(line!.slice(RPC.length)) as Record<string, unknown>;
   };
 
-  it('RPC 名与 0005 参数；空过滤为 null；total 按本页行数', async () => {
-    const u = fake({ 'rpc:search_entries': { data: hit } });
-    expect(await repoOf(u).searchEntries('u1', q)).toEqual({ hits: hit, total: 1 });
+  it('RPC 名与 0011 参数；空过滤为 null；total 取返回列', async () => {
+    const u = fake({ 'rpc:search_entries_with_total': { data: hit } });
+    expect(await repoOf(u).searchEntries('u1', q)).toEqual({ hits: [scored], total: 9 });
+    expect(u.log.some((l) => l.startsWith(RPC))).toBe(true);
+    expect(u.log.some((l) => l.startsWith('rpc:search_entries:'))).toBe(false);
     expect(rpcArgs(u.log)).toEqual({
       p_query: 'q',
       p_query_vec: [0.1],
@@ -145,7 +149,7 @@ describe('search_entries / embedding', () => {
       p_limit: 5,
       p_offset: 2,
     });
-    const kw = fake({ 'rpc:search_entries': { data: hit } });
+    const kw = fake({ 'rpc:search_entries_with_total': { data: hit } });
     await repoOf(kw).searchEntries('u1', {
       ...q,
       mode: 'keyword',
@@ -157,6 +161,20 @@ describe('search_entries / embedding', () => {
     expect(arg2.p_query_vec).toBeNull();
     expect(arg2.p_space_ids).toBeNull();
     expect(arg2.p_category_ids).toBeNull();
+  });
+
+  it('空结果 total 为 0；mode 过滤不改写 total', async () => {
+    const empty = fake({ 'rpc:search_entries_with_total': { data: [] } });
+    expect(await repoOf(empty).searchEntries('u1', q)).toEqual({ hits: [], total: 0 });
+    const mixed = [
+      { entry_id: 'e1', kw_score: 0.5, vec_score: 0, score: 0.2, total: '4' },
+      { entry_id: 'e2', kw_score: 0, vec_score: 0.8, score: 0.48, total: '4' },
+    ];
+    const sem = fake({ 'rpc:search_entries_with_total': { data: mixed } });
+    expect(await repoOf(sem).searchEntries('u1', { ...q, mode: 'semantic' })).toEqual({
+      hits: [{ entry_id: 'e2', kw_score: 0, vec_score: 0.8, score: 0.48 }],
+      total: 4,
+    });
   });
 
   it('upsert 走 service_role；失败累加 retry，成功不写 retry', async () => {
