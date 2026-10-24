@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearRateLimitMemory } from '@/server/http/rate-limit';
-import { setServiceClient } from '@/server/db/supabase';
+import { setServiceClient, type ServiceRpcClient } from '@/server/db/supabase';
 import { EXPORT_RATE } from '@/server/export/guard';
 import { setExportPorts } from '@/server/export/runtime';
 import { UID } from '../kb/helpers';
@@ -25,6 +25,19 @@ import * as spsR from '@/app/api/v1/spaces/route';
 
 const st = installMemDeps();
 let env: ReturnType<typeof memoryPorts>;
+const rateHits = new Map<string, number>();
+/** 与 rate-limit 单测相同：注入假 RPC，按 key 计数。未注入时生产路径抛 service_rpc_client_missing。 */
+const serviceRpc: ServiceRpcClient = {
+  async rpc(fn, args) {
+    if (fn !== 'rate_limit_hit') return { data: null, error: { message: fn } };
+    const key = String(args.p_key);
+    const limit = Number(args.p_limit);
+    const count = (rateHits.get(key) ?? 0) + 1;
+    rateHits.set(key, count);
+    const ok = count <= limit;
+    return { data: { ok, retry_after: ok ? 0 : 1 }, error: null };
+  },
+};
 
 async function flush() {
   const batch = bag.pending.splice(0);
@@ -34,11 +47,15 @@ async function flush() {
 beforeEach(() => {
   bag.pending.length = 0;
   clearRateLimitMemory();
-  setServiceClient(null);
+  rateHits.clear();
+  setServiceClient(serviceRpc);
   env = memoryPorts(async (userId) => (await st.repo.getQuotaLimits(userId)).export_daily ?? 0);
   setExportPorts(env.ports);
 });
-afterEach(() => setExportPorts(null));
+afterEach(() => {
+  setExportPorts(null);
+  setServiceClient(null);
+});
 
 describe('POST/GET /exports', () => {
   it('202 后 after() 才打包，GET 拿到签名链接和中文正文', async () => {
