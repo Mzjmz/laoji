@@ -1,5 +1,6 @@
 import type { Ctx } from '@/server/kb/context';
 import { MockEmbedder, type Embedder } from '@/server/kb/embed';
+import { MockLlm, type Llm } from '@/server/kb/llm';
 import { MemoryRepo } from '@/server/kb/repo/memory';
 
 export const UID = '11111111-1111-4111-8111-111111111111';
@@ -11,6 +12,7 @@ export function memCtx(
   repo = new MemoryRepo(),
   userId = UID,
   embedder: Embedder = new MockEmbedder(),
+  llm: Llm = new MockLlm(),
 ): Ctx & { repo: MemoryRepo } {
   if (!repo.profiles.has(userId)) {
     repo.profiles.set(userId, {
@@ -25,7 +27,14 @@ export function memCtx(
       created_at: '2026-10-28T00:00:00Z',
     });
   }
-  return { repo, clock, userId, embedder };
+  return {
+    repo,
+    clock,
+    userId,
+    embedder,
+    llm,
+    rateLimit: async () => ({ ok: true, retryAfterSec: 0 }),
+  };
 }
 
 /** 断言 Promise 以 HttpError 失败，返回 { code, status, details } 便于比对。 */

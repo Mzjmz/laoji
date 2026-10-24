@@ -1,6 +1,7 @@
 import { afterEach, beforeEach } from 'vitest';
 import { setDeps } from '@/server/kb/context';
 import { MockEmbedder } from '@/server/kb/embed';
+import { MockLlm } from '@/server/kb/llm';
 import { MemoryRepo } from '@/server/kb/repo/memory';
 import { clock, memCtx } from './helpers';
 
@@ -13,16 +14,19 @@ export function installMemDeps() {
     limited: new Set<string>(),
     keys: [] as string[],
     embedder: new MockEmbedder(),
+    llm: new MockLlm(),
   };
   beforeEach(() => {
     st.repo = memCtx().repo;
     st.embedder = new MockEmbedder();
+    st.llm = new MockLlm();
     st.limited.clear();
     st.keys.length = 0;
     setDeps({
       repo: st.repo,
       clock,
       embedder: st.embedder,
+      llm: st.llm,
       tokens: { verify: async (t) => (t === TOKEN ? memCtx(st.repo).userId : null) },
       rateLimit: async ({ key }) => {
         st.keys.push(key);
@@ -58,9 +62,14 @@ export async function call<P extends Record<string, string>>(
   });
   const res = await h(req, { params: Promise.resolve((o.params ?? {}) as P) });
   const text = await res.text();
+  const ctype = res.headers.get('content-type') ?? '';
   return {
     status: res.status,
     headers: res.headers,
-    body: text ? (JSON.parse(text) as Record<string, unknown>) : null,
+    body:
+      text && ctype.includes('application/json')
+        ? (JSON.parse(text) as Record<string, unknown>)
+        : null,
+    text,
   };
 }

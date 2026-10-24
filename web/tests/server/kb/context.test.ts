@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Deps } from '@/server/kb/context';
 import { MockEmbedder } from '@/server/kb/embed';
+import { MockLlm } from '@/server/kb/llm';
 import {
   getDeps,
   optionalUser,
@@ -19,12 +20,14 @@ const repo = {
 } as unknown as Repo;
 const clock = { now: () => new Date('2026-10-23T00:00:00Z') };
 const embedder = new MockEmbedder();
+const llm = new MockLlm();
 const deps: Deps = {
   repo,
   clock,
   tokens: { verify: async (t: string) => ({ t1: 'u1', t2: 'u2', t3: 'nobody' })[t] ?? null },
   rateLimit: async () => ({ ok: true, retryAfterSec: 0 }),
   embedder,
+  llm,
 };
 const req = (token?: string) =>
   new Request('http://x/', token ? { headers: { authorization: `Bearer ${token}` } } : {});
@@ -60,7 +63,14 @@ describe('requireUser', () => {
     });
   });
   it('ok → ctx', async () => {
-    expect(await requireUser(req('t1'), deps)).toEqual({ repo, clock, userId: 'u1', embedder });
+    expect(await requireUser(req('t1'), deps)).toEqual({
+      repo,
+      clock,
+      userId: 'u1',
+      embedder,
+      llm,
+      rateLimit: deps.rateLimit,
+    });
   });
 });
 
