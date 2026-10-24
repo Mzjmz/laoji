@@ -105,7 +105,7 @@ describe('AC-G-8 表单错误', () => {
     await waitFor(() => expect(exposed(text, [screen.getByTestId('code')])).toBe(true));
   });
 
-  it.fails('AC-G-8: entry title error 标题必填 is not role=alert or aria-describedby', async () => {
+  it('AC-G-8: entry title error 标题必填 is not role=alert or aria-describedby', async () => {
     const entryId = mockKnowledge.state.entries[0]!.id!;
     renderWithProviders(<EntryEditor entryId={entryId} />);
     const title = await screen.findByTestId('title');
@@ -125,7 +125,7 @@ describe('AC-G-8 表单错误', () => {
     await waitFor(() => expect(exposed(t('space.name_exists'), [input])).toBe(true));
   });
 
-  it.fails('AC-G-8: onboarding.need_role is not role=alert or aria-describedby', () => {
+  it('AC-G-8: onboarding.need_role is not role=alert or aria-describedby', () => {
     renderWithProviders(<OnboardingScreen />);
     const boxes = screen.getAllByRole('checkbox');
     expect(exposed(t('onboarding.need_role'), boxes)).toBe(true);
@@ -142,7 +142,7 @@ describe('AC-G-8 表单错误', () => {
     await waitFor(() => expect(exposed(t('prep.jd_too_short'), [jd])).toBe(true));
   });
 
-  it.fails('AC-G-8: prep title_too_long is not role=alert or aria-describedby', async () => {
+  it('AC-G-8: prep title_too_long is not role=alert or aria-describedby', async () => {
     renderWithProviders(<PrepApp pollMs={20} />);
     fireEvent.click(await screen.findByTestId('empty-new'));
     await screen.findByTestId('card-dialog');

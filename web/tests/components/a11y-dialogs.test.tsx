@@ -68,35 +68,29 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('AC-G-8 知识库确认框', () => {
-  it.fails(
-    'AC-G-8: delete-category confirm has no cancel button, focus is not on the safe button',
-    async () => {
-      renderP04();
-      await screen.findAllByTestId('category-item');
-      fireEvent.click(screen.getByLabelText('删除 OLAP（ClickHouse）'));
-      const dialog = screen.getByRole('dialog');
-      expect(dialog.textContent).toContain('确定删除分类「OLAP（ClickHouse）」');
-      safeThenEsc(dialog, '取消');
-      expect(st.categories.map((c) => c.name)).toContain('OLAP（ClickHouse）');
-    },
-  );
+  it('AC-G-8: delete-category confirm has no cancel button, focus is not on the safe button', async () => {
+    renderP04();
+    await screen.findAllByTestId('category-item');
+    fireEvent.click(screen.getByLabelText('删除 OLAP（ClickHouse）'));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('确定删除分类「OLAP（ClickHouse）」');
+    safeThenEsc(dialog, '取消');
+    expect(st.categories.map((c) => c.name)).toContain('OLAP（ClickHouse）');
+  });
 
-  it.fails(
-    'AC-G-8: non-empty delete-category dialog does not focus the cancel button',
-    async () => {
-      renderP04();
-      await screen.findAllByTestId('category-item');
-      fireEvent.click(screen.getByLabelText('删除 数据建模'));
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('delete-category-ask'));
-      });
-      const dialog = await screen.findByRole('dialog', { name: '删除分类「数据建模」' });
-      safeThenEsc(dialog, '取消');
-      expect(st.categories.map((c) => c.name)).toContain('数据建模');
-    },
-  );
+  it('AC-G-8: non-empty delete-category dialog does not focus the cancel button', async () => {
+    renderP04();
+    await screen.findAllByTestId('category-item');
+    fireEvent.click(screen.getByLabelText('删除 数据建模'));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('delete-category-ask'));
+    });
+    const dialog = await screen.findByRole('dialog', { name: '删除分类「数据建模」' });
+    safeThenEsc(dialog, '取消');
+    expect(st.categories.map((c) => c.name)).toContain('数据建模');
+  });
 
-  it.fails('AC-04-6: delete-space has no confirm on main', async () => {
+  it('AC-04-6: delete-space has no confirm on main', async () => {
     renderP04();
     await screen.findByText('数据开发');
     fireEvent.click(screen.getByRole('button', { name: '删除 数据开发' }));
@@ -105,7 +99,7 @@ describe('AC-G-8 知识库确认框', () => {
     expect(st.spaces.some((s) => s.name === '数据开发')).toBe(true);
   });
 
-  it.fails('AC-G-8: S10 leave dialog focuses 离开, not the safe button 继续编辑', async () => {
+  it('AC-G-8: S10 leave dialog focuses 离开, not the safe button 继续编辑', async () => {
     const entryId = st.entries[0]!.id!;
     renderWithProviders(<EntryEditor entryId={entryId} />);
     const title = await screen.findByTestId('title');
@@ -156,24 +150,21 @@ describe('AC-G-8 面试准备确认框', () => {
     expect(screen.getByText('甲')).toBeTruthy();
   });
 
-  it.fails(
-    'AC-G-8: delete-resume confirm does not open from 编辑; list card has no resume_file_id',
-    async () => {
-      const file = mockPrep.seedFile({
-        filename: 'cv.txt',
-        text: '熟悉 Hive SQL 与 Spark 离线开发。',
-      });
-      const card = await create({ title: '甲', resume_file_id: file.id });
-      select(card.id!);
-      renderWithProviders(<PrepApp pollMs={20} />);
-      fireEvent.click(await screen.findByTestId(`menu-${card.id}`));
-      fireEvent.click(screen.getByRole('button', { name: '编辑' }));
-      fireEvent.click(await screen.findByRole('button', { name: '删除简历' }));
-      const dialog = screen.getByRole('dialog', { name: '删除这份简历？' });
-      safeThenEsc(dialog, '取消');
-      expect(mockPrep.file(file.id!)?.resume_text_redacted).toBeTruthy();
-    },
-  );
+  it('AC-G-8: delete-resume confirm does not open from 编辑; list card has no resume_file_id', async () => {
+    const file = mockPrep.seedFile({
+      filename: 'cv.txt',
+      text: '熟悉 Hive SQL 与 Spark 离线开发。',
+    });
+    const card = await create({ title: '甲', resume_file_id: file.id });
+    select(card.id!);
+    renderWithProviders(<PrepApp pollMs={20} />);
+    fireEvent.click(await screen.findByTestId(`menu-${card.id}`));
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    fireEvent.click(await screen.findByRole('button', { name: '删除简历' }));
+    const dialog = screen.getByRole('dialog', { name: '删除这份简历？' });
+    safeThenEsc(dialog, '取消');
+    expect(mockPrep.file(file.id!)?.resume_text_redacted).toBeTruthy();
+  });
 
   it('AC-G-8 重新生成：打开时焦点在取消，Esc 关闭', async () => {
     const card = await create({ title: '换轮' });

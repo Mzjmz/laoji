@@ -127,8 +127,8 @@ export function CardColumn({
                     type="button"
                     className="block w-full px-4 py-2 text-left text-sm"
                     onClick={() => {
-                      setEditing(c);
                       setMenu(null);
+                      void openEditor(c, setEditing);
                     }}
                   >
                     编辑
@@ -268,6 +268,21 @@ export function CardColumn({
       )}
     </aside>
   );
+}
+
+async function openEditor(summary: PrepCard, setEditing: (card: PrepCard) => void) {
+  if (!summary.id) {
+    setEditing(summary);
+    return;
+  }
+  try {
+    const full = await request<PrepCard>('get', '/job-cards/{jobCardId}', {
+      params: { jobCardId: summary.id },
+    });
+    setEditing(full);
+  } catch {
+    setEditing(summary);
+  }
 }
 
 async function deleteCard(id: string, onDeleted: (id: string) => void) {

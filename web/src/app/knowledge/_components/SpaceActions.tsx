@@ -3,7 +3,7 @@
  * FE-3b：分类拖拽排序（AC-04-5，PUT /spaces/{id}/categories/order）+ 删除空间（AC-04-4/6，回传空间名）。
  * 空间删除后端卡在 0009，当前只对 mock。
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
@@ -77,6 +77,7 @@ export function useCategoryDrag(spaceId: string, cats: Category[]) {
 export function DeleteSpace({ space }: { space: Space }) {
   const qc = useQueryClient();
   const router = useRouter();
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -109,6 +110,7 @@ export function DeleteSpace({ space }: { space: Space }) {
         size="sm"
         variant="ghost"
         data-testid="delete-space"
+        aria-label={`删除 ${space.name ?? ''}`}
         onClick={() => setOpen(true)}
       >
         删除空间
@@ -117,8 +119,12 @@ export function DeleteSpace({ space }: { space: Space }) {
         <Dialog
           open
           onClose={close}
+          initialFocusRef={cancelRef}
           footer={
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <Button ref={cancelRef} type="button" variant="secondary" onClick={close}>
+                取消
+              </Button>
               <Button
                 type="button"
                 data-testid="delete-space-confirm"
