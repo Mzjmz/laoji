@@ -12,10 +12,11 @@ import type { SearchBody, SearchHit } from '@/lib/knowledge/api';
 import { MATCH_LABEL, MODE_LABEL, splitMarks } from '@/lib/knowledge/highlight';
 import { useSpaces } from '@/lib/knowledge/queries';
 import { useSearch, type SearchParams } from '@/lib/knowledge/search-query';
+import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
 import { LoadFailed } from '../../_components/LoadFailed';
 
 type Mode = NonNullable<SearchBody['mode']>;
-const selectCls = 'h-10 rounded border border-border bg-card px-4 text-sm text-ink';
+const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-ink ${narrowSelect} sm:w-auto`;
 
 function Marked({ s }: { s: string }) {
   return (
@@ -37,9 +38,9 @@ function Hit({ h }: { h: SearchHit }) {
   const e = h.entry;
   const snippet = h.highlights?.[0];
   return (
-    <li data-testid="search-hit" className="rounded-card bg-card p-4 shadow-card">
-      <div className="flex items-center gap-2">
-        <Link href={`/knowledge/entries/${e?.id}`} className="text-sm text-ink">
+    <li data-testid="search-hit" className="min-w-0 rounded-card bg-card p-4 shadow-card">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Link href={`/knowledge/entries/${e?.id}`} className="min-w-0 break-words text-sm text-ink">
           {e?.title}
         </Link>
         {h.match_type && (
@@ -48,7 +49,7 @@ function Hit({ h }: { h: SearchHit }) {
           </span>
         )}
       </div>
-      <p data-testid="hit-snippet" className="mt-2 line-clamp-2 text-xs text-fg-2">
+      <p data-testid="hit-snippet" className="mt-2 line-clamp-2 break-words text-xs text-fg-2">
         {snippet ? <Marked s={snippet} /> : e?.excerpt}
       </p>
       <p className="mt-2 text-xs text-fg-3">
@@ -79,7 +80,7 @@ export function SearchScreen() {
   };
 
   return (
-    <section data-page="P07" className="flex flex-col gap-4">
+    <section data-page="P07" className={`flex flex-col gap-4 ${narrowPage}`}>
       <form
         role="search"
         className="flex flex-wrap gap-2"
@@ -91,7 +92,7 @@ export function SearchScreen() {
         <Input
           data-testid="search-input"
           aria-label="搜索"
-          className="min-w-0 flex-1"
+          className="min-w-0 basis-full sm:flex-1 sm:basis-auto"
           maxLength={200}
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -124,7 +125,12 @@ export function SearchScreen() {
             </option>
           ))}
         </select>
-        <Button type="submit" data-testid="search-submit" disabled={!q.trim()}>
+        <Button
+          type="submit"
+          data-testid="search-submit"
+          className={touchTarget}
+          disabled={!q.trim()}
+        >
           搜索
         </Button>
       </form>
