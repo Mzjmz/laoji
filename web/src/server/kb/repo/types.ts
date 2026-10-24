@@ -330,6 +330,23 @@ export interface Repo {
   getOrganizeTask(userId: string, id: string): Promise<OrganizeTaskRow | null>;
   /** 尚未确认则标记并返回 true；已确认或不存在返回 false。 */
   markOrganizeConfirmed(userId: string, id: string): Promise<boolean>;
+
+  insertConversation(
+    row: Omit<ConversationRow, 'id' | 'created_at' | 'updated_at' | 'deleted_at'>,
+  ): Promise<ConversationRow>;
+  listConversations(userId: string, q: ConversationQuery): Promise<ConversationRow[]>;
+  getConversation(userId: string, id: string): Promise<ConversationRow | null>;
+  updateConversation(
+    userId: string,
+    id: string,
+    patch: Partial<Pick<ConversationRow, 'title' | 'use_kb' | 'space_scope'>>,
+  ): Promise<ConversationRow | null>;
+  softDeleteConversation(userId: string, id: string): Promise<boolean>;
+
+  insertMessage(row: Omit<MessageRow, 'id' | 'created_at'>): Promise<MessageRow>;
+  listMessages(userId: string, conversationId: string): Promise<MessageRow[]>;
+  getMessage(userId: string, id: string): Promise<MessageRow | null>;
+  setMessageFeedback(userId: string, id: string, feedback: 'up' | 'down' | null): Promise<boolean>;
 }
 
 /** 名称唯一冲突（对应唯一索引 *_name_uq）。 */
