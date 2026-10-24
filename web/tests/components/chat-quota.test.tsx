@@ -5,7 +5,8 @@
  * 文案走附录 F：quota.warn80 / quota.exhausted，{功能} 用问答。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { QUOTA_LABEL } from '@/lib/api/hooks';
 import { createConversation } from '@/lib/chat/api';
 import { t } from '@/lib/i18n';
@@ -205,7 +206,7 @@ describe('P12 / P13 qa_daily 页内额度', () => {
   });
 
   for (const page of ['P12', 'P13'] as const) {
-    it.fails(`${page} 用尽后时钟跨过北京时间 0 点，输入与额度恢复`, async () => {
+    it(`${page} 用尽后时钟跨过北京时间 0 点，输入与额度恢复`, async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date('2026-10-23T07:00:00.000Z'));
       mockChat.state.qaUsed = QA_LIMIT;
@@ -225,4 +226,50 @@ describe('P12 / P13 qa_daily 页内额度', () => {
       expect(document.querySelector('[data-copy-key="quota.exhausted"]')).toBeNull();
     });
   }
+
+  it('上海日界（UTC 15:59:59 / 16:00:00）后聚焦再拉一次额度，页面显示服务端剩余', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-23T15:59:59.000Z'));
+    const boundary = Date.parse('2026-10-23T16:00:00.000Z');
+    let gets = 0;
+    server.use(
+      http.get('*/api/v1/quota', () => {
+        gets += 1;
+        const after = Date.now() >= boundary;
+        const remaining = after ? QA_LIMIT : 0;
+        return HttpResponse.json({
+          date: after ? '2026-10-24' : '2026-10-23',
+          reset_at: '2026-10-23T16:00:00.000Z',
+          items: [
+            {
+              key: 'qa_daily',
+              used: QA_LIMIT - remaining,
+              reserved: 0,
+              limit: QA_LIMIT,
+              remaining,
+              warn80: false,
+            },
+          ],
+        });
+      }),
+    );
+    renderChat();
+    await expectQuota(0);
+    const mounted = gets;
+    expect(mounted).toBeGreaterThan(0);
+
+    vi.setSystemTime(new Date(boundary));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(gets).toBe(mounted);
+    for (const text of quotaTexts()) expect(text).toContain(`今日剩余 0/${QA_LIMIT}`);
+
+    fireEvent(window, new Event('focus'));
+    fireEvent(document, new Event('visibilitychange'));
+    await expectQuota(QA_LIMIT);
+    expect(gets).toBe(mounted + 1);
+    expect((screen.getByTestId('composer') as HTMLTextAreaElement).disabled).toBe(false);
+    expect(document.querySelector('[data-copy-key="quota.exhausted"]')).toBeNull();
+  });
 });
