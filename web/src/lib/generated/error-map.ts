@@ -94,7 +94,8 @@ export const COPY = {
   "export.link_expired": "导出链接已过期",
   "profile.avatar_too_large": "头像不能超过 2MB",
   "profile.nickname_too_long": "昵称最多 20 个字",
-  "reading.kb_dup": "这本书已经有 {n} 条笔记"
+  "reading.kb_dup": "这本书已经有 {n} 条笔记",
+  "conversation.book_title_too_long": "书名最多 50 个字"
 } as const;
 export type CopyKey = keyof typeof COPY;
 export const ERROR_TABLE = [
@@ -175,6 +176,17 @@ export const ERROR_TABLE = [
     ],
     "display": "输入框下红字",
     "raw": "prep.title_too_long"
+  },
+  {
+    "code": "VALIDATION_ERROR",
+    "status": 400,
+    "details": "field=book_title；reason=max_length*",
+    "cell": "读书会话 · 书名",
+    "keys": [
+      "conversation.book_title_too_long"
+    ],
+    "display": "输入框下红字",
+    "raw": "conversation.book_title_too_long"
   },
   {
     "code": "VALIDATION_ERROR",
