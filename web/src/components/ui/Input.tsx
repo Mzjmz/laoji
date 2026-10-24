@@ -14,10 +14,14 @@ export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextArea
   /** 显示「已输入/上限」计数；超限时计数变红（不截断，由表单校验拦截） */
   maxCount?: number;
 }
+/** 与 Composer 超限门闩同一套：按码点计，不用 UTF-16 length。 */
+function codePointCount(value: unknown): number {
+  return Array.from(String(value ?? '')).length;
+}
 export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
   ({ className, maxCount, value, defaultValue, onChange, ...p }, ref) => {
-    const [len, setLen] = React.useState(String(value ?? defaultValue ?? '').length);
-    const n = value !== undefined ? String(value).length : len;
+    const [len, setLen] = React.useState(codePointCount(value ?? defaultValue ?? ''));
+    const n = value !== undefined ? codePointCount(value) : len;
     return (
       <div className="relative">
         <textarea
@@ -26,7 +30,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
           value={value}
           defaultValue={defaultValue}
           onChange={(e) => {
-            setLen(e.target.value.length);
+            setLen(codePointCount(e.target.value));
             onChange?.(e);
           }}
           {...p}
