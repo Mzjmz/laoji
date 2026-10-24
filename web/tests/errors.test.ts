@@ -103,9 +103,12 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     ['GONE', {}, 'default', 'common.expired'],
     ['GONE', {}, 'ppt', 'common.expired'],
     ['GONE', {}, 'organize', 'common.expired'],
-    // 导出场景按 ctx 保留：导出页传入 export 时仍是导出链接过期。其它 reason 也不改。
+    // export.link_expired 只在 ctx=export。未知 reason 在非导出场景与无 reason 一样走 common.expired。
     ['GONE', {}, 'export', 'export.link_expired'],
-    ['GONE', { reason: 'expired' }, 'default', 'export.link_expired'],
+    ['GONE', { reason: 'expired' }, 'default', 'common.expired'],
+    ['GONE', { reason: 'expired' }, 'ppt', 'common.expired'],
+    ['GONE', { reason: 'other' }, 'organize', 'common.expired'],
+    ['GONE', { reason: 'expired' }, 'export', 'export.link_expired'],
     ['QUOTA_EXCEEDED', { kind: 'jobprep_daily' }, 'prep', 'quota.exhausted'],
     ['TASK_IN_PROGRESS', { phase: 'running' }, 'prep', 'prep.task_in_progress'],
     ['RETRY_LIMIT', { scope: 'card' }, 'prep', 'prep.retry_limit_card'],
@@ -387,8 +390,14 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(resolveError({ code: 'GONE', message: '' }, 'export').key).toBe('export.link_expired');
     expect(resolveError({ code: 'GONE', message: '' }, 'export').cell).toBe('S2');
     expect(resolveError({ code: 'GONE', message: '', details: { reason: 'expired' } }).key).toBe(
-      'export.link_expired',
+      'common.expired',
     );
+    expect(
+      resolveError({ code: 'GONE', message: '', details: { reason: 'expired' } }, 'ppt').key,
+    ).toBe('common.expired');
+    expect(
+      resolveError({ code: 'GONE', message: '', details: { reason: 'expired' } }, 'export').key,
+    ).toBe('export.link_expired');
     expect(
       resolveError({ code: 'GONE', message: '', details: { reason: 'file_deleted' } }).key,
     ).toBe('ppt.file_deleted');
@@ -400,7 +409,7 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     const r = resolveError({ code: 'AI_UPSTREAM_ERROR', message: '' }, 'organize');
     expect(r.key).toBe('ai.failed');
     expect(r.key).not.toBe('organize.timeout');
-    expect(r.text).toBe('生成失败，请稍后再试，本次不扣次数');
+    expect(r.text).toBe('生成失败，请稍后再试');
     expect(r.text).not.toMatch(/\d/);
     expect(resolveError({ code: 'AI_TIMEOUT', message: '' }, 'organize').key).toBe(
       'organize.timeout',
