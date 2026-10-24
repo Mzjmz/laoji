@@ -3,12 +3,15 @@
  * 来源：技术方案钩子 12 原列 10 键 + 架构师裁定「其余 *_daily」（取自迁移 0003 quota_config、0004 system_config 种子）。
  * 非名单键一律 400 VALIDATION_ERROR。
  */
-export type TestConfigValueKind = 'bool' | 'int' | 'number' | 'int_or_null';
+export type TestConfigValueKind = 'bool' | 'int' | 'number' | 'int_or_null' | 'epoch_ms_or_null';
 export interface TestConfigKeySpec {
   kind: TestConfigValueKind;
-  source: 'system_config' | 'public_config' | 'quota_config';
+  source: 'system_config' | 'public_config' | 'quota_config' | 'test_hook';
   default: boolean | number | null;
 }
+
+/** test_now_ms 上限：2100-01-01T00:00:00.000Z。0 是合法的 1970 起点，清空覆盖用 null。 */
+export const MAX_TEST_NOW_MS = Date.UTC(2100, 0, 1);
 
 export const TEST_CONFIG_KEYS = {
   // 技术方案 v2.2 原 4 键
@@ -34,6 +37,8 @@ export const TEST_CONFIG_KEYS = {
   feature_p1_1d_enabled: { kind: 'bool', source: 'system_config', default: false },
   // 每用户条目上限。null = 不设硬顶（0008 种子 entries_max=null，第 10001 条可写）
   entries_max: { kind: 'int_or_null', source: 'system_config', default: null },
+  // 钩子 1：绝对时间（epoch ms）。null = 不覆盖时钟。只活在测试覆盖里，不是 system_config 种子。
+  test_now_ms: { kind: 'epoch_ms_or_null', source: 'test_hook', default: null },
 } as const satisfies Record<string, TestConfigKeySpec>;
 
 export type TestConfigKey = keyof typeof TEST_CONFIG_KEYS;
@@ -41,13 +46,18 @@ export const TEST_CONFIG_KEY_LIST = Object.keys(TEST_CONFIG_KEYS) as TestConfigK
 export function isTestConfigKey(k: unknown): k is TestConfigKey {
   return typeof k === 'string' && Object.prototype.hasOwnProperty.call(TEST_CONFIG_KEYS, k);
 }
-/** 校验并规范化值；不合法返回 undefined。entries_max 允许 null（不设硬顶）。 */
+/** 校验并规范化值；不合法返回 undefined。entries_max / test_now_ms 允许 null。 */
 export function normalizeValue(
   key: TestConfigKey,
   v: unknown,
 ): boolean | number | null | undefined {
   const spec: TestConfigKeySpec = TEST_CONFIG_KEYS[key];
-  if (spec.kind === 'int_or_null' && v === null) return null;
+  if ((spec.kind === 'int_or_null' || spec.kind === 'epoch_ms_or_null') && v === null) return null;
+  if (spec.kind === 'epoch_ms_or_null') {
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > MAX_TEST_NOW_MS)
+      return undefined;
+    return v;
+  }
   if (spec.kind === 'bool') return typeof v === 'boolean' ? v : undefined;
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return undefined;
   if (spec.kind === 'int' || spec.kind === 'int_or_null')

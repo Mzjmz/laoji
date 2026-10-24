@@ -33,11 +33,12 @@ export async function resolveConfig(
   const spec = TEST_CONFIG_KEYS[key];
   const b = d.base ? await d.base(key, userId) : undefined;
   if (typeof b === 'boolean' || typeof b === 'number') return b;
-  if (b === null && spec.kind === 'int_or_null') return null;
+  if (b === null && (spec.kind === 'int_or_null' || spec.kind === 'epoch_ms_or_null')) return null;
   if (typeof b === 'string' && b !== '') {
     if (b === 'true') return true;
     if (b === 'false') return false;
-    if (b === 'null' && spec.kind === 'int_or_null') return null;
+    if (b === 'null' && (spec.kind === 'int_or_null' || spec.kind === 'epoch_ms_or_null'))
+      return null;
     if (!Number.isNaN(+b)) return +b;
   }
   return spec.default;
