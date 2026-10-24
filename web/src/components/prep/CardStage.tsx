@@ -85,7 +85,11 @@ export function CardStage({
       void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
     }
   }
-  const notice = card.notice ? NOTICES[card.notice] : undefined;
+  const notice =
+    (card.notice ? NOTICES[card.notice] : undefined) ??
+    (card.redact_status === 'failed'
+      ? { cell: 'J14', key: 'prep.resume_redact_failed' as const }
+      : undefined);
   return (
     <div data-testid="card-stage">
       <header className="mb-3">

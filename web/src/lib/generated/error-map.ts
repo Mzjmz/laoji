@@ -460,17 +460,6 @@ export const ERROR_TABLE = [
     "raw": "prep.coming_soon"
   },
   {
-    "code": "RESUME_REDACT_FAILED",
-    "status": 422,
-    "details": "redact_fail_reason",
-    "cell": "J14",
-    "keys": [
-      "prep.resume_redact_failed"
-    ],
-    "display": "失败卡片 + 「重新上传」，无小己",
-    "raw": "prep.resume_redact_failed"
-  },
-  {
     "code": "RETRY_LIMIT",
     "status": 429,
     "details": "scope=card",

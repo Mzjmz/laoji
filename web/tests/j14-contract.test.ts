@@ -1,0 +1,42 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { ERROR_TABLE } from '@/lib/generated/error-map';
+import { ERROR_STATUS } from '@/mocks/generated/routes';
+import { ERROR_CODES } from '@/server/http/respond';
+
+const spec = fs.readFileSync(path.resolve(__dirname, '../../api/openapi.yaml'), 'utf8');
+
+function block(from: string, to: string) {
+  const start = spec.indexOf(from);
+  const end = spec.indexOf(to, start + from.length);
+  return spec.slice(start, end);
+}
+
+describe('J14 公开契约', () => {
+  it('openapi 错误码枚举和 x-error-codes 不再包含 RESUME_REDACT_FAILED', () => {
+    const hits = spec.split('RESUME_REDACT_FAILED').length - 1;
+    expect(hits).toBe(1);
+    expect(spec).toContain(
+      '2.3.2 2026-10-24: frozen change approved by architect - J14 redaction failure no longer 422 RESUME_REDACT_FAILED; success + redact_status=failed; pre-model guard drops resume (PRD F09, AC-09-27/32, AC-G-16/17)',
+    );
+    expect(spec).toMatch(/version: 2\.3\.2/);
+    const codes = block('x-error-codes:', 'servers:');
+    expect(codes).not.toContain('RESUME_REDACT_FAILED');
+    const errorEnum = block('code:\n          type: string\n          enum:', 'message:');
+    expect(errorEnum).not.toContain('RESUME_REDACT_FAILED');
+    expect(block('UploadFile:', 'OrganizeResult:')).toContain('redact_status=failed');
+    expect(block('/job-cards/{jobCardId}/breakdown:', '/job-cards/{jobCardId}/match:')).toContain(
+      'redact_status=failed',
+    );
+  });
+
+  it('生成的错误表、状态映射都不把 RESUME_REDACT_FAILED 当公开错误', () => {
+    expect(ERROR_CODES).not.toContain('RESUME_REDACT_FAILED');
+    expect(ERROR_STATUS).not.toHaveProperty('RESUME_REDACT_FAILED');
+    expect(ERROR_TABLE.some((row) => (row.code as string) === 'RESUME_REDACT_FAILED')).toBe(false);
+    expect(Object.values(ERROR_STATUS).filter((status) => status === 422)).toEqual([422]);
+    expect(ERROR_STATUS.SCANNED_PDF).toBe(422);
+    expect(ERROR_STATUS.VALIDATION_ERROR).toBe(400);
+  });
+});

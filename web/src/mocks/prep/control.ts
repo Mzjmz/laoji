@@ -113,7 +113,10 @@ export const mockPrep = {
     const rec = cards.get(id);
     if (!rec) return;
     rec.card.notice = notice;
-    if (notice === 'redact_failed') rec.hadRedact = true;
+    if (notice === 'redact_failed') {
+      rec.hadRedact = true;
+      rec.card.redact_status = 'failed';
+    }
   },
   quota: () => ({ used: st.used, reserved: st.reserved, limit: st.limit }),
   reservation: (id: string) => cards.get(id)?.reservation ?? null,

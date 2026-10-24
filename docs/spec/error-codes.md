@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、43 行映射、94 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 28 个错误码、42 行映射、94 条文案。
 
 ## 文案
 
@@ -137,7 +137,6 @@
 | AI_TIMEOUT | 504 | — | prep.failed、organize.timeout | 同上 | J5、S1（整理超时） |
 | AI_CIRCUIT_OPEN | 503 | — | ai.circuit_open、prep.circuit_open | 全站 AI 入口红字，不扣次数；仅后期开启 | S35（prep 沿用） |
 | FEATURE_DISABLED | 403 | feature_* | prep.coming_soon | 入口灰态；直接调用时 toast | prep 五步「即将开放」灰态 |
-| RESUME_REDACT_FAILED | 422 | redact_fail_reason | prep.resume_redact_failed | 失败卡片 + 「重新上传」，无小己 | J14 |
 | RETRY_LIMIT | 429 | scope=card | prep.retry_limit_card | 「重试此步」置灰 + 红字 + 「重新生成」 | J16a |
 | RETRY_LIMIT | 429 | scope=user | prep.retry_limit_user | 同上（10 读配置） | J16b |
 | RETRY_EXPIRED | 409 | — | prep.retry_expired | 红字 + 「重新生成」 | J23 |
@@ -148,3 +147,11 @@
 | GONE | 410 | reason=file_deleted | ppt.file_deleted | 行内提示 + 「重新生成」 | P13 ④「文件已清理」 |
 | GONE | 410 | 导出链接 | export.link_expired、common.expired | 行内提示 | S2 |
 | INTERNAL_ERROR | 500 | — | common.error | toast | S39 |
+
+## 仅内部
+
+不进入公开 API，也不进入错误码映射。
+
+| code | 说明 |
+|---|---|
+| RESUME_REDACT_FAILED | internal-only / removed from API（2026-10-24）。J14 改为成功响应 redact_status=failed，前端文案仍用 prep.resume_redact_failed。不进入公开错误码，只出现在日志或内部事件。 |

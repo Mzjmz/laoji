@@ -36,7 +36,11 @@ export function fillBreakdown(rec: Rec) {
 
 export function fillMatch(rec: Rec) {
   const c = rec.card;
-  const resumeOk = !!c.has_resume && c.notice !== 'redact_failed' && c.notice !== 'parse_failed';
+  const resumeOk =
+    !!c.has_resume &&
+    c.notice !== 'redact_failed' &&
+    c.notice !== 'parse_failed' &&
+    c.redact_status !== 'failed';
   if (resumeOk) {
     if (rec.lowConf || st.forceLowConf) {
       c.match = {

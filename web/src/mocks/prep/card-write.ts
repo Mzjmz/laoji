@@ -31,6 +31,7 @@ export function attachResume(rec: Rec, fileId: string | null) {
     rec.card.resume_file_id = null;
     rec.card.has_resume = false;
     rec.card.notice = 'redact_failed';
+    rec.card.redact_status = 'failed';
     rec.hadRedact = true;
     return null;
   }
@@ -38,6 +39,7 @@ export function attachResume(rec: Rec, fileId: string | null) {
   const wasRedact = rec.card.notice === 'redact_failed' || rec.hadRedact;
   rec.card.resume_file_id = f.id;
   rec.card.has_resume = true;
+  rec.card.redact_status = 'ok';
   rec.snapshot = f.resume_text_redacted;
   if (wasRedact && !rec.card.j14_free_regen_used) rec.card.notice = 'updated_free';
   else if (hadAnalysis) rec.card.notice = 'updated';
@@ -62,7 +64,10 @@ export function applyInput(rec: Rec, b: Record<string, unknown>, creating: boole
     if (bad) return bad;
   } else if (creating && st.pendingNotice) {
     c.notice = st.pendingNotice;
-    if (st.pendingNotice === 'redact_failed') rec.hadRedact = true;
+    if (st.pendingNotice === 'redact_failed') {
+      rec.hadRedact = true;
+      c.redact_status = 'failed';
+    }
     st.pendingNotice = null;
     c.has_resume = false;
   }
