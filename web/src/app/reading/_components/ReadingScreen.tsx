@@ -122,18 +122,19 @@ export function ReadingScreen() {
     <AppShell secondary={inShell ? conv : undefined} topRight={<QuotaBadge quotaKey="qa_daily" />}>
       <div data-page="P13" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
         {!inShell && (
-          <NarrowFold title="读书会话" testId="narrow-reading">
+          <NarrowFold title="读书会话" testId="narrow-reading" variant="drawer">
             {conv}
           </NarrowFold>
         )}
         {empty ? (
           <div data-cell="S32">
+            {/* 窄屏列表在抽屉里。收起后主区沿用列表上的新建文案，宽屏仍是「新建读书会话」。 */}
             <EmptyState
               pose="empty"
               title="还没有读书会话"
               action={
                 <Button type="button" className="w-full max-w-full" onClick={() => setOpen(true)}>
-                  新建读书会话
+                  {inShell ? '新建读书会话' : '+ 新建读书会话'}
                 </Button>
               }
             />

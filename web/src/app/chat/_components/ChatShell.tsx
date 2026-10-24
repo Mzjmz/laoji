@@ -23,7 +23,7 @@ export function ChatShell({ children }: { children: ReactNode }) {
     <AppShell secondary={inShell ? list : undefined} topRight={<QuotaBadge quotaKey="qa_daily" />}>
       <div className={`flex flex-col gap-4 ${narrowPage}`}>
         {!inShell && (
-          <NarrowFold title="会话" testId="narrow-conv">
+          <NarrowFold title="会话" testId="narrow-conv" variant="drawer">
             {list}
           </NarrowFold>
         )}
