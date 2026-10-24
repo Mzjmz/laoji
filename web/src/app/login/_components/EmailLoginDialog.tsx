@@ -41,9 +41,14 @@ export function EmailLoginDialog({
   return (
     <Dialog open onClose={onClose} title="邮箱登录" initialFocusRef={emailRef}>
       {/* 公共 Dialog 不转发 data-*，页面标记放在对话框内容根上；role=dialog 由 Dialog 提供 */}
-      <div data-page="P02">
+      <div data-page="P02" className="w-full min-w-0 overflow-x-hidden">
         <div className="flex justify-end">
-          <button type="button" aria-label="关闭" onClick={onClose} className="text-sm text-fg-3">
+          <button
+            type="button"
+            aria-label="关闭"
+            onClick={onClose}
+            className="inline-flex h-11 w-11 items-center justify-center text-sm text-fg-3"
+          >
             ✕
           </button>
         </div>
@@ -85,13 +90,13 @@ export function EmailLoginDialog({
               maxLength={100}
               value={s.email}
               onChange={(e) => dispatch({ type: 'SET_EMAIL', value: e.target.value })}
-              className="h-10 rounded-card bg-muted px-4 text-sm text-ink shadow-emboss-pressed"
+              className="h-11 w-full min-w-0 rounded-card bg-muted px-4 text-sm text-ink shadow-emboss-pressed"
             />
             {err?.field === 'email' && <FieldError k={err.key} />}
           </label>
           <div className="flex flex-col gap-1 text-xs text-fg-2">
             <label htmlFor="otp">验证码</label>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 id="otp"
                 data-testid="code"
@@ -100,12 +105,13 @@ export function EmailLoginDialog({
                 maxLength={6}
                 value={s.code}
                 onChange={(e) => dispatch({ type: 'SET_CODE', value: e.target.value })}
-                className="h-10 min-w-0 flex-1 rounded-card bg-muted px-4 text-sm text-ink shadow-emboss-pressed"
+                className="h-11 w-full min-w-0 rounded-card bg-muted px-4 text-sm text-ink shadow-emboss-pressed sm:flex-1"
               />
               <Button
                 type="button"
                 data-testid="send-code"
                 variant="secondary"
+                className="min-h-11 w-full sm:w-auto"
                 disabled={sendDisabled}
                 onClick={() => void send()}
               >
@@ -125,7 +131,13 @@ export function EmailLoginDialog({
               <FieldError k={err.key} vars={err.vars} />
             </span>
           )}
-          <Button type="submit" data-testid="submit" size="lg" disabled={loginDisabled}>
+          <Button
+            type="submit"
+            data-testid="submit"
+            size="lg"
+            className="w-full"
+            disabled={loginDisabled}
+          >
             {s.phase === 'verifying' ? '登录中…' : '登录'}
           </Button>
         </form>

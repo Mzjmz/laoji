@@ -55,19 +55,19 @@ export function OnboardingScreen() {
   return (
     <main
       data-page="P03"
-      className="flex min-h-screen w-full flex-col items-center justify-center overflow-x-hidden bg-bg px-4 py-8"
+      className="flex min-h-screen w-full min-w-0 flex-col items-center justify-center overflow-x-hidden bg-bg px-4 py-8"
     >
-      <section className="w-full max-w-3xl rounded-card bg-card p-6 shadow-card">
+      <section className="w-full min-w-0 max-w-3xl rounded-card bg-card p-6 shadow-card">
         <span
           data-role="mini"
           aria-hidden
           className="inline-block h-8 w-8 rounded-pill bg-primary-soft"
         />
-        <h1 className="mt-2 text-title font-num text-ink">嗨，先选一下你的目标岗位</h1>
-        <p className="mt-2 text-sm text-fg-2">
+        <h1 className="mt-2 break-words text-title font-num text-ink">嗨，先选一下你的目标岗位</h1>
+        <p className="mt-2 break-words text-sm text-fg-2">
           可多选。老己会为每个岗位建好空间和默认分类，之后随时能改。
         </p>
-        <ul className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <ul className="mt-6 grid w-full min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
           {roleOptions().map((r) => {
             const on = sel.includes(r.key);
             return (
@@ -78,7 +78,7 @@ export function OnboardingScreen() {
                   aria-checked={on}
                   data-role-key={r.key}
                   onClick={() => setSel((s) => toggleRole(s, r.key))}
-                  className={`flex w-full flex-col items-start gap-2 rounded-card p-4 text-left ${on ? 'bg-primary-soft shadow-emboss-primary' : 'bg-muted shadow-emboss-raised'}`}
+                  className={`flex min-h-11 w-full min-w-0 flex-col items-start gap-2 break-words rounded-card p-4 text-left ${on ? 'bg-primary-soft shadow-emboss-primary' : 'bg-muted shadow-emboss-raised'}`}
                 >
                   <RoleArt role={ROLE_ART[r.key]} />
                   <span className="text-base text-ink">{r.name}</span>
@@ -95,6 +95,7 @@ export function OnboardingScreen() {
           <Button
             data-testid="onboarding-confirm"
             size="lg"
+            className="w-full max-w-full"
             disabled={!ok || busy}
             onClick={() => void submit(sel)}
           >
@@ -108,13 +109,14 @@ export function OnboardingScreen() {
           <Button
             data-testid="onboarding-skip"
             variant="ghost"
+            className="min-h-11"
             disabled={busy}
             onClick={() => void submit([])}
           >
             跳过
           </Button>
         </div>
-        <p className="mt-4 text-xs text-fg-3">
+        <p className="mt-4 break-words text-xs text-fg-3">
           跳过后只保留系统自带的「读书」空间，知识库显示空态；之后登录不再出现此页
         </p>
       </section>
