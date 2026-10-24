@@ -19,6 +19,7 @@ export const COPY = {
   "organize.timeout": "整理超时，原文已保留，未扣次数",
   "entry.version_conflict": "这条内容在别处改过了，你的草稿已保留。刷新后可以重新编辑。",
   "entry.limit": "这个空间的条目已经达到上限",
+  "entry.too_long": "这条内容过长，请缩短后再试",
   "category.limit": "每个空间最多 50 个分类，先合并或删除一些再建吧",
   "category.name_exists": "分类名已存在",
   "category.empty": "{分类名} 还是空的",
@@ -36,6 +37,7 @@ export const COPY = {
   "quota.warn80": "今天的{功能}还剩 {n} 次，明天 0 点恢复",
   "quota.exhausted": "今天的{功能}次数用完了，明天 0 点（北京时间）恢复",
   "ai.circuit_open": "AI 服务暂时维护中，请稍后再试，本次不扣次数。",
+  "ai.failed": "生成失败，请稍后再试，本次不扣次数",
   "prep.no_card": "还没有岗位卡，粘贴一份 JD 开始备战",
   "prep.jd_too_short": "JD 太短了，至少 50 个字才能分析",
   "prep.company_too_long": "公司名称过长，请缩短后再试",
@@ -80,6 +82,8 @@ export const COPY = {
   "common.session_expired": "登录已过期，请重新登录",
   "common.not_found": "这条内容找不到了，可能已经被删除",
   "common.error": "出了点问题，请稍后再试",
+  "common.too_long": "内容过长，请缩短后再试",
+  "common.expired": "已失效，请重新获取",
   "common.loading": "加载中…",
   "common.load_failed": "没加载出来，点一下重试",
   "config.load_failed": "登录配置加载失败，请重试",
@@ -105,6 +109,28 @@ export const ERROR_TABLE = [
     ],
     "display": "字段下红字；兜底 toast",
     "raw": "field=email → auth.email_invalid；兜底 common.error"
+  },
+  {
+    "code": "VALIDATION_ERROR",
+    "status": 400,
+    "details": "resource=profile；reason=max_length*",
+    "cell": "S33 昵称",
+    "keys": [
+      "profile.nickname_too_long"
+    ],
+    "display": "输入框下红字",
+    "raw": "profile.nickname_too_long"
+  },
+  {
+    "code": "VALIDATION_ERROR",
+    "status": 400,
+    "details": "resource=entry；reason=max_length*",
+    "cell": "条目 · 超长",
+    "keys": [
+      "entry.too_long"
+    ],
+    "display": "输入框下红字",
+    "raw": "entry.too_long"
   },
   {
     "code": "VALIDATION_ERROR",
@@ -149,6 +175,17 @@ export const ERROR_TABLE = [
     ],
     "display": "输入框下红字",
     "raw": "prep.title_too_long"
+  },
+  {
+    "code": "VALIDATION_ERROR",
+    "status": 400,
+    "details": "reason=max_length*",
+    "cell": "各表单 · 超长",
+    "keys": [
+      "common.too_long"
+    ],
+    "display": "输入框下红字",
+    "raw": "common.too_long"
   },
   {
     "code": "TERMS_NOT_AGREED",
@@ -249,6 +286,17 @@ export const ERROR_TABLE = [
     ],
     "display": "新建按钮置灰 + 红字",
     "raw": "category.limit"
+  },
+  {
+    "code": "LIMIT_EXCEEDED",
+    "status": 409,
+    "details": "resource=entry",
+    "cell": "条目上限",
+    "keys": [
+      "entry.limit"
+    ],
+    "display": "新建按钮置灰 + 红字",
+    "raw": "entry.limit"
   },
   {
     "code": "STATE_CONFLICT",
@@ -370,10 +418,11 @@ export const ERROR_TABLE = [
     "keys": [
       "prep.failed",
       "qa.interrupted",
-      "ppt.failed"
+      "ppt.failed",
+      "ai.failed"
     ],
     "display": "失败卡片 + 「重试」，不扣次数",
-    "raw": "prep.failed、qa.interrupted、ppt.failed"
+    "raw": "prep.failed、qa.interrupted、ppt.failed；整理用 ai.failed"
   },
   {
     "code": "AI_TIMEOUT",
@@ -515,10 +564,11 @@ export const ERROR_TABLE = [
     "details": "导出链接",
     "cell": "S2",
     "keys": [
-      "export.link_expired"
+      "export.link_expired",
+      "common.expired"
     ],
     "display": "行内提示",
-    "raw": "export.link_expired"
+    "raw": "export.link_expired；无 reason 用 common.expired"
   },
   {
     "code": "INTERNAL_ERROR",
