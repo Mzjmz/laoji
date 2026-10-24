@@ -1,6 +1,4 @@
-import type {
-  QuotaSettle,
-} from '../types';
+import type { QuotaSettle } from '../types';
 import { SupabaseBase, check } from './base';
 
 type UsageCell = { used: number; reserved: number };
