@@ -315,8 +315,10 @@ export const chatHandlers: HttpHandler[] = [
     if (!c) return err(404, 'NOT_FOUND');
     const b = (await request.json()) as { title?: string; use_kb?: boolean; space_scope?: Scope };
     if (b.title != null) {
-      if (Array.from(b.title).length > 50) return err(400, 'VALIDATION_ERROR', { field: 'title' });
-      c.title = b.title;
+      const title = b.title.trim();
+      if (!title || Array.from(title).length > 50)
+        return err(400, 'VALIDATION_ERROR', { field: 'title' });
+      c.title = title;
     }
     if (b.use_kb != null) c.use_kb = b.use_kb;
     if (b.space_scope) c.space_scope = b.space_scope;
