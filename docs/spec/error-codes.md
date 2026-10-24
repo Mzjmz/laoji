@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、43 行映射、94 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、44 行映射、95 条文案。
 
 ## 文案
 
@@ -100,6 +100,7 @@
 | profile.avatar_too_large | 头像不能超过 2MB |
 | profile.nickname_too_long | 昵称最多 20 个字 |
 | reading.kb_dup | 这本书已经有 {n} 条笔记 |
+| conversation.book_title_too_long | 书名最多 50 个字 |
 
 ## 错误码
 
@@ -112,6 +113,7 @@
 | VALIDATION_ERROR | 400 | field=company；reason=max_length* | prep.company_too_long | 输入框下红字 | 岗位卡 · 公司 |
 | VALIDATION_ERROR | 400 | field=jd_text；reason=max_length* | prep.jd_too_long | 输入框下红字 | 岗位卡 · JD 过长 |
 | VALIDATION_ERROR | 400 | field=title；reason=max_length* | prep.title_too_long | 输入框下红字 | 岗位卡 · 岗位名称 |
+| VALIDATION_ERROR | 400 | field=book_title；reason=max_length* | conversation.book_title_too_long | 输入框下红字 | 读书会话 · 书名 |
 | VALIDATION_ERROR | 400 | reason=max_length* | common.too_long | 输入框下红字 | 各表单 · 超长 |
 | TERMS_NOT_AGREED | 400 | — | auth.terms_required | 协议行下红字 | S1 / P01 |
 | UNAUTHORIZED | 401 | — | common.session_expired | toast，然后回登录页 | S39 |

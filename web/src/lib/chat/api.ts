@@ -20,6 +20,8 @@ export const CHAT_MAX = 1000;
 export const NOTE_MAX = 20000;
 export const BOOK_MAX = 50;
 export const TITLE_MAX = 30;
+/** 重命名上限（码点）。TITLE_MAX 只给 titleFallback 用。 */
+export const RENAME_TITLE_MAX = 50;
 export const CTX_ROUNDS = 10;
 export const USER_OPEN = '<<<USER>>>';
 export const USER_CLOSE = '<<<END>>>';

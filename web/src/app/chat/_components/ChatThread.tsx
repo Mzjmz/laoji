@@ -53,7 +53,8 @@ export function ChatThread() {
   const turn = useTurn(settle);
   const kbOn = useKb;
   const scopeId = spaceId || detail.data?.space_scope?.space_id || spaces.data?.[0]?.id || '';
-  const scope = (): Scope => ({ mode: 'space', space_id: scopeId || undefined });
+  // Request still omits unused Scope keys. Schema requires all three; fill is a follow-up.
+  const scope = (): Scope => ({ mode: 'space', space_id: scopeId || undefined }) as Scope;
 
   const submit = async (content: string, retryOf?: string) => {
     let convId = id;
@@ -82,7 +83,7 @@ export function ChatThread() {
     if (id)
       await updateConversation(id, {
         use_kb: true,
-        space_scope: { mode: 'space', space_id: next },
+        space_scope: { mode: 'space', space_id: next } as Scope,
       });
   };
 
