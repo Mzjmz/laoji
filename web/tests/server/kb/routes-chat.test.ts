@@ -31,7 +31,7 @@ function eventsOf(text: string) {
 function send(id: string, content: string) {
   return call(msgR.POST, 'POST', { params: { conversationId: id }, body: { content } });
 }
-async function seedEntry(title: string) {
+async function seedEntry(title: string, content_md = '正文') {
   n += 1;
   const ctx = memCtx(st.repo, UID, st.embedder, st.llm);
   const sp = await createSpace(ctx, { name: `空间${n}` });
@@ -40,7 +40,7 @@ async function seedEntry(title: string) {
     title,
     category_id: cat.id,
     status: 'active',
-    content_md: '正文',
+    content_md,
   });
   return entry;
 }
@@ -311,8 +311,10 @@ describe('/conversations', () => {
   });
 
   it('AC-10-2 会话中途 PATCH use_kb，下一轮立即生效', async () => {
-    const entry = await seedEntry('开关条目');
+    // 正文留空则嵌入文本等于问句，向量分才过 0.45；[1] 对准这一条引用。
+    const entry = await seedEntry('开关条目', '');
     st.llm.citations = [{ entry_id: entry.id, snippet: '开关条目' }];
+    st.llm.deltas = ['根据你的笔记，', '可以这样理解[1]。'];
     const c = await create({ type: 'chat', use_kb: false });
     expect(c.use_kb).toBe(false);
 
@@ -327,7 +329,7 @@ describe('/conversations', () => {
     });
     expect(opened.status).toBe(200);
     expect(opened.body).toMatchObject({ id: c.id, use_kb: true });
-    const on = eventsOf((await send(c.id, '打开后问')).text);
+    const on = eventsOf((await send(c.id, '开关条目')).text);
     expect(on.map((e) => e.event)).toEqual(['delta', 'delta', 'citations', 'done']);
     expect(on.find((e) => e.event === 'citations')?.data.citations).toEqual([
       { entry_id: entry.id, title: '开关条目', snippet: '开关条目' },
