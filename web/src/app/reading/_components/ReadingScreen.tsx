@@ -119,7 +119,11 @@ export function ReadingScreen() {
   );
 
   return (
-    <AppShell secondary={inShell ? conv : undefined} topRight={<QuotaBadge quotaKey="qa_daily" />}>
+    <AppShell
+      showAccount={false}
+      secondary={inShell ? conv : undefined}
+      topRight={<QuotaBadge quotaKey="qa_daily" />}
+    >
       <div data-page="P13" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
         {!inShell && (
           <NarrowFold title="读书会话" testId="narrow-reading" variant="drawer">

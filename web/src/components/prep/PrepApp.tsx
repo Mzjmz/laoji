@@ -48,7 +48,11 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
     else if (!id) remember(null);
   };
   return (
-    <AppShell topRight={<QuotaBadge quotaKey="jobprep_daily" />} secondary={null}>
+    <AppShell
+      showAccount={false}
+      topRight={<QuotaBadge quotaKey="jobprep_daily" />}
+      secondary={null}
+    >
       <div data-testid="prep-app" className="flex flex-col gap-4 lg:flex-row">
         <CardColumn
           items={items}

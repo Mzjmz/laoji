@@ -20,7 +20,11 @@ export function ChatShell({ children }: { children: ReactNode }) {
   const inShell = useMinWidth(SHELL_SECONDARY_MIN);
   const list = <ConvList type="chat" createLabel="+ 新建对话" onCreate={() => void create()} />;
   return (
-    <AppShell secondary={inShell ? list : undefined} topRight={<QuotaBadge quotaKey="qa_daily" />}>
+    <AppShell
+      showAccount={false}
+      secondary={inShell ? list : undefined}
+      topRight={<QuotaBadge quotaKey="qa_daily" />}
+    >
       <div className={`flex flex-col gap-4 ${narrowPage}`}>
         {!inShell && (
           <NarrowFold title="会话" testId="narrow-conv" variant="drawer">

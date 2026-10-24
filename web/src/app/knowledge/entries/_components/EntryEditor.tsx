@@ -7,6 +7,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input, Textarea } from '@/components/ui/Input';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ENTRY_TITLE_MAX, KEY_POINT_MAX, codePointLength } from '@/lib/code-point-length';
 import { t } from '@/lib/i18n';
 import { ApiError } from '@/lib/errors';
 import type { Difficulty } from '@/lib/knowledge/api';
@@ -26,6 +27,9 @@ export function EntryEditor({ entryId }: { entryId: string }) {
   if (ed.entry.isError && ed.entry.error instanceof ApiError && ed.entry.error.status === 404)
     return <EmptyState title={t('common.not_found')} />;
   if (!f) return <Skeleton className="h-64" />;
+
+  const titleTooLong = codePointLength((f.title ?? '').trim()) > ENTRY_TITLE_MAX;
+  const pointTooLong = (f.key_points ?? []).some((line) => codePointLength(line) > KEY_POINT_MAX);
 
   return (
     <section data-page="P05-edit" className={`flex flex-col gap-4 ${narrowPage}`}>
@@ -74,8 +78,11 @@ export function EntryEditor({ entryId }: { entryId: string }) {
           <Button
             type="button"
             data-testid="save"
-            disabled={!ed.titleOk || ed.saving}
-            onClick={() => void ed.save()}
+            disabled={!ed.titleOk || ed.saving || titleTooLong || pointTooLong}
+            onClick={() => {
+              if (titleTooLong || pointTooLong) return;
+              void ed.save();
+            }}
           >
             {ed.saving ? '保存中…' : '保存'}
           </Button>
@@ -86,12 +93,13 @@ export function EntryEditor({ entryId }: { entryId: string }) {
         标题
         <Input
           data-testid="title"
-          maxLength={100}
+          maxLength={ENTRY_TITLE_MAX}
           value={f.title ?? ''}
-          aria-invalid={!ed.titleOk}
+          aria-invalid={!ed.titleOk || titleTooLong}
           aria-describedby={!ed.titleOk ? 'entry-title-error' : undefined}
           onChange={(e) => ed.update({ title: e.target.value })}
         />
+        {titleTooLong && <ErrorText copyKey="entry.too_long" />}
         {!ed.titleOk && (
           <span
             id="entry-title-error"
@@ -116,9 +124,12 @@ export function EntryEditor({ entryId }: { entryId: string }) {
         要点（每行一条）
         <Textarea
           data-testid="key-points"
+          maxLength={KEY_POINT_MAX}
+          aria-invalid={pointTooLong}
           value={(f.key_points ?? []).join('\n')}
           onChange={(e) => ed.update({ key_points: e.target.value.split('\n').slice(0, 10) })}
         />
+        {pointTooLong && <ErrorText copyKey="entry.too_long" />}
       </label>
       <div className="flex flex-col gap-1 text-xs text-fg-2">
         <div className="flex items-center gap-2">

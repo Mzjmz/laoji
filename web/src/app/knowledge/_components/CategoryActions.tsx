@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Input } from '@/components/ui/Input';
+import { CATEGORY_NAME_MAX, codePointLength } from '@/lib/code-point-length';
 import { ApiError } from '@/lib/errors';
 import { touchTarget } from '@/lib/responsive';
 import {
@@ -32,6 +33,7 @@ const ErrLine = ({ e }: { e: Err }) =>
       {e.text}
     </p>
   );
+const nameTooLong = (name: string) => codePointLength(name.trim()) > CATEGORY_NAME_MAX;
 const toErr = (e: unknown): Err =>
   e instanceof ApiError && e.code === 'CONFLICT_NAME_EXISTS'
     ? { text: NAME_EXISTS }
@@ -65,8 +67,9 @@ export function NewCategory({ spaceId }: { spaceId: string }) {
         + 新建分类
       </Button>
     );
+  const tooLong = nameTooLong(name);
   const submit = async () => {
-    if (!name.trim()) return;
+    if (!name.trim() || tooLong) return;
     try {
       await createCategory(spaceId, name);
       refresh();
@@ -88,14 +91,20 @@ export function NewCategory({ spaceId }: { spaceId: string }) {
       <Input
         data-testid="new-category-name"
         aria-label="分类名"
-        maxLength={20}
+        maxLength={CATEGORY_NAME_MAX}
         autoFocus
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
+      {tooLong && <ErrorText copyKey="common.too_long" />}
       {err && <ErrLine e={err} />}
       <div className="flex gap-2">
-        <Button type="submit" size="sm" data-testid="new-category-submit" disabled={!name.trim()}>
+        <Button
+          type="submit"
+          size="sm"
+          data-testid="new-category-submit"
+          disabled={!name.trim() || tooLong}
+        >
           确定
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
@@ -110,11 +119,13 @@ export function RenameCategory({ cat, onDone }: { cat: Category; onDone: () => v
   const refresh = useInvalidateKb();
   const [name, setName] = useState(cat.name ?? '');
   const [err, setErr] = useState<Err | null>(null);
+  const tooLong = nameTooLong(name);
   return (
     <form
       className="flex flex-col gap-1"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (tooLong) return;
         if (!name.trim() || name.trim() === cat.name) return onDone();
         try {
           await renameCategory(cat.id!, name);
@@ -128,14 +139,15 @@ export function RenameCategory({ cat, onDone }: { cat: Category; onDone: () => v
       <Input
         data-testid="rename-category-name"
         aria-label="分类新名称"
-        maxLength={20}
+        maxLength={CATEGORY_NAME_MAX}
         autoFocus
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
+      {tooLong && <ErrorText copyKey="common.too_long" />}
       {err && <ErrLine e={err} />}
       <div className="flex gap-2">
-        <Button type="submit" size="sm" data-testid="rename-category-submit">
+        <Button type="submit" size="sm" data-testid="rename-category-submit" disabled={tooLong}>
           保存
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onDone}>

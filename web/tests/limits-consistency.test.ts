@@ -290,7 +290,7 @@ const FIELDS: Field[] = [
 ];
 
 function register(defect: string | null, title: string, fn: () => Promise<void>) {
-  if (defect) it.fails(defect, fn);
+  if (defect) it(defect, fn);
   else it(title, fn);
 }
 

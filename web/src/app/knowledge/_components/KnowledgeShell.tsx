@@ -28,6 +28,7 @@ export function KnowledgeShell({ children }: { children: ReactNode }) {
   return (
     <ComposerProvider>
       <AppShell
+        showAccount={false}
         secondary={secondaryInShell ? spaces : undefined}
         aside={asideInShell ? ask : undefined}
       >
