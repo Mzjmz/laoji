@@ -1,5 +1,6 @@
 'use client';
 import * as React from 'react';
+import { codePointLength } from '@/lib/code-point-length';
 import { cn } from '@/lib/utils';
 
 const base =
@@ -16,7 +17,7 @@ export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextArea
 }
 /** 与 Composer 超限门闩同一套：按码点计，不用 UTF-16 length。 */
 function codePointCount(value: unknown): number {
-  return Array.from(String(value ?? '')).length;
+  return codePointLength(String(value ?? ''));
 }
 export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
   ({ className, maxCount, value, defaultValue, onChange, ...p }, ref) => {
