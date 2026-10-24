@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 老己 API
-  version: 2.3.3
+  version: 2.3.4
   description: |
     「老己」一期（封闭测试）后端接口。实现：Next.js Route Handlers（Vercel），数据层 Supabase。
     鉴权：除 /auth/*、/config/public、/events（允许匿名）外，均需 `Authorization: Bearer <Supabase access_token>`。
@@ -11,6 +11,7 @@ info:
     v2.3.1（2026-10-23，原计划号 2.2.1）：头像契约——POST /me/avatar 返回 avatar_file_id + 600 秒签名 avatar_url，校验文件头魔数；PATCH /me 绑定 avatar_file_id（null 清空，404/400 口径见接口）；Profile 增 avatar_file_id，avatar_url 每次读取现签 600 秒；/config/public 增 job_cards_max、resume_files_max；简历脱敏进行中统一 409 STATE_CONFLICT（details.reason=redacting）；ChecklistItem 增必填 id；POST /files 增可选 job_card_id。
     2.3.2 2026-10-24: frozen change approved by architect - J14 redaction failure no longer 422 RESUME_REDACT_FAILED; success + redact_status=failed; pre-model guard drops resume (PRD F09, AC-09-27/32, AC-G-16/17)。
     2.3.3 2026-10-24: JobCard 增 redact_fail_reason（string，enum timeout|strong_rule_hit|model_error，可空，紧挨 redact_status，仅 failed 时有值）；POST /job-cards 达到 job_cards_max（默认 50）返回 409 LIMIT_EXCEEDED（details.key=job_cards，details.limit=job_cards_max），响应仍用 components.responses.Error。
+    2.3.4 2026-10-24: POST /exports 在范围内没有未删除条目时返回 422 EXPORT_EMPTY（不预留配额、不创建任务、不上传）。scope=space 只计该空间。
     一期口径：仅邮箱验证码登录（微信按钮为前端占位，无接口）；面试板块一期为「面试前准备」（/job-cards）；模拟面试、面试辅助、复盘为二期，原接口见 x-phase2。
     时间均为 ISO 8601（UTC 存储），日限额按 Asia/Shanghai 0 点重置。
   x-error-codes:
@@ -41,6 +42,7 @@ info:
     RESUME_UPLOAD_DISABLED: 403 resume_upload_enabled=false 时上传简历被拒；已有卡片快照照常可用（v2.2.0）
     TASK_IN_PROGRESS: 409 同卡同类任务正在运行（已有 reserved 且 phase=running）；phase=awaiting_retry 时可 /retry 或重新生成（quota_regenerate，超限 429 QUOTA_EXCEEDED 且旧预留保留）
     GONE: 410 资源已失效（details.reason=entry_closed → ppt.link_expired；file_deleted → ppt.file_deleted，仅防御；FE2-疑问裁定 A17）
+    EXPORT_EMPTY: 422 没有未删除条目可导出（前端 export.empty；不预留配额、不创建任务、不上传）
     INTERNAL_ERROR: 500 服务器内部错误
 servers:
   - url: https://{env}.laoji.example/api/v1
@@ -1443,7 +1445,11 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "422": { $ref: "#/components/responses/Error" }
+        "422":
+          description: 范围内没有未删除条目时 EXPORT_EMPTY（不预留配额、不创建任务、不上传）。scope=space 且缺少 space_id 时仍是 VALIDATION_ERROR。
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "429": { $ref: "#/components/responses/Error" }
 
   /exports/{exportId}:
@@ -1667,6 +1673,7 @@ components:
               TASK_IN_PROGRESS,
               RESUME_UPLOAD_DISABLED,
               GONE,
+              EXPORT_EMPTY,
               INTERNAL_ERROR,
             ]
         message: { type: string, description: 可直接展示给用户的中文提示 }
