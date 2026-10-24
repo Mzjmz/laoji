@@ -9,7 +9,7 @@ import type { UploadTextRow } from '@/server/kb/repo/types';
 import { createEntry } from '@/server/kb/services/entries';
 import { qaRateKey } from '@/server/kb/services/quota-hold';
 import { createCategory, createSpace } from '@/server/kb/services/spaces';
-import { UID, memCtx } from './helpers';
+import { UID, OTHER, memCtx } from './helpers';
 import { call, installMemDeps } from './route-helpers';
 
 const st = installMemDeps();
@@ -511,5 +511,111 @@ describe('AC-10-1 会话标题', () => {
     expect(await titleOf(id)).toBe('第一句标题');
     expect((await send(id, { content: '第二句完全不同' })).status).toBe(200);
     expect(await titleOf(id)).toBe('第一句标题');
+  });
+});
+
+function otherConversation() {
+  return st.repo.insertConversation({
+    user_id: OTHER,
+    type: 'qa',
+    title: '别人的会话',
+    use_kb: false,
+    space_scope: { mode: 'all' },
+    book_title: null,
+    book_author: null,
+  });
+}
+
+describe('AC-G-5 别人的消息', () => {
+  it('AC-G-5 用户 A 向用户 B 的会话发消息返回 404', async () => {
+    const foreign = await otherConversation();
+    const before = st.repo.messages.length;
+    const missing = await send(MISSING, { content: '问' });
+    const res = await send(foreign.id, { content: '偷看别人的会话' });
+    expect(missing.status).toBe(404);
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'NOT_FOUND', message: missing.body?.message });
+    expect(res.body).not.toHaveProperty('details');
+    expect(res.text).not.toContain('别人的会话');
+    expect(st.llm.calls).toBe(0);
+    expect(st.repo.messages).toHaveLength(before);
+    expect(st.repo.conversations.find((c) => c.id === foreign.id)).toMatchObject({
+      user_id: OTHER,
+      title: '别人的会话',
+    });
+  });
+
+  it('AC-G-5 用户 A 对用户 B 的消息提交反馈返回 404', async () => {
+    const foreign = await otherConversation();
+    const message = await st.repo.insertMessage({
+      conversation_id: foreign.id,
+      user_id: OTHER,
+      role: 'assistant',
+      content: '别人的回答正文',
+      citations: [],
+      no_kb_hit: false,
+      card_type: null,
+      card_payload: null,
+      feedback: null,
+      model: null,
+      tokens_in: 0,
+      tokens_out: 0,
+      status: 'ok',
+    });
+    const missing = await call(fbR.PUT, 'PUT', {
+      params: { messageId: MISSING },
+      body: { feedback: 'down' },
+    });
+    const res = await call(fbR.PUT, 'PUT', {
+      params: { messageId: message.id },
+      body: { feedback: 'up' },
+    });
+    expect(missing.status).toBe(404);
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'NOT_FOUND', message: missing.body?.message });
+    expect(res.body).not.toHaveProperty('details');
+    expect(res.text).not.toContain('别人的回答正文');
+    expect(st.repo.messages.find((m) => m.id === message.id)).toMatchObject({
+      feedback: null,
+      content: '别人的回答正文',
+      user_id: OTHER,
+    });
+  });
+
+  it('AC-G-5 用户 A 用 retry_of 指向用户 B 的中断消息返回 404', async () => {
+    const mine = await create({ type: 'qa' });
+    const foreign = await otherConversation();
+    const interrupted = await st.repo.insertMessage({
+      conversation_id: foreign.id,
+      user_id: OTHER,
+      role: 'assistant',
+      content: '别人说到一半',
+      citations: [],
+      no_kb_hit: false,
+      card_type: null,
+      card_payload: null,
+      feedback: null,
+      model: null,
+      tokens_in: 0,
+      tokens_out: 0,
+      status: 'interrupted',
+    });
+    const before = st.repo.messages.length;
+    const missing = await send(mine, { content: '没有', retry_of: MISSING });
+    const res = await send(mine, { content: '接着说', retry_of: interrupted.id });
+    expect(missing.status).toBe(404);
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'NOT_FOUND', message: missing.body?.message });
+    expect(res.body).not.toHaveProperty('details');
+    expect(res.text).not.toContain('别人说到一半');
+    expect(st.llm.calls).toBe(0);
+    expect(st.repo.messages).toHaveLength(before);
+    expect(quota()).toEqual({ used: 0, reserved: 0 });
+    expect(st.repo.messages.find((m) => m.id === interrupted.id)).toMatchObject({
+      status: 'interrupted',
+      content: '别人说到一半',
+      user_id: OTHER,
+      conversation_id: foreign.id,
+    });
   });
 });
