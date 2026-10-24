@@ -5,11 +5,32 @@ import {
   rateLimit,
 } from '../../../src/server/http/rate-limit.js';
 import { setServiceClient, type ServiceRpcClient } from '../../../src/server/db/supabase.js';
+import { HttpError } from '../../../src/server/http/respond.js';
+
+/** 只改本用例的 env，结束后还原，不动 tests/setup.ts。 */
+function withEnv(
+  patch: Record<string, string | undefined>,
+  run: () => Promise<void>,
+): Promise<void> {
+  const prev: Record<string, string | undefined> = {};
+  for (const key of Object.keys(patch)) prev[key] = process.env[key];
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  return run().finally(() => {
+    for (const [key, value] of Object.entries(prev)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+}
 
 afterEach(() => {
   clearRateLimitMemory();
   setServiceClient(null);
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe('rateLimit 内存窗口', () => {
@@ -23,6 +44,33 @@ describe('rateLimit 内存窗口', () => {
     const denied = await rateLimit({ key, limit: 3, windowSec: 60 });
     expect(denied.ok).toBe(false);
     expect(denied.retryAfterSec).toBeGreaterThan(0);
+  });
+
+  it('生产缺 service key 时 500 向上抛，不退回内存', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const missing = { SUPABASE_URL: undefined, SUPABASE_SERVICE_ROLE_KEY: undefined };
+    const cases: Record<string, string | undefined>[] = [
+      { APP_ENV: undefined, VERCEL_ENV: undefined, ...missing },
+      { APP_ENV: 'prod', VERCEL_ENV: undefined, ...missing },
+      { APP_ENV: 'production', VERCEL_ENV: undefined, ...missing },
+      { APP_ENV: 'Staging', VERCEL_ENV: undefined, ...missing },
+      { APP_ENV: undefined, VERCEL_ENV: 'production', ...missing },
+      { APP_ENV: 'staging', VERCEL_ENV: 'production', ...missing },
+      { APP_ENV: 'dev', VERCEL_ENV: 'production', ...missing },
+    ];
+    for (const patch of cases) {
+      await withEnv(patch, async () => {
+        let err: unknown;
+        try {
+          await rateLimit({ key: 'prod-missing', limit: 1, windowSec: 60 });
+        } catch (e) {
+          err = e;
+        }
+        expect(err).toBeInstanceOf(HttpError);
+        expect((err as HttpError).code).toBe('INTERNAL_ERROR');
+        expect((err as HttpError).status).toBe(500);
+      });
+    }
   });
 
   it('不同 key 独立，窗口结束后重新计数', () => {

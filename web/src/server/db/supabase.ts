@@ -70,8 +70,10 @@ export function setServiceClient(client: ServiceRpcClient | null): void {
   injected = client;
 }
 /**
- * 限流等 RPC 用的 service 客户端：注入的优先（单测）；否则配了 SUPABASE_URL + SERVICE_ROLE_KEY 用真客户端；
- * 都没有时开发/测试返回 null（调用方退回内存实现），production 抛 INTERNAL_ERROR 并写日志，不许退回内存。
+ * 限流等 RPC 用的 service 客户端：注入的优先（单测）；否则配了 SUPABASE_URL + SERVICE_ROLE_KEY 用真客户端。
+ * 都没有时，仅 isNonProdAppEnv（APP_ENV 恰好 staging 或 dev，且 VERCEL_ENV 不是 production）返回 null，调用方退回内存。
+ * 其余（未设置、拼错、prod、production、Staging、VERCEL_ENV=production）记 service_rpc_client_missing（不含密钥）
+ * 并抛 HttpError INTERNAL_ERROR（500），不许退回内存。不再用 isProd 做这个判断。
  */
 export function getServiceRpcClient(env: Env = process.env): ServiceRpcClient | null {
   if (injected) return injected;
