@@ -739,3 +739,150 @@ describe('AC-G-5 别人的消息', () => {
     });
   });
 });
+
+/**
+ * 已完成轮 = 一条 user 紧跟着一条 status=ok 的 assistant。
+ * 正在发送的 user 不占名额。system 跳过，不算一轮。
+ * 上下文 = 服务端系统提示 + 最近 10 个已完成轮 + 当前 user。
+ */
+async function seedTurn(
+  conversationId: string,
+  role: 'user' | 'assistant' | 'system',
+  content: string,
+  status: 'ok' | 'interrupted' | 'failed' = 'ok',
+) {
+  await st.repo.insertMessage({
+    conversation_id: conversationId,
+    user_id: UID,
+    role,
+    content,
+    citations: [],
+    no_kb_hit: false,
+    card_type: null,
+    card_payload: null,
+    feedback: null,
+    model: null,
+    tokens_in: 0,
+    tokens_out: 0,
+    status,
+  });
+}
+
+async function seedRounds(conversationId: string, count: number) {
+  for (let i = 1; i <= count; i++) {
+    const n = String(i).padStart(2, '0');
+    await seedTurn(conversationId, 'user', `问${n}`);
+    await seedTurn(conversationId, 'assistant', `答${n}`);
+  }
+}
+
+function roundsDialogue(from: number, to: number, current: string) {
+  const out: string[] = [];
+  for (let i = from; i <= to; i++) {
+    const n = String(i).padStart(2, '0');
+    out.push(`user:问${n}`, `assistant:答${n}`);
+  }
+  out.push(`user:${current}`);
+  return out;
+}
+
+function dialogueOf(messages: { role: string; content: string }[] | null | undefined) {
+  return (messages ?? []).filter((m) => m.role !== 'system').map((m) => `${m.role}:${m.content}`);
+}
+
+describe('最近 10 个已完成轮', () => {
+  it.fails('AC-Q8-04-1: 中断助手进入了上下文，未按已完成轮排除', async () => {
+    const id = await create({ type: 'chat' });
+    await seedRounds(id, 1);
+    st.llm.fault = 'interrupt';
+    st.llm.deltas = ['半截回答'];
+    const cut = await send(id, { content: '中断问' });
+    expect(cut.status).toBe(200);
+    expect(st.repo.messages.find((m) => m.status === 'interrupted')).toMatchObject({
+      role: 'assistant',
+      content: '半截回答',
+    });
+    st.llm.fault = 'ok';
+    const next = await send(id, { content: '后续问' });
+    expect(next.status).toBe(200);
+    // 中断轮不是已完成轮，半截助手和未完成的 user 都不应进入 lastReq。
+    expect(dialogueOf(st.llm.lastReq?.messages)).toEqual([
+      'user:问01',
+      'assistant:答01',
+      'user:后续问',
+    ]);
+  });
+
+  it('AC-Q8-04-2 刚好 10 个已完成轮都留在上下文', async () => {
+    const id = await create({ type: 'chat' });
+    await seedRounds(id, 10);
+    const res = await send(id, { content: '当前问' });
+    expect(res.status).toBe(200);
+    const messages = st.llm.lastReq?.messages ?? [];
+    expect(messages.filter((m) => m.role === 'system')).toHaveLength(1);
+    expect(dialogueOf(messages)).toEqual(roundsDialogue(1, 10, '当前问'));
+    expect(dialogueOf(messages)).toContain('user:问01');
+    expect(dialogueOf(messages)).toContain('assistant:答01');
+  });
+
+  it('AC-Q8-04-3 第 11 个已完成轮整轮挤掉最早一轮', async () => {
+    const id = await create({ type: 'chat' });
+    await seedRounds(id, 11);
+    const res = await send(id, { content: '当前问' });
+    expect(res.status).toBe(200);
+    const dialogue = dialogueOf(st.llm.lastReq?.messages);
+    expect(dialogue).toEqual(roundsDialogue(2, 11, '当前问'));
+    expect(dialogue).not.toContain('user:问01');
+    expect(dialogue).not.toContain('assistant:答01');
+    expect(dialogue[0]).toBe('user:问02');
+  });
+
+  it('AC-Q8-04-4 系统消息不占一轮', async () => {
+    const id = await create({ type: 'chat' });
+    for (let i = 1; i <= 10; i++) {
+      const n = String(i).padStart(2, '0');
+      await seedTurn(id, 'system', `旁白${n}`);
+      await seedTurn(id, 'user', `问${n}`);
+      if (i === 3) await seedTurn(id, 'system', '夹在轮中的系统消息');
+      await seedTurn(id, 'assistant', `答${n}`);
+    }
+    await seedTurn(id, 'system', '结尾系统消息');
+    const res = await send(id, { content: '当前问' });
+    expect(res.status).toBe(200);
+    const messages = st.llm.lastReq?.messages ?? [];
+    expect(messages.filter((m) => m.role === 'system')).toHaveLength(1);
+    expect(messages.some((m) => m.content.includes('旁白'))).toBe(false);
+    expect(messages.some((m) => m.content.includes('夹在轮中'))).toBe(false);
+    expect(messages.some((m) => m.content.includes('结尾系统'))).toBe(false);
+    expect(dialogueOf(messages)).toEqual(roundsDialogue(1, 10, '当前问'));
+  });
+
+  it.fails('AC-Q8-04-5: 重试成功后上下文仍重复带上中断的脏轮', async () => {
+    const id = await create({ type: 'chat' });
+    await seedRounds(id, 1);
+    st.llm.fault = 'interrupt';
+    st.llm.deltas = ['半截回答'];
+    const cut = await send(id, { content: '要重试的问题' });
+    expect(cut.status).toBe(200);
+    const interrupted = st.repo.messages.find((m) => m.status === 'interrupted');
+    expect(interrupted).toMatchObject({ role: 'assistant', content: '半截回答' });
+    st.llm.fault = 'ok';
+    st.llm.deltas = ['重试后的完整回答'];
+    const retried = await send(id, { content: '要重试的问题', retry_of: interrupted?.id });
+    expect(retried.status).toBe(200);
+    expect(eventsOf(retried.text).at(-1)?.event).toBe('done');
+    const retryDialogue = dialogueOf(st.llm.lastReq?.messages);
+    const after = await send(id, { content: '重试之后' });
+    expect(after.status).toBe(200);
+    expect({ retry: retryDialogue, after: dialogueOf(st.llm.lastReq?.messages) }).toEqual({
+      retry: ['user:问01', 'assistant:答01', 'user:要重试的问题'],
+      after: [
+        'user:问01',
+        'assistant:答01',
+        'user:要重试的问题',
+        'assistant:重试后的完整回答',
+        'user:重试之后',
+      ],
+    });
+  });
+});
