@@ -19,9 +19,15 @@ const U2 = '22222222-2222-2222-2222-222222222222';
 
 describe('钩子 12 键名单与环境', () => {
   it('T-16-1 名单含架构师指定键与全部 *_daily', () => {
-    for (const k of ['circuit_enabled', 'daily_budget_usd', 'qa_daily', 'entries_max'])
+    for (const k of [
+      'circuit_enabled',
+      'daily_budget_usd',
+      'qa_daily',
+      'entries_max',
+      'test_now_ms',
+    ])
       expect(isTestConfigKey(k)).toBe(true);
-    expect(TEST_CONFIG_KEY_LIST).toHaveLength(17);
+    expect(TEST_CONFIG_KEY_LIST).toHaveLength(18);
     expect(isTestConfigKey('price_table')).toBe(false);
     expect(isTestConfigKey('__proto__')).toBe(false);
   });
