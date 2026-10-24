@@ -1,0 +1,122 @@
+'use client';
+/** P04 主区：条目列表（标题、excerpt 摘要、难度、标签、来源、日期；20 条一页 cursor 分页）。S4 / S5 / S29。 */
+import Link from 'next/link';
+import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { DIFFICULTY_LABEL, mmdd, SOURCE_LABEL } from '@/lib/knowledge/labels';
+import { useCategories, useEntries, useSpaces } from '@/lib/knowledge/queries';
+import { LoadFailed } from './LoadFailed';
+import { useKbSelection } from './use-kb-selection';
+
+function ListSkeleton() {
+  return (
+    <div data-testid="entries-skeleton" data-cell="S29" className="flex flex-col gap-4">
+      {[0, 1, 2].map((i) => (
+        <Skeleton key={i} className="h-24" />
+      ))}
+    </div>
+  );
+}
+
+export function EntryList() {
+  const spaces = useSpaces();
+  const { space, spaceId, categoryId } = useKbSelection(spaces.data);
+  const cats = useCategories(spaceId);
+  const cat = cats.data?.find((c) => c.id === categoryId);
+  const entries = useEntries({ space_id: spaceId, category_id: categoryId });
+
+  if (spaces.isPending) return <ListSkeleton />;
+  if (spaces.isError) return <LoadFailed onRetry={() => void spaces.refetch()} />;
+  if (!space)
+    return (
+      <div data-cell="S4">
+        {/* TODO(FE-3 P06 块): 新建空间弹窗（S38/S12） */}
+        <EmptyState
+          title="还没有空间，先建一个吧"
+          action={
+            <Button type="button" data-testid="create-space" disabled>
+              新建空间
+            </Button>
+          }
+        />
+      </div>
+    );
+
+  const items = entries.data?.pages.flatMap((p) => p.items) ?? [];
+  return (
+    <section data-page="P04" className="flex flex-col gap-4">
+      <header className="flex items-center justify-between">
+        <h1 className="text-base text-ink">
+          {space.name}
+          {cat && <span className="text-fg-3"> / {cat.name}</span>}
+        </h1>
+        {/* TODO(FE-3 P06 块): 录入抽屉、AI 整理（剩余次数用 FE-A QuotaBadge） */}
+      </header>
+      {entries.isPending ? (
+        <ListSkeleton />
+      ) : entries.isError ? (
+        <LoadFailed testId="entries-failed" onRetry={() => void entries.refetch()} />
+      ) : items.length === 0 ? (
+        <div data-cell="S5">
+          <EmptyState
+            title={cat ? `${cat.name} 还是空的` : '当前分类还没有条目'}
+            action={
+              <Button type="button" data-testid="first-entry" disabled>
+                录入第一条
+              </Button>
+            }
+          />
+        </div>
+      ) : (
+        <>
+          <ul className="flex flex-col gap-4" data-testid="entry-list">
+            {items.map((e) => (
+              <li
+                key={e.id}
+                data-testid="entry-card"
+                className="rounded-card bg-card p-4 shadow-card"
+              >
+                <div className="flex items-center gap-2">
+                  <Link href={`/knowledge/entries/${e.id}`} className="text-sm text-ink">
+                    {e.title}
+                  </Link>
+                  {e.difficulty && (
+                    <span className="rounded-full bg-muted px-2 text-xs text-fg-2">
+                      {DIFFICULTY_LABEL[e.difficulty]}
+                    </span>
+                  )}
+                  {e.status === 'draft' && <span className="text-xs text-fg-3">（草稿）</span>}
+                </div>
+                {e.excerpt && (
+                  <p data-testid="entry-excerpt" className="mt-2 line-clamp-2 text-xs text-fg-2">
+                    {e.excerpt}
+                  </p>
+                )}
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-fg-3">
+                  {e.tags?.map((t) => (
+                    <span key={t}>#{t}</span>
+                  ))}
+                  <span className="ml-auto">
+                    {e.source_type ? SOURCE_LABEL[e.source_type] : ''} · {mmdd(e.updated_at)}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {entries.hasNextPage && (
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="load-more"
+              disabled={entries.isFetchingNextPage}
+              onClick={() => void entries.fetchNextPage()}
+            >
+              {entries.isFetchingNextPage ? '加载中…' : '加载更多'}
+            </Button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
