@@ -175,7 +175,7 @@ describe('鉴权与环境', () => {
     expect((await handleDelete(req('DELETE', {}, 'wrong'), d)).status).toBe(401);
   });
   it('未配置 TEST_HOOKS_SECRET 时一律 401', async () => {
-    const { d } = setup({ TEST_HOOKS_ENABLED: 'true' });
+    const { d } = setup({ TEST_HOOKS_ENABLED: 'true', APP_ENV: 'staging' });
     expect((await handlePut(req('PUT', { key: 'qa_daily', value: 5 }), d)).status).toBe(401);
     expect(secretMatches('a', undefined)).toBe(false);
     expect(secretMatches('abc', 'abc')).toBe(true);
