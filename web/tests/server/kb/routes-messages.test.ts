@@ -594,7 +594,7 @@ describe('AC-10-1 会话标题', () => {
     expect(await titleOf(id)).toBe('怎么准备大数据面试');
   });
 
-  it.fails('AC-10-1: 回退标题仍按 50 个码点截断，第 30 个应保留、第 31 个应切掉', async () => {
+  it('AC-10-1: 回退标题仍按 50 个码点截断，第 30 个应保留、第 31 个应切掉', async () => {
     const content = `${'甲'.repeat(29)}乙丙${'丁'.repeat(20)}`;
     expect([...content]).toHaveLength(51);
     const id = await create({ type: 'chat' });
@@ -606,24 +606,21 @@ describe('AC-10-1 会话标题', () => {
     expect(title.includes('丙')).toBe(false);
   });
 
-  it.fails(
-    'AC-10-1: emoji 按 1 个码点计入时回退仍截到 50，应保留第 30 个码点并切掉第 31 个',
-    async () => {
-      const face = '😀';
-      expect([...face]).toHaveLength(1);
-      expect(face.length).toBe(2);
-      const content = `${'甲'.repeat(29)}${face}丙${'丁'.repeat(20)}`;
-      expect([...content]).toHaveLength(51);
-      const id = await create({ type: 'chat' });
-      expect((await send(id, { content })).status).toBe(200);
-      const title = String(await titleOf(id));
-      const expected = `${'甲'.repeat(29)}${face}`;
-      expect(title).toBe(expected);
-      expect([...title]).toHaveLength(30);
-      expect(title.endsWith(face)).toBe(true);
-      expect(title.includes('丙')).toBe(false);
-    },
-  );
+  it('AC-10-1: emoji 按 1 个码点计入时回退仍截到 50，应保留第 30 个码点并切掉第 31 个', async () => {
+    const face = '😀';
+    expect([...face]).toHaveLength(1);
+    expect(face.length).toBe(2);
+    const content = `${'甲'.repeat(29)}${face}丙${'丁'.repeat(20)}`;
+    expect([...content]).toHaveLength(51);
+    const id = await create({ type: 'chat' });
+    expect((await send(id, { content })).status).toBe(200);
+    const title = String(await titleOf(id));
+    const expected = `${'甲'.repeat(29)}${face}`;
+    expect(title).toBe(expected);
+    expect([...title]).toHaveLength(30);
+    expect(title.endsWith(face)).toBe(true);
+    expect(title.includes('丙')).toBe(false);
+  });
 
   it('AC-10-1 再发消息不覆盖已有标题', async () => {
     const id = await create({ type: 'chat' });
