@@ -51,6 +51,7 @@ describe('me / onboarding / quota', () => {
       reserved: number;
       limit: number;
       remaining: number;
+      warn80?: boolean;
     }[];
     const keys = items.map((i) => i.key);
     expect(keys).toContain('export_daily');
@@ -61,6 +62,7 @@ describe('me / onboarding / quota', () => {
       reserved: 0,
       limit: 5,
       remaining: 5,
+      warn80: false,
     });
     expect((await call(quotaR.GET, 'GET', { token: null })).status).toBe(401);
   });

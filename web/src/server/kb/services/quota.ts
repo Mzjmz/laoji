@@ -16,7 +16,8 @@ export const QUOTA_KEYS = quotaKeySchema.options;
 
 /**
  * openapi getQuota item / schema v2.2 quota_usage + quota_config：
- * used、reserved、limit，remaining = limit − (used + reserved) 且 ≥ 0。warn80 可选。
+ * used、reserved、limit，remaining = limit − (used + reserved) 且 ≥ 0。
+ * warn80 六项都有（openapi）；本接口已返回 jobprep/questions/export_daily。
  */
 export const quotaItemSchema = z.object({
   key: quotaKeySchema,
@@ -35,8 +36,17 @@ export const quotaResponseSchema = z.object({
 
 export type QuotaResponse = z.infer<typeof quotaResponseSchema>;
 
-/** warn80 仅 jobprep/questions，读 quota_warn_log。 */
+/** jobprep/questions 的 warn80 只读 quota_warn_log（释放不撤回）。 */
 const WARN_KEYS = new Set<string>(['jobprep_daily', 'questions_daily']);
+
+/**
+ * 与 quota_reserve 相同：第 n 次 n >= greatest(1, floor(limit * 0.8))。
+ * limit ≤ 0 不提醒。整数比较等价于 floor(limit * 4 / 5)。
+ */
+function atWarnLine(used: number, reserved: number, limit: number): boolean {
+  if (limit <= 0) return false;
+  return used + reserved >= Math.max(1, Math.floor((limit * 4) / 5));
+}
 
 /** GET /quota：remaining = limit − (used + reserved)，与受理判定同口径。 */
 export async function getQuota(ctx: Ctx): Promise<QuotaResponse> {
@@ -51,13 +61,19 @@ export async function getQuota(ctx: Ctx): Promise<QuotaResponse> {
     const used = u?.used ?? 0;
     const reserved = u?.reserved ?? 0;
     const limit = limits[key] ?? 0;
+    const warn80 =
+      key === 'export_daily'
+        ? warns.includes(key) || atWarnLine(used, reserved, limit)
+        : WARN_KEYS.has(key)
+          ? warns.includes(key)
+          : undefined;
     return {
       key,
       used,
       reserved,
       limit,
       remaining: Math.max(0, limit - (used + reserved)),
-      ...(WARN_KEYS.has(key) ? { warn80: warns.includes(key) } : {}),
+      ...(warn80 === undefined ? {} : { warn80 }),
     };
   });
   return { date, reset_at: shanghaiDayEnd(date), items };

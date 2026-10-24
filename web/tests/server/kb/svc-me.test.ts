@@ -33,7 +33,7 @@ describe('config', () => {
 });
 
 describe('quota', () => {
-  it('返回 export_daily；remaining = limit − (used + reserved)；warn80 仅 jobprep/questions', async () => {
+  it('返回 export_daily；remaining = limit − (used + reserved)；warn80 含 export_daily', async () => {
     const ctx = memCtx();
     ctx.repo.usage.set(`${UID}:2026-10-28`, [
       { key: 'qa_daily', used: 10, reserved: 5 },
@@ -51,6 +51,7 @@ describe('quota', () => {
       reserved: 0,
       limit: 5,
       remaining: 4,
+      warn80: false,
     });
     expect(q.items[0]).toEqual({
       key: 'qa_daily',
@@ -62,7 +63,25 @@ describe('quota', () => {
     expect(q.items.find((i) => i.key === 'jobprep_daily')).toMatchObject({ warn80: true });
     expect(q.items.find((i) => i.key === 'questions_daily')).toMatchObject({ warn80: false });
     expect(q.items.find((i) => i.key === 'ppt_daily')).not.toHaveProperty('warn80');
-    expect(q.items.find((i) => i.key === 'export_daily')).not.toHaveProperty('warn80');
+  });
+
+  it('export_daily warn80：低于 80% 为 false，达到或超过 80% 为 true', async () => {
+    const ctx = memCtx();
+    const key = `${UID}:2026-10-28`;
+    const item = async () => (await getQuota(ctx)).items.find((i) => i.key === 'export_daily');
+
+    ctx.repo.usage.set(key, [{ key: 'export_daily', used: 3, reserved: 0 }]);
+    expect(await item()).toMatchObject({ used: 3, reserved: 0, limit: 5, warn80: false });
+
+    ctx.repo.usage.set(key, [{ key: 'export_daily', used: 4, reserved: 0 }]);
+    expect(await item()).toMatchObject({ used: 4, reserved: 0, limit: 5, warn80: true });
+
+    ctx.repo.usage.set(key, [{ key: 'export_daily', used: 2, reserved: 2 }]);
+    expect(await item()).toMatchObject({ used: 2, reserved: 2, limit: 5, warn80: true });
+
+    ctx.repo.usage.set(key, [{ key: 'export_daily', used: 1, reserved: 0 }]);
+    ctx.repo.warns.set(key, ['export_daily']);
+    expect(await item()).toMatchObject({ used: 1, reserved: 0, limit: 5, warn80: true });
   });
 });
 
