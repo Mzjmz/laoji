@@ -5,9 +5,10 @@ import { toLlmHttpError } from '@/server/kb/llm';
 import { holdQuota } from '@/server/kb/services/quota-hold';
 import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { asObject, int, oneOf, str, strArray, uuid, type Obj } from '@/server/http/validate';
+import { buildPptx } from './render';
+import { PPT_TEMPLATE_IDS, templateById } from './templates';
 
 const STEPS = ['scope', 'outline', 'template', 'generate'] as const;
-const TEMPLATES = ['candy_purple', 'ink_wash', 'clear_blue'] as const;
 type Step = (typeof STEPS)[number];
 type Status = 'draft' | 'generating' | 'succeeded' | 'failed';
 const TITLE_MAX = 60;
@@ -33,9 +34,12 @@ interface Project {
   templateId: string | null;
   status: Status;
   stale: Record<string, boolean>;
+  error: string | null;
+  file: { key: string; bytes: Buffer; fileExpiresAt: string; downloadExpiresAt: string } | null;
 }
 export class PptDb {
   projects = new Map<string, Project>();
+  renderFault = false;
 }
 let current: PptDb | null = null;
 export const setPptDb = (db: PptDb | null) => {
@@ -66,9 +70,9 @@ function view(p: Project) {
     template_id: p.templateId,
     status: p.status,
     stale_flags: p.stale,
-    file_expires_at: null,
-    download_url_expires_at: null,
-    error: null,
+    file_expires_at: p.file?.fileExpiresAt ?? null,
+    download_url_expires_at: p.file?.downloadExpiresAt ?? null,
+    error: p.error,
   };
 }
 function own(db: PptDb, userId: string, id: string) {
@@ -117,6 +121,7 @@ function markStale(p: Project) {
   const flags = { ...p.stale };
   if (p.outline) flags.outline = true;
   if (p.templateId) flags.template = true;
+  if (p.file) flags.generate = true;
   p.stale = flags;
 }
 function reach(p: Project, step: Step) {
@@ -144,6 +149,8 @@ export async function createPptProject(ctx: Ctx, db: PptDb, body: unknown) {
     templateId: null,
     status: 'draft',
     stale: {},
+    error: null,
+    file: null,
   };
   db.projects.set(project.id, project);
   return view(project);
@@ -164,8 +171,14 @@ export function updatePptProject(ctx: Ctx, db: PptDb, id: string, body: unknown)
   if (b.outline !== undefined) {
     p.outline = outlineOf(b.outline);
     unflag(p, 'outline');
+    if (p.file) p.stale = { ...p.stale, generate: true };
   }
-  if (b.template_id !== undefined) p.templateId = oneOf(b.template_id, 'template_id', TEMPLATES);
+  if (b.template_id !== undefined) {
+    const next = oneOf(b.template_id, 'template_id', PPT_TEMPLATE_IDS);
+    if (p.file && next !== p.templateId) p.stale = { ...p.stale, generate: true };
+    p.templateId = next;
+    unflag(p, 'template');
+  }
   if (b.step !== undefined) {
     const step = oneOf(b.step, 'step', STEPS);
     reach(p, step);
@@ -243,4 +256,55 @@ export async function generatePptOutline(ctx: Ctx, db: PptDb, id: string) {
     await hold.release();
     throw toLlmHttpError(e instanceof SyntaxError ? upstream() : e);
   }
+}
+
+const DAY_MS = 86_400_000;
+export type PptSchedule = (task: () => Promise<void>) => void;
+export const readPptx = (db: PptDb, id: string) => db.projects.get(id)?.file?.bytes ?? null;
+
+export async function generatePpt(ctx: Ctx, db: PptDb, id: string, schedule: PptSchedule) {
+  const p = own(db, ctx.userId, id);
+  if (p.status === 'generating') return view(p);
+  if (!p.outline) throw invalid('outline', 'required');
+  if (p.outline.length < 3 || p.outline.length > 30) pagesRange('outline');
+  if (!p.templateId) throw invalid('template_id', 'required');
+  if (p.stale.outline || p.stale.template) throw invalid('stale_flags', 'needs_confirm');
+  const skin = templateById(p.templateId);
+  if (!skin) throw invalid('template_id', 'unknown');
+  const pages = p.outline;
+  const prevStatus = p.status;
+  const prevError = p.error;
+  p.status = 'generating';
+  p.error = null;
+  let hold: Awaited<ReturnType<typeof holdQuota>>;
+  try {
+    hold = await holdQuota(ctx, 'ppt_daily');
+  } catch (e) {
+    p.status = prevStatus;
+    p.error = prevError;
+    throw e;
+  }
+  schedule(async () => {
+    try {
+      if (db.renderFault) throw new Error('ppt render failed');
+      const bytes = buildPptx(pages, skin);
+      const now = ctx.clock.now().getTime();
+      await hold.settle();
+      p.file = {
+        key: `${p.userId}/${p.id}.pptx`,
+        bytes,
+        fileExpiresAt: new Date(now + 30 * DAY_MS).toISOString(),
+        downloadExpiresAt: new Date(now + 7 * DAY_MS).toISOString(),
+      };
+      p.status = 'succeeded';
+      p.step = 'generate';
+      p.error = null;
+      unflag(p, 'generate');
+    } catch {
+      p.status = 'failed';
+      p.error = 'ppt.failed';
+      await hold.release();
+    }
+  });
+  return view(p);
 }

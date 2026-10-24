@@ -1,13 +1,31 @@
-import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { GET, PATCH } from '@/app/api/v1/ppt/projects/[projectId]/route';
+import { POST as generate } from '@/app/api/v1/ppt/projects/[projectId]/generate/route';
 import { POST as outline } from '@/app/api/v1/ppt/projects/[projectId]/outline/route';
 import { POST as create } from '@/app/api/v1/ppt/projects/route';
-import { setPptDb, PptDb } from '@/server/ppt/projects';
+import { GET as templates } from '@/app/api/v1/ppt/templates/route';
+import { fitText } from '@/server/ppt/render';
+import { setPptDb, PptDb, readPptx } from '@/server/ppt/projects';
+import { unzip } from '../export/unzip';
+
+const bag = vi.hoisted(() => ({ pending: [] as Array<() => Promise<void>> }));
+vi.mock('next/server', () => ({
+  after: (task: () => Promise<void> | void) => {
+    bag.pending.push(async () => {
+      await task();
+    });
+  },
+}));
 import { UID } from '../kb/helpers';
 import { call, installMemDeps } from '../kb/route-helpers';
 
 const st = installMemDeps();
-beforeEach(() => setPptDb(new PptDb()));
+let db = new PptDb();
+beforeEach(() => {
+  bag.pending.length = 0;
+  db = new PptDb();
+  setPptDb(db);
+});
 afterEach(() => setPptDb(null));
 const DATE = '2026-10-28';
 const page = (title: string) => ({ title, points: ['甲要点', '乙要点'] });
@@ -100,5 +118,55 @@ describe('PPT 第 1–2 步', () => {
       status: 429,
       body: { code: 'QUOTA_EXCEEDED', details: { key: 'qa_daily' } },
     });
+  });
+});
+
+const flush = async () => {
+  for (const task of bag.pending.splice(0)) await task();
+};
+const pptUsed = async () =>
+  (await st.repo.getQuotaUsage(UID, DATE)).find((row) => row.key === 'ppt_daily');
+
+describe('PPT 模板与渲染', () => {
+  it('三套模板，渲染页数等于大纲，失败退回，额度与过期标记生效', async () => {
+    const listed = (await call(templates, 'GET')).body as unknown as { name: string }[];
+    expect(listed.map((item) => item.name)).toEqual(['糖果紫', '水墨雅致', '清爽蓝']);
+    expect((await call(templates, 'GET', { token: null })).status).toBe(401);
+    const { id } = await project();
+    await patch(id, {
+      outline: ['封面&<', '目录', '要点', '结尾'].map(page),
+      template_id: 'candy_purple',
+    });
+    expect((await call(generate, 'POST', { params: { projectId: id } })).status).toBe(202);
+    await flush();
+    expect((await call(GET, 'GET', { params: { projectId: id } })).body).toMatchObject({
+      status: 'succeeded',
+      step: 'generate',
+      file_expires_at: '2026-11-27T02:00:00.000Z',
+      download_url_expires_at: '2026-11-04T02:00:00.000Z',
+    });
+    const files = unzip(readPptx(db, id) as Buffer);
+    const slides = [...files.keys()].filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name));
+    const xml = slides.map((name) => files.get(name)?.toString('utf8')).join('');
+    expect(slides).toHaveLength(4);
+    expect(xml).toContain('封面&amp;&lt;');
+    expect(xml).toContain('7A45D6');
+    expect((await pptUsed())?.used).toBe(1);
+    db.renderFault = true;
+    const { id: failedId } = await project();
+    await patch(failedId, { outline: ['甲', '乙', '丙'].map(page), template_id: 'ink_wash' });
+    await call(generate, 'POST', { params: { projectId: failedId } });
+    await flush();
+    expect((await call(GET, 'GET', { params: { projectId: failedId } })).body?.error).toBe(
+      'ppt.failed',
+    );
+    expect((await pptUsed())?.used).toBe(1);
+    const { id: staleId } = await project();
+    await patch(staleId, { outline: ['甲', '乙', '丙'].map(page), template_id: 'clear_blue' });
+    await patch(staleId, { scope: { audience: '读书笔记' } });
+    expect((await call(generate, 'POST', { params: { projectId: staleId } })).status).toBe(400);
+    st.repo.quotaOverrides.set(UID, { ppt_daily: 0 });
+    expect((await call(generate, 'POST', { params: { projectId: failedId } })).status).toBe(429);
+    expect(fitText('12345678901234567890', 40, 40, 20, 10).text).toBe('12345678901…');
   });
 });
