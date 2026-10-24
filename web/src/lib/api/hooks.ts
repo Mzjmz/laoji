@@ -1,7 +1,9 @@
 'use client';
+import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient, QueryClient } from '@tanstack/react-query';
 import { request } from './client';
 import { ApiError } from '@/lib/errors';
+import { shanghaiQuotaDay } from '@/lib/shanghai-day';
 import type { components, operations } from '@/api/generated/schema';
 
 type JsonOf<O extends keyof operations, C extends number> =
@@ -57,10 +59,34 @@ export const usePublicConfig = () =>
     staleTime: 60_000,
   });
 
+const quotaDayKey = ['shanghai-quota-day'] as const;
+
+/**
+ * 额度以服务端为准。挂载，以及窗口聚焦 / 可见性变化时，若上海日变了就再请求 GET /quota。
+ * 不轮询，也不在本地把剩余写成满额。同一天里重复的 focus 与 visibility 只记一次。
+ */
+function refetchQuotaOnNewShanghaiDay(qc: QueryClient) {
+  const day = shanghaiQuotaDay();
+  const prev = qc.getQueryData<string>(quotaDayKey);
+  if (prev === day) return;
+  qc.setQueryData(quotaDayKey, day);
+  if (prev !== undefined) void qc.invalidateQueries({ queryKey: qk.quota });
+}
+
 /** GET /quota；剩余 = limit −（used + reserved），由服务端给出 remaining。 */
 export function useQuota() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: qk.quota, queryFn: () => request<Quota>('get', '/quota') });
+  useEffect(() => {
+    refetchQuotaOnNewShanghaiDay(qc);
+    const onReturn = () => refetchQuotaOnNewShanghaiDay(qc);
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [qc]);
   const item = (key: QuotaKey) => q.data?.items?.find((i) => i.key === key);
   /**
    * 业务响应（SSE done、organize 等）带回 quota_remaining / warn80 时调用，就地更新缓存。

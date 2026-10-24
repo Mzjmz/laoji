@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createExport, getExport, SIGNED_URL_SEC } from '@/server/export/service';
+import { createExport, getExport } from '@/server/export/service';
 import type { Schedule } from '@/server/export/service';
 import { MemoryRepo } from '@/server/kb/repo/memory';
 import { OTHER, UID, memCtx } from '../kb/helpers';
@@ -65,24 +65,37 @@ async function seed(
 }
 
 describe('createExport / getExport', () => {
-  it('空知识库得到仅含 README 的 zip，并结算配额', async () => {
+  it('空知识库 422 EXPORT_EMPTY，不预留、不建任务、不上传', async () => {
     const s = setup();
-    const created = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
-    expect(created).toMatchObject({
-      status: 'queued',
-      scope: 'all',
-      download_url: null,
-      expires_at: null,
+    await expect(createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports)).rejects.toMatchObject({
+      status: 422,
+      code: 'EXPORT_EMPTY',
     });
+    expect(s.quota.rows.size).toBe(0);
+    expect(s.jobs.rows.size).toBe(0);
     expect(s.storage.objects.size).toBe(0);
-    await s.flush();
-    const got = await getExport(s.ctx, created.id, s.ports);
-    expect(got.status).toBe('succeeded');
-    expect(got.expires_at).toBe('2026-10-29T02:00:00.000Z');
-    expect(got.download_url).toContain(`e=${SIGNED_URL_SEC}`);
-    const zip = s.storage.objects.get(`${UID}/${created.id}.zip`);
-    expect(unzip(zip!).get('README.md')?.toString('utf8')).toBe('本次导出没有条目。\n');
-    expect([...s.quota.rows.values()].map((r) => r.status)).toEqual(['settled']);
+    expect(s.tasks).toHaveLength(0);
+  });
+
+  it('指定空间没有条目时 422，其他空间的条目不计入', async () => {
+    const s = setup();
+    await seed(s.ctx.repo, UID, '有', 't', 'c');
+    const empty = await s.ctx.repo.insertSpace({
+      user_id: UID,
+      name: '空',
+      type: 'custom',
+      role_key: null,
+      description: null,
+      icon: null,
+      sort: 1,
+      is_system: false,
+    });
+    await expect(
+      createExport(s.ctx, { scope: 'space', space_id: empty.id }, s.schedule, s.ports),
+    ).rejects.toMatchObject({ status: 422, code: 'EXPORT_EMPTY' });
+    expect(s.quota.rows.size).toBe(0);
+    expect(s.jobs.rows.size).toBe(0);
+    expect(s.storage.objects.size).toBe(0);
   });
 
   it('导出自己的中文条目，不包含他人数据，超过一页也会全部收录', async () => {
@@ -115,11 +128,7 @@ describe('createExport / getExport', () => {
     const files = unzip(s.storage.objects.get(`${UID}/${created.id}.zip`)!);
     const names = [...files.keys()];
     expect(names).toHaveLength(51);
-    expect(
-      names.some(
-        (n) => n.startsWith('算法笔记-') && n.includes('/算法-') && n.includes('二分查找-'),
-      ),
-    ).toBe(true);
+    expect(names).toContain('算法笔记/算法/二分查找.md');
     const md = [...files.values()].map((b) => b.toString('utf8')).join('\n');
     expect(md).toContain('中文正文');
     expect(md).toContain('怎么找');
@@ -127,13 +136,39 @@ describe('createExport / getExport', () => {
     expect(md).not.toContain('不要出现');
   });
 
-  it('已删除条目不进入压缩包', async () => {
+  it('已删除条目不进入压缩包，全部删除后 422', async () => {
     const s = setup();
-    const { entry } = await seed(s.ctx.repo, UID, '笔记', '会删', '正文');
+    const { space, entry } = await seed(s.ctx.repo, UID, '笔记', '会删', '不要出现');
+    const catId = (await s.ctx.repo.listCategories(UID, space.id))[0].id;
+    const live = await s.ctx.repo.insertEntry({
+      user_id: UID,
+      space_id: space.id,
+      category_id: catId,
+      title: '留下',
+      question: null,
+      key_points: [],
+      content_md: '留下正文',
+      tags: [],
+      difficulty: null,
+      source_type: 'manual',
+      source_ref_id: null,
+      status: 'active',
+    });
     await s.ctx.repo.softDeleteEntry(UID, entry.id);
     const created = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
     await s.flush();
-    expect(unzip(s.storage.objects.get(`${UID}/${created.id}.zip`)!).has('README.md')).toBe(true);
+    const text = [...unzip(s.storage.objects.get(`${UID}/${created.id}.zip`)!).values()]
+      .map((b) => b.toString('utf8'))
+      .join('\n');
+    expect(text).toContain('留下正文');
+    expect(text).not.toContain('不要出现');
+    await s.ctx.repo.softDeleteEntry(UID, live.id);
+    await expect(createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports)).rejects.toMatchObject({
+      status: 422,
+      code: 'EXPORT_EMPTY',
+    });
+    expect(s.storage.objects.size).toBe(1);
+    expect([...s.quota.rows.values()].filter((r) => r.status !== 'settled')).toEqual([]);
   });
 
   it('scope=space 缺 space_id 为 422，他人空间为 404，都不占配额', async () => {
@@ -161,6 +196,7 @@ describe('createExport / getExport', () => {
 
   it('超额 429，失败释放预留后可以再导出', async () => {
     const s = setup(1);
+    await seed(s.ctx.repo, UID, '笔记', '有条目', '正文');
     s.storage.failUpload = true;
     const failed = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
     await s.flush();
@@ -188,6 +224,7 @@ describe('createExport / getExport', () => {
 
   it('他人的任务 404，过期 410，未完成没有下载链接', async () => {
     const s = setup();
+    await seed(s.ctx.repo, UID, '笔记', '有条目', '正文');
     const queued = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
     expect(await getExport(s.ctx, queued.id, s.ports)).toMatchObject({
       status: 'queued',
@@ -222,6 +259,7 @@ describe('createExport / getExport', () => {
 
   it('写入任务失败时释放预留', async () => {
     const s = setup(1);
+    await seed(s.ctx.repo, UID, '笔记', '有条目', '正文');
     s.jobs.insert = async () => {
       throw new Error('insert failed');
     };
@@ -230,5 +268,218 @@ describe('createExport / getExport', () => {
     );
     expect([...s.quota.rows.values()][0].status).toBe('released');
     expect(s.tasks).toHaveLength(0);
+  });
+
+  async function zipOf(s: ReturnType<typeof setup>) {
+    const created = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
+    await s.flush();
+    return unzip(s.storage.objects.get(`${UID}/${created.id}.zip`)!);
+  }
+
+  function parseFront(md: string): Record<string, unknown> {
+    const matched = md.match(/^---\n([\s\S]*?)\n---\n/);
+    if (!matched) throw new Error('missing front matter');
+    const out: Record<string, unknown> = {};
+    for (const line of matched[1].split('\n')) {
+      const cut = line.indexOf(': ');
+      if (cut <= 0) throw new Error(`bad yaml line: ${line}`);
+      out[line.slice(0, cut)] = JSON.parse(line.slice(cut + 2));
+    }
+    return out;
+  }
+
+  it('非法字符标题替换成下划线，空段变成 untitled', async () => {
+    const s = setup();
+    const title = ' a/b:c*?"<>|\u0001. ';
+    await seed(s.ctx.repo, UID, '笔记', title, '保留原文');
+    await seed(s.ctx.repo, UID, '  ...  ', '...', '点');
+    const files = await zipOf(s);
+    expect([...files.keys()].sort()).toEqual(
+      ['笔记/算法/a_b_c_______.md', 'untitled/算法/untitled.md'].sort(),
+    );
+    const text = files.get('笔记/算法/a_b_c_______.md')!.toString('utf8');
+    expect(text).toContain(title);
+    expect(text).toContain('保留原文');
+  });
+
+  it('同一标题三次得到 x.md、x(2).md、x(3).md', async () => {
+    const s = setup();
+    const space = await s.ctx.repo.insertSpace({
+      user_id: UID,
+      name: '笔记',
+      type: 'custom',
+      role_key: null,
+      description: null,
+      icon: null,
+      sort: 0,
+      is_system: false,
+    });
+    const cat = await s.ctx.repo.insertCategory({
+      user_id: UID,
+      space_id: space.id,
+      parent_id: null,
+      name: '算法',
+      sort: 0,
+    });
+    for (const content of ['第一', '第二', '第三']) {
+      await s.ctx.repo.insertEntry({
+        user_id: UID,
+        space_id: space.id,
+        category_id: cat.id,
+        title: 'x',
+        question: null,
+        key_points: [],
+        content_md: content,
+        tags: [],
+        difficulty: null,
+        source_type: 'manual',
+        source_ref_id: null,
+        status: 'active',
+      });
+    }
+    const files = await zipOf(s);
+    expect(files.get('笔记/算法/x.md')?.toString('utf8')).toContain('第一');
+    expect(files.get('笔记/算法/x(2).md')?.toString('utf8')).toContain('第二');
+    expect(files.get('笔记/算法/x(3).md')?.toString('utf8')).toContain('第三');
+    expect([...files.keys()].sort()).toEqual(
+      ['笔记/算法/x.md', '笔记/算法/x(2).md', '笔记/算法/x(3).md'].sort(),
+    );
+  });
+
+  it('标题含 : # 时 front matter 仍能按 JSON 字符串解析', async () => {
+    const s = setup();
+    const title = '注意: # 标题';
+    const { entry } = await seed(s.ctx.repo, UID, '笔记', title, '详解正文');
+    const updated = await s.ctx.repo.updateEntry(UID, entry.id, entry.version, {
+      tags: [title],
+      difficulty: null,
+    });
+    const text = [...(await zipOf(s)).values()][0].toString('utf8');
+    const front = parseFront(text);
+    expect(front.id).toBe(entry.id);
+    expect(front.tags).toEqual([title]);
+    expect(front.source).toBe('manual');
+    expect(front.created_at).toBe(updated?.created_at);
+    expect(front.updated_at).toBe(updated?.updated_at);
+    expect(front.difficulty).toBeUndefined();
+    expect(text).toContain(title);
+    expect(text).toContain('怎么找');
+    expect(text).toContain('先排序');
+    expect(text).toContain('详解正文');
+  });
+
+  it('空间和分类重名按创建顺序编号，没有分类时放在空间下', async () => {
+    const s = setup();
+    const repo = s.ctx.repo;
+    const first = await repo.insertSpace({
+      user_id: UID,
+      name: 'A/B',
+      type: 'custom',
+      role_key: null,
+      description: null,
+      icon: null,
+      sort: 0,
+      is_system: false,
+    });
+    const second = await repo.insertSpace({
+      user_id: UID,
+      name: 'A_B',
+      type: 'custom',
+      role_key: null,
+      description: null,
+      icon: null,
+      sort: 1,
+      is_system: false,
+    });
+    const early = await repo.insertCategory({
+      user_id: UID,
+      space_id: first.id,
+      parent_id: null,
+      name: 'C/D',
+      sort: 0,
+    });
+    const later = await repo.insertCategory({
+      user_id: UID,
+      space_id: first.id,
+      parent_id: null,
+      name: 'C_D',
+      sort: 1,
+    });
+    const other = await repo.insertCategory({
+      user_id: UID,
+      space_id: second.id,
+      parent_id: null,
+      name: '算法',
+      sort: 0,
+    });
+    const loose = await repo.insertCategory({
+      user_id: UID,
+      space_id: second.id,
+      parent_id: null,
+      name: '将被删除',
+      sort: 1,
+    });
+    const row = {
+      question: null,
+      key_points: [] as string[],
+      tags: [] as string[],
+      difficulty: null,
+      source_type: 'manual' as const,
+      source_ref_id: null,
+      status: 'active' as const,
+    };
+    await repo.insertEntry({
+      user_id: UID,
+      space_id: first.id,
+      category_id: early.id,
+      title: 't',
+      content_md: '甲',
+      ...row,
+    });
+    await repo.insertEntry({
+      user_id: UID,
+      space_id: first.id,
+      category_id: later.id,
+      title: 'X',
+      content_md: '乙',
+      ...row,
+    });
+    await repo.insertEntry({
+      user_id: UID,
+      space_id: first.id,
+      category_id: later.id,
+      title: 'x',
+      content_md: '丙',
+      ...row,
+    });
+    await repo.insertEntry({
+      user_id: UID,
+      space_id: second.id,
+      category_id: other.id,
+      title: 't',
+      content_md: '丁',
+      ...row,
+    });
+    await repo.insertEntry({
+      user_id: UID,
+      space_id: second.id,
+      category_id: loose.id,
+      title: '游离',
+      content_md: '戊',
+      ...row,
+    });
+    await repo.softDeleteCategory(UID, loose.id);
+    const files = await zipOf(s);
+    expect([...files.keys()].sort()).toEqual(
+      [
+        'A_B/C_D/t.md',
+        'A_B/C_D(2)/X.md',
+        'A_B/C_D(2)/x(2).md',
+        'A_B(2)/算法/t.md',
+        'A_B(2)/游离.md',
+      ].sort(),
+    );
+    expect(files.get('A_B/C_D(2)/X.md')?.toString('utf8')).toContain('乙');
+    expect(files.get('A_B/C_D(2)/x(2).md')?.toString('utf8')).toContain('丙');
   });
 });
