@@ -11,7 +11,8 @@ beforeEach(() => setPptDb(new PptDb()));
 afterEach(() => setPptDb(null));
 const DATE = '2026-10-28';
 const page = (title: string) => ({ title, points: ['甲要点', '乙要点'] });
-const patch = (id: string, body: unknown) => call(PATCH, 'PATCH', { params: { projectId: id }, body });
+const patch = (id: string, body: unknown) =>
+  call(PATCH, 'PATCH', { params: { projectId: id }, body });
 const gen = (id: string) => call(outline, 'POST', { params: { projectId: id } });
 const used = async () => (await st.repo.getQuotaUsage(UID, DATE)).find((r) => r.key === 'qa_daily');
 async function reading(book = '深度工作', type: 'reading' | 'chat' = 'reading') {
@@ -43,7 +44,9 @@ describe('PPT 第 1–2 步', () => {
     });
     const chat = await reading('闲聊', 'chat');
     expect((await call(create, 'POST', { body: { conversation_id: chat.id } })).status).toBe(400);
-    expect((await call(create, 'POST', { body: { conversation_id: crypto.randomUUID() } })).status).toBe(404);
+    expect(
+      (await call(create, 'POST', { body: { conversation_id: crypto.randomUUID() } })).status,
+    ).toBe(404);
     expect((await call(create, 'POST', { token: null, body: {} })).status).toBe(401);
   });
   it('AC-12-2/3 大纲顺序可保存，回到范围后内容还在', async () => {
