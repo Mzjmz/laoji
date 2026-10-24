@@ -72,3 +72,7 @@ ctx 取 `default|prep|resume|qa|ppt|organize|export|space|job_cards`，用来在
 - Hooks：`usePublicConfig()`、`useQuota()`（`item(key)`；`applyRemaining(key, n, warn80)` 返回 true 时提示一次 quota.warn80）、`QUOTA_LABEL`。
 - 组件：Button、Input/Textarea(maxCount)、Dialog/Drawer（focus trap、Esc 关闭、initialFocusRef）、Toast(useToast)、Checkbox、ErrorText(error | copyKey+vars)、XiaojiPose/XiaojiMini/XiaojiFamily/RoleArt、EmptyState、Skeleton、Countdown、UploadZone(precheckFile)、QuotaBadge；shell：AppShell（secondary/aside/topRight 插槽）、RouteGuard(decide)。动画类：`animate-shake`。
 - MSW：`src/mocks/index.ts` 是总入口（前置合并 `@/mocks/fe-b-auth`，并注册 `mockAuth.reset`）。通用注入：`?mock_error=CODE[&mock_status=&mock_details=JSON]`、`?mock_delay=ms`，也可以用请求头 `x-mock-error` / `x-mock-delay`；场景另有 sse_interrupt、sse_error、sse_no_kb、search_degraded。
+
+## 环境变量 APP_ENV
+
+不设 `APP_ENV` 一律按生产处理（白名单 `isNonProdAppEnv`：只有 `staging`、`dev` 且 `VERCEL_ENV` 不是 `production` 才算非生产）。本地开发请在 `.env.local` 里设 `APP_ENV=dev`，参照 `web/.env.example`。

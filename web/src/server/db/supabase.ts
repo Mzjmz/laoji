@@ -4,7 +4,7 @@ import 'server-only';
 import { createServerClient, parseCookieHeader } from '@supabase/ssr';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { HttpError } from '@/server/http/respond';
-import { isProd } from '@/server/testConfig/env';
+import { isNonProdAppEnv } from '@/server/testConfig/env';
 
 export type Env = Record<string, string | undefined>;
 
@@ -79,7 +79,7 @@ export function getServiceRpcClient(env: Env = process.env): ServiceRpcClient | 
     const c = getServiceClient(env);
     return { rpc: (fn, args) => c.rpc(fn, args) };
   }
-  if (isProd(env)) {
+  if (!isNonProdAppEnv(env)) {
     console.error(JSON.stringify({ code: 'INTERNAL_ERROR', reason: 'service_rpc_client_missing' }));
     throw new HttpError('INTERNAL_ERROR', '服务暂不可用');
   }

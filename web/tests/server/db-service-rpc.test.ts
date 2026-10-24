@@ -20,14 +20,24 @@ describe('getServiceRpcClient', () => {
     expect(getServiceRpcClient(full)?.rpc).toBeTypeOf('function');
   });
 
-  it('开发/测试环境都没有时返回 null（限流退回内存）', () => {
-    expect(getServiceRpcClient({})).toBeNull();
+  it('非生产白名单（APP_ENV=staging/dev）拿不到客户端时返回 null（限流退回内存）', () => {
     expect(getServiceRpcClient({ APP_ENV: 'staging' })).toBeNull();
+    expect(getServiceRpcClient({ APP_ENV: 'dev' })).toBeNull();
   });
 
-  it('production 拿不到客户端时抛 INTERNAL_ERROR 并写日志', () => {
+  it('生产或白名单外（未设、prod、production、Staging、VERCEL_ENV=production）拿不到客户端时抛 INTERNAL_ERROR 并写日志', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    for (const env of [{ APP_ENV: 'production' }, { VERCEL_ENV: 'production' }]) {
+    const envs = [
+      {},
+      { APP_ENV: '' },
+      { APP_ENV: 'prod' },
+      { APP_ENV: 'production' },
+      { APP_ENV: 'Staging' },
+      { VERCEL_ENV: 'production' },
+      { APP_ENV: 'staging', VERCEL_ENV: 'production' },
+      { APP_ENV: 'dev', VERCEL_ENV: 'production' },
+    ];
+    for (const env of envs) {
       let err: unknown;
       try {
         getServiceRpcClient(env);
@@ -37,7 +47,7 @@ describe('getServiceRpcClient', () => {
       expect(err).toBeInstanceOf(HttpError);
       expect((err as HttpError).code).toBe('INTERNAL_ERROR');
     }
-    expect(log).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledTimes(envs.length);
     expect(String(log.mock.calls[0][0])).toContain('service_rpc_client_missing');
   });
 });

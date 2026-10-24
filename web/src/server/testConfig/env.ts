@@ -1,9 +1,5 @@
 import { timingSafeEqual, createHash } from 'node:crypto';
 export type Env = Record<string, string | undefined>;
-/** prod 判定：APP_ENV=production 或 VERCEL_ENV=production。 */
-export function isProd(env: Env): boolean {
-  return env['APP_ENV'] === 'production' || env['VERCEL_ENV'] === 'production';
-}
 /**
  * 非生产白名单：APP_ENV 恰好为 staging 或 dev，且 VERCEL_ENV 不是 production。
  * 其余一律按生产处理（未设置、拼错、prod、production、Staging 等）。
