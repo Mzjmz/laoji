@@ -118,6 +118,18 @@ describe('POST /conversations/{id}/messages', () => {
     expect(messages[1]?.content).toBe('根据你的笔记，可以这样理解。');
     expect(messages[1]?.no_kb_hit).toBe(false);
     expect(quota()).toEqual({ used: 1, reserved: 0 });
+
+    // chat 打开 use_kb 且模型给出合法引用时也发 citations。不重复上面的标题、额度与 SSE 全序。
+    st.llm.citations = [{ entry_id: entry.id, snippet: '检索词' }];
+    const chatId = await create({ type: 'chat', use_kb: true });
+    const chatRes = await send(chatId, { content: '检索词' });
+    expect(chatRes.status).toBe(200);
+    const chatEv = eventsOf(chatRes.text);
+    expect(chatEv.map((e) => e.event)).toContain('citations');
+    expect(chatEv.find((e) => e.event === 'citations')?.data.citations).toEqual([
+      { entry_id: entry.id, title: '检索词', snippet: '检索词' },
+    ]);
+    expect(chatEv.at(-1)?.data).toMatchObject({ no_kb_hit: false });
   });
 
   it('cite_invalid 不发 citations，且 no_kb_hit=true；未开知识库则忽略引用', async () => {
@@ -137,6 +149,23 @@ describe('POST /conversations/{id}/messages', () => {
     const plain = eventsOf((await send(off, { content: '随便问' })).text);
     expect(plain.map((e) => e.event)).toEqual(['delta', 'delta', 'done']);
     expect(plain[2]?.data).toMatchObject({ no_kb_hit: false });
+
+    // use_kb 关闭时，模型仍回传合法引用也不发 citations，且不是无依据降级。
+    st.llm.fault = 'ok';
+    const { entry: cited } = await seed('仍被引用');
+    st.llm.citations = [{ entry_id: cited.id, snippet: '仍被引用' }];
+    for (const type of ['chat', 'qa'] as const) {
+      const offId = await create({ type, use_kb: false });
+      const res = await send(offId, { content: '仍被引用' });
+      expect(res.status, type).toBe(200);
+      const ignored = eventsOf(res.text);
+      expect(ignored.map((e) => e.event), type).toEqual(['delta', 'delta', 'done']);
+      expect(ignored.at(-1)?.data, type).toMatchObject({ no_kb_hit: false });
+      const saved = st.repo.messages.find(
+        (m) => m.conversation_id === offId && m.role === 'assistant',
+      );
+      expect(saved, type).toMatchObject({ citations: [], no_kb_hit: false, status: 'ok' });
+    }
   });
 
   it('AC-08-9 cite_invalid 的 SSE 与详情 JSON 不含 cite_invalid，Message.status 为 ok', async () => {
