@@ -10,8 +10,11 @@ import { createCategory, createSpace } from '@/server/kb/services/spaces';
 import { UID, memCtx } from './helpers';
 
 /**
- * AC-08-6 (a)(b)(c). acceptCitations 未导出，也不看本次 Top5 和正文 [n]。
- * 断言走 sendMessage；MockLlm.deltas 是正文，MockLlm.citations 是模型引用。
+ * AC-08-6 (a)(b)(c). acceptCitations 未导出，断言走 sendMessage。
+ * (a) 引用必须在本次可引用 Top5 内，越界则整组丢弃。
+ * (b) 正文 [n] 必须与引用 1..N 对齐，对不齐则整组丢弃。
+ * (c) 混合分 <0.35 且向量分 <0.45 的命中不可引用。
+ * MockLlm.deltas 是正文，MockLlm.citations 是模型引用。
  * 片段不在原文、范围外、草稿仍在 routes-messages.test.ts，这里不改。
  */
 
@@ -112,7 +115,7 @@ describe('AC-08-6 引用 (a)(b)(c)', () => {
     },
   ] as const;
 
-  it.fails.each(outsideTop5)('AC-08-6(a): $name，整组仍被接受', async (c) => {
+  it.each(outsideTop5)('AC-08-6(a): $name，整组仍被接受', async (c) => {
     const h = harness();
     let query = '';
     let citations: LlmCitationIn[] = [];
@@ -162,7 +165,7 @@ describe('AC-08-6 引用 (a)(b)(c)', () => {
     { name: '两条引用但正文只出现 [1]', body: '只标了[1]。', two: true },
   ] as const;
 
-  it.fails.each(markerCases)('AC-08-6(b): $name，仍返回引用', async (c) => {
+  it.each(markerCases)('AC-08-6(b): $name，仍返回引用', async (c) => {
     const h = harness();
     const first = await h.seed('编号');
     const second = c.two ? await h.seed('编号') : null;
@@ -199,7 +202,7 @@ describe('AC-08-6 引用 (a)(b)(c)', () => {
     },
   );
 
-  it.fails('AC-08-6(c): 混合分 <0.35 且向量分 <0.45 时 citations 仍非空', async () => {
+  it('AC-08-6(c): 混合分 <0.35 且向量分 <0.45 时 citations 仍非空', async () => {
     const h = harness();
     const entry = await h.seed('长笔记', `标记词${'补'.repeat(400)}`);
     const query = '标记词';
