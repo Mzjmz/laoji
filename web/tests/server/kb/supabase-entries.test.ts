@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getDeps, registerDepsFactory } from '@/server/kb/context';
 import { MockEmbedder } from '@/server/kb/embed';
+import { MockLlm } from '@/server/kb/llm';
 import {
   ENTRY_METHODS,
   SupabaseEntriesRepo,
@@ -105,7 +106,7 @@ describe('composeRepo / registerSupabaseDeps', () => {
     expect(ENTRY_METHODS).toContain('listEntries');
   });
   it('注册后 getDeps 走 Supabase 工厂；缺环境变量时转 INTERNAL_ERROR', () => {
-    registerSupabaseDeps(() => rest, new MockEmbedder());
+    registerSupabaseDeps(() => rest, new MockEmbedder(), new MockLlm());
     expect(() => getDeps()).toThrow(expect.objectContaining({ code: 'INTERNAL_ERROR' }));
   });
   it('token 校验走 auth.getUser', async () => {

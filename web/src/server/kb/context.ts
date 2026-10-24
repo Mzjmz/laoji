@@ -2,6 +2,7 @@ import { HttpError } from '@/server/http/respond';
 import type { Clock } from './clock';
 import { systemClock } from './clock';
 import type { Embedder } from './embed';
+import type { Llm } from './llm';
 import type { Repo } from './repo/types';
 
 /** 校验 Supabase access_token，返回 user_id；无效返回 null。 */
@@ -23,12 +24,16 @@ export interface Deps {
   rateLimit: RateLimitFn;
   /** 文本向量化（L1 合入前由 deps 注入 MockEmbedder）。 */
   embedder: Embedder;
+  /** 对话 / 整理模型。默认 MockLlm；路由不直接 new。 */
+  llm: Llm;
 }
 export interface Ctx {
   repo: Repo;
   clock: Clock;
   userId: string;
   embedder: Embedder;
+  llm: Llm;
+  rateLimit: RateLimitFn;
 }
 
 function bearer(req: Request): string | null {
@@ -53,7 +58,14 @@ export async function requireUser(req: Request, deps: Deps): Promise<Ctx> {
   const p = await deps.repo.getProfile(uid);
   if (!p) throw new HttpError('UNAUTHORIZED', '登录已过期，请重新登录');
   if (p.status === 'disabled') throw new HttpError('ACCOUNT_DISABLED', '账号已停用');
-  return { repo: deps.repo, clock: deps.clock, userId: uid, embedder: deps.embedder };
+  return {
+    repo: deps.repo,
+    clock: deps.clock,
+    userId: uid,
+    embedder: deps.embedder,
+    llm: deps.llm,
+    rateLimit: deps.rateLimit,
+  };
 }
 
 let current: Deps | null = null;
