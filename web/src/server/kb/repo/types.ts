@@ -108,6 +108,96 @@ export interface SearchHitRow {
   score: number;
 }
 
+export type ConvType = 'chat' | 'qa' | 'reading';
+export type OrganizeTaskType = 'organize' | 'split' | 'reading_to_entry';
+export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+export type MsgRole = 'user' | 'assistant' | 'system';
+export type MsgStatus = 'ok' | 'interrupted' | 'failed';
+
+/** 会话引用范围（openapi Scope）。 */
+export interface ScopeRow {
+  mode: 'space' | 'categories' | 'all';
+  space_id?: string;
+  category_ids?: string[];
+}
+export interface UploadTextRow {
+  id: string;
+  user_id: string;
+  purpose: 'entry' | 'reading' | 'resume' | 'jd';
+  parse_status: 'pending' | 'done' | 'failed' | 'scanned_pdf';
+  extracted_text: string | null;
+  file_deleted_at: string | null;
+}
+export interface OrganizeDuplicate {
+  item_index: number;
+  entry_id: string;
+  title: string;
+}
+export interface OrganizeOutput {
+  original_text: string;
+  items: Record<string, unknown>[];
+  hint?: string;
+  duplicates: OrganizeDuplicate[];
+  confirmed?: boolean;
+}
+export interface OrganizeTaskRow {
+  id: string;
+  user_id: string;
+  type: OrganizeTaskType;
+  input_ref: Record<string, unknown>;
+  output: OrganizeOutput;
+  status: TaskStatus;
+  error: string | null;
+  model: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+export interface ConversationRow {
+  id: string;
+  user_id: string;
+  type: ConvType;
+  title: string | null;
+  space_scope: ScopeRow;
+  use_kb: boolean;
+  book_title: string | null;
+  book_author: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+export interface ConversationQuery {
+  type: ConvType;
+  text?: string;
+  limit: number;
+  after?: { key: string; id: string };
+}
+export interface CitationRow {
+  entry_id: string;
+  title: string;
+  snippet: string;
+}
+export interface MessageRow {
+  id: string;
+  conversation_id: string;
+  user_id: string;
+  role: MsgRole;
+  content: string;
+  citations: CitationRow[];
+  no_kb_hit: boolean;
+  card_type: 'scope_confirm' | 'outline' | null;
+  card_payload: Record<string, unknown> | null;
+  feedback: 'up' | 'down' | null;
+  model: string | null;
+  tokens_in: number;
+  tokens_out: number;
+  status: MsgStatus;
+  created_at: string;
+}
+export interface QuotaSettle {
+  remaining: number;
+  warn80: boolean;
+}
+
 export type EntrySort = 'updated_desc' | 'created_desc' | 'title_asc';
 export interface EntryQuery {
   space_id?: string;
@@ -218,6 +308,45 @@ export interface Repo {
     status: EntryRow['embedding_status'],
     retryDelta?: number,
   ): Promise<EntryRow | null>;
+
+  /**
+   * 预留 1 次。used+reserved ≥ limit 时返回 false，不改额度。
+   * qa_daily / organize_daily 不走 quota_reserve（该 RPC 只接受 jobprep/questions）。
+   */
+  reserveQuota(userId: string, key: string, date: string): Promise<boolean>;
+  /** 结算：reserved−1、used+1。首次达到 80% 返回 warn80（quota_warn_log 去重）。 */
+  settleQuota(userId: string, key: string, date: string): Promise<QuotaSettle>;
+  /** 释放预留：reserved−1，used 不变。 */
+  releaseQuota(userId: string, key: string, date: string): Promise<void>;
+
+  getUploadTexts(userId: string, ids: string[]): Promise<UploadTextRow[]>;
+  insertOrganizeTask(row: {
+    user_id: string;
+    type: OrganizeTaskType;
+    input_ref: Record<string, unknown>;
+    output: OrganizeOutput;
+    model: string | null;
+  }): Promise<OrganizeTaskRow>;
+  getOrganizeTask(userId: string, id: string): Promise<OrganizeTaskRow | null>;
+  /** 尚未确认则标记并返回 true；已确认或不存在返回 false。 */
+  markOrganizeConfirmed(userId: string, id: string): Promise<boolean>;
+
+  insertConversation(
+    row: Omit<ConversationRow, 'id' | 'created_at' | 'updated_at' | 'deleted_at'>,
+  ): Promise<ConversationRow>;
+  listConversations(userId: string, q: ConversationQuery): Promise<ConversationRow[]>;
+  getConversation(userId: string, id: string): Promise<ConversationRow | null>;
+  updateConversation(
+    userId: string,
+    id: string,
+    patch: Partial<Pick<ConversationRow, 'title' | 'use_kb' | 'space_scope'>>,
+  ): Promise<ConversationRow | null>;
+  softDeleteConversation(userId: string, id: string): Promise<boolean>;
+
+  insertMessage(row: Omit<MessageRow, 'id' | 'created_at'>): Promise<MessageRow>;
+  listMessages(userId: string, conversationId: string): Promise<MessageRow[]>;
+  getMessage(userId: string, id: string): Promise<MessageRow | null>;
+  setMessageFeedback(userId: string, id: string, feedback: 'up' | 'down' | null): Promise<boolean>;
 }
 
 /** 名称唯一冲突（对应唯一索引 *_name_uq）。 */
