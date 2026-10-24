@@ -9,3 +9,6 @@ test-fixtures/real/
 *.dump
 *.dump.gpg
 web/tsconfig.tsbuildinfo
+web/test-results/
+web/playwright-report/
+web/blob-report/
