@@ -81,6 +81,39 @@ function checklistOf(raw: unknown, prev: PrepChecklistItem[]) {
   return items;
 }
 
+/** 面试准备自己的场景。对不上就放行，让后面的 /quota handler 回答。 */
+const PREP_SCENARIOS = new Set([
+  'circuit_open',
+  'low_conf',
+  'parse_failed',
+  'quota_exhausted',
+  'redact_failed',
+  'redacting',
+  'resume_pending',
+  'resume_upload_disabled',
+  'retry_expired',
+  'retry_limit_card',
+  'retry_limit_user',
+  'scanned',
+  'scanned_pdf',
+  'step1_fail',
+  'step2_fail',
+  'step3_fail',
+  'task_in_progress',
+  'too_fast',
+]);
+
+/** 加载时的 jobprep 计数。reset 回到这组数；偏离表示本线正在记配额。 */
+const quotaBase = { used: st.used, reserved: st.reserved, limit: st.limit };
+
+function prepOwnsQuota(request: Request) {
+  const scenario = scenarioOf(request);
+  if (scenario) return PREP_SCENARIOS.has(scenario);
+  return (
+    st.used !== quotaBase.used || st.reserved !== quotaBase.reserved || st.limit !== quotaBase.limit
+  );
+}
+
 export const prepHandlers: HttpHandler[] = [
   http.get(p('/config/public'), () =>
     HttpResponse.json({
@@ -92,8 +125,9 @@ export const prepHandlers: HttpHandler[] = [
       resume_files_max: st.resumeFilesMax,
     }),
   ),
-  http.get(p('/quota'), () =>
-    HttpResponse.json({
+  http.get(p('/quota'), ({ request }) => {
+    if (!prepOwnsQuota(request)) return undefined;
+    return HttpResponse.json({
       date: shanghaiDate(st.clock()),
       reset_at: '2026-10-23T16:00:00Z',
       items: [
@@ -111,8 +145,8 @@ export const prepHandlers: HttpHandler[] = [
         fixtureQuota('ppt_daily'),
         fixtureQuota('export_daily'),
       ],
-    }),
-  ),
+    });
+  }),
   http.get(p('/job-cards'), () => {
     const items = [...cards.values()]
       .map((r) => summary(publish(r)))
