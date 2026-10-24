@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 老己 API
-  version: 2.3.2
+  version: 2.3.3
   description: |
     「老己」一期（封闭测试）后端接口。实现：Next.js Route Handlers（Vercel），数据层 Supabase。
     鉴权：除 /auth/*、/config/public、/events（允许匿名）外，均需 `Authorization: Bearer <Supabase access_token>`。
@@ -10,6 +10,7 @@ info:
     v2.3.0（2026-10-23）：GONE(410) 错误码确认收录；JobCardSummary/JobCard 增必填 phase（running|awaiting_retry|done|failed，仅 awaiting_retry 允许重试）；POST /events 增可选 ctx（page/app_version/session_id）；/events 429 限流口径（IP 120/分钟、用户 60/分钟，登录时同时生效，Retry-After 秒）。
     v2.3.1（2026-10-23，原计划号 2.2.1）：头像契约——POST /me/avatar 返回 avatar_file_id + 600 秒签名 avatar_url，校验文件头魔数；PATCH /me 绑定 avatar_file_id（null 清空，404/400 口径见接口）；Profile 增 avatar_file_id，avatar_url 每次读取现签 600 秒；/config/public 增 job_cards_max、resume_files_max；简历脱敏进行中统一 409 STATE_CONFLICT（details.reason=redacting）；ChecklistItem 增必填 id；POST /files 增可选 job_card_id。
     2.3.2 2026-10-24: frozen change approved by architect - J14 redaction failure no longer 422 RESUME_REDACT_FAILED; success + redact_status=failed; pre-model guard drops resume (PRD F09, AC-09-27/32, AC-G-16/17)。
+    2.3.3 2026-10-24: JobCard 增 redact_fail_reason（string，enum timeout|strong_rule_hit|model_error，可空，紧挨 redact_status，仅 failed 时有值）；POST /job-cards 达到 job_cards_max（默认 50）返回 409 LIMIT_EXCEEDED（details.key=job_cards，details.limit=job_cards_max），响应仍用 components.responses.Error。
     一期口径：仅邮箱验证码登录（微信按钮为前端占位，无接口）；面试板块一期为「面试前准备」（/job-cards）；模拟面试、面试辅助、复盘为二期，原接口见 x-phase2。
     时间均为 ISO 8601（UTC 存储），日限额按 Asia/Shanghai 0 点重置。
   x-error-codes:
@@ -21,7 +22,7 @@ info:
     NOT_INVITED: 403 邮箱不在邀请名单（/auth/otp；前端提示「暂不在邀请名单」）
     NOT_FOUND: 404 资源不存在
     CONFLICT_NAME_EXISTS: 409 名称重复
-    LIMIT_EXCEEDED: 409 数量上限（空间/分类/条目）
+    LIMIT_EXCEEDED: 409 数量上限（空间/分类/条目/岗位卡）
     STATE_CONFLICT: 409 状态不允许该操作（如生成中重复提交）
     PAYLOAD_TOO_LARGE: 413 文件或文本超限
     UNSUPPORTED_FILE_TYPE: 415 不支持的文件类型
@@ -1061,6 +1062,7 @@ paths:
         JD 文件和简历都复用 POST /files（purpose=jd / resume；txt/md/pdf ≤10MB，.docx→415 UNSUPPORTED_FILE_TYPE「upload.bad_type」，>10MB→413「upload.too_large」，扫描版→422 SCANNED_PDF）。
         jd_text 与 jd_file_id 二选一；传文件时取 upload_file.extracted_text。JD <50 字→400 VALIDATION_ERROR（details.field=jd_text，前端 prep.jd_too_short）。
         传 resume_file_id 而该简历脱敏进行中（简历 redact_status=pending）时返回 409 STATE_CONFLICT，details.reason=redacting（v2.3.1，不新增错误码），前端稍后重试。
+        岗位卡数量达到 job_cards_max（默认 50）时返回 409 LIMIT_EXCEEDED（details.key=job_cards，details.limit=job_cards_max）。
       operationId: createJobCard
       requestBody:
         required: true
@@ -1075,7 +1077,9 @@ paths:
               schema: { $ref: "#/components/schemas/JobCard" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "LIMIT_EXCEEDED：岗位卡数量达到 job_cards_max（默认 50），details.key=job_cards，details.limit=job_cards_max。STATE_CONFLICT：简历脱敏进行中，details.reason=redacting。"
+          $ref: "#/components/responses/Error"
         "422": { $ref: "#/components/responses/Error" }
 
   /job-cards/{jobCardId}:
@@ -2013,6 +2017,12 @@ components:
                 type: [string, "null"],
                 enum: [pending, ok, failed, null],
                 description: "本轮简历脱敏状态。failed 时按无简历分析并计 1 次，前端用 prep.resume_redact_failed 展示 J14",
+              }
+            redact_fail_reason:
+              {
+                type: [string, "null"],
+                enum: [timeout, strong_rule_hit, model_error, null],
+                description: "仅 redact_status=failed 时有值",
               }
             self_intro: { type: [string, "null"] }
             stale: { type: boolean }

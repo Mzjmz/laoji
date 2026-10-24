@@ -510,6 +510,7 @@ export interface paths {
          * @description JD 文件和简历都复用 POST /files（purpose=jd / resume；txt/md/pdf ≤10MB，.docx→415 UNSUPPORTED_FILE_TYPE「upload.bad_type」，>10MB→413「upload.too_large」，扫描版→422 SCANNED_PDF）。
          *     jd_text 与 jd_file_id 二选一；传文件时取 upload_file.extracted_text。JD <50 字→400 VALIDATION_ERROR（details.field=jd_text，前端 prep.jd_too_short）。
          *     传 resume_file_id 而该简历脱敏进行中（简历 redact_status=pending）时返回 409 STATE_CONFLICT，details.reason=redacting（v2.3.1，不新增错误码），前端稍后重试。
+         *     岗位卡数量达到 job_cards_max（默认 50）时返回 409 LIMIT_EXCEEDED（details.key=job_cards，details.limit=job_cards_max）。
          */
         post: operations["createJobCard"];
         delete?: never;
@@ -1220,6 +1221,11 @@ export interface components {
              * @enum {string|null}
              */
             redact_status?: "pending" | "ok" | "failed" | null;
+            /**
+             * @description 仅 redact_status=failed 时有值
+             * @enum {string|null}
+             */
+            redact_fail_reason?: "timeout" | "strong_rule_hit" | "model_error" | null;
             self_intro?: string | null;
             stale?: boolean;
             last_error?: string | null;
@@ -2515,6 +2521,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            /** @description LIMIT_EXCEEDED：岗位卡数量达到 job_cards_max（默认 50），details.key=job_cards，details.limit=job_cards_max。STATE_CONFLICT：简历脱敏进行中，details.reason=redacting。 */
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
         };
