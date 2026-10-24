@@ -1,0 +1,291 @@
+'use client';
+/**
+ * P13 对话部分。右侧 PPT 四步面板归 FE-A，这里只做会话、笔记、范围确认卡片和存入知识库。
+ */
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { AppShell } from '@/components/shell/AppShell';
+import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { Input, Textarea } from '@/components/ui/Input';
+import { QuotaBadge } from '@/components/ui/QuotaBadge';
+import { ConvList } from '@/app/chat/_components/ConvList';
+import {
+  Bubbles,
+  Composer,
+  Disclaimer,
+  ScopeCard,
+  useTurn,
+  userContentBefore,
+} from '@/app/chat/_components/turn';
+import { QUOTA_LABEL } from '@/lib/api/hooks';
+import { ApiError } from '@/lib/errors';
+import { t } from '@/lib/i18n';
+import {
+  BOOK_MAX,
+  NOTE_MAX,
+  createConversation,
+  getConversation,
+  listConversations,
+  setFeedback,
+} from '@/lib/chat/api';
+import { confirmOrganize, uploadFile, type OrganizeResult } from '@/lib/knowledge/api';
+import { runOrganize } from '@/lib/knowledge/organize';
+
+export function ReadingScreen() {
+  const router = useRouter();
+  const id = useSearchParams().get('c') ?? '';
+  const qc = useQueryClient();
+  const list = useQuery({
+    queryKey: ['conversations', 'reading', ''],
+    queryFn: () => listConversations('reading'),
+  });
+  const detail = useQuery({
+    queryKey: ['conversation', id],
+    queryFn: () => getConversation(id),
+    enabled: !!id,
+  });
+  const [open, setOpen] = useState(false);
+  const [book, setBook] = useState('');
+  const [author, setAuthor] = useState('');
+  const [notes, setNotes] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [bookErr, setBookErr] = useState('');
+  const [authorErr, setAuthorErr] = useState('');
+  const [apiErr, setApiErr] = useState<ApiError | null>(null);
+  const [text, setText] = useState('');
+  const [org, setOrg] = useState<OrganizeResult | null>(null);
+  const [ppt, setPpt] = useState<Record<string, unknown> | null>(null);
+  const turn = useTurn((convId) =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['conversation', convId] }),
+      qc.invalidateQueries({ queryKey: ['conversations', 'reading'] }),
+    ]),
+  );
+
+  const create = async () => {
+    const title = book.trim();
+    setBookErr('');
+    setAuthorErr('');
+    setApiErr(null);
+    if (!title) return setBookErr('书名不能为空');
+    if (Array.from(title).length > BOOK_MAX) return setBookErr('书名最多 50 个字');
+    if (Array.from(author).length > BOOK_MAX) return setAuthorErr('作者最多 50 个字');
+    if (Array.from(notes).length > NOTE_MAX) return;
+    try {
+      let content = notes.trim();
+      let fileIds: string[] | undefined;
+      if (file) {
+        const up = await uploadFile(file, 'reading');
+        fileIds = up.id ? [up.id] : undefined;
+        if (!content) content = `（附件）${file.name}`;
+      }
+      const c = await createConversation({
+        type: 'reading',
+        book_title: title,
+        book_author: author.trim() || undefined,
+      });
+      setOpen(false);
+      setBook('');
+      setAuthor('');
+      setNotes('');
+      setFile(null);
+      await qc.invalidateQueries({ queryKey: ['conversations', 'reading'] });
+      router.replace(`/reading?c=${c.id}`);
+      if (content) turn.send(c.id!, content, undefined, fileIds);
+    } catch (e) {
+      if (e instanceof ApiError) setApiErr(e);
+    }
+  };
+
+  const messages = detail.data?.messages ?? [];
+  const empty = list.isSuccess && (list.data.items?.length ?? 0) === 0 && !id;
+  const dup = org?.hint?.match(/(\d+)/);
+
+  return (
+    <AppShell
+      secondary={
+        <ConvList type="reading" createLabel="+ 新建读书会话" onCreate={() => setOpen(true)} />
+      }
+      topRight={<QuotaBadge quotaKey="qa_daily" />}
+    >
+      <div data-page="P13" className="flex min-h-full flex-col gap-4">
+        {empty ? (
+          <div data-cell="S32">
+            <EmptyState
+              pose="empty"
+              title="还没有读书会话"
+              action={
+                <Button type="button" onClick={() => setOpen(true)}>
+                  新建读书会话
+                </Button>
+              }
+            />
+          </div>
+        ) : (
+          <>
+            <header className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="text-base text-ink">
+                {detail.data?.book_title ? `《${detail.data.book_title}》` : '读书'}
+              </h1>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={!id}
+                  onClick={() =>
+                    id && void runOrganize({ source: { conversation_id: id } }).then(setOrg)
+                  }
+                >
+                  存入知识库
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!id}
+                  onClick={() =>
+                    setPpt({
+                      book_title: detail.data?.book_title,
+                      pages: 12,
+                      purpose: '读书笔记',
+                      confirmed: false,
+                    })
+                  }
+                >
+                  制作 PPT
+                </Button>
+              </div>
+            </header>
+            {ppt && <ScopeCard payload={ppt} />}
+            <Bubbles
+              messages={messages}
+              live={turn.live}
+              busy={turn.busy}
+              onRetry={(m) => {
+                const content = userContentBefore(messages, m.id!);
+                if (content && id) turn.send(id, content, m.id);
+              }}
+              onFeedback={(m, feedback) => {
+                void setFeedback(m.id!, feedback).then(() =>
+                  qc.invalidateQueries({ queryKey: ['conversation', id] }),
+                );
+              }}
+            />
+            {turn.exhausted && (
+              <ErrorText copyKey="quota.exhausted" vars={{ 功能: QUOTA_LABEL.qa_daily }} />
+            )}
+            <Disclaimer />
+            <Composer
+              value={text}
+              onChange={setText}
+              onSubmit={(v) => {
+                if (!id) return;
+                setText('');
+                turn.send(id, v);
+              }}
+              max={NOTE_MAX}
+              disabled={turn.exhausted || !id}
+              busy={turn.busy}
+              onStop={turn.stop}
+              placeholder="说说你的想法…"
+            />
+          </>
+        )}
+      </div>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="新建读书会话"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+              取消
+            </Button>
+            <Button type="button" onClick={() => void create()}>
+              创建
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Input
+            aria-label="书名"
+            placeholder="书名"
+            value={book}
+            onChange={(e) => setBook(e.target.value)}
+          />
+          {bookErr && (
+            <p role="alert" data-field="book_title" className="text-xs text-pink-deep">
+              {bookErr}
+            </p>
+          )}
+          <Input
+            aria-label="作者"
+            placeholder="作者（可选）"
+            value={author}
+            onChange={(e) => setAuthor(e.target.value)}
+          />
+          {authorErr && (
+            <p role="alert" data-field="book_author" className="text-xs text-pink-deep">
+              {authorErr}
+            </p>
+          )}
+          <Textarea
+            aria-label="笔记"
+            placeholder="笔记、摘录或想法"
+            value={notes}
+            maxCount={NOTE_MAX}
+            onChange={(e) => setNotes(e.target.value)}
+          />
+          <input
+            aria-label="笔记文件"
+            type="file"
+            accept=".md,.txt,.pdf"
+            className="text-xs text-fg-2"
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          />
+          {apiErr && <ErrorText error={apiErr} />}
+        </div>
+      </Dialog>
+      <Dialog
+        open={!!org}
+        onClose={() => setOrg(null)}
+        title="存入知识库"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setOrg(null)}>
+              取消
+            </Button>
+            <Button
+              type="button"
+              onClick={() =>
+                void confirmOrganize(org!.task_id!, { items: org!.items ?? [] }).then(() =>
+                  setOrg(null),
+                )
+              }
+            >
+              确认
+            </Button>
+          </>
+        }
+      >
+        {dup && (
+          <p data-copy-key="reading.kb_dup" className="mb-2 text-xs text-fg-2">
+            {t('reading.kb_dup', { n: dup[1]! })}
+          </p>
+        )}
+        <ul className="flex flex-col gap-1">
+          {(org?.items ?? []).map((it) => (
+            <li key={it.title} className="text-sm text-ink">
+              {it.title}
+            </li>
+          ))}
+        </ul>
+      </Dialog>
+    </AppShell>
+  );
+}
