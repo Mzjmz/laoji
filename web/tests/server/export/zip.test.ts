@@ -1,46 +1,42 @@
-import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
-import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { buildZip, crc32, crc32Software, normalizeZipName } from '@/server/export/zip';
 import { unzip } from './unzip';
 
-const exec = promisify(execFile);
+const SIG_CENTRAL = 0x02014b50;
 const SIG_EOCD = 0x06054b50;
 
-async function walk(root: string, dir: string, map: Map<string, string>): Promise<void> {
-  for (const ent of await readdir(dir, { withFileTypes: true })) {
-    const p = join(dir, ent.name);
-    if (ent.isDirectory()) await walk(root, p, map);
-    else if (ent.isFile()) {
-      map.set(relative(root, p).split('\\').join('/'), await readFile(p, 'utf8'));
-    }
-  }
+interface CentralEntry {
+  name: string;
+  flags: number;
+  crc: number;
 }
 
-/** Windows tar（bsdtar）解 zip。找不到 tar 时返回 null，由调用方改走解析器。 */
-async function extractWithTar(zip: Buffer): Promise<Map<string, string> | null> {
-  const dir = await mkdtemp(join(tmpdir(), 'be18-zip-'));
-  try {
-    const file = join(dir, 'a.zip');
-    const out = join(dir, 'out');
-    await mkdir(out);
-    await writeFile(file, zip);
-    try {
-      await exec('tar', ['-xf', file, '-C', out]);
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT') return null;
-      throw e;
+/** 只读 ZIP central directory（EOCD → 各条文件头）。不调用系统 tar。 */
+function readCentral(zip: Buffer): CentralEntry[] {
+  let eocd = -1;
+  const min = Math.max(0, zip.length - (22 + 0xffff));
+  for (let i = zip.length - 22; i >= min; i -= 1) {
+    if (zip.readUInt32LE(i) === SIG_EOCD) {
+      eocd = i;
+      break;
     }
-    const map = new Map<string, string>();
-    await walk(out, out, map);
-    return map;
-  } finally {
-    await rm(dir, { recursive: true, force: true });
   }
+  if (eocd < 0) throw new Error('no eocd');
+  const count = zip.readUInt16LE(eocd + 10);
+  let p = zip.readUInt32LE(eocd + 16);
+  const out: CentralEntry[] = [];
+  for (let n = 0; n < count; n += 1) {
+    if (zip.readUInt32LE(p) !== SIG_CENTRAL) throw new Error('bad central directory');
+    const flags = zip.readUInt16LE(p + 8);
+    const crc = zip.readUInt32LE(p + 16);
+    const nameLen = zip.readUInt16LE(p + 28);
+    const extraLen = zip.readUInt16LE(p + 30);
+    const commentLen = zip.readUInt16LE(p + 32);
+    const name = zip.subarray(p + 46, p + 46 + nameLen).toString('utf8');
+    out.push({ name, flags, crc });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
 }
 
 describe('crc32', () => {
@@ -66,31 +62,35 @@ describe('buildZip', () => {
     expect(() => buildZip([{ name: 'a/../../b', data: Buffer.from('x') }])).toThrow(/bad path/);
   });
 
-  it('空归档可被 tar 解开，且 central directory 为空', async () => {
+  it('空归档 central directory 为空', () => {
     const zip = buildZip([], when);
     expect(zip.subarray(0, 4).readUInt32LE(0)).toBe(SIG_EOCD);
     expect(zip).toHaveLength(22);
+    expect(zip.readUInt16LE(10)).toBe(0);
+    expect(zip.readUInt32LE(12)).toBe(0);
+    expect(readCentral(zip)).toEqual([]);
     expect(unzip(zip).size).toBe(0);
-    const extracted = await extractWithTar(zip);
-    if (extracted) expect(extracted.size).toBe(0);
   });
 
-  it('中文文件名与内容可被 tar 解开，UTF-8 标志位与 CRC 正确', async () => {
+  it('中文文件名与内容可从 central directory 解出，UTF-8 标志位与 CRC 正确', () => {
     const body = '# 二分查找\n中文正文\n';
+    const ascii = 'ascii';
     const zip = buildZip(
       [
         { name: '算法笔记/算法/二分查找.md', data: Buffer.from(body, 'utf8') },
-        { name: 'readme.txt', data: Buffer.from('ascii') },
+        { name: 'readme.txt', data: Buffer.from(ascii) },
       ],
       when,
     );
     expect(zip.readUInt16LE(6) & 0x0800).toBe(0x0800);
+    const central = readCentral(zip);
+    expect(central.map((e) => e.name)).toEqual(['算法笔记/算法/二分查找.md', 'readme.txt']);
+    expect(central[0]?.flags & 0x0800).toBe(0x0800);
+    expect(central[1]?.flags & 0x0800).toBe(0x0800);
+    expect(central[0]?.crc).toBe(crc32(Buffer.from(body, 'utf8')));
+    expect(central[1]?.crc).toBe(crc32(Buffer.from(ascii)));
     const parsed = unzip(zip);
     expect(parsed.get('算法笔记/算法/二分查找.md')?.toString('utf8')).toBe(body);
-    expect(parsed.get('readme.txt')?.toString('utf8')).toBe('ascii');
-    const extracted = await extractWithTar(zip);
-    if (!extracted) return;
-    expect(extracted.get('算法笔记/算法/二分查找.md')).toBe(body);
-    expect(extracted.get('readme.txt')).toBe('ascii');
+    expect(parsed.get('readme.txt')?.toString('utf8')).toBe(ascii);
   });
 });

@@ -15,7 +15,7 @@ jobs:
       - name: 迁移编号检查
         run: bash scripts/check-migrations.sh supabase/migrations
       - uses: supabase/setup-cli@v1
-        with: { version: latest }
+        with: { version: 2.122.0 } # pinned; "latest" lookup hit rate limit on main 1fc7076
       - name: 本地 Supabase 空库完整跑迁移
         run: |
           supabase start -x studio,imgproxy,inbucket,edge-runtime,logflare,vector

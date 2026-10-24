@@ -1,15 +1,37 @@
 import type {
   OnboardingPlan,
   CategoryRow,
+  EmbeddingRow,
   EntryQuery,
   EntryRow,
   EventRow,
   ProfileRow,
   QuotaUsageRow,
   Repo,
+  SearchHitRow,
+  SearchQuery,
   SpaceRow,
 } from './types';
 import { UniqueViolation } from './types';
+
+/** 低于此值的余弦不算语义命中（对齐 rag_no_basis_threshold.hybrid；mock 向量近正交）。 */
+const VEC_MIN = 0.35;
+
+/** 正文子串对齐 ilike；仅标签命中按不区分大小写相等，给固定分。 */
+function keywordScore(e: EntryRow, query: string): number {
+  const q = query.toLowerCase();
+  if (!q) return 0;
+  const text = `${e.title}\n${e.question ?? ''}\n${e.content_md ?? ''}`.toLowerCase();
+  if (text.includes(q)) return Math.min(1, q.length / Math.max(text.length, 1));
+  return e.tags.some((t) => t.toLowerCase() === q) ? 0.9 : 0;
+}
+
+function cosine(a: number[], b: number[]): number {
+  const n = Math.min(a.length, b.length);
+  let s = 0;
+  for (let i = 0; i < n; i++) s += a[i] * b[i];
+  return s;
+}
 
 /** 内存实现：单测与本地 mock 用，语义对齐 schema（软删除、名称部分唯一索引、乐观锁）。 */
 export class MemoryRepo implements Repo {
@@ -34,6 +56,9 @@ export class MemoryRepo implements Repo {
   spaces: SpaceRow[] = [];
   categories: CategoryRow[] = [];
   entries: EntryRow[] = [];
+  embeddings: EmbeddingRow[] = [];
+  /** entry_id → embedding_retry。失败 +1；不放进 Entry 响应。 */
+  embeddingRetry = new Map<string, number>();
   private t = Date.parse('2026-10-28T00:00:00Z');
 
   private id(): string {
@@ -163,6 +188,11 @@ export class MemoryRepo implements Repo {
   async getCategory(u: string, id: string) {
     return this.live(this.categories, u).find((c) => c.id === id) ?? null;
   }
+  async getCategoriesByIds(u: string, ids: string[]) {
+    if (!ids.length) return [];
+    const set = new Set(ids);
+    return this.live(this.categories, u).filter((c) => set.has(c.id));
+  }
   async insertCategory(row: Omit<CategoryRow, 'id' | 'created_at' | 'updated_at' | 'deleted_at'>) {
     this.checkCatName(row.space_id, row.name);
     const now = this.ts();
@@ -234,6 +264,11 @@ export class MemoryRepo implements Repo {
   async getEntry(u: string, id: string) {
     return this.live(this.entries, u).find((e) => e.id === id) ?? null;
   }
+  async getEntriesByIds(u: string, ids: string[]) {
+    if (!ids.length) return [];
+    const set = new Set(ids);
+    return this.live(this.entries, u).filter((e) => set.has(e.id));
+  }
   async insertEntry(
     row: Omit<
       EntryRow,
@@ -277,5 +312,74 @@ export class MemoryRepo implements Repo {
     if (!e) return false;
     e.deleted_at = this.ts();
     return true;
+  }
+
+  async upsertEmbedding(row: EmbeddingRow) {
+    const i = this.embeddings.findIndex(
+      (e) =>
+        e.entry_id === row.entry_id && e.chunk_index === row.chunk_index && e.model === row.model,
+    );
+    if (i >= 0) this.embeddings[i] = row;
+    else this.embeddings.push(row);
+  }
+  async setEmbeddingStatus(
+    u: string,
+    id: string,
+    status: EntryRow['embedding_status'],
+    retryDelta = 0,
+  ) {
+    const e = await this.getEntry(u, id);
+    if (!e) return null;
+    e.embedding_status = status;
+    if (retryDelta) this.embeddingRetry.set(id, (this.embeddingRetry.get(id) ?? 0) + retryDelta);
+    return e;
+  }
+
+  /** 只检 active、未删除。语义分与 0005 一样按 0.4/0.6 混合；分页前算 total。 */
+  async searchEntries(u: string, q: SearchQuery) {
+    const space = q.space_ids?.length ? new Set(q.space_ids) : null;
+    const cat = q.category_ids?.length ? new Set(q.category_ids) : null;
+    const rows = this.live(this.entries, u).filter(
+      (e) =>
+        e.status === 'active' &&
+        (!space || space.has(e.space_id)) &&
+        (!cat || cat.has(e.category_id)) &&
+        (!q.tags?.length || q.tags.every((t) => e.tags.includes(t))) &&
+        (!q.difficulty || e.difficulty === q.difficulty),
+    );
+    const ranked: (SearchHitRow & { updated_at: string })[] = [];
+    for (const e of rows) {
+      const kw = q.mode === 'semantic' ? 0 : keywordScore(e, q.query);
+      let vec = 0;
+      const queryVec = q.mode === 'keyword' ? null : q.query_vec;
+      if (queryVec) {
+        for (const emb of this.embeddings) {
+          if (emb.entry_id !== e.id || emb.model !== q.model) continue;
+          const c = cosine(emb.embedding, queryVec);
+          if (c > vec) vec = c;
+        }
+        if (vec < VEC_MIN) vec = 0;
+      }
+      if (kw === 0 && vec === 0) continue;
+      ranked.push({
+        entry_id: e.id,
+        kw_score: kw,
+        vec_score: vec,
+        score: 0.4 * kw + 0.6 * vec,
+        updated_at: e.updated_at,
+      });
+    }
+    ranked.sort((a, b) => {
+      const byTime = b.updated_at.localeCompare(a.updated_at);
+      const byScore = b.score - a.score || byTime || a.entry_id.localeCompare(b.entry_id);
+      return q.sort === 'updated' ? byTime || byScore : byScore;
+    });
+    const hits = ranked.slice(q.offset, q.offset + q.limit).map((h) => ({
+      entry_id: h.entry_id,
+      kw_score: h.kw_score,
+      vec_score: h.vec_score,
+      score: h.score,
+    }));
+    return { hits, total: ranked.length };
   }
 }

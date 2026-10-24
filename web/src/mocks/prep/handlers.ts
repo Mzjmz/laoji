@@ -5,6 +5,7 @@
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import type { PrepChecklistItem } from '@/lib/prep/types';
+import { STUB } from '../fixtures';
 import { err, MOCK_BASE } from '../utils';
 import { applyInput } from './card-write';
 import { advance, gate, retryStep, startAnalysis } from './run';
@@ -27,6 +28,29 @@ import {
 import { upload } from './upload';
 
 const p = (path: string) => MOCK_BASE + path;
+
+/** GET /quota 的 organize/ppt/export 与 fixtures 同一条记录。remaining = limit − (used + reserved)，warn80 随 schema。 */
+function fixtureQuota(key: 'organize_daily' | 'ppt_daily' | 'export_daily') {
+  const item = STUB.getQuota?.items?.find((row) => row.key === key);
+  if (
+    !item ||
+    item.used === undefined ||
+    item.reserved === undefined ||
+    item.limit === undefined ||
+    item.remaining === undefined
+  ) {
+    throw new Error(`quota fixture missing ${key}`);
+  }
+  const remaining = Math.max(0, item.limit - (item.used + item.reserved));
+  return {
+    key,
+    used: item.used,
+    reserved: item.reserved,
+    limit: item.limit,
+    remaining,
+    warn80: item.warn80 ?? false,
+  };
+}
 
 function checklistOf(raw: unknown, prev: PrepChecklistItem[]) {
   if (!Array.isArray(raw)) return err(400, 'VALIDATION_ERROR', { field: 'items' });
@@ -57,6 +81,39 @@ function checklistOf(raw: unknown, prev: PrepChecklistItem[]) {
   return items;
 }
 
+/** 面试准备自己的场景。对不上就放行，让后面的 /quota handler 回答。 */
+const PREP_SCENARIOS = new Set([
+  'circuit_open',
+  'low_conf',
+  'parse_failed',
+  'quota_exhausted',
+  'redact_failed',
+  'redacting',
+  'resume_pending',
+  'resume_upload_disabled',
+  'retry_expired',
+  'retry_limit_card',
+  'retry_limit_user',
+  'scanned',
+  'scanned_pdf',
+  'step1_fail',
+  'step2_fail',
+  'step3_fail',
+  'task_in_progress',
+  'too_fast',
+]);
+
+/** 加载时的 jobprep 计数。reset 回到这组数；偏离表示本线正在记配额。 */
+const quotaBase = { used: st.used, reserved: st.reserved, limit: st.limit };
+
+function prepOwnsQuota(request: Request) {
+  const scenario = scenarioOf(request);
+  if (scenario) return PREP_SCENARIOS.has(scenario);
+  return (
+    st.used !== quotaBase.used || st.reserved !== quotaBase.reserved || st.limit !== quotaBase.limit
+  );
+}
+
 export const prepHandlers: HttpHandler[] = [
   http.get(p('/config/public'), () =>
     HttpResponse.json({
@@ -68,8 +125,9 @@ export const prepHandlers: HttpHandler[] = [
       resume_files_max: st.resumeFilesMax,
     }),
   ),
-  http.get(p('/quota'), () =>
-    HttpResponse.json({
+  http.get(p('/quota'), ({ request }) => {
+    if (!prepOwnsQuota(request)) return undefined;
+    return HttpResponse.json({
       date: shanghaiDate(st.clock()),
       reset_at: '2026-10-23T16:00:00Z',
       items: [
@@ -83,12 +141,12 @@ export const prepHandlers: HttpHandler[] = [
         },
         { key: 'questions_daily', used: 0, reserved: 0, limit: 5, remaining: 5, warn80: false },
         { key: 'qa_daily', used: 15, reserved: 1, limit: 20, remaining: 4, warn80: true },
-        { key: 'organize_daily', used: 0, reserved: 0, limit: 30, remaining: 30, warn80: false },
-        { key: 'ppt_daily', used: 0, reserved: 0, limit: 3, remaining: 3, warn80: false },
-        { key: 'export_daily', used: 0, reserved: 0, limit: 5, remaining: 5, warn80: false },
+        fixtureQuota('organize_daily'),
+        fixtureQuota('ppt_daily'),
+        fixtureQuota('export_daily'),
       ],
-    }),
-  ),
+    });
+  }),
   http.get(p('/job-cards'), () => {
     const items = [...cards.values()]
       .map((r) => summary(publish(r)))
