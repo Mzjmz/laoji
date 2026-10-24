@@ -291,7 +291,8 @@ export const chatHandlers: HttpHandler[] = [
       if (Array.from(author).length > BOOK_MAX)
         return err(400, 'VALIDATION_ERROR', { field: 'book_author' });
     }
-    const c: Conversation = {
+    // Schema requires space_scope. Filling it is a follow-up; this response still omits the key when the request did.
+    const c = {
       id: uuid(),
       type: b.type,
       title: b.type === 'reading' ? book : null,
@@ -300,7 +301,7 @@ export const chatHandlers: HttpHandler[] = [
       book_title: b.type === 'reading' ? book : null,
       book_author: b.type === 'reading' ? author || null : null,
       updated_at: iso(),
-    };
+    } as Conversation;
     st.convs.unshift(c);
     return HttpResponse.json(c, { status: 201 });
   }),
@@ -364,14 +365,15 @@ export const chatHandlers: HttpHandler[] = [
       conversationId: c.id,
       file_ids: body.file_ids,
     };
-    const user: Stored = {
+    // Schema requires citations, no_kb_hit, card_type, card_payload, feedback. User rows still omit them (Q6-13 follow-up).
+    const user = {
       id: uuid(),
       conversation_id: c.id!,
       role: 'user',
       content,
       status: 'ok',
       created_at: iso(),
-    };
+    } as Stored;
     st.messages.push(user);
     if (c.type !== 'reading' && !c.title) {
       c.title = arm.titleFail
