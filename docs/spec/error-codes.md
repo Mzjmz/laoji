@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、36 行映射、87 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、39 行映射、90 条文案。
 
 ## 文案
 
@@ -43,6 +43,9 @@
 | ai.circuit_open | AI 服务暂时维护中，请稍后再试，本次不扣次数。 |
 | prep.no_card | 还没有岗位卡，粘贴一份 JD 开始备战 |
 | prep.jd_too_short | JD 太短了，至少 50 个字才能分析 |
+| prep.company_too_long | 公司名称过长，请缩短后再试 |
+| prep.jd_too_long | JD 内容过长，请缩短后再试 |
+| prep.title_too_long | 岗位名称过长，请缩短后再试 |
 | prep.generating | 正在分析岗位，大约需要 1 分钟… |
 | prep.failed | 生成失败，可以重试，本次不扣次数 |
 | prep.circuit_open | AI 服务暂时维护中，请稍后再试，本次不扣次数。 |
@@ -100,6 +103,9 @@
 |---|---|---|---|---|---|
 | VALIDATION_ERROR | 400 | field=email → auth.email_invalid；其余字段级 | common.error、auth.email_invalid | 字段下红字；兜底 toast | 各表单内联（J6、S33 等）；兜底走 S39 |
 | VALIDATION_ERROR | 400 | field=jd_text | prep.jd_too_short | 输入框下红字 | 岗位卡 · JD 过短 |
+| VALIDATION_ERROR | 400 | field=company；reason=max_length* | prep.company_too_long | 输入框下红字 | 岗位卡 · 公司 |
+| VALIDATION_ERROR | 400 | field=jd_text；reason=max_length* | prep.jd_too_long | 输入框下红字 | 岗位卡 · JD 过长 |
+| VALIDATION_ERROR | 400 | field=title；reason=max_length* | prep.title_too_long | 输入框下红字 | 岗位卡 · 岗位名称 |
 | TERMS_NOT_AGREED | 400 | — | auth.terms_required | 协议行下红字 | S1 / P01 |
 | UNAUTHORIZED | 401 | — | common.session_expired | toast，然后回登录页 | S39 |
 | FORBIDDEN | 403 | — | common.not_found | 页面空态；不透露内容是否存在 | S39 |
