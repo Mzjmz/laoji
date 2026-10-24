@@ -7,10 +7,10 @@ import type {
   QuotaUsageRow,
   SpaceRow,
 } from '../types';
+import { SupabaseChatRepo } from './chat';
 import {
   CONFIG_TTL_MS,
   PROFILE_COLS,
-  SupabaseBase,
   check,
   getConfigCache,
   getConfigInflight,
@@ -23,7 +23,7 @@ import { raiseRpc } from './entries';
 import type { RestRepo } from './index';
 
 /** profile / config / quota / events / onboarding / spaces / categories（原 repo/supabase.ts 60–260 行）。 */
-export class SupabaseCoreRepo extends SupabaseBase implements RestRepo {
+export class SupabaseCoreRepo extends SupabaseChatRepo implements RestRepo {
   async getProfile(u: string) {
     return check(
       await this.db.from('profile').select(PROFILE_COLS).eq('id', u).maybeSingle(),
