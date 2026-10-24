@@ -34,16 +34,30 @@ export const EXAMPLES = [
 export const inputMax = (type: ConvType | undefined) => (type === 'reading' ? NOTE_MAX : CHAT_MAX);
 export const hasKbEvidence = (hybrid: number, vector: number) =>
   hybrid >= HYBRID_MIN && vector >= VECTOR_MIN;
-export const wrapUser = (text: string) => `${USER_OPEN}\n${text}\n${USER_CLOSE}`;
+
+/** 每一段 <<< / >>> 前加一个反斜杠。原文每个字符都还在，只是不能再当外层标记。 */
+const escapeMarkerRuns = (text: string) => text.replace(/<<<|>>>/g, (run) => `\\${run}`);
+
+/** 去掉转义时加的那一个反斜杠，还原用户原文。 */
+const unescapeMarkerRuns = (text: string) => text.replace(/\\(<<<|>>>)/g, '$1');
+
+/** 只认前面没有反斜杠的标记。正文里转义过的那段不算。 */
+const markerAt = (hay: string, marker: string, from = 0) => {
+  let at = hay.indexOf(marker, from);
+  while (at > 0 && hay[at - 1] === '\\') at = hay.indexOf(marker, at + 1);
+  return at;
+};
+
+export const wrapUser = (text: string) => `${USER_OPEN}\n${escapeMarkerRuns(text)}\n${USER_CLOSE}`;
 export const titleFallback = (text: string) => Array.from(text.trim()).slice(0, TITLE_MAX).join('');
 
-/** 分隔符包裹：用户原文只出现在开闭标记之间，不进系统提示。 */
+/** 分隔符包裹：只认未转义的外层标记。用户原文在标记之间，不进系统提示。 */
 export function promptWrapsUser(prompt: string, user: string) {
-  const open = prompt.indexOf(USER_OPEN);
-  const close = prompt.indexOf(USER_CLOSE);
+  const open = markerAt(prompt, USER_OPEN);
+  const close = markerAt(prompt, USER_CLOSE);
   if (open < 0 || close <= open) return false;
   const system = prompt.slice(0, open);
-  const body = prompt.slice(open, close);
+  const body = unescapeMarkerRuns(prompt.slice(open + USER_OPEN.length, close));
   return body.includes(user) && !system.includes(user);
 }
 
