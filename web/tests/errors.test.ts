@@ -97,7 +97,15 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     ['INTERNAL_ERROR', {}, 'default', 'common.error'],
     ['GONE', { reason: 'file_deleted' }, 'ppt', 'ppt.file_deleted'],
     ['GONE', { reason: 'entry_closed' }, 'ppt', 'ppt.link_expired'],
+    ['GONE', { reason: 'file_deleted' }, 'default', 'ppt.file_deleted'],
+    ['GONE', { reason: 'entry_closed' }, 'default', 'ppt.link_expired'],
+    // 无 reason 走通用已失效，不再是 export.link_expired。
+    ['GONE', {}, 'default', 'common.expired'],
+    ['GONE', {}, 'ppt', 'common.expired'],
+    ['GONE', {}, 'organize', 'common.expired'],
+    // 导出场景按 ctx 保留：导出页传入 export 时仍是导出链接过期。其它 reason 也不改。
     ['GONE', {}, 'export', 'export.link_expired'],
+    ['GONE', { reason: 'expired' }, 'default', 'export.link_expired'],
     ['QUOTA_EXCEEDED', { kind: 'jobprep_daily' }, 'prep', 'quota.exhausted'],
     ['TASK_IN_PROGRESS', { phase: 'running' }, 'prep', 'prep.task_in_progress'],
     ['RETRY_LIMIT', { scope: 'card' }, 'prep', 'prep.retry_limit_card'],
@@ -108,7 +116,12 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     ['AI_CIRCUIT_OPEN', {}, 'prep', 'prep.circuit_open'],
     ['AI_CIRCUIT_OPEN', {}, 'qa', 'ai.circuit_open'],
     ['AI_UPSTREAM_ERROR', {}, 'qa', 'qa.interrupted'],
+    ['AI_UPSTREAM_ERROR', {}, 'prep', 'prep.failed'],
+    ['AI_UPSTREAM_ERROR', {}, 'ppt', 'ppt.failed'],
+    // organize 的上游失败走通用 AI 失败，不再是 organize.timeout。超时仍用整理超时。
+    ['AI_UPSTREAM_ERROR', {}, 'organize', 'ai.failed'],
     ['AI_TIMEOUT', {}, 'organize', 'organize.timeout'],
+    ['AI_TIMEOUT', {}, 'prep', 'prep.failed'],
     ['SCANNED_PDF', {}, 'resume', 'prep.resume_parse_failed'],
     ['LIMIT_EXCEEDED', {}, 'job_cards', 'prep.job_cards_full'],
     ['LIMIT_EXCEEDED', {}, 'prep', 'prep.job_cards_full'],
@@ -117,6 +130,12 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     ['LIMIT_EXCEEDED', { resource: 'category', limit: 50 }, 'default', 'category.limit'],
     ['LIMIT_EXCEEDED', { key: 'categories' }, 'job_cards', 'category.limit'],
     ['LIMIT_EXCEEDED', { resource: 'category' }, 'prep', 'category.limit'],
+    ['LIMIT_EXCEEDED', { resource: 'entry' }, 'default', 'entry.limit'],
+    ['LIMIT_EXCEEDED', { resource: 'entry', limit: 500 }, 'prep', 'entry.limit'],
+    ['LIMIT_EXCEEDED', { resource: 'entry' }, 'job_cards', 'entry.limit'],
+    // 分类限制仍优先于 resource=entry。
+    ['LIMIT_EXCEEDED', { resource: 'entry', key: 'categories' }, 'job_cards', 'category.limit'],
+    ['LIMIT_EXCEEDED', { resource: 'entry', category: 'x' }, 'prep', 'category.limit'],
     ['RESUME_REDACT_FAILED', {}, 'prep', 'prep.resume_redact_failed'],
     ['VALIDATION_ERROR', { field: 'email' }, 'default', 'auth.email_invalid'],
     ['VALIDATION_ERROR', { fields: ['nickname', 'email'] }, 'default', 'auth.email_invalid'],
@@ -151,6 +170,53 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
       'prep.title_too_long',
     ],
     ['VALIDATION_ERROR', { field: 'title', reason: 'too_long' }, 'default', 'prep.title_too_long'],
+    [
+      'VALIDATION_ERROR',
+      { resource: 'prep', field: 'company', reason: 'max_length_50' },
+      'prep',
+      'prep.company_too_long',
+    ],
+    [
+      'VALIDATION_ERROR',
+      { resource: 'prep', field: 'jd_text', reason: 'too_long' },
+      'default',
+      'prep.jd_too_long',
+    ],
+    [
+      'VALIDATION_ERROR',
+      { resource: 'prep', field: 'title', reason: 'max_length' },
+      'prep',
+      'prep.title_too_long',
+    ],
+    [
+      'VALIDATION_ERROR',
+      { resource: 'prep', field: 'note', reason: 'too_long' },
+      'prep',
+      'common.too_long',
+    ],
+    [
+      'VALIDATION_ERROR',
+      { resource: 'profile', field: 'nickname', reason: 'max_length_20' },
+      'default',
+      'profile.nickname_too_long',
+    ],
+    [
+      'VALIDATION_ERROR',
+      { resource: 'profile', reason: 'too_long' },
+      'default',
+      'profile.nickname_too_long',
+    ],
+    [
+      'VALIDATION_ERROR',
+      { resource: 'entry', field: 'title', reason: 'max_length_100' },
+      'default',
+      'entry.too_long',
+    ],
+    ['VALIDATION_ERROR', { resource: 'entry', reason: 'too_long' }, 'default', 'entry.too_long'],
+    // 无 resource：已知岗位卡字段仍走原行；其余超长走通用文案，不写死数字。
+    ['VALIDATION_ERROR', { reason: 'max_length' }, 'default', 'common.too_long'],
+    ['VALIDATION_ERROR', { reason: 'too_long' }, 'default', 'common.too_long'],
+    ['VALIDATION_ERROR', { field: 'body', reason: 'max_length_100' }, 'default', 'common.too_long'],
     ['VALIDATION_ERROR', { field: 'company' }, 'default', 'common.error'],
     ['VALIDATION_ERROR', { field: 'title' }, 'default', 'common.error'],
     ['VALIDATION_ERROR', {}, 'default', 'common.error'],
@@ -260,6 +326,113 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(
       resolveError({ code: 'VALIDATION_ERROR', message: '', details: { field: 'jd_text' } }).key,
     ).toBe('prep.jd_too_short');
+  });
+  it('超长按 resource 选行；无 resource 用通用超长，不写死数字', () => {
+    const profile = resolveError({
+      code: 'VALIDATION_ERROR',
+      message: '',
+      details: { resource: 'profile', field: 'nickname', reason: 'max_length_20' },
+    });
+    expect(profile.key).toBe('profile.nickname_too_long');
+    expect(profile.text).toBe('昵称最多 20 个字');
+    expect(profile.cell).toBe('S33 昵称');
+
+    const prep = resolveError(
+      {
+        code: 'VALIDATION_ERROR',
+        message: '',
+        details: { resource: 'prep', field: 'company', reason: 'too_long' },
+      },
+      'prep',
+    );
+    expect(prep.key).toBe('prep.company_too_long');
+    expect(prep.cell).toBe('岗位卡 · 公司');
+
+    const entry = resolveError({
+      code: 'VALIDATION_ERROR',
+      message: '',
+      details: { resource: 'entry', field: 'title', reason: 'max_length_100' },
+    });
+    expect(entry.key).toBe('entry.too_long');
+    expect(entry.key).not.toBe('prep.title_too_long');
+    expect(entry.text).toBe('这条内容过长，请缩短后再试');
+    expect(entry.text).not.toMatch(/\d/);
+    expect(entry.cell).toBe('条目 · 超长');
+
+    const generic = resolveError({
+      code: 'VALIDATION_ERROR',
+      message: '',
+      details: { reason: 'max_length_100' },
+    });
+    expect(generic.key).toBe('common.too_long');
+    expect(generic.text).toBe('内容过长，请缩短后再试');
+    expect(generic.text).not.toMatch(/\d/);
+    expect(generic.cell).toBe('各表单 · 超长');
+    expect(
+      resolveError({
+        code: 'VALIDATION_ERROR',
+        message: '',
+        details: { field: 'company', reason: 'max_length_50' },
+      }).key,
+    ).toBe('prep.company_too_long');
+  });
+  it('GONE 无 reason 走通用已失效，不再是 export.link_expired', () => {
+    const r = resolveError({ code: 'GONE', message: '' });
+    expect(r.key).toBe('common.expired');
+    expect(r.key).not.toBe('export.link_expired');
+    expect(r.text).toBe('已失效，请重新获取');
+    expect(r.text).not.toMatch(/\d/);
+    expect(resolveError({ code: 'GONE', message: '' }, 'ppt').key).toBe('common.expired');
+    // 导出场景按 ctx 保留：只有 ctx=export 仍用导出链接文案。cell 仍是导出那一行（S2）。
+    expect(resolveError({ code: 'GONE', message: '' }, 'export').key).toBe('export.link_expired');
+    expect(resolveError({ code: 'GONE', message: '' }, 'export').cell).toBe('S2');
+    expect(resolveError({ code: 'GONE', message: '', details: { reason: 'expired' } }).key).toBe(
+      'export.link_expired',
+    );
+    expect(
+      resolveError({ code: 'GONE', message: '', details: { reason: 'file_deleted' } }).key,
+    ).toBe('ppt.file_deleted');
+    expect(
+      resolveError({ code: 'GONE', message: '', details: { reason: 'entry_closed' } }).key,
+    ).toBe('ppt.link_expired');
+  });
+  it('organize 的 AI_UPSTREAM_ERROR 走通用 AI 失败，不再是 organize.timeout', () => {
+    const r = resolveError({ code: 'AI_UPSTREAM_ERROR', message: '' }, 'organize');
+    expect(r.key).toBe('ai.failed');
+    expect(r.key).not.toBe('organize.timeout');
+    expect(r.text).toBe('生成失败，请稍后再试，本次不扣次数');
+    expect(r.text).not.toMatch(/\d/);
+    expect(resolveError({ code: 'AI_TIMEOUT', message: '' }, 'organize').key).toBe(
+      'organize.timeout',
+    );
+    expect(resolveError({ code: 'AI_UPSTREAM_ERROR', message: '' }, 'qa').key).toBe(
+      'qa.interrupted',
+    );
+    expect(resolveError({ code: 'AI_UPSTREAM_ERROR', message: '' }, 'prep').key).toBe(
+      'prep.failed',
+    );
+  });
+  it('LIMIT_EXCEEDED resource=entry 用 entry.limit，分类仍优先', () => {
+    expect(
+      resolveError({ code: 'LIMIT_EXCEEDED', message: '', details: { resource: 'entry' } }, 'prep')
+        .key,
+    ).toBe('entry.limit');
+    expect(
+      resolveError(
+        { code: 'LIMIT_EXCEEDED', message: '', details: { resource: 'entry', limit: 500 } },
+        'job_cards',
+      ).text,
+    ).toBe('这个空间的条目已经达到上限');
+    expect(
+      resolveError(
+        {
+          code: 'LIMIT_EXCEEDED',
+          message: '',
+          details: { resource: 'entry', key: 'categories' },
+        },
+        'prep',
+      ).key,
+    ).toBe('category.limit');
   });
   it('config.load_failed 文案', () => {
     expect(COPY['config.load_failed']).toBe('登录配置加载失败，请重试');

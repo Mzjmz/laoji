@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、39 行映射、90 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、43 行映射、94 条文案。
 
 ## 文案
 
@@ -24,6 +24,7 @@
 | organize.timeout | 整理超时，原文已保留，未扣次数 |
 | entry.version_conflict | 这条内容在别处改过了，你的草稿已保留。刷新后可以重新编辑。 |
 | entry.limit | 这个空间的条目已经达到上限 |
+| entry.too_long | 这条内容过长，请缩短后再试 |
 | category.limit | 每个空间最多 50 个分类，先合并或删除一些再建吧 |
 | category.name_exists | 分类名已存在 |
 | category.empty | {分类名} 还是空的 |
@@ -41,6 +42,7 @@
 | quota.warn80 | 今天的{功能}还剩 {n} 次，明天 0 点恢复 |
 | quota.exhausted | 今天的{功能}次数用完了，明天 0 点（北京时间）恢复 |
 | ai.circuit_open | AI 服务暂时维护中，请稍后再试，本次不扣次数。 |
+| ai.failed | 生成失败，请稍后再试，本次不扣次数 |
 | prep.no_card | 还没有岗位卡，粘贴一份 JD 开始备战 |
 | prep.jd_too_short | JD 太短了，至少 50 个字才能分析 |
 | prep.company_too_long | 公司名称过长，请缩短后再试 |
@@ -85,6 +87,8 @@
 | common.session_expired | 登录已过期，请重新登录 |
 | common.not_found | 这条内容找不到了，可能已经被删除 |
 | common.error | 出了点问题，请稍后再试 |
+| common.too_long | 内容过长，请缩短后再试 |
+| common.expired | 已失效，请重新获取 |
 | common.loading | 加载中… |
 | common.load_failed | 没加载出来，点一下重试 |
 | config.load_failed | 登录配置加载失败，请重试 |
@@ -102,10 +106,13 @@
 | code | HTTP | details | 文案 key | 提示方式 | 界面 |
 |---|---|---|---|---|---|
 | VALIDATION_ERROR | 400 | field=email → auth.email_invalid；其余字段级 | common.error、auth.email_invalid | 字段下红字；兜底 toast | 各表单内联（J6、S33 等）；兜底走 S39 |
+| VALIDATION_ERROR | 400 | resource=profile；reason=max_length* | profile.nickname_too_long | 输入框下红字 | S33 昵称 |
+| VALIDATION_ERROR | 400 | resource=entry；reason=max_length* | entry.too_long | 输入框下红字 | 条目 · 超长 |
 | VALIDATION_ERROR | 400 | field=jd_text | prep.jd_too_short | 输入框下红字 | 岗位卡 · JD 过短 |
 | VALIDATION_ERROR | 400 | field=company；reason=max_length* | prep.company_too_long | 输入框下红字 | 岗位卡 · 公司 |
 | VALIDATION_ERROR | 400 | field=jd_text；reason=max_length* | prep.jd_too_long | 输入框下红字 | 岗位卡 · JD 过长 |
 | VALIDATION_ERROR | 400 | field=title；reason=max_length* | prep.title_too_long | 输入框下红字 | 岗位卡 · 岗位名称 |
+| VALIDATION_ERROR | 400 | reason=max_length* | common.too_long | 输入框下红字 | 各表单 · 超长 |
 | TERMS_NOT_AGREED | 400 | — | auth.terms_required | 协议行下红字 | S1 / P01 |
 | UNAUTHORIZED | 401 | — | common.session_expired | toast，然后回登录页 | S39 |
 | FORBIDDEN | 403 | — | common.not_found | 页面空态；不透露内容是否存在 | S39 |
@@ -115,6 +122,7 @@
 | CONFLICT_NAME_EXISTS | 409 | — | space.name_exists | 输入框下红字，「创建」置灰 | S38 空间弹窗 |
 | LIMIT_EXCEEDED | 409 | 空间 / 岗位卡 | space.limit、prep.job_cards_full | 新建按钮置灰 + 红字 | S1（20 个空间）、J15 |
 | LIMIT_EXCEEDED | 409 | key=categories | category.limit | 新建按钮置灰 + 红字 | S40 |
+| LIMIT_EXCEEDED | 409 | resource=entry | entry.limit | 新建按钮置灰 + 红字 | 条目上限 |
 | STATE_CONFLICT | 409 | — | common.error | toast，并刷新数据 | S39 |
 | STATE_CONFLICT | 409 | reason=version_conflict | entry.version_conflict | 编辑区顶部红字 +「刷新」，本地草稿保留，不弹 toast | S41（P05 顶部） |
 | PAYLOAD_TOO_LARGE | 413 | — | upload.too_large | 上传区红字 | P06、S1、S33 |
@@ -125,7 +133,7 @@
 | RATE_LIMITED | 429 | — | auth.rate_limited、prep.too_fast | 红字 + 倒计时按钮 | S27；prep 用 J8 |
 | QUOTA_EXCEEDED | 429 | kind | quota.exhausted | 按钮置灰 + hover 同句；已点击后才被拒（J25 确认、并发）时用 toast，旧预留保留 | S36、prep S36、J25（确认后已满） |
 | EMAIL_SEND_FAILED | 502 | — | auth.send_failed | 红字 + 「重新获取」 | S26 |
-| AI_UPSTREAM_ERROR | 502 | — | prep.failed、qa.interrupted、ppt.failed | 失败卡片 + 「重试」，不扣次数 | J5、S2（问答中断、PPT 失败） |
+| AI_UPSTREAM_ERROR | 502 | — | prep.failed、qa.interrupted、ppt.failed、ai.failed | 失败卡片 + 「重试」，不扣次数 | J5、S2（问答中断、PPT 失败） |
 | AI_TIMEOUT | 504 | — | prep.failed、organize.timeout | 同上 | J5、S1（整理超时） |
 | AI_CIRCUIT_OPEN | 503 | — | ai.circuit_open、prep.circuit_open | 全站 AI 入口红字，不扣次数；仅后期开启 | S35（prep 沿用） |
 | FEATURE_DISABLED | 403 | feature_* | prep.coming_soon | 入口灰态；直接调用时 toast | prep 五步「即将开放」灰态 |
@@ -138,5 +146,5 @@
 | QUOTA_EXCEEDED | 429 | key=ppt_link_reissue | ppt.link_limit | 行内提示，不用 quota.exhausted | P13 ④「下载达上限」 |
 | GONE | 410 | reason=entry_closed | ppt.link_expired | 下载入口换成「重新生成」 | P13 ④「生成 7 天后」 |
 | GONE | 410 | reason=file_deleted | ppt.file_deleted | 行内提示 + 「重新生成」 | P13 ④「文件已清理」 |
-| GONE | 410 | 导出链接 | export.link_expired | 行内提示 | S2 |
+| GONE | 410 | 导出链接 | export.link_expired、common.expired | 行内提示 | S2 |
 | INTERNAL_ERROR | 500 | — | common.error | toast | S39 |

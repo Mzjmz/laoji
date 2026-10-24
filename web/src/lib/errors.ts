@@ -124,6 +124,18 @@ function isCategoryLimit(d: Record<string, unknown>): boolean {
   return detailSignals(d).has('category');
 }
 
+/** profile / entry 的超长压过按 field 命中的岗位卡行。prep 和无 resource 仍走对照表。 */
+function maxLengthByResource(
+  code: string,
+  d: Record<string, unknown>,
+  signals: Set<string>,
+): string | undefined {
+  if (code !== 'VALIDATION_ERROR' || !signals.has('max_length')) return undefined;
+  if (d.resource === 'profile') return 'profile.nickname_too_long';
+  if (d.resource === 'entry') return 'entry.too_long';
+  return undefined;
+}
+
 function chooseKey(
   code: string,
   keys: readonly string[],
@@ -136,7 +148,9 @@ function chooseKey(
     case 'GONE':
       if (d.reason === 'file_deleted') return 'ppt.file_deleted';
       if (d.reason === 'entry_closed') return 'ppt.link_expired';
-      return 'export.link_expired';
+      // 无 reason 走通用已失效。导出页 ctx=export，以及其它 reason，仍用导出链接文案。
+      if (ctx === 'export' || d.reason) return 'export.link_expired';
+      return 'common.expired';
     case 'RATE_LIMITED':
       return pick(
         keys,
@@ -146,6 +160,7 @@ function chooseKey(
       return pick(keys, ctx === 'resume' ? 'prep.resume_parse_failed' : 'upload.scanned_pdf');
     case 'LIMIT_EXCEEDED':
       if (isCategoryLimit(d)) return 'category.limit';
+      if (d.resource === 'entry') return 'entry.limit';
       return pick(
         keys,
         ctx === 'job_cards' || ctx === 'prep' ? 'prep.job_cards_full' : 'space.limit',
@@ -153,6 +168,17 @@ function chooseKey(
     case 'AI_CIRCUIT_OPEN':
       return pick(keys, ctx === 'prep' ? 'prep.circuit_open' : 'ai.circuit_open');
     case 'AI_UPSTREAM_ERROR':
+      return pick(
+        keys,
+        (
+          {
+            prep: 'prep.failed',
+            qa: 'qa.interrupted',
+            ppt: 'ppt.failed',
+            organize: 'ai.failed',
+          } as Record<string, string>
+        )[ctx],
+      );
     case 'AI_TIMEOUT':
       return pick(
         keys,
@@ -168,9 +194,14 @@ function chooseKey(
     case 'VALIDATION_ERROR': {
       const signals = detailSignals(d);
       if (signals.has('max_length')) {
-        if (signals.has('company')) return 'prep.company_too_long';
-        if (signals.has('jd_text')) return 'prep.jd_too_long';
-        if (signals.has('title')) return 'prep.title_too_long';
+        if (d.resource === 'profile') return 'profile.nickname_too_long';
+        if (d.resource === 'entry') return 'entry.too_long';
+        if (d.resource === 'prep' || typeof d.resource !== 'string') {
+          if (signals.has('company')) return 'prep.company_too_long';
+          if (signals.has('jd_text')) return 'prep.jd_too_long';
+          if (signals.has('title')) return 'prep.title_too_long';
+        }
+        return 'common.too_long';
       }
       if (signals.has('jd_text')) return 'prep.jd_too_short';
       return validationFields(d).some((name) => name === 'email' || name.endsWith('.email'))
@@ -202,7 +233,12 @@ export function resolveError(
   // 命中的单 key 行直接用表里的文案；多 key 行仍按场景在 chooseKey 里选。
   const specificKey =
     row && matchScore(row.details, signals) > 0 && keys.length === 1 ? keys[0] : undefined;
-  const key = (specificKey ?? chooseKey(body.code, keys, d, ctx) ?? 'common.error') as CopyKey;
+  // resource=profile|entry 的超长要压过 field 行（条目标题和岗位名称都是 field=title）。
+  const resourceLengthKey = maxLengthByResource(body.code, d, signals);
+  const key = (resourceLengthKey ??
+    specificKey ??
+    chooseKey(body.code, keys, d, ctx) ??
+    'common.error') as CopyKey;
   const auto: Record<string, string | number> = {};
   if (typeof d.remaining_attempts === 'number') auto.n = d.remaining_attempts;
   return {
