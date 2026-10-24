@@ -1,16 +1,25 @@
 import type {
   OnboardingPlan,
   CategoryRow,
+  CitationRow,
+  ConversationQuery,
+  ConversationRow,
   EmbeddingRow,
   EntryQuery,
   EntryRow,
   EventRow,
+  MessageRow,
+  OrganizeOutput,
+  OrganizeTaskRow,
+  OrganizeTaskType,
   ProfileRow,
+  QuotaSettle,
   QuotaUsageRow,
   Repo,
   SearchHitRow,
   SearchQuery,
   SpaceRow,
+  UploadTextRow,
 } from './types';
 import { UniqueViolation } from './types';
 
@@ -57,6 +66,10 @@ export class MemoryRepo implements Repo {
   categories: CategoryRow[] = [];
   entries: EntryRow[] = [];
   embeddings: EmbeddingRow[] = [];
+  files: UploadTextRow[] = [];
+  conversations: ConversationRow[] = [];
+  messages: MessageRow[] = [];
+  tasks: OrganizeTaskRow[] = [];
   /** entry_id → embedding_retry。失败 +1；不放进 Entry 响应。 */
   embeddingRetry = new Map<string, number>();
   private t = Date.parse('2026-10-28T00:00:00Z');
@@ -381,5 +394,197 @@ export class MemoryRepo implements Repo {
       score: h.score,
     }));
     return { hits, total: ranked.length };
+  }
+
+  private usageRows(u: string, date: string): QuotaUsageRow[] {
+    const k = `${u}:${date}`;
+    let rows = this.usage.get(k);
+    if (!rows) {
+      rows = [];
+      this.usage.set(k, rows);
+    }
+    return rows;
+  }
+
+  async reserveQuota(u: string, key: string, date: string): Promise<boolean> {
+    const limit = (await this.getQuotaLimits(u))[key] ?? 0;
+    const rows = this.usageRows(u, date);
+    let row = rows.find((r) => r.key === key);
+    const used = row?.used ?? 0;
+    const reserved = row?.reserved ?? 0;
+    if (used + reserved >= limit) return false;
+    if (!row) {
+      row = { key, used: 0, reserved: 0 };
+      rows.push(row);
+    }
+    row.reserved += 1;
+    return true;
+  }
+
+  async settleQuota(u: string, key: string, date: string): Promise<QuotaSettle> {
+    const rows = this.usageRows(u, date);
+    let row = rows.find((r) => r.key === key);
+    if (!row) {
+      row = { key, used: 0, reserved: 0 };
+      rows.push(row);
+    }
+    row.reserved = Math.max(0, row.reserved - 1);
+    row.used += 1;
+    const limit = (await this.getQuotaLimits(u))[key] ?? 0;
+    const threshold = Math.max(1, Math.floor((limit * 8) / 10));
+    let warn80 = false;
+    if (limit > 0 && row.used >= threshold) {
+      const wk = `${u}:${date}`;
+      const kinds = this.warns.get(wk) ?? [];
+      if (!kinds.includes(key)) {
+        kinds.push(key);
+        this.warns.set(wk, kinds);
+        warn80 = true;
+      }
+    }
+    return { remaining: Math.max(0, limit - row.used - row.reserved), warn80 };
+  }
+
+  async releaseQuota(u: string, key: string, date: string): Promise<void> {
+    const row = this.usage.get(`${u}:${date}`)?.find((r) => r.key === key);
+    if (!row) return;
+    row.reserved = Math.max(0, row.reserved - 1);
+  }
+
+  async getUploadTexts(u: string, ids: string[]): Promise<UploadTextRow[]> {
+    if (!ids.length) return [];
+    const set = new Set(ids);
+    return this.files.filter((f) => f.user_id === u && set.has(f.id));
+  }
+
+  async insertOrganizeTask(row: {
+    user_id: string;
+    type: OrganizeTaskType;
+    input_ref: Record<string, unknown>;
+    output: OrganizeOutput;
+    model: string | null;
+  }): Promise<OrganizeTaskRow> {
+    const now = this.ts();
+    const t: OrganizeTaskRow = {
+      id: this.id(),
+      user_id: row.user_id,
+      type: row.type,
+      input_ref: row.input_ref,
+      output: JSON.parse(JSON.stringify(row.output)) as OrganizeOutput,
+      status: 'succeeded',
+      error: null,
+      model: row.model,
+      created_at: now,
+      finished_at: now,
+    };
+    this.tasks.push(t);
+    return t;
+  }
+
+  async getOrganizeTask(u: string, id: string) {
+    return this.tasks.find((t) => t.user_id === u && t.id === id) ?? null;
+  }
+
+  async markOrganizeConfirmed(u: string, id: string) {
+    const t = await this.getOrganizeTask(u, id);
+    if (!t || t.output.confirmed) return false;
+    t.output = { ...t.output, confirmed: true };
+    return true;
+  }
+
+  async insertConversation(
+    row: Omit<ConversationRow, 'id' | 'created_at' | 'updated_at' | 'deleted_at'>,
+  ) {
+    const now = this.ts();
+    const c: ConversationRow = {
+      ...row,
+      id: this.id(),
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+    };
+    this.conversations.push(c);
+    return c;
+  }
+
+  async listConversations(u: string, q: ConversationQuery) {
+    let rows = this.conversations.filter(
+      (c) => c.user_id === u && !c.deleted_at && c.type === q.type,
+    );
+    if (q.text) {
+      const n = q.text.toLowerCase();
+      const hit = new Set(
+        this.messages
+          .filter((m) => m.user_id === u && m.content.toLowerCase().includes(n))
+          .map((m) => m.conversation_id),
+      );
+      rows = rows.filter(
+        (c) =>
+          (c.title ?? '').toLowerCase().includes(n) ||
+          (c.book_title ?? '').toLowerCase().includes(n) ||
+          (c.book_author ?? '').toLowerCase().includes(n) ||
+          hit.has(c.id),
+      );
+    }
+    rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id));
+    if (q.after) {
+      const after = q.after;
+      rows = rows.filter((c) => {
+        const cmp = c.updated_at.localeCompare(after.key) || c.id.localeCompare(after.id);
+        return cmp < 0;
+      });
+    }
+    return rows.slice(0, q.limit);
+  }
+
+  async getConversation(u: string, id: string) {
+    return this.conversations.find((c) => c.user_id === u && c.id === id && !c.deleted_at) ?? null;
+  }
+
+  async updateConversation(
+    u: string,
+    id: string,
+    patch: Partial<Pick<ConversationRow, 'title' | 'use_kb' | 'space_scope'>>,
+  ) {
+    const c = await this.getConversation(u, id);
+    if (!c) return null;
+    Object.assign(c, patch, { updated_at: this.ts() });
+    return c;
+  }
+
+  async softDeleteConversation(u: string, id: string) {
+    const c = await this.getConversation(u, id);
+    if (!c) return false;
+    c.deleted_at = this.ts();
+    return true;
+  }
+
+  async insertMessage(row: Omit<MessageRow, 'id' | 'created_at'>) {
+    const now = this.ts();
+    const citations: CitationRow[] = row.citations.map((c) => ({ ...c }));
+    const m: MessageRow = { ...row, citations, id: this.id(), created_at: now };
+    this.messages.push(m);
+    const c = this.conversations.find(
+      (x) => x.id === row.conversation_id && x.user_id === row.user_id && !x.deleted_at,
+    );
+    if (c) c.updated_at = now;
+    return m;
+  }
+
+  async listMessages(u: string, conversationId: string) {
+    return this.messages
+      .filter((m) => m.user_id === u && m.conversation_id === conversationId)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+  }
+
+  async getMessage(u: string, id: string) {
+    return this.messages.find((m) => m.user_id === u && m.id === id) ?? null;
+  }
+
+  async setMessageFeedback(u: string, id: string, feedback: 'up' | 'down' | null) {
+    const m = await this.getMessage(u, id);
+    if (!m) return false;
+    m.feedback = feedback;
+    return true;
   }
 }
