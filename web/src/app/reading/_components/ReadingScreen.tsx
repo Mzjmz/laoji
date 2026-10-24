@@ -226,7 +226,11 @@ export function ReadingScreen() {
             <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
               取消
             </Button>
-            <Button type="button" onClick={() => void create()}>
+            <Button
+              type="button"
+              disabled={Array.from(notes).length > NOTE_MAX}
+              onClick={() => void create()}
+            >
               创建
             </Button>
           </>

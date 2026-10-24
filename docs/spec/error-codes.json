@@ -93,7 +93,8 @@
     "export.link_expired": "导出链接已过期",
     "profile.avatar_too_large": "头像不能超过 2MB",
     "profile.nickname_too_long": "昵称最多 20 个字",
-    "reading.kb_dup": "这本书已经有 {n} 条笔记"
+    "reading.kb_dup": "这本书已经有 {n} 条笔记",
+    "conversation.book_title_too_long": "书名最多 50 个字"
   },
   "errors": [
     {"code":"VALIDATION_ERROR","status":400,"details":"field=email → auth.email_invalid；其余字段级","cell":"各表单内联（J6、S33 等）；兜底走 S39","keys":["common.error","auth.email_invalid"],"display":"字段下红字；兜底 toast","raw":"field=email → auth.email_invalid；兜底 common.error"},
@@ -103,6 +104,7 @@
     {"code":"VALIDATION_ERROR","status":400,"details":"field=company；reason=max_length*","cell":"岗位卡 · 公司","keys":["prep.company_too_long"],"display":"输入框下红字","raw":"prep.company_too_long"},
     {"code":"VALIDATION_ERROR","status":400,"details":"field=jd_text；reason=max_length*","cell":"岗位卡 · JD 过长","keys":["prep.jd_too_long"],"display":"输入框下红字","raw":"prep.jd_too_long"},
     {"code":"VALIDATION_ERROR","status":400,"details":"field=title；reason=max_length*","cell":"岗位卡 · 岗位名称","keys":["prep.title_too_long"],"display":"输入框下红字","raw":"prep.title_too_long"},
+    {"code":"VALIDATION_ERROR","status":400,"details":"field=book_title；reason=max_length*","cell":"读书会话 · 书名","keys":["conversation.book_title_too_long"],"display":"输入框下红字","raw":"conversation.book_title_too_long"},
     {"code":"VALIDATION_ERROR","status":400,"details":"reason=max_length*","cell":"各表单 · 超长","keys":["common.too_long"],"display":"输入框下红字","raw":"common.too_long"},
     {"code":"TERMS_NOT_AGREED","status":400,"details":"—","cell":"S1 / P01","keys":["auth.terms_required"],"display":"协议行下红字","raw":"auth.terms_required"},
     {"code":"UNAUTHORIZED","status":401,"details":"—","cell":"S39","keys":["common.session_expired"],"display":"toast，然后回登录页","raw":"common.session_expired"},

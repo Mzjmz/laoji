@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
 /** FE-4 P08 问老己。右栏范围、流式引用、额度、中断重试、存为条目。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { citationVerdict } from '@/lib/chat/api';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { makeQueryClient, qk } from '@/lib/api/hooks';
+import { citationVerdict, QA_DAILY_LIMIT } from '@/lib/chat/api';
+import { ToastProvider } from '@/components/ui/Toast';
+import { COPY } from '@/lib/generated/error-map';
 import { chatHandlers, mockChat, KB } from '@/mocks/fe-b-chat';
 import { server } from '@/mocks/node';
 /** FE-A prep 的固定 /quota 排在前面；本用例内用 FE-B chat mock 的有状态 /quota 覆盖（setup 里 resetHandlers 会撤销） */
@@ -217,5 +222,211 @@ describe('FE-4 P08 问老己', () => {
     expect(mockKnowledge.state.entries.some((e) => e.source_type === 'ai' && !e.deleted)).toBe(
       true,
     );
+  });
+
+  it('cite_invalid 回答展示 qa.non_kb_tag 且不渲染引用列表', async () => {
+    renderWithProviders(<AskPanel />);
+    await screen.findByRole('heading', { name: '问老己' });
+    mockChat.arm({ scenario: 'cite_invalid' });
+    await send('编号不合规的这一问');
+    const bubble = assistants().at(-1)!;
+    expect(bubble.querySelector('[data-copy-key="qa.non_kb_tag"]')?.textContent).toBe(
+      '非知识库内容',
+    );
+    expect(bubble.querySelector('ul')).toBeNull();
+    expect(bubble.querySelector('a[data-cite-card]')).toBeNull();
+    expect(bubble.querySelector('a[data-cite]')).toBeNull();
+    expect(bubble.getAttribute('data-status')).toBe('ok');
+  });
+});
+
+/** 额度缓存在 AskPanel 外面，renderWithProviders 不把 QueryClient 交出来。 */
+function renderPanel() {
+  const client = makeQueryClient();
+  client.setDefaultOptions({
+    queries: { ...client.getDefaultOptions().queries, retry: false },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <AskPanel />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  return { client, ...view };
+}
+
+const sseFrame = (event: string, data: unknown) =>
+  `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+
+describe('Q7-01 P08 问老己验收缺口', () => {
+  it('AC-08-1 知识库命中时回答逐段出现，1–5 条引用各自链到条目 id', async () => {
+    const hits = KB.slice(0, 5);
+    expect(hits.length).toBeGreaterThanOrEqual(1);
+    expect(hits.length).toBeLessThanOrEqual(5);
+    const citations = hits.map(({ entry_id, title, snippet }) => ({ entry_id, title, snippet }));
+    const text = hits.map((h, i) => `${h.title}[${i + 1}]`).join('，');
+    const splitAt = text.indexOf('，');
+    expect(splitAt).toBeGreaterThan(0);
+    const chunk1 = text.slice(0, splitAt);
+    const chunk2 = text.slice(splitAt);
+    const release: Array<() => void> = [];
+    const hold = () =>
+      new Promise<void>((resolve) => {
+        release.push(resolve);
+      });
+    const enc = new TextEncoder();
+    const assistantId = '30000000-0000-4000-8000-0000000000a1';
+
+    server.use(
+      http.post('*/api/v1/conversations/:conversationId/messages', async ({ params, request }) => {
+        const convId = String(params.conversationId);
+        const body = (await request.json()) as { content?: string };
+        const now = new Date().toISOString();
+        mockChat.state.messages.push(
+          {
+            id: '30000000-0000-4000-8000-0000000000a2',
+            conversation_id: convId,
+            role: 'user',
+            content: body.content ?? '',
+            citations: [],
+            no_kb_hit: false,
+            card_type: null,
+            card_payload: null,
+            feedback: null,
+            status: 'ok',
+            created_at: now,
+          },
+          {
+            id: assistantId,
+            conversation_id: convId,
+            role: 'assistant',
+            content: text,
+            citations,
+            no_kb_hit: false,
+            card_type: null,
+            card_payload: null,
+            feedback: null,
+            status: 'ok',
+            created_at: now,
+            answer_status: 'ok',
+          },
+        );
+        mockChat.state.qaUsed += 1;
+        // 两段 delta 之间停住，断言回答是逐段画出来的。
+        return new HttpResponse(
+          new ReadableStream({
+            async start(controller) {
+              controller.enqueue(enc.encode(sseFrame('delta', { text: chunk1 })));
+              await hold();
+              controller.enqueue(enc.encode(sseFrame('delta', { text: chunk2 })));
+              await hold();
+              controller.enqueue(enc.encode(sseFrame('citations', { citations })));
+              controller.enqueue(
+                enc.encode(
+                  sseFrame('done', {
+                    message_id: assistantId,
+                    quota_remaining: Math.max(0, QA_DAILY_LIMIT - mockChat.state.qaUsed),
+                    no_kb_hit: false,
+                    warn80: false,
+                  }),
+                ),
+              );
+              controller.close();
+            },
+          }),
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      }),
+    );
+
+    renderWithProviders(<AskPanel />);
+    await screen.findByRole('heading', { name: '问老己' });
+    fireEvent.change(screen.getByTestId('composer'), { target: { value: '数据倾斜怎么办' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    const liveText = () => screen.getByTestId('organizing').textContent ?? '';
+    await waitFor(() => {
+      const live = liveText();
+      expect(live).toContain(chunk1);
+      expect(live).not.toContain(chunk2);
+    });
+    release.shift()?.();
+    await waitFor(() => {
+      const live = liveText();
+      expect(live.indexOf(chunk2)).toBeGreaterThan(live.indexOf(chunk1));
+    });
+    release.shift()?.();
+
+    await waitFor(() => expect(assistants()).toHaveLength(1));
+    const bubble = assistants()[0]!;
+    const links = [...bubble.querySelectorAll('a[data-cite]')];
+    const cards = [...bubble.querySelectorAll('a[data-cite-card]')];
+    expect(links).toHaveLength(hits.length);
+    expect(cards).toHaveLength(hits.length);
+    hits.forEach((hit, i) => {
+      const href = `/knowledge/entries/${hit.entry_id}`;
+      expect(hit.entry_id).toBeTruthy();
+      expect(links[i]?.getAttribute('href')).toBe(href);
+      expect(links[i]?.getAttribute('data-cite')).toBe(String(i + 1));
+      expect(cards[i]?.getAttribute('href')).toBe(href);
+      expect(cards[i]?.getAttribute('data-cite-card')).toBe(String(i + 1));
+    });
+  });
+
+  it('AC-08-4 流中断显示 qa.interrupted，额度缓存前后不变', async () => {
+    useChatQuota();
+    const { client } = renderPanel();
+    await screen.findByRole('heading', { name: '问老己' });
+    await waitFor(() => {
+      expect(document.querySelector('[data-quota="qa_daily"]')?.textContent).toBeTruthy();
+    });
+    const before = structuredClone(client.getQueryData(qk.quota));
+    const badgeBefore = document.querySelector('[data-quota="qa_daily"]')?.textContent;
+    const usedBefore = mockChat.state.qaUsed;
+    mockChat.arm({ scenario: 'interrupt' });
+    await send('中断后额度应保持不变');
+    const interrupted = document.querySelector('[data-copy-key="qa.interrupted"]');
+    expect(interrupted).toBeTruthy();
+    expect(interrupted?.textContent).toBe(COPY['qa.interrupted']);
+    expect(client.getQueryData(qk.quota)).toEqual(before);
+    expect(document.querySelector('[data-quota="qa_daily"]')?.textContent).toBe(badgeBefore);
+    expect(mockChat.state.qaUsed).toBe(usedBefore);
+  });
+
+  it('AC-08-8 免责声明始终按 error-map 的 ai.disclaimer 渲染', async () => {
+    expect(COPY).toHaveProperty('ai.disclaimer');
+    const expectDisclaimer = () => {
+      const nodes = document.querySelectorAll('[data-copy-key="ai.disclaimer"]');
+      expect(nodes).toHaveLength(1);
+      expect(nodes[0]?.textContent).toBe(COPY['ai.disclaimer']);
+    };
+
+    renderWithProviders(<AskPanel />);
+    expect(await screen.findByRole('heading', { name: '问老己' })).toBeTruthy();
+    expectDisclaimer();
+
+    await send('知识库里的倾斜问题');
+    expectDisclaimer();
+
+    cleanup();
+    mockChat.reset();
+    renderWithProviders(<AskPanel />);
+    await screen.findByRole('heading', { name: '问老己' });
+    mockChat.arm({ scenario: 'interrupt' });
+    await send('这一次会中断');
+    expect(document.querySelector('[data-copy-key="qa.interrupted"]')).toBeTruthy();
+    expectDisclaimer();
+
+    cleanup();
+    mockChat.reset();
+    useChatQuota();
+    mockChat.state.qaUsed = QA_DAILY_LIMIT;
+    renderWithProviders(<AskPanel />);
+    await waitFor(() => {
+      expect(document.querySelector('[data-copy-key="quota.exhausted"]')).toBeTruthy();
+    });
+    expect((screen.getByTestId('composer') as HTMLTextAreaElement).disabled).toBe(true);
+    expectDisclaimer();
   });
 });
