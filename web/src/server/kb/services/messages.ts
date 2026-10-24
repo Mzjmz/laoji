@@ -1,0 +1,292 @@
+import type { GatewayRequest } from '@/server/llm/gateway';
+import type { ChatMessage } from '@/server/llm/types';
+import { HttpError, invalid, notFound } from '@/server/http/respond';
+import { asObject, oneOf, str, uuid } from '@/server/http/validate';
+import type { Ctx } from '../context';
+import type { LlmStreamChunk } from '../llm';
+import { toLlmHttpError } from '../llm';
+import type { CitationRow, ConversationRow, EntryRow, ScopeRow } from '../repo/types';
+import { QA_RATE, assertRate, holdQuota, qaRateKey } from './quota-hold';
+
+function chars(s: string): number {
+  return [...s].length;
+}
+function contentMax(type: ConversationRow['type']): number {
+  return type === 'qa' ? 1000 : 20000;
+}
+function asScope(s: ScopeRow | null | undefined): ScopeRow {
+  if (s && (s.mode === 'space' || s.mode === 'categories' || s.mode === 'all')) return s;
+  return { mode: 'all' };
+}
+function inScope(e: EntryRow, scope: ScopeRow): boolean {
+  if (scope.mode === 'space') return !!scope.space_id && e.space_id === scope.space_id;
+  if (scope.mode === 'categories') return !!scope.category_ids?.includes(e.category_id);
+  return true;
+}
+
+/**
+ * 引用必须属于当前用户、active、且在会话范围内；snippet 必须是条目原文的子串。
+ * 任一条失败即 cite_invalid：整组丢弃，调用方不发 citations，no_kb_hit=true。
+ */
+function acceptCitations(
+  entries: EntryRow[],
+  raw: { entry_id: string; snippet?: string }[] | undefined,
+  scope: ScopeRow,
+): { citations: CitationRow[]; invalid: boolean } {
+  if (!raw?.length) return { citations: [], invalid: false };
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const citations: CitationRow[] = [];
+  for (const c of raw) {
+    const e = byId.get(c.entry_id);
+    if (!e || e.status !== 'active' || !inScope(e, scope)) return { citations: [], invalid: true };
+    const hay = `${e.title}\n${e.question ?? ''}\n${e.content_md ?? ''}`;
+    const snippet = c.snippet ?? e.title;
+    if (!snippet || !hay.includes(snippet)) return { citations: [], invalid: true };
+    citations.push({ entry_id: e.id, title: e.title, snippet });
+  }
+  return { citations, invalid: false };
+}
+
+async function retrieve(ctx: Ctx, conv: ConversationRow, content: string): Promise<EntryRow[]> {
+  const scope = asScope(conv.space_scope);
+  const query = [...content].slice(0, 200).join('');
+  let query_vec: number[] | null = null;
+  let mode: 'hybrid' | 'keyword' = 'hybrid';
+  try {
+    const [vec] = await ctx.embedder.embed([query], 'embedding');
+    if (!vec?.length) throw new Error('empty embedding');
+    query_vec = vec;
+  } catch {
+    mode = 'keyword';
+  }
+  const { hits } = await ctx.repo.searchEntries(ctx.userId, {
+    query,
+    mode,
+    sort: 'relevance',
+    offset: 0,
+    limit: 5,
+    space_ids: scope.mode === 'space' && scope.space_id ? [scope.space_id] : undefined,
+    category_ids: scope.mode === 'categories' ? scope.category_ids : undefined,
+    query_vec,
+    model: ctx.embedder.model,
+  });
+  if (!hits.length) return [];
+  const entries = await ctx.repo.getEntriesByIds(
+    ctx.userId,
+    hits.map((h) => h.entry_id),
+  );
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  return hits.flatMap((h) => {
+    const e = byId.get(h.entry_id);
+    return e && e.status === 'active' ? [e] : [];
+  });
+}
+
+function sse(events: { event: string; data: unknown }[]): Response {
+  const body = events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join('');
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+    },
+  });
+}
+
+/** POST /conversations/{id}/messages。成功才扣 qa_daily。首个 delta 前的模型错误返回 HTTP，不扣次。 */
+export async function sendMessage(
+  ctx: Ctx,
+  conversationId: string,
+  body: unknown,
+  signal?: AbortSignal,
+) {
+  const conv = await ctx.repo.getConversation(ctx.userId, uuid(conversationId, 'conversationId'));
+  if (!conv) throw notFound();
+  const b = asObject(body);
+  if (b.content === undefined) throw invalid('content', 'required');
+  const content = str(b.content, 'content', { min: 1, max: contentMax(conv.type) });
+  const retryOf = b.retry_of === undefined ? undefined : uuid(b.retry_of, 'retry_of');
+  if (retryOf) {
+    const prev = await ctx.repo.getMessage(ctx.userId, retryOf);
+    if (!prev || prev.conversation_id !== conv.id) throw notFound();
+    if (prev.role !== 'assistant' || prev.status !== 'interrupted') {
+      throw new HttpError('STATE_CONFLICT', '只能重试被中断的回答', { reason: 'not_interrupted' });
+    }
+  }
+  let fileText = '';
+  if (b.file_ids !== undefined) {
+    if (!Array.isArray(b.file_ids)) throw invalid('file_ids', 'must_be_array');
+    if (b.file_ids.length > 5) throw invalid('file_ids', 'max_items_5');
+    const ids = [...new Set(b.file_ids.map((x, i) => uuid(x, `file_ids[${i}]`)))];
+    const files = await ctx.repo.getUploadTexts(ctx.userId, ids);
+    const byId = new Map(files.map((f) => [f.id, f]));
+    const parts: string[] = [];
+    for (const id of ids) {
+      const f = byId.get(id);
+      if (!f || f.file_deleted_at) throw notFound();
+      if (f.parse_status !== 'done') {
+        throw new HttpError('STATE_CONFLICT', '文件还没解析完', {
+          reason: 'file_not_ready',
+          file_id: id,
+        });
+      }
+      parts.push(f.extracted_text ?? '');
+    }
+    fileText = parts.map((t, i) => `【附件${i + 1}】\n${t}`).join('\n\n');
+  }
+  const promptContent = fileText ? `${content}\n\n${fileText}` : content;
+  const limits = await ctx.repo.getQuotaLimits(ctx.userId);
+  const maxChars = limits.max_input_chars ?? 20000;
+  if (chars(promptContent) > maxChars) {
+    throw new HttpError('PAYLOAD_TOO_LARGE', '内容过长', { field: 'content', limit: maxChars });
+  }
+  await assertRate(ctx, qaRateKey(ctx.userId), QA_RATE.limit, QA_RATE.windowSec);
+  const hold = await holdQuota(ctx, 'qa_daily');
+  let hits: EntryRow[] = [];
+  if (conv.use_kb) {
+    try {
+      hits = await retrieve(ctx, conv, content);
+    } catch {
+      hits = [];
+    }
+  }
+  const history = (await ctx.repo.listMessages(ctx.userId, conv.id))
+    .filter((m) => m.role === 'user' || m.role === 'assistant')
+    .slice(-20);
+  const sysLines = ['你是老己，用简洁中文回答。', '若引用知识库，只能使用下面候选条目的 id。'];
+  if (hits.length) {
+    sysLines.push('CITE_CANDIDATES:');
+    for (const e of hits) sysLines.push(`${e.id}\t${e.title.replace(/\t/g, ' ')}`);
+  }
+  const messages: ChatMessage[] = [
+    { role: 'system', content: sysLines.join('\n') },
+    ...history.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+    { role: 'user', content: promptContent },
+  ];
+  const req: GatewayRequest = { scene: conv.type, user_id: ctx.userId, messages, signal };
+  async function saveUser() {
+    const current = conv;
+    if (!current) throw notFound();
+    await ctx.repo.insertMessage({
+      conversation_id: current.id,
+      user_id: ctx.userId,
+      role: 'user',
+      content,
+      citations: [],
+      no_kb_hit: false,
+      card_type: null,
+      card_payload: null,
+      feedback: null,
+      model: null,
+      tokens_in: 0,
+      tokens_out: 0,
+      status: 'ok',
+    });
+    if (!current.title) {
+      const title = [...content.trim().replace(/\s+/g, ' ')].slice(0, 50).join('');
+      if (title) await ctx.repo.updateConversation(ctx.userId, current.id, { title });
+    }
+  }
+  const deltas: string[] = [];
+  let done: Extract<LlmStreamChunk, { type: 'done' }> | null = null;
+  let started = false;
+  try {
+    for await (const chunk of ctx.llm.stream(req)) {
+      if (signal?.aborted) throw new HttpError('AI_UPSTREAM_ERROR', '模型服务出错，请重试');
+      if (chunk.type === 'delta') {
+        started = true;
+        deltas.push(chunk.text);
+      } else {
+        done = chunk;
+      }
+    }
+    if (!done) throw new HttpError('AI_UPSTREAM_ERROR', '模型服务出错，请重试');
+  } catch (e) {
+    if (!started) {
+      await hold.release();
+      throw toLlmHttpError(e);
+    }
+    const http = toLlmHttpError(e);
+    try {
+      await saveUser();
+      await ctx.repo.insertMessage({
+        conversation_id: conv.id,
+        user_id: ctx.userId,
+        role: 'assistant',
+        content: deltas.join('') || '…',
+        citations: [],
+        no_kb_hit: false,
+        card_type: null,
+        card_payload: null,
+        feedback: null,
+        model: null,
+        tokens_in: 0,
+        tokens_out: 0,
+        status: 'interrupted',
+      });
+    } finally {
+      await hold.release();
+    }
+    return sse([
+      ...deltas.map((text) => ({ event: 'delta', data: { text } })),
+      { event: 'error', data: { code: http.code, message: http.message } },
+    ]);
+  }
+  if (!done) throw new HttpError('AI_UPSTREAM_ERROR', '模型服务出错，请重试');
+
+  const scope = asScope(conv.space_scope);
+  const citedIds = (done.citations ?? []).map((c) => c.entry_id);
+  const citedEntries = conv.use_kb ? await ctx.repo.getEntriesByIds(ctx.userId, citedIds) : [];
+  const judged = conv.use_kb
+    ? acceptCitations(citedEntries, done.citations, scope)
+    : { citations: [] as CitationRow[], invalid: false };
+  const citations = judged.invalid ? [] : judged.citations;
+  const no_kb_hit = conv.use_kb && citations.length === 0;
+  try {
+    await saveUser();
+    const assistant = await ctx.repo.insertMessage({
+      conversation_id: conv.id,
+      user_id: ctx.userId,
+      role: 'assistant',
+      content: deltas.join('') || '…',
+      citations,
+      no_kb_hit,
+      card_type: null,
+      card_payload: null,
+      feedback: null,
+      model: done.model ?? 'grok-4.3',
+      tokens_in: done.usage.tokens_in,
+      tokens_out: done.usage.tokens_out,
+      status: 'ok',
+    });
+    const quota = await hold.settle();
+    const events: { event: string; data: unknown }[] = deltas.map((text) => ({
+      event: 'delta',
+      data: { text },
+    }));
+    if (citations.length) events.push({ event: 'citations', data: { citations } });
+    events.push({
+      event: 'done',
+      data: {
+        message_id: assistant.id,
+        quota_remaining: quota.remaining,
+        no_kb_hit,
+        warn80: quota.warn80,
+      },
+    });
+    return sse(events);
+  } catch (e) {
+    await hold.release();
+    throw toLlmHttpError(e);
+  }
+}
+
+/** PUT /messages/{messageId}/feedback */
+export async function setFeedback(ctx: Ctx, messageId: string, body: unknown) {
+  const id = uuid(messageId, 'messageId');
+  const b = asObject(body);
+  if (!('feedback' in b)) throw invalid('feedback', 'required');
+  const feedback =
+    b.feedback === null ? null : oneOf(b.feedback, 'feedback', ['up', 'down'] as const);
+  if (!(await ctx.repo.setMessageFeedback(ctx.userId, id, feedback))) throw notFound();
+}
