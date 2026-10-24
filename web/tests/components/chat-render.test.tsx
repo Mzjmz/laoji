@@ -82,6 +82,10 @@ function assistant(content: string, extra?: Partial<Message>): Message {
     status: 'ok',
     citations: [],
     no_kb_hit: false,
+    card_type: null,
+    card_payload: null,
+    feedback: null,
+    created_at: '2026-10-24T00:00:00.000Z',
     ...extra,
   };
 }
