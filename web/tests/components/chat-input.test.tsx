@@ -186,7 +186,7 @@ describe('Q6-14 对话输入', () => {
     expect(screen.queryByTestId('conv-list')).toBeNull();
   });
 
-  it.fails('P12 软键盘升起后输入框留在 visualViewport 内，收起后余量为 0', async () => {
+  it('P12 软键盘升起后输入框留在 visualViewport 内，收起后余量为 0', async () => {
     setViewport(390);
     const vv = installVisualViewport(800);
     renderChat();
@@ -198,7 +198,7 @@ describe('Q6-14 对话输入', () => {
     expect(keyboardLift(box)).toBe(0);
   });
 
-  it.fails('P13 软键盘升起后输入框留在 visualViewport 内，收起后余量为 0', async () => {
+  it('P13 软键盘升起后输入框留在 visualViewport 内，收起后余量为 0', async () => {
     setViewport(390);
     const vv = installVisualViewport(800);
     await renderReading();
