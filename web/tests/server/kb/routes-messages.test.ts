@@ -353,6 +353,47 @@ describe('POST /conversations/{id}/messages', () => {
     expect(eventsOf(long.text).at(-1)?.event).toBe('done');
   });
 
+  it('AC-11-2 读书发送成功 scene 为 reading 且 qa_daily +1', async () => {
+    const id = await create({ type: 'reading', book_title: '虚构笔记书', book_author: '虚构作者' });
+    const res = await send(id, { content: '今天读到把复杂度关在边界里' });
+    expect(res.status).toBe(200);
+    expect(st.llm.lastReq?.scene).toBe('reading');
+    expect(st.llm.calls).toBe(1);
+    expect(quota()).toEqual({ used: 1, reserved: 0 });
+    const ev = eventsOf(res.text);
+    expect(ev.some((e) => e.event === 'card')).toBe(false);
+    expect(ev.at(-1)?.event).toBe('done');
+    expect(ev.at(-1)?.data).toMatchObject({ quota_remaining: 49 });
+    const asst = st.repo.messages.find((m) => m.role === 'assistant');
+    expect(asst).toMatchObject({ card_type: null, card_payload: null, status: 'ok' });
+  });
+
+  it('AC-G-11 读书笔记 20000 个码位可以通过', async () => {
+    // 末位 U+20BB7：20000 个码位、20001 个 UTF-16 码元，仍须通过。再多 1 个码位则 400。
+    const astral = '\u{20BB7}';
+    const content = `${'笔'.repeat(19999)}${astral}`;
+    expect([...content].length).toBe(20000);
+    expect(content.length).toBe(20001);
+    const id = await create({ type: 'reading', book_title: '长笔记书' });
+    const res = await send(id, { content });
+    expect(res.status).toBe(200);
+    expect(eventsOf(res.text).at(-1)?.event).toBe('done');
+    expect(st.llm.lastReq?.scene).toBe('reading');
+    expect(st.llm.lastReq?.messages.at(-1)?.content).toBe(content);
+    const user = st.repo.messages.find((m) => m.role === 'user');
+    expect(user?.content).toBe(content);
+    expect(quota()).toEqual({ used: 1, reserved: 0 });
+    const over = `${content}笔`;
+    expect([...over].length).toBe(20001);
+    const rejected = await send(id, { content: over });
+    expect(rejected.status).toBe(400);
+    expect(rejected.body).toMatchObject({
+      details: { field: 'content', reason: 'max_length_20000' },
+    });
+    expect(st.llm.calls).toBe(1);
+    expect(quota()).toEqual({ used: 1, reserved: 0 });
+  });
+
   it('附件未解析 409、已删除 404；超长 413', async () => {
     const id = await create({ type: 'chat' });
     addFile({ id: '33333333-3333-4333-8333-333333333331', parse_status: 'pending' });

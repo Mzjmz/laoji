@@ -237,4 +237,39 @@ describe('/conversations', () => {
     const still = await call(oneR.GET, 'GET', { params: { conversationId: c.id } });
     expect(still.body).toMatchObject({ title: fiftyEmoji });
   });
+
+  it('AC-11-1 AC-G-11 读书书名或作者第 51 个码位 400，details.field 对齐', async () => {
+    // U+20BB7 计 1 个码位、2 个 UTF-16 码元。第 51 个码位必须 400，正好 50 个码位仍可创建。
+    const astral = '\u{20BB7}';
+    const title51 = `${'书'.repeat(50)}${astral}`;
+    const author51 = `${'人'.repeat(50)}${astral}`;
+    expect([...title51].length).toBe(51);
+    expect([...author51].length).toBe(51);
+    const title = await call(convR.POST, 'POST', {
+      body: { type: 'reading', book_title: title51, book_author: '虚构作者' },
+    });
+    expect(title.status).toBe(400);
+    expect(title.body).toMatchObject({
+      details: { field: 'book_title', reason: 'max_length_50' },
+    });
+    const author = await call(convR.POST, 'POST', {
+      body: { type: 'reading', book_title: '虚构书名', book_author: author51 },
+    });
+    expect(author.status).toBe(400);
+    expect(author.body).toMatchObject({
+      details: { field: 'book_author', reason: 'max_length_50' },
+    });
+    expect(st.repo.conversations).toHaveLength(0);
+    const title50 = `${'书'.repeat(49)}${astral}`;
+    const author50 = `${'人'.repeat(49)}${astral}`;
+    expect([...title50].length).toBe(50);
+    expect(title50.length).toBe(51);
+    const created = await create({
+      type: 'reading',
+      book_title: title50,
+      book_author: author50,
+    });
+    expect(created.book_title).toBe(title50);
+    expect(created.book_author).toBe(author50);
+  });
 });
