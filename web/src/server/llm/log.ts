@@ -1,11 +1,12 @@
-import type { ModelId, Reasoning, Scene } from './types.js';
+import type { EmbeddingModelId, ModelId, Reasoning, Scene } from './types.js';
 export interface LlmCallLogRow {
   user_id: string | null;
   job_card_id: string | null;
   scene: Scene;
   step: 1 | 2 | 3 | null;
-  model: ModelId;
-  reasoning: Reasoning;
+  model: ModelId | EmbeddingModelId;
+  /** 对话场景为实际发出的 reasoning；向量场景无此参数，写 null。 */
+  reasoning: Reasoning | null;
   tokens_in: number;
   tokens_cached: number;
   tokens_out: number;

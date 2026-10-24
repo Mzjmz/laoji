@@ -1,5 +1,8 @@
 import {
   UpstreamError,
+  type EmbedProviderRequest,
+  type EmbedProviderResult,
+  type EmbeddingModelId,
   type LLMProvider,
   type ProviderRequest,
   type ProviderResult,
@@ -19,14 +22,23 @@ function choiceAt(raw: unknown): Record<string, unknown> | undefined {
 
 export type MockFault = 'timeout' | '5xx' | 'malformed' | null;
 export interface MockOptions {
-  /** 按调用顺序返回的故障序列，用完后正常 */
+  /** 按调用顺序返回的故障序列（chat / stream / embed 共用），用完后正常 */
   faults?: MockFault[];
   reply?: (req: ProviderRequest) => string;
   usage?: Partial<Usage>;
+  /** embed 返回的维度。默认用请求里的 dimensions；测维度不符时改小。 */
+  embedDim?: number;
+}
+/** 产品 id `xai:v1@1024` → 上游 model。`xai:` 是提供方，`@1024` 是维度。 */
+export function embeddingUpstreamModel(id: EmbeddingModelId): string {
+  const rest = id.slice(id.indexOf(':') + 1);
+  const at = rest.indexOf('@');
+  return at >= 0 ? rest.slice(0, at) : rest;
 }
 export class MockProvider implements LLMProvider {
   readonly name = 'mock';
   calls: ProviderRequest[] = [];
+  embedCalls: EmbedProviderRequest[] = [];
   constructor(private opts: MockOptions = {}) {}
   private fault(): MockFault {
     return this.opts.faults?.shift() ?? null;
@@ -68,6 +80,31 @@ export class MockProvider implements LLMProvider {
     for (const part of content.match(/.{1,8}/gs) ?? []) yield { type: 'delta', text: part };
     yield { type: 'done', usage: this.usageFor(req, content) };
   }
+  private fakeVector(text: string, dim: number): number[] {
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+    const v = new Array<number>(dim);
+    for (let i = 0; i < dim; i++) {
+      h = Math.imul(h ^ (i + 1), 16777619);
+      v[i] = ((h >>> 0) % 2000) / 1000 - 1;
+    }
+    return v;
+  }
+  async embed(req: EmbedProviderRequest): Promise<EmbedProviderResult> {
+    this.embedCalls.push(req);
+    const f = this.fault();
+    if (f === 'timeout') return this.hang(req.signal);
+    if (f === '5xx') throw new UpstreamError('5xx', 'mock 500');
+    const dim = f === 'malformed' ? 1 : (this.opts.embedDim ?? req.dimensions);
+    return {
+      vectors: req.texts.map((t) => this.fakeVector(t, dim)),
+      usage: {
+        tokens_in: this.opts.usage?.tokens_in ?? estTokens(req.texts.join('')),
+        tokens_cached: this.opts.usage?.tokens_cached ?? 0,
+        tokens_out: this.opts.usage?.tokens_out ?? 0,
+      },
+    };
+  }
 }
 
 /** xAI（OpenAI 兼容 /v1/chat/completions）。密钥只在请求头里使用，不进日志、不进错误信息。 */
@@ -91,17 +128,17 @@ export class XaiProvider implements LLMProvider {
       b['response_format'] = { type: 'json_schema', json_schema: req.json_schema };
     return JSON.stringify(b);
   }
-  private async post(req: ProviderRequest, stream: boolean): Promise<Response> {
+  private async request(path: string, body: string, signal: AbortSignal): Promise<Response> {
     let res: Response;
     try {
-      res = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
+      res = await this.fetchImpl(`${this.baseUrl}${path}`, {
         method: 'POST',
-        signal: req.signal,
-        body: this.body(req, stream),
+        signal,
+        body,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
       });
     } catch {
-      if (req.signal.aborted) throw new UpstreamError('timeout', 'upstream timeout');
+      if (signal.aborted) throw new UpstreamError('timeout', 'upstream timeout');
       throw new UpstreamError('network', 'network error');
     }
     if (res.status === 429) {
@@ -115,6 +152,9 @@ export class XaiProvider implements LLMProvider {
     if (res.status >= 500) throw new UpstreamError('5xx', `upstream ${res.status}`);
     if (!res.ok) throw new UpstreamError('4xx', `upstream ${res.status}`);
     return res;
+  }
+  private async post(req: ProviderRequest, stream: boolean): Promise<Response> {
+    return this.request('/chat/completions', this.body(req, stream), req.signal);
   }
   private usage(u: unknown): Usage {
     const rec = asRec(u);
@@ -178,6 +218,44 @@ export class XaiProvider implements LLMProvider {
       throw e instanceof UpstreamError ? e : new UpstreamError('network', 'stream error');
     }
     yield { type: 'done', usage };
+  }
+  async embed(req: EmbedProviderRequest): Promise<EmbedProviderResult> {
+    const res = await this.request(
+      '/embeddings',
+      JSON.stringify({
+        model: embeddingUpstreamModel(req.model),
+        input: req.texts,
+        dimensions: req.dimensions,
+      }),
+      req.signal,
+    );
+    let raw: unknown;
+    try {
+      raw = (await res.json()) as unknown;
+    } catch {
+      if (req.signal.aborted) throw new UpstreamError('timeout', 'upstream timeout');
+      throw new UpstreamError('malformed', 'bad body');
+    }
+    const data = asRec(raw)?.['data'];
+    if (!Array.isArray(data)) throw new UpstreamError('malformed', 'no embeddings');
+    const vectors: number[][] = new Array(req.texts.length);
+    for (const item of data) {
+      const rec = asRec(item);
+      const index = rec?.['index'];
+      const embedding = rec?.['embedding'];
+      if (
+        typeof index !== 'number' ||
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= vectors.length ||
+        !Array.isArray(embedding) ||
+        embedding.some((n) => typeof n !== 'number')
+      )
+        throw new UpstreamError('malformed', 'bad embedding');
+      vectors[index] = embedding as number[];
+    }
+    if (vectors.some((v) => !v)) throw new UpstreamError('malformed', 'missing embedding');
+    return { vectors, usage: this.usage(asRec(raw)?.['usage']) };
   }
 }
 
