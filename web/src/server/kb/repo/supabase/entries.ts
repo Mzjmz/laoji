@@ -198,10 +198,10 @@ export class SupabaseEntriesRepo extends SupabaseBase implements EntriesRepo {
         .maybeSingle(),
     ) as EntryRow | null;
   }
-  /** 0005 签名。security invoker，RLS 限本人，函数不收 user id。tags/difficulty 由服务层再滤。 */
+  /** 0011 签名。security invoker，RLS 限本人，函数不收 user id。tags/difficulty 由服务层再滤。 */
   async searchEntries(_u: string, q: SearchQuery) {
     const raw = check(
-      await this.db.rpc('search_entries', {
+      await this.db.rpc('search_entries_with_total', {
         p_query: q.query,
         p_query_vec: q.query_vec,
         p_model: q.model,
@@ -211,14 +211,23 @@ export class SupabaseEntriesRepo extends SupabaseBase implements EntriesRepo {
         p_offset: q.offset,
       }),
     );
-    const rows = (Array.isArray(raw) ? raw : []) as SearchHitRow[];
-    const hits =
+    // total 是 bigint，PostgREST 可能给数字或数字字符串；无行时没有该列。
+    const rows = (Array.isArray(raw) ? raw : []) as (SearchHitRow & {
+      total?: number | string;
+    })[];
+    const matched =
       q.mode === 'semantic'
         ? rows.filter((h) => h.vec_score > 0)
         : q.mode === 'keyword'
           ? rows.filter((h) => h.kw_score > 0)
           : rows.filter((h) => h.kw_score > 0 || h.vec_score > 0);
-    // TODO(0011): 0011 合入后改调 search_entries_with_total（同参数 + total 列）。当前 total 只能按本页返回行数估计。
-    return { hits, total: hits.length };
+    const hits: SearchHitRow[] = matched.map((h) => ({
+      entry_id: h.entry_id,
+      kw_score: h.kw_score,
+      vec_score: h.vec_score,
+      score: h.score,
+    }));
+    const n = rows.length === 0 ? 0 : Number(rows[0].total);
+    return { hits, total: Number.isFinite(n) ? n : 0 };
   }
 }
