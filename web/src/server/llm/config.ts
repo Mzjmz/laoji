@@ -30,13 +30,26 @@ export const DEFAULT_ROUTES: Record<ChatScene, Route> = {
   ppt_content: { model: 'grok-4.7', max_tokens: 8000, timeout_ms: 80_000, fallback: 'grok-4.3' },
 };
 export const DEFAULT_EMBED_ROUTES: Record<EmbedScene, EmbedRoute> = {
-  'embed.kb': {
+  embedding: {
     model: 'xai:v1@1024',
     dimensions: EMBEDDING_DIM,
     timeout_ms: 60_000,
     batch_max: EMBED_BATCH_MAX,
   },
 };
+/** 上游 POST /v1/embeddings 要的 model 名与 dimensions。产品 id 不在表里就抛错，不从 id 切段。 */
+export interface EmbeddingUpstream {
+  model: string;
+  dimensions: number;
+}
+export const EMBEDDING_UPSTREAM = {
+  'xai:v1@1024': { model: 'v1', dimensions: EMBEDDING_DIM },
+} as const satisfies Record<EmbeddingModelId, EmbeddingUpstream>;
+/** 查 EMBEDDING_UPSTREAM。未知产品 id 抛明确错误，调用方不应打上游。 */
+export function embeddingUpstream(id: string): EmbeddingUpstream {
+  if (!Object.hasOwn(EMBEDDING_UPSTREAM, id)) throw new Error(`unknown embedding model: ${id}`);
+  return EMBEDDING_UPSTREAM[id as keyof typeof EMBEDDING_UPSTREAM];
+}
 export const DEFAULT_PRICES: ChatPrices = {
   'grok-4.3': { in: 1.25, cached: 0.2, out: 2.5 },
   'grok-4.7': { in: 2.0, cached: 0.5, out: 6.0 },
@@ -58,7 +71,7 @@ export interface ConfigSource {
 export function buildConfig(raw: Record<string, unknown>): GatewayConfig {
   const routes = { ...DEFAULT_ROUTES };
   const embed_routes: Record<EmbedScene, EmbedRoute> = {
-    'embed.kb': { ...DEFAULT_EMBED_ROUTES['embed.kb'] },
+    embedding: { ...DEFAULT_EMBED_ROUTES.embedding },
   };
   const over = raw['model_routes'];
   if (over && typeof over === 'object') {

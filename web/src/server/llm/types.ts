@@ -10,8 +10,8 @@ export type ChatScene =
   | 'job_questions'
   | 'ppt_outline'
   | 'ppt_content';
-/** 向量场景。小写字面量，与对话场景一样进 Scene；知识库用 embed.kb。 */
-export type EmbedScene = 'embed.kb';
+/** 向量场景。小写字面量，与对话场景一样进 Scene。 */
+export type EmbedScene = 'embedding';
 export type Scene = ChatScene | EmbedScene;
 export type ModelId = 'grok-4.3' | 'grok-4.7';
 /** 一期向量模型（system_config.embedding_model）。输出维度固定 1024。 */
