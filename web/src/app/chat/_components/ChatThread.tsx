@@ -22,7 +22,7 @@ import {
 } from '@/lib/chat/api';
 import { useSpaces } from '@/lib/knowledge/queries';
 import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
-import { Bubbles, Composer, Disclaimer, useTurn, userContentBefore } from './turn';
+import { Bubbles, Composer, Disclaimer, TurnFailure, useTurn, userContentBefore } from './turn';
 
 export function ChatThread() {
   const sp = useSearchParams();
@@ -169,7 +169,7 @@ export function ChatThread() {
       {turn.exhausted && (
         <ErrorText copyKey="quota.exhausted" vars={{ 功能: QUOTA_LABEL.qa_daily }} />
       )}
-      {turn.err && <ErrorText error={turn.err} ctx="qa" vars={{ 功能: QUOTA_LABEL.qa_daily }} />}
+      <TurnFailure err={turn.err} messages={messages} onRetry={(retryOf) => turn.retry(retryOf)} />
       <Disclaimer />
       <Composer
         value={text}
