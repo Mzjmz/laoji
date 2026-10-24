@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import {
   LLMGateway,
@@ -7,8 +9,24 @@ import {
   InMemoryLogWriter,
   InMemoryEventWriter,
   LLMError,
+  UpstreamError,
+  type LLMProvider,
   type MockFault,
+  type Usage,
 } from '../../../src/server/llm/index.js';
+
+interface ErrorSpecFile {
+  copy: Record<string, string>;
+  errors: { code: string; status: number; keys: string[] }[];
+}
+const errorSpec = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, '../../../../docs/spec/error-codes.json'), 'utf8'),
+) as ErrorSpecFile;
+function errorRow(code: string) {
+  const row = errorSpec.errors.find((e) => e.code === code);
+  if (!row) throw new Error(`error-codes.json 缺少 ${code}`);
+  return row;
+}
 
 const msgs = [{ role: 'user' as const, content: 'hello' }];
 function setup(
@@ -312,5 +330,197 @@ describe('熔断打开（fake timers）', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+const ZERO_USAGE: Usage = { tokens_in: 1, tokens_cached: 0, tokens_out: 1 };
+
+/**
+ * 计次钩子：网关没有单独的配额回调。llm_call_log 上 ok 且 counted 的一行就是一次成功计次。
+ * MOCK_LLM_FAULT 只注入故障，观察不到计次，所以不改 testHooks。
+ */
+function openCounted(provider: LLMProvider, cfg: Record<string, unknown> = {}, timeout?: number) {
+  const log = new InMemoryLogWriter();
+  const hook = vi.fn();
+  const write = log.write.bind(log);
+  log.write = async (row) => {
+    if (row.ok && row.counted) hook(row);
+    await write(row);
+  };
+  const gw = new LLMGateway({
+    provider,
+    config: new ConfigProvider(new StaticConfigSource(cfg), 0),
+    log,
+    env: {},
+    sleep: async () => {},
+    timeoutMsOverride: timeout,
+  });
+  return { gw, log, hook };
+}
+
+describe('AC-08-4 失败与中断不计次', () => {
+  it('对照：成功且 counted 的流式调用，计次钩子 1 次', async () => {
+    const { gw, hook } = openCounted(new MockProvider());
+    let done = false;
+    for await (const chunk of gw.stream({ scene: 'qa', messages: msgs, counted: true })) {
+      if (chunk.type === 'done') done = true;
+    }
+    expect(done).toBe(true);
+    expect(hook).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC-08-4 流式中途 abort，计次钩子调用 0 次', async () => {
+    const ac = new AbortController();
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let sawAbort = false;
+    const provider: LLMProvider = {
+      name: 'abort-midway',
+      async chat() {
+        throw new Error('unused');
+      },
+      async embed() {
+        throw new Error('unused');
+      },
+      async *stream(req) {
+        yield { type: 'delta', text: '生成到一半' };
+        await paused;
+        sawAbort = req.signal.aborted;
+        if (req.signal.aborted) throw new UpstreamError('network', 'client abort');
+        yield { type: 'done', usage: ZERO_USAGE };
+      },
+    };
+    const { gw, hook, log } = openCounted(provider);
+    const iter = gw
+      .stream({ scene: 'qa', messages: msgs, signal: ac.signal, counted: true })
+      [Symbol.asyncIterator]();
+    const first = await iter.next();
+    expect(first.value).toMatchObject({ type: 'delta' });
+    ac.abort();
+    release();
+    let outcome = 'pending';
+    try {
+      const next = await iter.next();
+      outcome = next.done ? 'closed' : (next.value?.type ?? 'chunk');
+    } catch (e) {
+      outcome = e instanceof LLMError ? e.code : 'throw';
+    }
+    expect(hook).toHaveBeenCalledTimes(0);
+    expect(log.rows).toHaveLength(1);
+    expect(log.rows[0]).toMatchObject({ ok: false, counted: false });
+    expect(sawAbort).toBe(true);
+    expect(outcome).not.toBe('done');
+  });
+
+  it('AC-08-4 上游 5xx 返回 AI_UPSTREAM_ERROR，计次钩子调用 0 次', async () => {
+    const row = errorRow('AI_UPSTREAM_ERROR');
+    const { gw, hook } = openCounted(new MockProvider({ faults: ['5xx', '5xx', '5xx'] }));
+    const e = await gw.chat({ scene: 'qa', messages: msgs, counted: true }).catch((x) => x);
+    expect(e).toBeInstanceOf(LLMError);
+    expect(e.code).toBe('AI_UPSTREAM_ERROR');
+    expect(e.code).toBe(row.code);
+    expect(e.httpStatus).toBe(row.status);
+    expect(hook).toHaveBeenCalledTimes(0);
+  });
+
+  it('AC-08-4 上游超时返回 AI_TIMEOUT，计次钩子调用 0 次', async () => {
+    // error-codes.json 把超时单列为 AI_TIMEOUT/504，与 5xx 的 AI_UPSTREAM_ERROR 分开。不计次与 5xx 相同。
+    const row = errorRow('AI_TIMEOUT');
+    const { gw, hook } = openCounted(
+      new MockProvider({ faults: ['timeout', 'timeout', 'timeout'] }),
+      {},
+      20,
+    );
+    const e = await gw.chat({ scene: 'qa', messages: msgs, counted: true }).catch((x) => x);
+    expect(e).toBeInstanceOf(LLMError);
+    expect(e.code).toBe('AI_TIMEOUT');
+    expect(e.code).toBe(row.code);
+    expect(e.httpStatus).toBe(row.status);
+    expect(hook).toHaveBeenCalledTimes(0);
+  });
+
+  it('AC-08-4 熔断错误码对齐 error-codes.json 的 ai.circuit_open，计次钩子调用 0 次', async () => {
+    const row = errorSpec.errors.find((e) => e.keys.includes('ai.circuit_open'));
+    expect(row?.keys).toContain('ai.circuit_open');
+    const { gw, hook, log } = openCounted(new MockProvider(), {
+      circuit_enabled: true,
+      daily_budget_usd: 5,
+    });
+    log.extraSpend = 5;
+    const e = await gw.chat({ scene: 'qa', messages: msgs, counted: true }).catch((x) => x);
+    expect(e).toBeInstanceOf(LLMError);
+    expect(e.code).toBe(row?.code);
+    expect(e.httpStatus).toBe(row?.status);
+    expect(hook).toHaveBeenCalledTimes(0);
+  });
+
+  it('超过场景 timeout_ms 返回 AI_TIMEOUT，counted=false，计次钩子 0 次', async () => {
+    vi.useFakeTimers();
+    try {
+      const row = errorRow('AI_TIMEOUT');
+      let attempts = 0;
+      const provider: LLMProvider = {
+        name: 'slow',
+        async chat(req) {
+          attempts += 1;
+          await new Promise<never>((_, reject) => {
+            const onAbort = () => reject(new Error('aborted'));
+            if (req.signal.aborted) onAbort();
+            else req.signal.addEventListener('abort', onAbort, { once: true });
+          });
+          throw new Error('unreachable');
+        },
+        async embed() {
+          throw new Error('unused');
+        },
+        async *stream() {
+          throw new Error('unused');
+        },
+      };
+      const { gw, hook, log } = openCounted(provider);
+      const pending = gw.chat({ scene: 'qa', messages: msgs, counted: true }).catch((x) => x);
+      for (let i = 0; i < 3; i++) await vi.advanceTimersByTimeAsync(60_000);
+      const e = await pending;
+      expect(e).toBeInstanceOf(LLMError);
+      expect(e.code).toBe('AI_TIMEOUT');
+      expect(e.code).toBe(row.code);
+      expect(e.httpStatus).toBe(row.status);
+      expect(attempts).toBe(3);
+      expect(log.rows).toHaveLength(3);
+      expect(
+        log.rows.every((r) => r.ok === false && r.counted === false && r.error === 'timeout'),
+      ).toBe(true);
+      expect(hook).toHaveBeenCalledTimes(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('上游 5xx 返回 AI_UPSTREAM_ERROR，记录 counted=false', async () => {
+    const row = errorRow('AI_UPSTREAM_ERROR');
+    const { gw, hook, log } = openCounted(new MockProvider({ faults: ['5xx', '5xx', '5xx'] }));
+    const e = await gw.chat({ scene: 'qa', messages: msgs, counted: true }).catch((x) => x);
+    expect(e).toBeInstanceOf(LLMError);
+    expect(e.code).toBe('AI_UPSTREAM_ERROR');
+    expect(e.code).toBe(row.code);
+    expect(e.httpStatus).toBe(row.status);
+    expect(log.rows).toHaveLength(3);
+    expect(log.rows.every((r) => r.ok === false && r.counted === false && r.error === '5xx')).toBe(
+      true,
+    );
+    expect(hook).toHaveBeenCalledTimes(0);
+  });
+
+  it('成功调用计次一次', async () => {
+    const { gw, hook, log } = openCounted(new MockProvider({ faults: ['5xx'] }));
+    const r = await gw.chat({ scene: 'qa', messages: msgs, counted: true });
+    expect(r.attempts).toBe(2);
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect(log.rows.map((row) => [row.ok, row.counted])).toEqual([
+      [false, false],
+      [true, true],
+    ]);
   });
 });

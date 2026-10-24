@@ -27,6 +27,7 @@ import {
   type Scope,
 } from '@/lib/chat/api';
 import type { Entry, EntryInput } from '@/lib/knowledge/api';
+import { shanghaiQuotaDay } from '@/lib/shanghai-day';
 
 const p = (path: string) => MOCK_BASE + path;
 const feAScenario = (r: Request) =>
@@ -73,6 +74,8 @@ interface State {
   convs: (Conversation & { deleted?: boolean })[];
   messages: Stored[];
   qaUsed: number;
+  /** qaUsed 所属的上海日。空串表示还没对齐过，第一次不把测试注入的次数清掉。 */
+  qaDay: string;
   warnLogged: boolean;
   prompts: string[];
   lastSend: {
@@ -87,6 +90,7 @@ const st: State = {
   convs: [],
   messages: [],
   qaUsed: 0,
+  qaDay: '',
   warnLogged: false,
   prompts: [],
   lastSend: null,
@@ -105,6 +109,7 @@ function reset() {
   st.convs = [];
   st.messages = [];
   st.qaUsed = 0;
+  st.qaDay = '';
   st.warnLogged = false;
   st.prompts = [];
   st.lastSend = null;
@@ -147,7 +152,19 @@ function hits(arm: Arm) {
   );
 }
 
+/** 跨过上海 0 点后当天用量从 0 起算，与 quota_usage 按 date 分行一致。 */
+function bindQuotaDay() {
+  const day = shanghaiQuotaDay();
+  if (st.qaDay === day) return;
+  if (st.qaDay) {
+    st.qaUsed = 0;
+    st.warnLogged = false;
+  }
+  st.qaDay = day;
+}
+
 function quotaBody() {
+  bindQuotaDay();
   const remaining = Math.max(0, QA_DAILY_LIMIT - st.qaUsed);
   const qa = {
     key: 'qa_daily' as const,
@@ -222,6 +239,19 @@ const notesOf = (categoryId: string) =>
   mockKnowledge.state.entries.filter(
     (e) => !e.deleted && e.category_id === categoryId && e.source_type === 'reading',
   );
+
+/**
+ * 最近 CTX_ROUNDS 个已完成轮，再加当前用户消息。
+ * 一轮 = 一条用户消息 + 它的助手回复。当前这轮不占名额，也不按消息条数切，避免拆开一轮。
+ */
+function contextWindow(messages: Stored[]): Stored[] {
+  const current = messages[messages.length - 1];
+  if (!current) return [];
+  const prior = messages.slice(0, -1);
+  let kept = prior.slice(-CTX_ROUNDS * 2);
+  if (kept[0]?.role === 'assistant') kept = kept.slice(1);
+  return [...kept, current];
+}
 
 export const chatHandlers: HttpHandler[] = [
   http.get(p('/quota'), () => HttpResponse.json(quotaBody())),
@@ -322,6 +352,7 @@ export const chatHandlers: HttpHandler[] = [
     if (body.retry_of && !st.messages.some((m) => m.id === body.retry_of && m.role === 'assistant'))
       return err(400, 'VALIDATION_ERROR', { field: 'retry_of' });
     const arm = takeArm(request);
+    bindQuotaDay();
     if (arm.used != null) st.qaUsed = arm.used;
     if (st.qaUsed >= QA_DAILY_LIMIT)
       return err(429, 'QUOTA_EXCEEDED', { key: 'qa_daily', limit: QA_DAILY_LIMIT, remaining: 0 });
@@ -345,7 +376,7 @@ export const chatHandlers: HttpHandler[] = [
         ? titleFallback(content)
         : `关于${Array.from(content.trim()).slice(0, 12).join('')}`;
     }
-    const history = st.messages.filter((m) => m.conversation_id === c.id).slice(-CTX_ROUNDS * 2);
+    const history = contextWindow(st.messages.filter((m) => m.conversation_id === c.id));
     const prompt = [
       SYSTEM_PROMPT,
       ...history.map((m) => (m.role === 'user' ? wrapUser(m.content ?? '') : (m.content ?? ''))),
