@@ -183,19 +183,25 @@ describe('成本与日志', () => {
 });
 
 describe('测试钩子 MOCK_LLM_FAULT', () => {
+  it('APP_ENV 未设（按生产）时即便开关为 true 也忽略', async () => {
+    const { gw } = setup({ env: { MOCK_LLM_FAULT: '5xx', TEST_HOOKS_ENABLED: 'true' } });
+    await expect(gw.chat({ scene: 'qa', messages: msgs })).resolves.toMatchObject({ attempts: 1 });
+  });
   it('TEST_HOOKS_ENABLED 未开时忽略', async () => {
     const { gw } = setup({ env: { MOCK_LLM_FAULT: '5xx' } });
     await expect(gw.chat({ scene: 'qa', messages: msgs })).resolves.toMatchObject({ attempts: 1 });
   });
   it('开启后注入 5xx', async () => {
-    const { gw } = setup({ env: { MOCK_LLM_FAULT: '5xx', TEST_HOOKS_ENABLED: 'true' } });
+    const { gw } = setup({
+      env: { MOCK_LLM_FAULT: '5xx', TEST_HOOKS_ENABLED: 'true', APP_ENV: 'staging' },
+    });
     await expect(gw.chat({ scene: 'qa', messages: msgs })).rejects.toMatchObject({
       code: 'AI_UPSTREAM_ERROR',
     });
   });
   it('开启后注入 timeout', async () => {
     const { gw } = setup({
-      env: { MOCK_LLM_FAULT: 'timeout', TEST_HOOKS_ENABLED: 'true' },
+      env: { MOCK_LLM_FAULT: 'timeout', TEST_HOOKS_ENABLED: 'true', APP_ENV: 'staging' },
       timeout: 10,
     });
     await expect(gw.chat({ scene: 'qa', messages: msgs })).rejects.toMatchObject({
@@ -203,7 +209,9 @@ describe('测试钩子 MOCK_LLM_FAULT', () => {
     });
   });
   it('开启后注入 malformed（expect_json）', async () => {
-    const { gw } = setup({ env: { MOCK_LLM_FAULT: 'malformed', TEST_HOOKS_ENABLED: 'true' } });
+    const { gw } = setup({
+      env: { MOCK_LLM_FAULT: 'malformed', TEST_HOOKS_ENABLED: 'true', APP_ENV: 'staging' },
+    });
     await expect(
       gw.chat({ scene: 'job_plan', messages: msgs, expect_json: true }),
     ).rejects.toMatchObject({ code: 'AI_UPSTREAM_ERROR' });
