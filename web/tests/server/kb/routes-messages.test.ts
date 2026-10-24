@@ -1,0 +1,364 @@
+import { describe, expect, it } from 'vitest';
+import * as oneR from '@/app/api/v1/conversations/[conversationId]/route';
+import * as convR from '@/app/api/v1/conversations/route';
+import * as msgR from '@/app/api/v1/conversations/[conversationId]/messages/route';
+import * as fbR from '@/app/api/v1/messages/[messageId]/feedback/route';
+import { shanghaiDayEnd } from '@/server/kb/clock';
+import type { UploadTextRow } from '@/server/kb/repo/types';
+import { createEntry } from '@/server/kb/services/entries';
+import { qaRateKey } from '@/server/kb/services/quota-hold';
+import { createCategory, createSpace } from '@/server/kb/services/spaces';
+import { UID, memCtx } from './helpers';
+import { call, installMemDeps } from './route-helpers';
+
+const st = installMemDeps();
+const DATE = '2026-10-28';
+const MISSING = '44444444-4444-4444-8444-444444444444';
+let n = 0;
+
+function quota() {
+  const row = st.repo.usage.get(`${UID}:${DATE}`)?.find((r) => r.key === 'qa_daily');
+  return { used: row?.used ?? 0, reserved: row?.reserved ?? 0 };
+}
+function setQa(used: number, limit: number) {
+  st.repo.quotaOverrides.set(UID, { qa_daily: limit });
+  st.repo.usage.set(`${UID}:${DATE}`, [{ key: 'qa_daily', used, reserved: 0 }]);
+}
+function eventsOf(text: string) {
+  return text
+    .split('\n\n')
+    .filter((b) => b.trim())
+    .map((block) => {
+      const event = block
+        .split('\n')
+        .find((l) => l.startsWith('event: '))
+        ?.slice('event: '.length);
+      const raw = block
+        .split('\n')
+        .find((l) => l.startsWith('data: '))
+        ?.slice('data: '.length);
+      return { event, data: raw ? (JSON.parse(raw) as Record<string, unknown>) : {} };
+    });
+}
+async function create(body: Record<string, unknown>) {
+  const res = await call(convR.POST, 'POST', { body });
+  expect(res.status).toBe(201);
+  return String((res.body as { id: string }).id);
+}
+function send(
+  id: string,
+  body: unknown,
+  extra: { token?: string | null; headers?: Record<string, string>; path?: string } = {},
+) {
+  return call(msgR.POST, 'POST', { params: { conversationId: id }, body, ...extra });
+}
+async function seed(title: string, status: 'active' | 'draft' = 'active') {
+  n += 1;
+  const ctx = memCtx(st.repo, UID, st.embedder, st.llm);
+  const sp = await createSpace(ctx, { name: `空间${n}` });
+  const cat = await createCategory(ctx, sp.id, { name: '分类' });
+  const entry = await createEntry(ctx, { title, category_id: cat.id, status, content_md: '正文' });
+  return { sp, entry: entry as { id: string; title: string } };
+}
+function addFile(p: Partial<UploadTextRow> & Pick<UploadTextRow, 'id'>) {
+  st.repo.files.push({
+    user_id: UID,
+    purpose: 'reading',
+    parse_status: 'done',
+    extracted_text: '附件正文',
+    file_deleted_at: null,
+    ...p,
+  });
+}
+
+describe('POST /conversations/{id}/messages', () => {
+  it('导出 maxDuration 300；只认 Bearer', async () => {
+    expect(msgR.maxDuration).toBe(300);
+    const id = await create({ type: 'qa' });
+    expect((await send(id, { content: '问' }, { token: null })).status).toBe(401);
+    const sneak = await send(
+      id,
+      { content: '问' },
+      {
+        token: null,
+        path: '/?access_token=tok-u1',
+        headers: { 'x-access-token': 'tok-u1' },
+      },
+    );
+    expect(sneak.status).toBe(401);
+    expect(sneak.body).toMatchObject({ code: 'UNAUTHORIZED' });
+    expect((await send(MISSING, { content: '问' })).status).toBe(404);
+    expect((await send(id, {})).body).toMatchObject({
+      details: { field: 'content', reason: 'required' },
+    });
+    expect(st.llm.calls).toBe(0);
+  });
+
+  it('use_kb 命中时 SSE 顺序为 delta、delta、citations、done', async () => {
+    const { entry } = await seed('检索词');
+    const id = await create({ type: 'qa', use_kb: true });
+    const res = await send(id, { content: '检索词' });
+    expect(res.status).toBe(200);
+    expect(res.body).toBeNull();
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+    const ev = eventsOf(res.text);
+    expect(ev.map((e) => e.event)).toEqual(['delta', 'delta', 'citations', 'done']);
+    expect(ev.some((e) => e.event === 'card')).toBe(false);
+    expect(ev[2]?.data.citations).toEqual([
+      { entry_id: entry.id, title: '检索词', snippet: '检索词' },
+    ]);
+    expect(ev[3]?.data).toMatchObject({ no_kb_hit: false, warn80: false, quota_remaining: 49 });
+    expect(st.llm.lastReq?.scene).toBe('qa');
+    const got = await call(oneR.GET, 'GET', { params: { conversationId: id } });
+    expect(got.body).toMatchObject({ title: '检索词' });
+    expect(got.body).not.toHaveProperty('user_id');
+    const messages = got.body?.messages as { role: string; content: string; no_kb_hit: boolean }[];
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(messages[1]?.content).toBe('根据你的笔记，可以这样理解。');
+    expect(messages[1]?.no_kb_hit).toBe(false);
+    expect(quota()).toEqual({ used: 1, reserved: 0 });
+  });
+
+  it('cite_invalid 不发 citations，且 no_kb_hit=true；未开知识库则忽略引用', async () => {
+    await seed('检索词');
+    const id = await create({ type: 'qa', use_kb: true });
+    st.llm.fault = 'cite_invalid';
+    const bad = await send(id, { content: '检索词' });
+    const ev = eventsOf(bad.text);
+    expect(ev.map((e) => e.event)).toEqual(['delta', 'delta', 'done']);
+    expect(ev[2]?.data).toMatchObject({ no_kb_hit: true });
+    const asst = st.repo.messages.find((m) => m.role === 'assistant');
+    expect(asst).toMatchObject({ no_kb_hit: true, citations: [], status: 'ok' });
+    expect(quota()).toEqual({ used: 1, reserved: 0 });
+
+    st.llm.fault = 'cite_invalid';
+    const off = await create({ type: 'chat', use_kb: false });
+    const plain = eventsOf((await send(off, { content: '随便问' })).text);
+    expect(plain.map((e) => e.event)).toEqual(['delta', 'delta', 'done']);
+    expect(plain[2]?.data).toMatchObject({ no_kb_hit: false });
+  });
+
+  it('引用片段不在原文、或条目不在范围内，整组丢弃', async () => {
+    const { entry } = await seed('范围内');
+    const id = await create({ type: 'qa', use_kb: true });
+    st.llm.citations = [{ entry_id: entry.id, snippet: '不存在的片段zzz' }];
+    const snippet = eventsOf((await send(id, { content: '范围内' })).text);
+    expect(snippet.map((e) => e.event)).toEqual(['delta', 'delta', 'done']);
+    expect(snippet[2]?.data).toMatchObject({ no_kb_hit: true });
+
+    n += 1;
+    const ctx = memCtx(st.repo, UID, st.embedder, st.llm);
+    const other = await createSpace(ctx, { name: `空间${n}` });
+    const scoped = await create({
+      type: 'qa',
+      use_kb: true,
+      space_scope: { mode: 'space', space_id: other.id },
+    });
+    st.llm.citations = [{ entry_id: entry.id, snippet: '范围内' }];
+    const out = eventsOf((await send(scoped, { content: '范围内' })).text);
+    expect(out.map((e) => e.event)).toEqual(['delta', 'delta', 'done']);
+    expect(out[2]?.data).toMatchObject({ no_kb_hit: true });
+  });
+
+  it('草稿不被引用；向量失败时退回关键词仍可引用', async () => {
+    await seed('草稿词', 'draft');
+    const draftId = await create({ type: 'qa', use_kb: true });
+    const draft = eventsOf((await send(draftId, { content: '草稿词' })).text);
+    expect(draft.map((e) => e.event)).toEqual(['delta', 'delta', 'done']);
+    expect(draft[2]?.data).toMatchObject({ no_kb_hit: true });
+
+    const { entry } = await seed('关键词');
+    st.embedder.fail = true;
+    const id = await create({ type: 'qa', use_kb: true });
+    const ev = eventsOf((await send(id, { content: '关键词' })).text);
+    expect(ev.map((e) => e.event)).toEqual(['delta', 'delta', 'citations', 'done']);
+    expect((ev[2]?.data.citations as { entry_id: string }[])[0]?.entry_id).toBe(entry.id);
+  });
+
+  it('done.warn80：额度 5 已用 3，本次结算首次到 80%', async () => {
+    setQa(3, 5);
+    const id = await create({ type: 'qa' });
+    const first = eventsOf((await send(id, { content: '一' })).text);
+    expect(first.at(-1)?.data).toMatchObject({
+      warn80: true,
+      quota_remaining: 1,
+      no_kb_hit: false,
+    });
+    const second = eventsOf((await send(id, { content: '二' })).text);
+    expect(second.at(-1)?.data).toMatchObject({ warn80: false, quota_remaining: 0 });
+    const third = await send(id, { content: '三' });
+    expect(third.status).toBe(429);
+    expect(third.body).toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+      details: { key: 'qa_daily', limit: 5, remaining: 0, reset_at: shanghaiDayEnd(DATE) },
+    });
+    expect(st.llm.calls).toBe(2);
+    expect(quota()).toEqual({ used: 5, reserved: 0 });
+  });
+
+  it('熔断、超时、上游错误不扣额度，也不写消息', async () => {
+    const id = await create({ type: 'qa' });
+    for (const [fault, status, code] of [
+      ['circuit_open', 503, 'AI_CIRCUIT_OPEN'],
+      ['timeout', 504, 'AI_TIMEOUT'],
+      ['upstream', 502, 'AI_UPSTREAM_ERROR'],
+    ] as const) {
+      st.llm.fault = fault;
+      st.llm.calls = 0;
+      setQa(3, 5);
+      const res = await send(id, { content: fault });
+      expect(res.status).toBe(status);
+      expect(res.body).toMatchObject({ code });
+      expect(res.text.startsWith('event:')).toBe(false);
+      expect(quota()).toEqual({ used: 3, reserved: 0 });
+      expect(st.llm.calls).toBe(1);
+      expect(st.repo.messages).toHaveLength(0);
+      expect(st.repo.warns.get(`${UID}:${DATE}`) ?? []).not.toContain('qa_daily');
+    }
+  });
+
+  it('限流与额度用尽都不调用模型', async () => {
+    const id = await create({ type: 'qa' });
+    st.limited.add(qaRateKey(UID));
+    const limited = await send(id, { content: '快' });
+    expect(limited.status).toBe(429);
+    expect(limited.body).toMatchObject({ code: 'RATE_LIMITED' });
+    expect(limited.headers.get('retry-after')).toBe('7');
+    expect(st.llm.calls).toBe(0);
+    expect(quota()).toEqual({ used: 0, reserved: 0 });
+    st.limited.clear();
+    setQa(5, 5);
+    const full = await send(id, { content: '满' });
+    expect(full.body).toMatchObject({ code: 'QUOTA_EXCEEDED' });
+    expect(st.llm.calls).toBe(0);
+    expect(quota()).toEqual({ used: 5, reserved: 0 });
+  });
+
+  it('中断不扣额度；retry_of 该条可成功，成功消息再重试 → 409', async () => {
+    setQa(3, 5);
+    const id = await create({ type: 'qa' });
+    st.llm.fault = 'interrupt';
+    const res = await send(id, { content: '问到一半' });
+    expect(res.status).toBe(200);
+    const ev = eventsOf(res.text);
+    expect(ev.map((e) => e.event)).toEqual(['delta', 'error']);
+    expect(ev[1]?.data).toMatchObject({ code: 'AI_UPSTREAM_ERROR' });
+    expect(quota()).toEqual({ used: 3, reserved: 0 });
+    const asst = st.repo.messages.find((m) => m.role === 'assistant');
+    expect(asst).toMatchObject({ status: 'interrupted', content: '根据你的笔记，' });
+    st.llm.fault = 'ok';
+    const retried = eventsOf((await send(id, { content: '再问', retry_of: asst?.id })).text);
+    expect(retried.at(-1)?.event).toBe('done');
+    expect(retried.at(-1)?.data).toMatchObject({ warn80: true, quota_remaining: 1 });
+    expect(quota()).toEqual({ used: 4, reserved: 0 });
+    const okId = st.repo.messages.find((m) => m.role === 'assistant' && m.status === 'ok')?.id;
+    const again = await send(id, { content: '不行', retry_of: okId });
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({
+      code: 'STATE_CONFLICT',
+      details: { reason: 'not_interrupted' },
+    });
+    expect(st.llm.calls).toBe(2);
+    const user = st.repo.messages.find((m) => m.role === 'user');
+    expect((await send(id, { content: '用户消息', retry_of: user?.id })).status).toBe(409);
+    expect((await send(id, { content: '没有', retry_of: MISSING })).status).toBe(404);
+  });
+
+  it('只保留最近 10 轮；qa 超过 1000 字 400，reading 可以更长', async () => {
+    const id = await create({ type: 'qa' });
+    for (let i = 0; i < 21; i++) {
+      await st.repo.insertMessage({
+        conversation_id: id,
+        user_id: UID,
+        role: i % 2 === 0 ? 'user' : 'assistant',
+        content: `h${i}`,
+        citations: [],
+        no_kb_hit: false,
+        card_type: null,
+        card_payload: null,
+        feedback: null,
+        model: null,
+        tokens_in: 0,
+        tokens_out: 0,
+        status: 'ok',
+      });
+    }
+    expect((await send(id, { content: '啊'.repeat(1001) })).status).toBe(400);
+    expect(st.llm.calls).toBe(0);
+    const ok = await send(id, { content: 'newest' });
+    expect(ok.status).toBe(200);
+    const contents = st.llm.lastReq?.messages.map((m) => m.content) ?? [];
+    expect(contents.includes('h0')).toBe(false);
+    expect(contents.includes('h1')).toBe(true);
+    expect(contents.at(-1)).toBe('newest');
+    expect(st.llm.lastReq?.messages.filter((m) => m.role !== 'system')).toHaveLength(21);
+
+    const reading = await create({ type: 'reading', book_title: '短书' });
+    const long = await send(reading, { content: '阅'.repeat(1001) });
+    expect(long.status).toBe(200);
+    expect(eventsOf(long.text).at(-1)?.event).toBe('done');
+  });
+
+  it('附件未解析 409、已删除 404；超长 413', async () => {
+    const id = await create({ type: 'chat' });
+    addFile({ id: '33333333-3333-4333-8333-333333333331', parse_status: 'pending' });
+    const pending = await send(id, {
+      content: '看文件',
+      file_ids: ['33333333-3333-4333-8333-333333333331'],
+    });
+    expect(pending.status).toBe(409);
+    expect(pending.body).toMatchObject({ details: { reason: 'file_not_ready' } });
+    addFile({
+      id: '33333333-3333-4333-8333-333333333332',
+      file_deleted_at: '2026-10-28T00:00:00Z',
+    });
+    expect(
+      (await send(id, { content: '看文件', file_ids: ['33333333-3333-4333-8333-333333333332'] }))
+        .status,
+    ).toBe(404);
+    expect(st.llm.calls).toBe(0);
+    st.repo.quotaOverrides.set(UID, { max_input_chars: 5 });
+    const big = await send(id, { content: '123456' });
+    expect(big.status).toBe(413);
+    expect(big.body).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+    st.repo.quotaOverrides.set(UID, {});
+    addFile({ id: '33333333-3333-4333-8333-333333333333', extracted_text: '附件正文' });
+    const ok = await send(id, {
+      content: '看文件',
+      file_ids: ['33333333-3333-4333-8333-333333333333'],
+    });
+    expect(ok.status).toBe(200);
+    expect(st.llm.lastReq?.messages.at(-1)?.content).toContain('附件正文');
+  });
+});
+
+describe('PUT /messages/{id}/feedback', () => {
+  it('up 然后清空为 204；缺参 400；不存在 404；无 Bearer 401', async () => {
+    const id = await create({ type: 'qa' });
+    const sent = eventsOf((await send(id, { content: '你好' })).text);
+    const messageId = String(sent.at(-1)?.data.message_id);
+    const up = await call(fbR.PUT, 'PUT', { params: { messageId }, body: { feedback: 'up' } });
+    expect(up.status).toBe(204);
+    expect(st.repo.messages.find((m) => m.id === messageId)?.feedback).toBe('up');
+    const cleared = await call(fbR.PUT, 'PUT', { params: { messageId }, body: { feedback: null } });
+    expect(cleared.status).toBe(204);
+    expect(st.repo.messages.find((m) => m.id === messageId)?.feedback).toBeNull();
+    expect((await call(fbR.PUT, 'PUT', { params: { messageId }, body: {} })).status).toBe(400);
+    expect(
+      (await call(fbR.PUT, 'PUT', { params: { messageId }, body: { feedback: 'bad' } })).status,
+    ).toBe(400);
+    expect(
+      (await call(fbR.PUT, 'PUT', { params: { messageId: MISSING }, body: { feedback: 'down' } }))
+        .status,
+    ).toBe(404);
+    expect(
+      (
+        await call(fbR.PUT, 'PUT', {
+          params: { messageId },
+          body: { feedback: 'down' },
+          token: null,
+        })
+      ).status,
+    ).toBe(401);
+  });
+});
