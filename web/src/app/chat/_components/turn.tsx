@@ -12,11 +12,17 @@ import { ApiError, handleApiError, type ApiErrorBody } from '@/lib/errors';
 import { t } from '@/lib/i18n';
 import { useToast } from '@/components/ui/Toast';
 
-const BREAK = new Set(['INTERRUPTED', 'AI_TIMEOUT', 'AI_UPSTREAM_ERROR', 'AI_CIRCUIT_OPEN']);
+const BREAK = new Set(['INTERRUPTED', 'AI_TIMEOUT', 'AI_UPSTREAM_ERROR']);
 
-/** 气泡文案。上游错误落成 status=failed；断流是 interrupted。熔断码不在消息状态里。 */
+/** 气泡文案。上游错误落成 status=failed；断流是 interrupted。熔断没有消息状态。 */
 function breakCopyKey(status: Message['status']): 'ai.failed' | 'qa.interrupted' {
   return status === 'failed' ? 'ai.failed' : 'qa.interrupted';
+}
+
+/** 本轮若已落下 assistant，重试用它的 id；熔断未落消息时没有失败回合 id。 */
+export function failedTurnId(messages: Message[]): string | undefined {
+  const last = messages.at(-1);
+  return last?.role === 'assistant' ? last.id : undefined;
 }
 
 export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknown) {
@@ -26,7 +32,9 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<ApiError | null>(null);
   const abortRef = useRef<(() => void) | null>(null);
+  const lastRef = useRef<{ convId: string; content: string; fileIds?: string[] } | null>(null);
   const send = (convId: string, content: string, retryOf?: string, fileIds?: string[]) => {
+    lastRef.current = { convId, content, fileIds };
     setBusy(true);
     setLive('');
     setErr(null);
@@ -59,8 +67,46 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
       await onSettled(convId);
     });
   };
+  const retry = (retryOf?: string) => {
+    const prev = lastRef.current;
+    if (!prev) return;
+    send(prev.convId, prev.content, retryOf, prev.fileIds);
+  };
   const exhausted = quota.item('qa_daily')?.remaining === 0;
-  return { live, busy, err, send, stop: () => abortRef.current?.(), exhausted };
+  return { live, busy, err, send, retry, stop: () => abortRef.current?.(), exhausted };
+}
+
+/** 熔断走错误态（ai.circuit_open）并给重试；其余错误只出红字。 */
+export function TurnFailure({
+  err,
+  messages,
+  onRetry,
+}: {
+  err: ApiError | null;
+  messages: Message[];
+  onRetry: (retryOf?: string) => void;
+}) {
+  if (!err) return null;
+  const retryOf = failedTurnId(messages);
+  return (
+    <div
+      data-cell={err.code === 'AI_CIRCUIT_OPEN' ? 'S35' : undefined}
+      className="flex flex-col items-start gap-2"
+    >
+      <ErrorText error={err} ctx="qa" vars={{ 功能: QUOTA_LABEL.qa_daily }} />
+      {err.code === 'AI_CIRCUIT_OPEN' && (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="min-h-11"
+          onClick={() => onRetry(retryOf)}
+        >
+          重试
+        </Button>
+      )}
+    </div>
+  );
 }
 
 export function RichText({ content, citations }: { content: string; citations?: Citation[] }) {

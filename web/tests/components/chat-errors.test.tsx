@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** P12 / P13 失败卡片：上游、断流、熔断。P12 断流的重试与不计次已在 chat-p12，这里不重复。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { COPY } from '@/lib/generated/error-map';
 import { createConversation } from '@/lib/chat/api';
@@ -115,64 +115,111 @@ describe('P12 / P13 对话错误态', () => {
     await expectRetry('ai.failed', 'failed');
   });
 
-  it.fails(
-    'AC-08-4 P12 熔断显示 ai.circuit_open，重试带 retry_of，失败不计次成功只扣一次',
-    async () => {
+  it('AC-08-4 P12 熔断显示 ai.circuit_open，重试带 retry_of，失败不计次成功只扣一次', async () => {
+    renderChat();
+    await screen.findByText('想聊点什么？');
+    server.use(
+      http.post(
+        '*/api/v1/conversations/:conversationId/messages',
+        () => err(503, 'AI_CIRCUIT_OPEN'),
+        {
+          once: true,
+        },
+      ),
+    );
+    fireEvent.change(screen.getByTestId('composer'), { target: { value: '熔断这一句' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-copy-key="ai.circuit_open"]')?.textContent).toBe(
+        COPY['ai.circuit_open'],
+      );
+    });
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+    expect(mockChat.state.qaUsed).toBe(0);
+    await expectQuota(QUOTA_FULL);
+    const broken = mockChat.state.messages.find((m) => m.role === 'assistant');
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await waitFor(() => expect(mockChat.state.lastSend?.retry_of).toBe(broken?.id));
+    await waitFor(() => expect(mockChat.state.qaUsed).toBe(1));
+    await expectQuota(QUOTA_ONCE);
+  });
+
+  it('AC-08-4 P13 熔断显示 ai.circuit_open，重试带 retry_of，失败不计次成功只扣一次', async () => {
+    await openReading();
+    server.use(
+      http.post(
+        '*/api/v1/conversations/:conversationId/messages',
+        () => err(503, 'AI_CIRCUIT_OPEN'),
+        {
+          once: true,
+        },
+      ),
+    );
+    fireEvent.change(screen.getByTestId('composer'), { target: { value: '熔断这句笔记' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-copy-key="ai.circuit_open"]')?.textContent).toBe(
+        COPY['ai.circuit_open'],
+      );
+    });
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+    expect(mockChat.state.qaUsed).toBe(0);
+    const broken = mockChat.state.messages.find((m) => m.role === 'assistant');
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await waitFor(() => expect(mockChat.state.lastSend?.retry_of).toBe(broken?.id));
+    await waitFor(() => expect(mockChat.state.qaUsed).toBe(1));
+  });
+
+  it('INTERRUPTED、AI_TIMEOUT、AI_UPSTREAM_ERROR 仍被吞掉：无熔断文案、无重试、不计次', async () => {
+    const cases: Array<{ code: string; response: () => Response }> = [
+      {
+        code: 'INTERRUPTED',
+        response: () =>
+          new HttpResponse(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(
+                  new TextEncoder().encode('event: delta\ndata: {"text":"半"}\n\n'),
+                );
+                controller.close();
+              },
+            }),
+            { headers: { 'Content-Type': 'text/event-stream' } },
+          ),
+      },
+      { code: 'AI_TIMEOUT', response: () => err(504, 'AI_TIMEOUT') },
+      { code: 'AI_UPSTREAM_ERROR', response: () => err(502, 'AI_UPSTREAM_ERROR') },
+    ];
+    for (const item of cases) {
+      cleanup();
+      server.resetHandlers();
+      mockChat.reset();
+      let posts = 0;
       renderChat();
       await screen.findByText('想聊点什么？');
       server.use(
-        http.post(
-          '*/api/v1/conversations/:conversationId/messages',
-          () => err(503, 'AI_CIRCUIT_OPEN'),
-          {
-            once: true,
-          },
-        ),
+        http.post('*/api/v1/conversations/:conversationId/messages', () => {
+          posts += 1;
+          return item.response();
+        }),
       );
-      fireEvent.change(screen.getByTestId('composer'), { target: { value: '熔断这一句' } });
+      fireEvent.change(screen.getByTestId('composer'), {
+        target: { value: `${item.code} 仍按原样` },
+      });
       fireEvent.click(screen.getByRole('button', { name: '发送' }));
       await waitFor(() => {
-        expect(document.querySelector('[data-copy-key="ai.circuit_open"]')?.textContent).toBe(
-          COPY['ai.circuit_open'],
-        );
+        expect(posts).toBe(1);
+        expect(screen.getByRole('button', { name: '发送' })).toBeTruthy();
       });
-      expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+      expect(document.querySelector('[data-copy-key="ai.circuit_open"]')).toBeNull();
+      expect(document.querySelector('[data-copy-key="ai.failed"]')).toBeNull();
+      expect(document.querySelector('[data-copy-key="qa.interrupted"]')).toBeNull();
+      expect(document.querySelector('[data-copy-key="prep.failed"]')).toBeNull();
+      expect(document.querySelector('[data-copy-key="common.error"]')).toBeNull();
+      expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
       expect(mockChat.state.qaUsed).toBe(0);
-      await expectQuota(QUOTA_FULL);
-      const broken = mockChat.state.messages.find((m) => m.role === 'assistant');
-      fireEvent.click(screen.getByRole('button', { name: '重试' }));
-      await waitFor(() => expect(mockChat.state.lastSend?.retry_of).toBe(broken?.id));
-      await waitFor(() => expect(mockChat.state.qaUsed).toBe(1));
-      await expectQuota(QUOTA_ONCE);
-    },
-  );
-
-  it.fails(
-    'AC-08-4 P13 熔断显示 ai.circuit_open，重试带 retry_of，失败不计次成功只扣一次',
-    async () => {
-      await openReading();
-      server.use(
-        http.post(
-          '*/api/v1/conversations/:conversationId/messages',
-          () => err(503, 'AI_CIRCUIT_OPEN'),
-          {
-            once: true,
-          },
-        ),
-      );
-      fireEvent.change(screen.getByTestId('composer'), { target: { value: '熔断这句笔记' } });
-      fireEvent.click(screen.getByRole('button', { name: '发送' }));
-      await waitFor(() => {
-        expect(document.querySelector('[data-copy-key="ai.circuit_open"]')?.textContent).toBe(
-          COPY['ai.circuit_open'],
-        );
-      });
-      expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
-      expect(mockChat.state.qaUsed).toBe(0);
-      const broken = mockChat.state.messages.find((m) => m.role === 'assistant');
-      fireEvent.click(screen.getByRole('button', { name: '重试' }));
-      await waitFor(() => expect(mockChat.state.lastSend?.retry_of).toBe(broken?.id));
-      await waitFor(() => expect(mockChat.state.qaUsed).toBe(1));
-    },
-  );
+      expect(mockChat.state.messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
+      expect(mockChat.state.lastSend).toBeNull();
+    }
+  });
 });
