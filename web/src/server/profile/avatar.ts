@@ -181,6 +181,7 @@ export async function bindAvatar(userId: string, fileId: string): Promise<void> 
 
 /**
  * 签 600 秒 URL。未设头像、文件不存在、或不在 avatars 路径上时返回 null。
+ * sign 抛错或返回的 Promise reject 时返回 null，不向外抛。findById 失败仍向外抛。
  * 字符串参数是 upload_file.id。profile 只认 avatar_file_id；若带 id，则必须与文件的 user_id 一致。
  */
 export async function signAvatarUrl(fileIdOrProfile: AvatarSubject): Promise<string | null> {
@@ -190,5 +191,10 @@ export async function signAvatarUrl(fileIdOrProfile: AvatarSubject): Promise<str
   if (!file) return null;
   if (ref.ownerId !== undefined && file.userId !== ref.ownerId) return null;
   if (!ownsPath(file.userId, file.storageKey)) return null;
-  return getAvatarStorage().sign(file.storageKey);
+  const storage = getAvatarStorage();
+  try {
+    return await storage.sign(file.storageKey);
+  } catch {
+    return null;
+  }
 }

@@ -84,6 +84,19 @@ function setup(opts?: {
   };
 }
 
+function storageWith(sign: AvatarStorage['sign']): AvatarStorage {
+  return {
+    async save() {
+      throw new Error('no save');
+    },
+    async remove() {},
+    sign,
+    async probe() {
+      return 'present';
+    },
+  };
+}
+
 describe('bindAvatar', () => {
   it('本人且对象在 avatars 桶时只绑定 file id', async () => {
     const ctx = setup();
@@ -204,11 +217,56 @@ describe('signAvatarUrl', () => {
     expect(gone.signs).toEqual([PATH]);
   });
 
-  it('签名传输失败抛 500', async () => {
+  it('签名传输失败返回 null，不向外抛', async () => {
     setup({ signError: true });
-    await expect(signAvatarUrl(FILE)).rejects.toMatchObject({
-      code: 'INTERNAL_ERROR',
-      status: 500,
+    expect(await signAvatarUrl(FILE)).toBeNull();
+  });
+
+  it('sign 同步抛错时返回 null', async () => {
+    const ctx = setup();
+    let called = 0;
+    setAvatarStorage(
+      storageWith(() => {
+        called += 1;
+        throw new Error('sync sign failed');
+      }),
+    );
+    expect(await signAvatarUrl(FILE)).toBeNull();
+    expect(called).toBe(1);
+    expect(ctx.lookups()).toBe(1);
+  });
+
+  it('sign 返回 rejected Promise 时返回 null', async () => {
+    setup();
+    let called = 0;
+    setAvatarStorage(
+      storageWith(() => {
+        called += 1;
+        return Promise.reject(new Error('sign rejected'));
+      }),
+    );
+    expect(await signAvatarUrl(FILE)).toBeNull();
+    expect(called).toBe(1);
+  });
+
+  it('findById 抛错仍然向外抛', async () => {
+    const ctx = setup();
+    const err = new Error('findById failed');
+    setAvatarRecords({
+      async insertFile() {
+        throw new Error('no insert');
+      },
+      async findOwned() {
+        return null;
+      },
+      async findById() {
+        throw err;
+      },
+      async bindFile() {
+        return false;
+      },
     });
+    await expect(signAvatarUrl(FILE)).rejects.toBe(err);
+    expect(ctx.signs).toEqual([]);
   });
 });
