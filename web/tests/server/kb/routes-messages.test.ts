@@ -9,7 +9,7 @@ import type { UploadTextRow } from '@/server/kb/repo/types';
 import { createEntry } from '@/server/kb/services/entries';
 import { qaRateKey } from '@/server/kb/services/quota-hold';
 import { createCategory, createSpace } from '@/server/kb/services/spaces';
-import { UID, OTHER, memCtx } from './helpers';
+import { OTHER, UID, memCtx } from './helpers';
 import { call, installMemDeps } from './route-helpers';
 
 const st = installMemDeps();
@@ -424,6 +424,126 @@ describe('POST /conversations/{id}/messages', () => {
     });
     expect(ok.status).toBe(200);
     expect(st.llm.lastReq?.messages.at(-1)?.content).toContain('附件正文');
+  });
+
+  it('AC-08-6(a): mode=categories 只引用 category_ids 内的条目', async () => {
+    n += 1;
+    const ctx = memCtx(st.repo, UID, st.embedder, st.llm);
+    const sp = await createSpace(ctx, { name: `空间${n}` });
+    const inside = await createCategory(ctx, sp.id, { name: '分类内' });
+    const outside = await createCategory(ctx, sp.id, { name: '分类外' });
+    const inEntry = (await createEntry(ctx, {
+      title: '分类内词条',
+      category_id: inside.id,
+      status: 'active',
+      content_md: '分类内正文',
+    })) as { id: string };
+    const outEntry = (await createEntry(ctx, {
+      title: '分类外词条',
+      category_id: outside.id,
+      status: 'active',
+      content_md: '分类外正文',
+    })) as { id: string };
+    const id = await create({
+      type: 'qa',
+      use_kb: true,
+      space_scope: { mode: 'categories', category_ids: [inside.id] },
+    });
+    const ev = eventsOf((await send(id, { content: '分类' })).text);
+    expect(ev.map((e) => e.event)).toEqual(['delta', 'delta', 'citations', 'done']);
+    expect(ev[2]?.data.citations).toEqual([
+      { entry_id: inEntry.id, title: '分类内词条', snippet: '分类内词条' },
+    ]);
+    expect(ev[3]?.data).toMatchObject({ no_kb_hit: false });
+    const sys = st.llm.lastReq?.messages.find((m) => m.role === 'system')?.content ?? '';
+    expect(sys).toContain(inEntry.id);
+    expect(sys).not.toContain(outEntry.id);
+  });
+
+  it('AC-08-6(a): category_ids 范围外的 entry_id 整组丢弃', async () => {
+    n += 1;
+    const ctx = memCtx(st.repo, UID, st.embedder, st.llm);
+    const sp = await createSpace(ctx, { name: `空间${n}` });
+    const inside = await createCategory(ctx, sp.id, { name: '分类内' });
+    const outside = await createCategory(ctx, sp.id, { name: '分类外' });
+    const inEntry = (await createEntry(ctx, {
+      title: '分类内词条',
+      category_id: inside.id,
+      status: 'active',
+      content_md: '分类内正文',
+    })) as { id: string };
+    const outEntry = (await createEntry(ctx, {
+      title: '分类外词条',
+      category_id: outside.id,
+      status: 'active',
+      content_md: '分类外正文',
+    })) as { id: string };
+    const id = await create({
+      type: 'qa',
+      use_kb: true,
+      space_scope: { mode: 'categories', category_ids: [inside.id] },
+    });
+    st.llm.citations = [
+      { entry_id: inEntry.id, snippet: '分类内词条' },
+      { entry_id: outEntry.id, snippet: '分类外词条' },
+    ];
+    const ev = eventsOf((await send(id, { content: '分类' })).text);
+    expect(ev.map((e) => e.event)).toEqual(['delta', 'delta', 'done']);
+    expect(ev.some((e) => e.event === 'citations')).toBe(false);
+    expect(ev[2]?.data).toMatchObject({ no_kb_hit: true });
+    const asst = st.repo.messages.filter((m) => m.role === 'assistant').at(-1);
+    expect(asst).toMatchObject({ no_kb_hit: true, citations: [], status: 'ok' });
+  });
+
+  it('openapi file_ids maxItems=5：长度为 5 可用，6 个返回 400', async () => {
+    const id = await create({ type: 'chat' });
+    const ids = [1, 2, 3, 4, 5].map((i) => `55555555-5555-4555-8555-55555555555${i}`);
+    ids.forEach((fid, i) => addFile({ id: fid, extracted_text: `附件正文${i + 1}` }));
+    const ok = await send(id, { content: '看五个文件', file_ids: ids });
+    expect(ok.status).toBe(200);
+    expect(eventsOf(ok.text).at(-1)?.event).toBe('done');
+    const prompt = st.llm.lastReq?.messages.at(-1)?.content ?? '';
+    ids.forEach((_, i) => {
+      expect(prompt).toContain(`【附件${i + 1}】\n附件正文${i + 1}`);
+    });
+    const calls = st.llm.calls;
+    const bad = await send(id, {
+      content: '看六个文件',
+      file_ids: [...ids, '55555555-5555-4555-8555-555555555556'],
+    });
+    expect(bad.status).toBe(400);
+    expect(bad.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { field: 'file_ids', reason: 'max_items_5' },
+    });
+    expect(st.llm.calls).toBe(calls);
+  });
+
+  it('openapi file_ids：重复 id 去重后仍可用', async () => {
+    const id = await create({ type: 'chat' });
+    const a = '55555555-5555-4555-8555-555555555561';
+    const b = '55555555-5555-4555-8555-555555555562';
+    addFile({ id: a, extracted_text: '去重正文甲' });
+    addFile({ id: b, extracted_text: '去重正文乙' });
+    const res = await send(id, { content: '看重复文件', file_ids: [a, a, b] });
+    expect(res.status).toBe(200);
+    expect(eventsOf(res.text).at(-1)?.event).toBe('done');
+    const prompt = st.llm.lastReq?.messages.at(-1)?.content ?? '';
+    expect(prompt).toContain('【附件1】\n去重正文甲');
+    expect(prompt).toContain('【附件2】\n去重正文乙');
+    expect(prompt.match(/【附件/g)).toHaveLength(2);
+    expect(prompt.match(/去重正文甲/g)).toHaveLength(1);
+  });
+
+  it('openapi file_ids：他人的 file_id 返回 404', async () => {
+    const id = await create({ type: 'chat' });
+    const fid = '55555555-5555-4555-8555-555555555571';
+    addFile({ id: fid, user_id: OTHER, extracted_text: '他人正文' });
+    const calls = st.llm.calls;
+    const res = await send(id, { content: '看他人文件', file_ids: [fid] });
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'NOT_FOUND' });
+    expect(st.llm.calls).toBe(calls);
   });
 });
 
