@@ -2982,6 +2982,10 @@ export interface operations {
                     "application/json": components["schemas"]["ExportJob"];
                 };
             };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             422: components["responses"]["Error"];
             429: components["responses"]["Error"];
         };
