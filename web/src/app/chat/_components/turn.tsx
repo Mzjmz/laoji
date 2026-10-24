@@ -14,6 +14,11 @@ import { useToast } from '@/components/ui/Toast';
 
 const BREAK = new Set(['INTERRUPTED', 'AI_TIMEOUT', 'AI_UPSTREAM_ERROR', 'AI_CIRCUIT_OPEN']);
 
+/** 气泡文案。上游错误落成 status=failed；断流是 interrupted。熔断码不在消息状态里。 */
+function breakCopyKey(status: Message['status']): 'ai.failed' | 'qa.interrupted' {
+  return status === 'failed' ? 'ai.failed' : 'qa.interrupted';
+}
+
 export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknown) {
   const quota = useQuota();
   const toast = useToast();
@@ -181,7 +186,7 @@ export function Bubbles({
             )}
             {(m.status === 'interrupted' || m.status === 'failed') && (
               <div data-cell="S14" className="mt-2 flex flex-col items-start gap-2">
-                <ErrorText copyKey="qa.interrupted" />
+                <ErrorText copyKey={breakCopyKey(m.status)} />
                 <Button
                   type="button"
                   size="sm"
