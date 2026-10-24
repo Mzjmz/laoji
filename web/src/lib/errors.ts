@@ -191,6 +191,8 @@ function chooseKey(
           } as Record<string, string>
         )[ctx],
       );
+    case 'EXPORT_EMPTY':
+      return 'export.empty';
     case 'VALIDATION_ERROR': {
       const signals = detailSignals(d);
       if (signals.has('max_length')) {
