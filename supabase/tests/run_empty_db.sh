@@ -2,10 +2,10 @@
 # BE-1/BE-3：按 migrations/ 实际文件名顺序重放（不写死编号），再跑冒烟。
 # 需本机 Postgres + pgvector。含 create extension pg_cron 的文件在扩展不可用时跳过（0007 仅 Supabase）。
 # smoke_0008.sql 仅当 migrations 里存在 0008_*.sql 时执行。
-# smoke_0009.sql / smoke_0010.sql 仅当 migrations 里存在对应编号时执行。smoke_be1.sql 只断言 0001–0007。
+# smoke_0009/0010/0011.sql 仅当 migrations 里存在对应编号时执行。smoke_be1.sql 只断言 0001–0007。
 # 本机无 pg_cron 时：先建最小 cron 桩（cron.job + schedule/unschedule），再去掉 0007 的 create extension 行后照常执行，
 # 这样 0007 的 SQL 本身也被执行过；smoke_0007.sql 直接以 service_role 调 quota_release_expired() 断言释放逻辑。
-# 第二轮：在同一个库上重放 0006/0008/0009/0010，任何报错即失败，锁住幂等性。
+# 第二轮：在同一个库上重放 0006/0008/0009/0010/0011，任何报错即失败，锁住幂等性。
 set -euo pipefail
 
 D="$(cd "$(dirname "$0")" && pwd)"
@@ -73,6 +73,7 @@ fi
 has_0008=0
 has_0009=0
 has_0010=0
+has_0011=0
 for f in "${files[@]}"; do
   base="$(basename "$f")"
   if [[ "$base" == 0008_* ]]; then
@@ -83,6 +84,9 @@ for f in "${files[@]}"; do
   fi
   if [[ "$base" == 0010_* ]]; then
     has_0010=1
+  fi
+  if [[ "$base" == 0011_* ]]; then
+    has_0011=1
   fi
   if [ "$has_pg_cron" -eq 0 ] && grep -E -qi "$CRON_EXT_RE" "$f"; then
     echo "apply $base（本机无 pg_cron：cron 桩 + 去掉 create extension）"
@@ -106,11 +110,12 @@ else
   echo "skip smoke_0009（migrations 中无 0009）"
 fi
 if [ "$has_0010" -eq 1 ]; then run_smoke smoke_0010; else echo "skip smoke_0010（migrations 中无 0010）"; fi
+if [ "$has_0011" -eq 1 ]; then run_smoke smoke_0011; else echo "skip smoke_0011（migrations 中无 0011）"; fi
 run_smoke smoke_0007
 
 # 第二轮：重放 0006/0008/0009（要求可重复执行），任一报错即失败
-echo "== 第二轮：重放 0006/0008/0009/0010 =="
-for p in 0006 0008 0009 0010; do
+echo "== 第二轮：重放 0006/0008/0009/0010/0011 =="
+for p in 0006 0008 0009 0010 0011; do
   for f in "$M"/${p}_*.sql; do
     echo "reapply $(basename "$f")"
     apply_sql "reapply $(basename "$f")" < "$f"
@@ -124,4 +129,5 @@ run_smoke smoke_0007
 if [ "$has_0008" -eq 1 ]; then run_smoke smoke_0008; fi
 if [ "$has_0009" -eq 1 ]; then run_smoke smoke_0009; fi
 if [ "$has_0010" -eq 1 ]; then run_smoke smoke_0010; fi
+if [ "$has_0011" -eq 1 ]; then run_smoke smoke_0011; fi
 echo "run_empty_db ok"
