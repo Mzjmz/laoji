@@ -5,6 +5,7 @@
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import type { PrepChecklistItem } from '@/lib/prep/types';
+import { STUB } from '../fixtures';
 import { err, MOCK_BASE } from '../utils';
 import { applyInput } from './card-write';
 import { advance, gate, retryStep, startAnalysis } from './run';
@@ -27,6 +28,29 @@ import {
 import { upload } from './upload';
 
 const p = (path: string) => MOCK_BASE + path;
+
+/** GET /quota 的 organize/ppt/export 与 fixtures 同一条记录。remaining = limit − (used + reserved)，warn80 随 schema。 */
+function fixtureQuota(key: 'organize_daily' | 'ppt_daily' | 'export_daily') {
+  const item = STUB.getQuota?.items?.find((row) => row.key === key);
+  if (
+    !item ||
+    item.used === undefined ||
+    item.reserved === undefined ||
+    item.limit === undefined ||
+    item.remaining === undefined
+  ) {
+    throw new Error(`quota fixture missing ${key}`);
+  }
+  const remaining = Math.max(0, item.limit - (item.used + item.reserved));
+  return {
+    key,
+    used: item.used,
+    reserved: item.reserved,
+    limit: item.limit,
+    remaining,
+    warn80: item.warn80 ?? false,
+  };
+}
 
 function checklistOf(raw: unknown, prev: PrepChecklistItem[]) {
   if (!Array.isArray(raw)) return err(400, 'VALIDATION_ERROR', { field: 'items' });
@@ -83,9 +107,9 @@ export const prepHandlers: HttpHandler[] = [
         },
         { key: 'questions_daily', used: 0, reserved: 0, limit: 5, remaining: 5, warn80: false },
         { key: 'qa_daily', used: 15, reserved: 1, limit: 20, remaining: 4, warn80: true },
-        { key: 'organize_daily', used: 0, reserved: 0, limit: 30, remaining: 30, warn80: false },
-        { key: 'ppt_daily', used: 0, reserved: 0, limit: 3, remaining: 3, warn80: false },
-        { key: 'export_daily', used: 0, reserved: 0, limit: 5, remaining: 5, warn80: false },
+        fixtureQuota('organize_daily'),
+        fixtureQuota('ppt_daily'),
+        fixtureQuota('export_daily'),
       ],
     }),
   ),
