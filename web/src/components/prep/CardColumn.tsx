@@ -1,0 +1,280 @@
+'use client';
+import Link from 'next/link';
+import { useRef, useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
+import { request } from '@/lib/api/client';
+import { usePublicConfig } from '@/lib/api/hooks';
+import { handleApiError } from '@/lib/errors';
+import { t } from '@/lib/i18n';
+import { limitsFrom } from '@/lib/prep/limits';
+import type { PrepCard } from '@/lib/prep/types';
+import { FormBridge } from './FormBridge';
+import { STEPS } from './model';
+
+export function CardColumn({
+  items,
+  selected,
+  liveProgress,
+  onSelect,
+  onDeleted,
+}: {
+  items: PrepCard[];
+  selected: string | null;
+  liveProgress: number | null;
+  onSelect: (id: string) => void;
+  onDeleted: (id: string) => void;
+}) {
+  const cfg = usePublicConfig();
+  const max = limitsFrom(cfg.data).jobCardsMax;
+  const full = items.length >= max;
+  const current = items.find((c) => c.id === selected);
+  const [openSwitcher, setOpenSwitcher] = useState(false);
+  const [menu, setMenu] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PrepCard | null>(null);
+  const [editing, setEditing] = useState<PrepCard | null>(null);
+  const [creating, setCreating] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const progress = liveProgress ?? current?.progress ?? 0;
+  const hasCard = !!selected && selected !== '__new__';
+  const openNew = () => {
+    if (full) return;
+    setCreating(true);
+    setOpenSwitcher(false);
+  };
+  return (
+    <aside className="flex w-full shrink-0 flex-col gap-3 lg:w-80">
+      <button
+        type="button"
+        data-testid="switcher"
+        aria-expanded={openSwitcher}
+        className="flex items-center gap-2 rounded-pill bg-card px-4 py-2 text-left shadow-emboss-raised"
+        onClick={() => setOpenSwitcher((v) => !v)}
+      >
+        <span className="text-xs text-fg-3">当前岗位</span>
+        <span className="min-w-0 flex-1 truncate text-sm text-ink">
+          {current
+            ? `${current.title}${current.company ? ` · ${current.company}` : ''}`
+            : '还没有岗位卡'}
+        </span>
+        <span aria-hidden>{openSwitcher ? '▴' : '▾'}</span>
+      </button>
+      {openSwitcher && (
+        <div
+          data-cell="J9"
+          data-testid="switcher-panel"
+          className="rounded bg-card p-2 shadow-card"
+        >
+          {items.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className="block w-full py-1 text-left text-sm"
+              onClick={() => {
+                if (c.id) onSelect(c.id);
+                setOpenSwitcher(false);
+              }}
+            >
+              {c.title}
+              {c.company ? <span className="ml-2 text-xs text-fg-3">{c.company}</span> : null}
+            </button>
+          ))}
+          <Button type="button" data-testid="switcher-new" disabled={full} onClick={openNew}>
+            新建岗位卡
+          </Button>
+        </div>
+      )}
+      <div>
+        <p className="mb-2 text-sm text-ink">我的岗位卡 {items.length} 张</p>
+        <ul data-testid="card-list" className="flex flex-col gap-2">
+          {items.map((c) => (
+            <li
+              key={c.id}
+              className={
+                c.id === selected
+                  ? 'relative rounded bg-primary-soft p-3'
+                  : 'relative rounded bg-card p-3 shadow-card'
+              }
+            >
+              <button
+                type="button"
+                className="block w-full pr-8 text-left"
+                onClick={() => c.id && onSelect(c.id)}
+              >
+                <span className="block text-sm text-ink">{c.title}</span>
+                <span className="text-xs text-fg-3">
+                  {c.company || '未填公司'} · {c.has_resume ? '有简历' : '无简历'}
+                </span>
+                {c.jd_text && (
+                  <span className="mt-1 line-clamp-2 block text-xs text-fg-2">JD：{c.jd_text}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="更多操作"
+                data-testid={`menu-${c.id}`}
+                className="absolute right-2 top-2 rounded-pill bg-muted px-2 text-fg-2"
+                onClick={() => setMenu(menu === c.id ? null : (c.id ?? null))}
+              >
+                ···
+              </button>
+              {menu === c.id && (
+                <div
+                  role="menu"
+                  className="absolute right-2 top-8 z-10 min-w-28 rounded bg-card py-1 shadow-card"
+                >
+                  <button
+                    type="button"
+                    className="block w-full px-4 py-2 text-left text-sm"
+                    onClick={() => {
+                      setEditing(c);
+                      setMenu(null);
+                    }}
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    className="block w-full px-4 py-2 text-left text-sm text-pink-deep"
+                    onClick={() => {
+                      setPendingDelete(c);
+                      setMenu(null);
+                    }}
+                  >
+                    删除
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+        <Button
+          type="button"
+          className="mt-3 w-full"
+          data-testid="new-card"
+          disabled={full}
+          onClick={openNew}
+        >
+          新建岗位卡
+        </Button>
+        {full && (
+          <p
+            data-cell="J15"
+            data-copy-key="prep.job_cards_full"
+            className="mt-2 text-xs text-pink-deep"
+          >
+            {t('prep.job_cards_full')}
+          </p>
+        )}
+      </div>
+      <section data-testid="prep-steps" className="rounded bg-card p-4 shadow-card">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-base text-ink">备战五步</span>
+          {hasCard && (
+            <span data-testid="progress" data-progress={progress} className="font-num text-primary">
+              {progress}%
+            </span>
+          )}
+        </div>
+        <div className="mb-2 h-2 overflow-hidden rounded-pill bg-muted">
+          <div
+            className="h-2 rounded-pill bg-primary"
+            style={{ width: `${hasCard ? progress : 0}%` }}
+          />
+        </div>
+        <p className="mb-2 text-xs text-fg-3">① 拆解 + 匹配 + 清单都 ready 才算完成 → 100%</p>
+        <ol className="flex flex-col gap-1 text-sm">
+          {STEPS.map((label, i) =>
+            i === 0 ? (
+              <li key={label} className="flex items-center gap-2">
+                <Link href="/prep" className="text-primary-deep" data-testid="step-1">
+                  1 {label}
+                </Link>
+                {hasCard && progress === 100 && (
+                  <span className="ml-auto text-xs text-fg-3">已完成</span>
+                )}
+              </li>
+            ) : (
+              <li key={label} className="flex items-center gap-2 text-fg-3">
+                <span data-coming-soon="true" data-testid={`step-${i + 1}`} aria-disabled="true">
+                  {i + 1} {label}
+                  <span className="ml-2 text-xs" data-copy-key="prep.coming_soon">
+                    {t('prep.coming_soon')}
+                  </span>
+                </span>
+              </li>
+            ),
+          )}
+        </ol>
+      </section>
+      {pendingDelete && (
+        <Dialog
+          open
+          onClose={() => setPendingDelete(null)}
+          title={`删除「${pendingDelete.title ?? ''}」岗位卡？`}
+          initialFocusRef={cancelRef}
+          footer={
+            <>
+              <Button
+                ref={cancelRef}
+                variant="secondary"
+                type="button"
+                onClick={() => setPendingDelete(null)}
+              >
+                取消
+              </Button>
+              <Button
+                type="button"
+                className="bg-pink-deep"
+                onClick={() => {
+                  const id = pendingDelete.id;
+                  setPendingDelete(null);
+                  if (id) void deleteCard(id, onDeleted);
+                }}
+              >
+                确认删除
+              </Button>
+            </>
+          }
+        >
+          <p data-cell="J18" data-copy-key="prep.delete_card_confirm">
+            {t('prep.delete_card_confirm')}
+          </p>
+        </Dialog>
+      )}
+      {(creating || editing) && (
+        <FormBridge
+          mode={editing ? 'edit' : 'create'}
+          card={editing}
+          jobsFull={full}
+          onClose={() => {
+            setCreating(false);
+            setEditing(null);
+          }}
+          onDeleteCard={
+            editing
+              ? () => {
+                  setPendingDelete(editing);
+                  setEditing(null);
+                }
+              : undefined
+          }
+          onSaved={(card) => {
+            setCreating(false);
+            setEditing(null);
+            if (card.id) onSelect(card.id);
+          }}
+        />
+      )}
+    </aside>
+  );
+}
+
+async function deleteCard(id: string, onDeleted: (id: string) => void) {
+  try {
+    await request('delete', '/job-cards/{jobCardId}', { params: { jobCardId: id } });
+    onDeleted(id);
+  } catch (e) {
+    handleApiError(e, 'prep', { 功能: '岗位解析' });
+  }
+}
