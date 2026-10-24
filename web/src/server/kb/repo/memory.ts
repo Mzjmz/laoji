@@ -5,6 +5,9 @@ import type {
   EntryQuery,
   EntryRow,
   EventRow,
+  OrganizeOutput,
+  OrganizeTaskRow,
+  OrganizeTaskType,
   ProfileRow,
   QuotaSettle,
   QuotaUsageRow,
@@ -12,6 +15,7 @@ import type {
   SearchHitRow,
   SearchQuery,
   SpaceRow,
+  UploadTextRow,
 } from './types';
 import { UniqueViolation } from './types';
 
@@ -58,6 +62,8 @@ export class MemoryRepo implements Repo {
   categories: CategoryRow[] = [];
   entries: EntryRow[] = [];
   embeddings: EmbeddingRow[] = [];
+  files: UploadTextRow[] = [];
+  tasks: OrganizeTaskRow[] = [];
   /** entry_id → embedding_retry。失败 +1；不放进 Entry 响应。 */
   embeddingRetry = new Map<string, number>();
   private t = Date.parse('2026-10-28T00:00:00Z');
@@ -437,5 +443,46 @@ export class MemoryRepo implements Repo {
     const row = this.usage.get(`${u}:${date}`)?.find((r) => r.key === key);
     if (!row) return;
     row.reserved = Math.max(0, row.reserved - 1);
+  }
+
+  async getUploadTexts(u: string, ids: string[]): Promise<UploadTextRow[]> {
+    if (!ids.length) return [];
+    const set = new Set(ids);
+    return this.files.filter((f) => f.user_id === u && set.has(f.id));
+  }
+
+  async insertOrganizeTask(row: {
+    user_id: string;
+    type: OrganizeTaskType;
+    input_ref: Record<string, unknown>;
+    output: OrganizeOutput;
+    model: string | null;
+  }): Promise<OrganizeTaskRow> {
+    const now = this.ts();
+    const t: OrganizeTaskRow = {
+      id: this.id(),
+      user_id: row.user_id,
+      type: row.type,
+      input_ref: row.input_ref,
+      output: JSON.parse(JSON.stringify(row.output)) as OrganizeOutput,
+      status: 'succeeded',
+      error: null,
+      model: row.model,
+      created_at: now,
+      finished_at: now,
+    };
+    this.tasks.push(t);
+    return t;
+  }
+
+  async getOrganizeTask(u: string, id: string) {
+    return this.tasks.find((t) => t.user_id === u && t.id === id) ?? null;
+  }
+
+  async markOrganizeConfirmed(u: string, id: string) {
+    const t = await this.getOrganizeTask(u, id);
+    if (!t || t.output.confirmed) return false;
+    t.output = { ...t.output, confirmed: true };
+    return true;
   }
 }

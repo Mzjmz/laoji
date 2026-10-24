@@ -318,6 +318,18 @@ export interface Repo {
   settleQuota(userId: string, key: string, date: string): Promise<QuotaSettle>;
   /** 释放预留：reserved−1，used 不变。 */
   releaseQuota(userId: string, key: string, date: string): Promise<void>;
+
+  getUploadTexts(userId: string, ids: string[]): Promise<UploadTextRow[]>;
+  insertOrganizeTask(row: {
+    user_id: string;
+    type: OrganizeTaskType;
+    input_ref: Record<string, unknown>;
+    output: OrganizeOutput;
+    model: string | null;
+  }): Promise<OrganizeTaskRow>;
+  getOrganizeTask(userId: string, id: string): Promise<OrganizeTaskRow | null>;
+  /** 尚未确认则标记并返回 true；已确认或不存在返回 false。 */
+  markOrganizeConfirmed(userId: string, id: string): Promise<boolean>;
 }
 
 /** 名称唯一冲突（对应唯一索引 *_name_uq）。 */
