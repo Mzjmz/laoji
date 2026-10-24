@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Input } from '@/components/ui/Input';
+import { SPACE_NAME_MAX, codePointLength } from '@/lib/code-point-length';
 import { ApiError } from '@/lib/errors';
 import type { CopyKey } from '@/lib/i18n';
 import { createSpace, limitOf } from '@/lib/knowledge/api';
@@ -19,6 +20,7 @@ export function CreateSpaceDialog({ onCreated }: { onCreated?: (id: string) => v
   const [badName, setBadName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const trimmed = name.trim();
+  const tooLong = codePointLength(trimmed) > SPACE_NAME_MAX;
   const close = () => {
     setName('');
     setErrKey(null);
@@ -26,7 +28,7 @@ export function CreateSpaceDialog({ onCreated }: { onCreated?: (id: string) => v
     c.setCreateSpaceOpen(false);
   };
   const submit = async () => {
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || tooLong) return;
     setBusy(true);
     try {
       const s = await createSpace({ name: trimmed, type: 'custom' });
@@ -43,7 +45,7 @@ export function CreateSpaceDialog({ onCreated }: { onCreated?: (id: string) => v
       setBusy(false);
     }
   };
-  const disabled = !trimmed || busy || trimmed === badName || errKey === 'space.limit';
+  const disabled = !trimmed || busy || tooLong || trimmed === badName || errKey === 'space.limit';
   return (
     <Dialog
       open={c.createSpaceOpen}
@@ -69,7 +71,7 @@ export function CreateSpaceDialog({ onCreated }: { onCreated?: (id: string) => v
         <Input
           data-testid="space-name"
           aria-label="空间名"
-          maxLength={20}
+          maxLength={SPACE_NAME_MAX}
           value={name}
           aria-invalid={!!errKey && trimmed === badName}
           onChange={(e) => {
@@ -77,7 +79,8 @@ export function CreateSpaceDialog({ onCreated }: { onCreated?: (id: string) => v
             if (errKey === 'space.name_exists') setErrKey(null);
           }}
         />
-        {errKey && <ErrorText data-testid="space-error" copyKey={errKey} />}
+        {tooLong && <ErrorText data-testid="space-error" copyKey="common.too_long" />}
+        {!tooLong && errKey && <ErrorText data-testid="space-error" copyKey={errKey} />}
       </div>
     </Dialog>
   );

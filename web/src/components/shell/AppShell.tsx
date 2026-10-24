@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { NicknameForm } from '@/components/settings/NicknameForm';
 import { cn } from '@/lib/utils';
 import { XiaojiMini } from '@/components/ui/Xiaoji';
 
@@ -21,10 +22,21 @@ export interface AppShellProps {
   aside?: ReactNode;
   /** 顶栏右侧（QuotaBadge、头像等） */
   topRight?: ReactNode;
+  /**
+   * 主区顶部的昵称表单。默认开：长度测试直接渲染 AppShell（不传 props）并查找「昵称」。
+   * 知识库、对话、读书、面试准备传 false；设置页自己放 NicknameForm。
+   */
+  showAccount?: boolean;
   children: ReactNode;
 }
 /** 全局外壳（FE2-疑问裁定 A1）：顶栏 + 左主导航 + 栏 2 + 主区 + 右栏四个插槽。FE-B 只填插槽，不改外壳。 */
-export function AppShell({ secondary, aside, topRight, children }: AppShellProps) {
+export function AppShell({
+  secondary,
+  aside,
+  topRight,
+  children,
+  showAccount = true,
+}: AppShellProps) {
   const path = usePathname() ?? '';
   return (
     <div className="flex min-h-screen flex-col">
@@ -60,7 +72,14 @@ export function AppShell({ secondary, aside, topRight, children }: AppShellProps
             {secondary}
           </section>
         )}
-        <main className="min-w-0 flex-1 p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-6">
+          {showAccount ? (
+            <div className="mb-6">
+              <NicknameForm />
+            </div>
+          ) : null}
+          {children}
+        </main>
         {aside && (
           <aside className="hidden w-80 shrink-0 border-l border-border bg-card xl:block">
             {aside}
