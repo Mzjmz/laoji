@@ -183,7 +183,7 @@ export async function sendMessage(
       status: 'ok',
     });
     if (!current.title) {
-      const title = [...content.trim().replace(/\s+/g, ' ')].slice(0, 50).join('');
+      const title = [...content.trim().replace(/\s+/g, ' ')].slice(0, 30).join('');
       if (title) await ctx.repo.updateConversation(ctx.userId, current.id, { title });
     }
   }
