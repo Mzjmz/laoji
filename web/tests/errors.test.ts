@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveError } from '@/lib/errors';
+import { ApiError, resolveError } from '@/lib/errors';
 import { COPY, ERROR_TABLE, SOURCE_PROBLEMS } from '@/lib/generated/error-map';
 import type { components } from '@/api/generated/schema';
 
@@ -36,10 +36,47 @@ const ALL: Code[] = [
   'INTERNAL_ERROR',
 ];
 
+/** openapi 2.3.1 info.x-error-codes 的 HTTP 状态（与仓库 api/openapi.yaml 2.3.0 一致）。 */
+const HTTP: Record<Code, number> = {
+  VALIDATION_ERROR: 400,
+  TERMS_NOT_AGREED: 400,
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  ACCOUNT_DISABLED: 403,
+  NOT_INVITED: 403,
+  NOT_FOUND: 404,
+  CONFLICT_NAME_EXISTS: 409,
+  LIMIT_EXCEEDED: 409,
+  STATE_CONFLICT: 409,
+  PAYLOAD_TOO_LARGE: 413,
+  UNSUPPORTED_FILE_TYPE: 415,
+  SCANNED_PDF: 422,
+  OTP_INVALID: 400,
+  OTP_EXPIRED: 400,
+  RATE_LIMITED: 429,
+  QUOTA_EXCEEDED: 429,
+  EMAIL_SEND_FAILED: 502,
+  AI_UPSTREAM_ERROR: 502,
+  AI_TIMEOUT: 504,
+  AI_CIRCUIT_OPEN: 503,
+  FEATURE_DISABLED: 403,
+  RESUME_REDACT_FAILED: 422,
+  RETRY_LIMIT: 429,
+  RETRY_EXPIRED: 409,
+  TASK_IN_PROGRESS: 409,
+  RESUME_UPLOAD_DISABLED: 403,
+  GONE: 410,
+  INTERNAL_ERROR: 500,
+};
+
 describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
-  it('openapi 全部 29 个错误码都在对照表里', () => {
+  it('openapi 全部 29 个错误码都在对照表里，且没有表外 code', () => {
     const inTable = new Set(ERROR_TABLE.map((r) => r.code));
     expect(ALL.filter((c) => !inTable.has(c))).toEqual([]);
+    expect([...inTable].sort()).toEqual([...ALL].sort());
+  });
+  it('每一行的 HTTP 状态与 openapi 2.3.1 x-error-codes 一致', () => {
+    for (const row of ERROR_TABLE) expect(row.status).toBe(HTTP[row.code]);
   });
   it('对照表引用的 key 全在 PRD 附录 F', () => {
     expect(SOURCE_PROBLEMS).toEqual([]);
@@ -74,9 +111,26 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     ['SCANNED_PDF', {}, 'resume', 'prep.resume_parse_failed'],
     ['LIMIT_EXCEEDED', {}, 'job_cards', 'prep.job_cards_full'],
     ['RESUME_REDACT_FAILED', {}, 'prep', 'prep.resume_redact_failed'],
+    ['VALIDATION_ERROR', { field: 'email' }, 'default', 'auth.email_invalid'],
+    ['VALIDATION_ERROR', { fields: ['nickname', 'email'] }, 'default', 'auth.email_invalid'],
+    ['VALIDATION_ERROR', { errors: [{ field: 'email' }] }, 'default', 'auth.email_invalid'],
+    ['VALIDATION_ERROR', { field: 'user.email' }, 'default', 'auth.email_invalid'],
+    ['VALIDATION_ERROR', { email: 'bad' }, 'default', 'auth.email_invalid'],
+    ['VALIDATION_ERROR', { field: 'jd_text' }, 'default', 'common.error'],
+    ['VALIDATION_ERROR', {}, 'default', 'common.error'],
   ];
   it.each(cases)('%s %j @%s → %s', (code, details, ctx, key) => {
     expect(resolveError({ code, message: '', details }, ctx).key).toBe(key);
+  });
+  it('400 VALIDATION_ERROR 且 field 为 email → auth.email_invalid', () => {
+    const r = resolveError(
+      new ApiError(400, { code: 'VALIDATION_ERROR', message: '', details: { field: 'email' } }),
+    );
+    expect(r.key).toBe('auth.email_invalid');
+    expect(r.text).toBe('邮箱格式不正确');
+  });
+  it('config.load_failed 文案', () => {
+    expect(COPY['config.load_failed']).toBe('登录配置加载失败，请重试');
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(
