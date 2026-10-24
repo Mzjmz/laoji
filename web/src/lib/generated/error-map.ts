@@ -560,6 +560,17 @@ export const ERROR_TABLE = [
     "raw": "export.link_expired；无 reason 用 common.expired"
   },
   {
+    "code": "EXPORT_EMPTY",
+    "status": 422,
+    "details": "—",
+    "cell": "S2",
+    "keys": [
+      "export.empty"
+    ],
+    "display": "行内提示",
+    "raw": "export.empty"
+  },
+  {
     "code": "INTERNAL_ERROR",
     "status": 500,
     "details": "—",

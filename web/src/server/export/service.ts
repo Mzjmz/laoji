@@ -113,8 +113,9 @@ export async function runExport(
 }
 
 /**
- * 先校验（他人空间 404，scope=space 缺 space_id 为 422），再预留 export_daily，
- * 写入 queued 任务后立刻返回。打包放在 schedule（路由里是 next/server 的 after）。
+ * 先校验（他人空间 404，scope=space 缺 space_id 为 422）。
+ * 范围内没有未删除条目时 422 EXPORT_EMPTY，不预留、不建任务、不上传。
+ * 否则预留 export_daily，写入 queued 任务后立刻返回。打包放在 schedule。
  */
 export async function createExport(
   ctx: Ctx,
@@ -124,6 +125,11 @@ export async function createExport(
 ): Promise<ExportJobView> {
   const req = parseBody(body);
   if (req.scope === 'space' && req.spaceId) await ownSpace(ctx, req.spaceId);
+  const count = await ctx.repo.countEntries(
+    ctx.userId,
+    req.scope === 'space' && req.spaceId ? { spaceId: req.spaceId } : {},
+  );
+  if (count === 0) throw new HttpError('EXPORT_EMPTY', '还没有可导出的条目');
   const reservation = await ports.quota.reserve(ctx.userId, crypto.randomUUID());
   if (!reservation) throw await quotaExceeded(ctx);
   const id = crypto.randomUUID();

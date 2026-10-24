@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 28 个错误码、42 行映射、94 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、43 行映射、94 条文案。
 
 ## 文案
 
@@ -146,6 +146,7 @@
 | GONE | 410 | reason=entry_closed | ppt.link_expired | 下载入口换成「重新生成」 | P13 ④「生成 7 天后」 |
 | GONE | 410 | reason=file_deleted | ppt.file_deleted | 行内提示 + 「重新生成」 | P13 ④「文件已清理」 |
 | GONE | 410 | 导出链接 | export.link_expired、common.expired | 行内提示 | S2 |
+| EXPORT_EMPTY | 422 | — | export.empty | 行内提示 | S2 |
 | INTERNAL_ERROR | 500 | — | common.error | toast | S39 |
 
 ## 仅内部
