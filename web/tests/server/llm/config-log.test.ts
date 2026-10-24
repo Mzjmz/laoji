@@ -7,7 +7,13 @@ import {
   invalidateConfigCaches,
 } from '../../../src/server/llm/config.js';
 import { calcCost } from '../../../src/server/llm/cost.js';
-import { PgLogWriter } from '../../../src/server/llm/log.js';
+import { LLMGateway } from '../../../src/server/llm/gateway.js';
+import {
+  InMemoryEventWriter,
+  InMemoryLogWriter,
+  PgLogWriter,
+} from '../../../src/server/llm/log.js';
+import { MockProvider } from '../../../src/server/llm/providers.js';
 
 describe('配置', () => {
   it('默认超时 60s', async () => {
@@ -87,5 +93,54 @@ describe('日志', () => {
     });
     expect(calls[0]!.sql).toMatch(/job_card_id, attempt/);
     expect(calls[0]!.params.slice(0, 3)).toEqual(['u', 'c', 2]);
+  });
+});
+
+const circuitMsgs = [{ role: 'user' as const, content: 'hello' }];
+
+function circuitSetup(cfg: Record<string, unknown>, spent: number) {
+  const provider = new MockProvider();
+  const log = new InMemoryLogWriter();
+  log.extraSpend = spent;
+  const events = new InMemoryEventWriter();
+  const gw = new LLMGateway({
+    provider,
+    config: new ConfigProvider(new StaticConfigSource(cfg), 0),
+    log,
+    events,
+    env: {},
+    sleep: async () => {},
+  });
+  return { gw, provider, log, events };
+}
+
+describe('AC-16-5 预算熔断默认关闭', () => {
+  it('空 system_config 时 circuit_enabled 为 false，花费 1000 仍放行且无 AI_CIRCUIT_OPEN 与 llm_circuit_open', async () => {
+    const cfg = await new ConfigProvider(new StaticConfigSource({}), 0).get();
+    expect(cfg.circuit_enabled).toBe(false);
+    expect(cfg.daily_budget_usd).toBe(15);
+    const { gw, provider, events } = circuitSetup({}, 1000);
+    await expect(gw.chat({ scene: 'qa', messages: circuitMsgs })).resolves.toBeTruthy();
+    expect(provider.calls).toHaveLength(1);
+    expect(events.rows.map((row) => row.name)).not.toContain('llm_circuit_open');
+  });
+
+  it('circuit_enabled=true 且花费低于预算时调用成功', async () => {
+    const { gw, provider, events } = circuitSetup(
+      { circuit_enabled: true, daily_budget_usd: 15 },
+      14,
+    );
+    await expect(gw.chat({ scene: 'qa', messages: circuitMsgs })).resolves.toBeTruthy();
+    expect(provider.calls).toHaveLength(1);
+    expect(events.rows.map((row) => row.name)).not.toContain('llm_circuit_open');
+  });
+
+  it('circuit_enabled=true 且花费达到或超过预算时 AI_CIRCUIT_OPEN', async () => {
+    const { gw, provider } = circuitSetup({ circuit_enabled: true, daily_budget_usd: 15 }, 15);
+    await expect(gw.chat({ scene: 'qa', messages: circuitMsgs })).rejects.toMatchObject({
+      code: 'AI_CIRCUIT_OPEN',
+      httpStatus: 503,
+    });
+    expect(provider.calls).toHaveLength(0);
   });
 });
