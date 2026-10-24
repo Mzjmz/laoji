@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CTX_ROUNDS,
+  SYSTEM_PROMPT,
   TITLE_MAX,
   USER_CLOSE,
   USER_OPEN,
@@ -95,7 +96,7 @@ describe('聊天提示词分隔符', () => {
 });
 
 describe('上下文窗口', () => {
-  it('AC-08-7 CTX_ROUNDS=10：第 10 轮仍含第 1 轮，第 11 轮开标记仍是 10 个', async () => {
+  it('AC-08-7 CTX_ROUNDS=10：第 10 轮和第 11 轮仍含第 1 轮', async () => {
     expect(CTX_ROUNDS).toBe(10);
     const conv = await createConversation({ type: 'chat', use_kb: false });
     const id = conv.id ?? '';
@@ -109,10 +110,29 @@ describe('上下文窗口', () => {
     expect(at10).toContain(token(10));
     await sendStream(id, { content: token(11) }, {}).done;
     const at11 = mockChat.state.prompts.at(-1) ?? '';
-    expect(countOf(at11, USER_OPEN)).toBe(10);
-    expect(at11).not.toContain(token(1));
+    // 已完成刚好 10 轮，当前用户消息不占名额，第 1 轮问答都还在。
+    expect(countOf(at11, USER_OPEN)).toBe(11);
+    expect(at11).toContain(token(1));
     expect(at11).toContain(token(2));
     expect(at11).toContain(token(11));
+  });
+
+  it('AC-08-7 第 12 条用户消息只带第 2–11 轮全文和当前用户消息', async () => {
+    const conv = await createConversation({ type: 'chat', use_kb: false });
+    const id = conv.id ?? '';
+    const token = (n: number) => `轮${String(n).padStart(2, '0')}全文`;
+    const reply = '这是通用对话，不引用知识库条目。';
+    for (let n = 1; n <= 11; n += 1) {
+      await sendStream(id, { content: token(n) }, {}).done;
+    }
+    await sendStream(id, { content: token(12) }, {}).done;
+    const prompt = mockChat.state.prompts.at(-1) ?? '';
+    const parts = [SYSTEM_PROMPT];
+    for (let n = 2; n <= 11; n += 1) parts.push(wrapUser(token(n)), reply);
+    parts.push(wrapUser(token(12)));
+    expect(prompt).toBe(parts.join('\n'));
+    expect(prompt).not.toContain(token(1));
+    expect(countOf(prompt, reply)).toBe(10);
   });
 });
 

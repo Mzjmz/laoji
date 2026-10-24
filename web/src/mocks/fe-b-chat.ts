@@ -223,6 +223,19 @@ const notesOf = (categoryId: string) =>
     (e) => !e.deleted && e.category_id === categoryId && e.source_type === 'reading',
   );
 
+/**
+ * 最近 CTX_ROUNDS 个已完成轮，再加当前用户消息。
+ * 一轮 = 一条用户消息 + 它的助手回复。当前这轮不占名额，也不按消息条数切，避免拆开一轮。
+ */
+function contextWindow(messages: Stored[]): Stored[] {
+  const current = messages[messages.length - 1];
+  if (!current) return [];
+  const prior = messages.slice(0, -1);
+  let kept = prior.slice(-CTX_ROUNDS * 2);
+  if (kept[0]?.role === 'assistant') kept = kept.slice(1);
+  return [...kept, current];
+}
+
 export const chatHandlers: HttpHandler[] = [
   http.get(p('/quota'), () => HttpResponse.json(quotaBody())),
   http.get(p('/conversations'), ({ request }) => {
@@ -345,7 +358,7 @@ export const chatHandlers: HttpHandler[] = [
         ? titleFallback(content)
         : `关于${Array.from(content.trim()).slice(0, 12).join('')}`;
     }
-    const history = st.messages.filter((m) => m.conversation_id === c.id).slice(-CTX_ROUNDS * 2);
+    const history = contextWindow(st.messages.filter((m) => m.conversation_id === c.id));
     const prompt = [
       SYSTEM_PROMPT,
       ...history.map((m) => (m.role === 'user' ? wrapUser(m.content ?? '') : (m.content ?? ''))),
