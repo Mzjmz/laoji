@@ -1,4 +1,4 @@
--- 任务: BE-18｜作者: opcs-后端开发｜日期: 2026-10-24
+-- 任务: BE-18｜作者: opcs-后端开发2｜日期: 2026-10-24
 -- 目的: 知识库 Markdown zip 导出。0002 已建 export_job（job_status，file_key），
 --       0006 已建私有桶 exports 与 storage_owner_read。本迁移不重建同名表和桶：
 --       补 storage_path / started_at / finished_at；写入只走 service_role（owner 只读）；
@@ -49,29 +49,14 @@ update storage.buckets
  where id = 'exports' and public is distinct from false;
 
 -- ========== export_daily 预留：放宽 kind，并让 quota_reserve 接受该 kind ==========
-do $$
-declare r record;
-begin
-  for r in
-    select c.conname
-      from pg_constraint c
-      join pg_class t on t.oid = c.conrelid
-      join pg_namespace n on n.oid = t.relnamespace
-     where n.nspname = 'public'
-       and t.relname = 'quota_reservation'
-       and c.contype = 'c'
-       and pg_get_constraintdef(c.oid) ilike '%kind%'
-  loop
-    execute format('alter table public.quota_reservation drop constraint %I', r.conname);
-  end loop;
-end $$;
-
+-- kind 的 check 在 0002 建表时内联且未命名（第 127 行）。0003、0008 都没有改这条约束。
+-- Postgres 对单列内联 check 的默认名是 quota_reservation_kind_check。只删这一条，再按同名加回。
 alter table quota_reservation drop constraint if exists quota_reservation_kind_check;
 alter table quota_reservation
   add constraint quota_reservation_kind_check
   check (kind in ('jobprep_daily', 'questions_daily', 'export_daily'));
 
--- 签名与 0008 相同，create or replace 保留既有授权。判定仍是当日 settled+reserved >= limit 则返回空 id。
+-- 签名与 0008 相同（4 个 IN；OUT 的 id、warn80 不属于身份）。判定仍是当日 settled+reserved >= limit 则返回空 id。
 -- job_card 为空（导出没有岗位卡）；idem_key = export_daily:-:{task_id}，每次导出用新 task_id。
 create or replace function quota_reserve(
   p_user uuid, p_kind text, p_job_card uuid, p_task text, out id uuid, out warn80 boolean)
@@ -103,4 +88,35 @@ begin
   end if;
 end $$;
 
+-- 0008 之后仍然有效的配额函数。quota_reserve、quota_regenerate 用 0008 的签名
+-- （本文件只替换 quota_reserve 的函数体，IN 参数不变）。其余仍是 0003 的定义。
+-- revoke / grant 都可重复执行。默认参数计入签名，OUT 参数不计入。
 revoke all on function quota_reserve(uuid, text, uuid, text) from public, anon, authenticated;
+grant execute on function quota_reserve(uuid, text, uuid, text) to service_role;
+
+revoke all on function quota_regenerate(uuid, text) from public, anon, authenticated;
+grant execute on function quota_regenerate(uuid, text) to service_role;
+
+revoke all on function quota_finish(uuid, uuid, boolean, text) from public, anon, authenticated;
+grant execute on function quota_finish(uuid, uuid, boolean, text) to service_role;
+
+revoke all on function quota_settle(uuid, uuid) from public, anon, authenticated;
+grant execute on function quota_settle(uuid, uuid) to service_role;
+
+revoke all on function quota_release(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function quota_release(uuid, uuid, text) to service_role;
+
+revoke all on function quota_step2_failed(uuid, uuid) from public, anon, authenticated;
+grant execute on function quota_step2_failed(uuid, uuid) to service_role;
+
+revoke all on function quota_retry_start(uuid) from public, anon, authenticated;
+grant execute on function quota_retry_start(uuid) to service_role;
+
+revoke all on function quota_release_expired() from public, anon, authenticated;
+grant execute on function quota_release_expired() to service_role;
+
+revoke all on function quota_day_end(date) from public, anon, authenticated;
+grant execute on function quota_day_end(date) to service_role;
+
+revoke all on function quota_release_card() from public, anon, authenticated;
+grant execute on function quota_release_card() to service_role;
