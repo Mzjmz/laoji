@@ -124,7 +124,13 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** 修改昵称/头像（F15） */
+        /**
+         * 修改昵称/头像（F15）
+         * @description v2.3.1 头像绑定（avatar_file_id）：
+         *     - 非 uuid → 400 VALIDATION_ERROR（details.field=avatar_file_id，reason=must_be_uuid）
+         *     - 文件不存在或不属于当前用户 → 404 NOT_FOUND
+         *     - 文件不是头像对象（purpose/路径不在 avatars 桶，或存储对象已不存在）→ 400 VALIDATION_ERROR（details.field=avatar_file_id，reason=not_avatar）
+         */
         patch: operations["updateMe"];
         trace?: never;
     };
@@ -137,7 +143,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 上传头像（jpg/png ≤2MB） */
+        /**
+         * 上传头像（jpg/png ≤2MB）
+         * @description v2.3.1：multipart 字段 file，只收 image/jpeg（image/jpg 视同）与 image/png，≤2MB（2097152 字节）。
+         *     服务端校验文件头魔数（jpeg FF D8 FF；png 89 50 4E 47 0D 0A 1A 0A），MIME 与魔数必须一致，不信客户端文件名。
+         *     存入私有桶 avatars（{user_id}/{uuid}.{ext}），写 upload_file（purpose=avatar）；返回 avatar_file_id 和 600 秒签名 URL。
+         *     上传后需 PATCH /me 传 avatar_file_id 才生效。
+         *     错误：未登录 401 UNAUTHORIZED；缺 file/正文无法解析 400 VALIDATION_ERROR（details.field=file，reason=required）；
+         *     超 2MB 413 PAYLOAD_TOO_LARGE（details.reason=too_large）；类型不对或魔数不符 415 UNSUPPORTED_FILE_TYPE（details.reason=unsupported_type）；存储/记录失败 500 INTERNAL_ERROR。
+         */
         post: operations["uploadAvatar"];
         delete?: never;
         options?: never;
@@ -495,6 +509,7 @@ export interface paths {
          * 新建岗位卡（JD 粘贴或上传；简历/自述可选）；不计次
          * @description JD 文件和简历都复用 POST /files（purpose=jd / resume；txt/md/pdf ≤10MB，.docx→415 UNSUPPORTED_FILE_TYPE「upload.bad_type」，>10MB→413「upload.too_large」，扫描版→422 SCANNED_PDF）。
          *     jd_text 与 jd_file_id 二选一；传文件时取 upload_file.extracted_text。JD <50 字→400 VALIDATION_ERROR（details.field=jd_text，前端 prep.jd_too_short）。
+         *     传 resume_file_id 而该简历脱敏进行中（简历 redact_status=pending）时返回 409 STATE_CONFLICT，details.reason=redacting（v2.3.1，不新增错误码），前端稍后重试。
          */
         post: operations["createJobCard"];
         delete?: never;
@@ -526,7 +541,7 @@ export interface paths {
         head?: never;
         /**
          * 修改岗位卡（标题、公司、JD、替换简历、自述）；不计次
-         * @description 改 JD/简历/自述后，已有结果标 stale=true，需用户手动重新生成。
+         * @description 改 JD/简历/自述后，已有结果标 stale=true，需用户手动重新生成。替换的简历脱敏进行中（简历 redact_status=pending）时返回 409 STATE_CONFLICT，details.reason=redacting（v2.3.1，不新增错误码），前端稍后重试。
          */
         patch: operations["updateJobCard"];
         trace?: never;
@@ -932,6 +947,15 @@ export interface components {
             id?: string;
             email?: string;
             nickname?: string | null;
+            /**
+             * Format: uuid
+             * @description v2.3.1 头像文件 id；未设头像为 null
+             */
+            avatar_file_id?: string | null;
+            /**
+             * Format: uri
+             * @description v2.3.1 每次读取时现签的 600 秒签名 URL，不入库；未设头像或文件已失效时为 null
+             */
             avatar_url?: string | null;
             target_roles?: components["schemas"]["RoleKey"][];
             onboarded?: boolean;
@@ -1161,6 +1185,8 @@ export interface components {
             updated_at?: string;
         };
         ChecklistItem: {
+            /** @description v2.3.1 清单项 id（卡内唯一，用于勾选/编辑定位） */
+            id: string;
             text: string;
             /** @default false */
             done: boolean;
@@ -1385,6 +1411,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description v2.3.1 每用户岗位卡数量上限（前端新建按钮置灰与提示用） */
+                        job_cards_max?: number;
+                        /** @description v2.3.1 每用户可保留的简历文件（purpose=resume）数量上限 */
+                        resume_files_max?: number;
                         /** @description 一期固定 false，前端据此显示「即将开放」 */
                         wechat_login_enabled: boolean;
                         /** @description PRD v2.3 默认 true（简历服务端脱敏后开放）；false 时新建弹窗不显示简历字段 */
@@ -1546,9 +1576,9 @@ export interface operations {
                     nickname?: string;
                     /**
                      * Format: uuid
-                     * @description 先通过 /me/avatar 上传
+                     * @description 先通过 POST /me/avatar 上传所得的 upload_file.id；传 null 清空头像。profile 只存 file id，不存 URL。
                      */
-                    avatar_file_id?: string;
+                    avatar_file_id?: string | null;
                 };
             };
         };
@@ -1563,6 +1593,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     uploadAvatar: {
@@ -1588,13 +1620,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** Format: uri */
-                        avatar_url?: string;
+                        /**
+                         * Format: uuid
+                         * @description upload_file.id，供 PATCH /me 绑定
+                         */
+                        avatar_file_id: string;
+                        /**
+                         * Format: uri
+                         * @description 签名 URL，600 秒有效；不要持久化
+                         */
+                        avatar_url: string;
                     };
                 };
             };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
             413: components["responses"]["Error"];
             415: components["responses"]["Error"];
+            500: components["responses"]["Error"];
         };
     };
     completeOnboarding: {
@@ -2015,6 +2058,11 @@ export interface operations {
                 "multipart/form-data": {
                     /** Format: binary */
                     file: string;
+                    /**
+                     * Format: uuid
+                     * @description v2.3.1 可选；关联的岗位卡（purpose=jd/resume 时可传，须属于当前用户）
+                     */
+                    job_card_id?: string;
                     /**
                      * @description upload_file.purpose（PRD 附录 C）。resume：resume_upload_enabled=false 时 403 RESUME_UPLOAD_DISABLED；解析失败/超时/损坏仍返回 201（parse_status=failed，parse_fail_reason=timeout|corrupt|unsupported，前端 J21，不扣次）；扫描件 422 SCANNED_PDF；脱敏同步计时 30s，超时记 redact_fail_reason=timeout 并返回 422 RESUME_REDACT_FAILED；解析后服务端立即脱敏（PRD v2.3.1：只去个人信息，经历正文原样保留，见技术方案 §9）写 resume_text_redacted 并清空原文 extracted_text；兜底正则仍命中则 redact_status=failed，返回 422 RESUME_REDACT_FAILED
                      * @default entry
@@ -2462,6 +2510,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             422: components["responses"]["Error"];
         };
     };

@@ -1,13 +1,14 @@
 openapi: 3.1.0
 info:
   title: 老己 API
-  version: 2.3.0
+  version: 2.3.1
   description: |
     「老己」一期（封闭测试）后端接口。实现：Next.js Route Handlers（Vercel），数据层 Supabase。
     鉴权：除 /auth/*、/config/public、/events（允许匿名）外，均需 `Authorization: Bearer <Supabase access_token>`。
     统一错误体见 components.schemas.Error；错误码表见 x-error-codes。
     v2.1.0（2026-10-23，对齐 PRD v2.6 / 技术方案 v2.1 / schema v2.1）：配额改为预留制（剩余=上限−(已结算+预留中)）；新增 RETRY_LIMIT 错误码（details.scope=card|user）；UploadFile 增 parse_fail_reason/redact_fail_reason；JobCard 增 j14_free_regen_used；新增 DELETE /files/{fileId}（删简历不影响已建卡的 resume_snapshot）。
     v2.3.0（2026-10-23）：GONE(410) 错误码确认收录；JobCardSummary/JobCard 增必填 phase（running|awaiting_retry|done|failed，仅 awaiting_retry 允许重试）；POST /events 增可选 ctx（page/app_version/session_id）；/events 429 限流口径（IP 120/分钟、用户 60/分钟，登录时同时生效，Retry-After 秒）。
+    v2.3.1（2026-10-23，原计划号 2.2.1）：头像契约——POST /me/avatar 返回 avatar_file_id + 600 秒签名 avatar_url，校验文件头魔数；PATCH /me 绑定 avatar_file_id（null 清空，404/400 口径见接口）；Profile 增 avatar_file_id，avatar_url 每次读取现签 600 秒；/config/public 增 job_cards_max、resume_files_max；简历脱敏进行中统一 409 STATE_CONFLICT（details.reason=redacting）；ChecklistItem 增必填 id；POST /files 增可选 job_card_id。
     一期口径：仅邮箱验证码登录（微信按钮为前端占位，无接口）；面试板块一期为「面试前准备」（/job-cards）；模拟面试、面试辅助、复盘为二期，原接口见 x-phase2。
     时间均为 ISO 8601（UTC 存储），日限额按 Asia/Shanghai 0 点重置。
   x-error-codes:
@@ -79,6 +80,8 @@ paths:
                 type: object
                 required: [wechat_login_enabled, terms_version]
                 properties:
+                  job_cards_max: { type: integer, minimum: 0, description: v2.3.1 每用户岗位卡数量上限（前端新建按钮置灰与提示用） }
+                  resume_files_max: { type: integer, minimum: 0, description: v2.3.1 每用户可保留的简历文件（purpose=resume）数量上限 }
                   wechat_login_enabled: { type: boolean, description: 一期固定 false，前端据此显示「即将开放」 }
                   resume_upload_enabled: { type: boolean, description: PRD v2.3 默认 true（简历服务端脱敏后开放）；false 时新建弹窗不显示简历字段 }
                   terms_version: { type: string }
@@ -211,7 +214,15 @@ paths:
               type: object
               properties:
                 nickname: { type: string, minLength: 1, maxLength: 20 }
-                avatar_file_id: { type: string, format: uuid, description: 先通过 /me/avatar 上传 }
+                avatar_file_id:
+                  type: [string, 'null']
+                  format: uuid
+                  description: 先通过 POST /me/avatar 上传所得的 upload_file.id；传 null 清空头像。profile 只存 file id，不存 URL。
+      description: |
+        v2.3.1 头像绑定（avatar_file_id）：
+        - 非 uuid → 400 VALIDATION_ERROR（details.field=avatar_file_id，reason=must_be_uuid）
+        - 文件不存在或不属于当前用户 → 404 NOT_FOUND
+        - 文件不是头像对象（purpose/路径不在 avatars 桶，或存储对象已不存在）→ 400 VALIDATION_ERROR（details.field=avatar_file_id，reason=not_avatar）
       responses:
         '200':
           description: OK
@@ -219,11 +230,20 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Profile' }
         '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
 
   /me/avatar:
     post:
       tags: [profile]
       summary: 上传头像（jpg/png ≤2MB）
+      description: |
+        v2.3.1：multipart 字段 file，只收 image/jpeg（image/jpg 视同）与 image/png，≤2MB（2097152 字节）。
+        服务端校验文件头魔数（jpeg FF D8 FF；png 89 50 4E 47 0D 0A 1A 0A），MIME 与魔数必须一致，不信客户端文件名。
+        存入私有桶 avatars（{user_id}/{uuid}.{ext}），写 upload_file（purpose=avatar）；返回 avatar_file_id 和 600 秒签名 URL。
+        上传后需 PATCH /me 传 avatar_file_id 才生效。
+        错误：未登录 401 UNAUTHORIZED；缺 file/正文无法解析 400 VALIDATION_ERROR（details.field=file，reason=required）；
+        超 2MB 413 PAYLOAD_TOO_LARGE（details.reason=too_large）；类型不对或魔数不符 415 UNSUPPORTED_FILE_TYPE（details.reason=unsupported_type）；存储/记录失败 500 INTERNAL_ERROR。
       operationId: uploadAvatar
       requestBody:
         required: true
@@ -241,10 +261,15 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [avatar_file_id, avatar_url]
                 properties:
-                  avatar_url: { type: string, format: uri }
+                  avatar_file_id: { type: string, format: uuid, description: upload_file.id，供 PATCH /me 绑定 }
+                  avatar_url: { type: string, format: uri, description: 签名 URL，600 秒有效；不要持久化 }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
         '413': { $ref: '#/components/responses/Error' }
         '415': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
 
   /me/onboarding:
     post:
@@ -537,6 +562,7 @@ paths:
               required: [file]
               properties:
                 file: { type: string, format: binary }
+                job_card_id: { type: string, format: uuid, description: v2.3.1 可选；关联的岗位卡（purpose=jd/resume 时可传，须属于当前用户） }
                 purpose: { type: string, enum: [entry, reading, resume, jd], default: entry, description: 'upload_file.purpose（PRD 附录 C）。resume：resume_upload_enabled=false 时 403 RESUME_UPLOAD_DISABLED；解析失败/超时/损坏仍返回 201（parse_status=failed，parse_fail_reason=timeout|corrupt|unsupported，前端 J21，不扣次）；扫描件 422 SCANNED_PDF；脱敏同步计时 30s，超时记 redact_fail_reason=timeout 并返回 422 RESUME_REDACT_FAILED；解析后服务端立即脱敏（PRD v2.3.1：只去个人信息，经历正文原样保留，见技术方案 §9）写 resume_text_redacted 并清空原文 extracted_text；兜底正则仍命中则 redact_status=failed，返回 422 RESUME_REDACT_FAILED' }
       responses:
         '201':
@@ -865,6 +891,7 @@ paths:
       description: |
         JD 文件和简历都复用 POST /files（purpose=jd / resume；txt/md/pdf ≤10MB，.docx→415 UNSUPPORTED_FILE_TYPE「upload.bad_type」，>10MB→413「upload.too_large」，扫描版→422 SCANNED_PDF）。
         jd_text 与 jd_file_id 二选一；传文件时取 upload_file.extracted_text。JD <50 字→400 VALIDATION_ERROR（details.field=jd_text，前端 prep.jd_too_short）。
+        传 resume_file_id 而该简历脱敏进行中（简历 redact_status=pending）时返回 409 STATE_CONFLICT，details.reason=redacting（v2.3.1，不新增错误码），前端稍后重试。
       operationId: createJobCard
       requestBody:
         required: true
@@ -879,6 +906,7 @@ paths:
               schema: { $ref: '#/components/schemas/JobCard' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
 
   /job-cards/{jobCardId}:
@@ -900,7 +928,7 @@ paths:
     patch:
       tags: [jobprep]
       summary: 修改岗位卡（标题、公司、JD、替换简历、自述）；不计次
-      description: 改 JD/简历/自述后，已有结果标 stale=true，需用户手动重新生成。
+      description: 改 JD/简历/自述后，已有结果标 stale=true，需用户手动重新生成。替换的简历脱敏进行中（简历 redact_status=pending）时返回 409 STATE_CONFLICT，details.reason=redacting（v2.3.1，不新增错误码），前端稍后重试。
       operationId: updateJobCard
       requestBody:
         required: true
@@ -1377,7 +1405,11 @@ components:
         id: { type: string, format: uuid }
         email: { type: string }
         nickname: { type: [string, 'null'] }
-        avatar_url: { type: [string, 'null'] }
+        avatar_file_id: { type: [string, 'null'], format: uuid, description: v2.3.1 头像文件 id；未设头像为 null }
+        avatar_url:
+          type: [string, 'null']
+          format: uri
+          description: v2.3.1 每次读取时现签的 600 秒签名 URL，不入库；未设头像或文件已失效时为 null
         target_roles: { type: array, items: { $ref: '#/components/schemas/RoleKey' } }
         onboarded: { type: boolean }
         created_at: { type: string, format: date-time }
@@ -1540,8 +1572,9 @@ components:
         updated_at: { type: string, format: date-time }
     ChecklistItem:
       type: object
-      required: [text]
+      required: [id, text]
       properties:
+        id: { type: string, description: v2.3.1 清单项 id（卡内唯一，用于勾选/编辑定位） }
         text: { type: string, minLength: 1, maxLength: 200 }
         done: { type: boolean, default: false }
         target_category_id: { type: [string, 'null'], format: uuid, description: 「去补笔记」预填分类 }
