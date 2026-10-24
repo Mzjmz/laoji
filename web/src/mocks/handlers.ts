@@ -30,6 +30,7 @@ export type Scenario =
   | 'name_exists'
   | 'sse_interrupt'
   | 'sse_error'
+  | 'sse_circuit_open'
   | 'sse_no_kb'
   | 'search_degraded';
 let current: Scenario = 'ok';
@@ -195,9 +196,15 @@ const sse = (events: [string, unknown][], cutAfter?: number) =>
   });
 
 const special: HttpHandler[] = [
-  // SSE：mock=sse_interrupt 发两段 delta 后断开；mock=sse_error 推 error 事件；mock=sse_no_kb 无 citations
+  // SSE：mock=sse_interrupt 发两段 delta 后断开；mock=sse_error 推 error 事件；
+  // mock=sse_circuit_open 推 AI_CIRCUIT_OPEN（不 done、不计次）；mock=sse_no_kb 无 citations
   http.post(toMsw('/conversations/:conversationId/messages'), ({ request }) => {
     const s = scenarioOf(request) as string;
+    if (s === 'sse_circuit_open') {
+      return new HttpResponse(sse([['error', { code: 'AI_CIRCUIT_OPEN', message: 'mock' }]]), {
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }
     const events: [string, unknown][] = [
       ['delta', { text: '老己' }],
       ['delta', { text: '觉得：' }],
