@@ -6,6 +6,7 @@ import type {
   EntryRow,
   EventRow,
   ProfileRow,
+  QuotaSettle,
   QuotaUsageRow,
   Repo,
   SearchHitRow,
@@ -381,5 +382,60 @@ export class MemoryRepo implements Repo {
       score: h.score,
     }));
     return { hits, total: ranked.length };
+  }
+
+  private usageRows(u: string, date: string): QuotaUsageRow[] {
+    const k = `${u}:${date}`;
+    let rows = this.usage.get(k);
+    if (!rows) {
+      rows = [];
+      this.usage.set(k, rows);
+    }
+    return rows;
+  }
+
+  async reserveQuota(u: string, key: string, date: string): Promise<boolean> {
+    const limit = (await this.getQuotaLimits(u))[key] ?? 0;
+    const rows = this.usageRows(u, date);
+    let row = rows.find((r) => r.key === key);
+    const used = row?.used ?? 0;
+    const reserved = row?.reserved ?? 0;
+    if (used + reserved >= limit) return false;
+    if (!row) {
+      row = { key, used: 0, reserved: 0 };
+      rows.push(row);
+    }
+    row.reserved += 1;
+    return true;
+  }
+
+  async settleQuota(u: string, key: string, date: string): Promise<QuotaSettle> {
+    const rows = this.usageRows(u, date);
+    let row = rows.find((r) => r.key === key);
+    if (!row) {
+      row = { key, used: 0, reserved: 0 };
+      rows.push(row);
+    }
+    row.reserved = Math.max(0, row.reserved - 1);
+    row.used += 1;
+    const limit = (await this.getQuotaLimits(u))[key] ?? 0;
+    const threshold = Math.max(1, Math.floor((limit * 8) / 10));
+    let warn80 = false;
+    if (limit > 0 && row.used >= threshold) {
+      const wk = `${u}:${date}`;
+      const kinds = this.warns.get(wk) ?? [];
+      if (!kinds.includes(key)) {
+        kinds.push(key);
+        this.warns.set(wk, kinds);
+        warn80 = true;
+      }
+    }
+    return { remaining: Math.max(0, limit - row.used - row.reserved), warn80 };
+  }
+
+  async releaseQuota(u: string, key: string, date: string): Promise<void> {
+    const row = this.usage.get(`${u}:${date}`)?.find((r) => r.key === key);
+    if (!row) return;
+    row.reserved = Math.max(0, row.reserved - 1);
   }
 }
