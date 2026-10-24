@@ -137,6 +137,7 @@
     {"code":"GONE","status":410,"details":"reason=entry_closed","cell":"P13 ④「生成 7 天后」","keys":["ppt.link_expired"],"display":"下载入口换成「重新生成」","raw":"ppt.link_expired"},
     {"code":"GONE","status":410,"details":"reason=file_deleted","cell":"P13 ④「文件已清理」","keys":["ppt.file_deleted"],"display":"行内提示 + 「重新生成」","raw":"ppt.file_deleted"},
     {"code":"GONE","status":410,"details":"导出链接","cell":"S2","keys":["export.link_expired","common.expired"],"display":"行内提示","raw":"export.link_expired；无 reason 用 common.expired"},
+    {"code":"EXPORT_EMPTY","status":422,"details":"—","cell":"S2","keys":["export.empty"],"display":"行内提示","raw":"export.empty"},
     {"code":"INTERNAL_ERROR","status":500,"details":"—","cell":"S39","keys":["common.error"],"display":"toast","raw":"common.error"}
   ],
   "internal_only": [

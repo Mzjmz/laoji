@@ -82,7 +82,7 @@ describe('POST/GET /exports', () => {
     expect(text).toContain('中文正文');
   });
 
-  it('未登录 401；缺 space_id 422；他人空间 404；空库 README', async () => {
+  it('未登录 401；缺 space_id 422；他人空间 404；空库 EXPORT_EMPTY', async () => {
     expect((await call(postR.POST, 'POST', { token: null, body: { scope: 'all' } })).status).toBe(
       401,
     );
@@ -95,15 +95,12 @@ describe('POST/GET /exports', () => {
       body: { scope: 'space', space_id: '33333333-3333-4333-8333-333333333333' },
     });
     expect(nope).toMatchObject({ status: 404, body: { code: 'NOT_FOUND' } });
-    const created = await call(postR.POST, 'POST', { body: { scope: 'all' } });
-    await flush();
-    const got = await call(getR.GET, 'GET', { params: { exportId: created.body?.id as string } });
-    expect(
-      unzip([...env.storage.objects.values()][0])
-        .get('README.md')
-        ?.toString('utf8'),
-    ).toContain('没有条目');
-    expect(got.body?.status).toBe('succeeded');
+    const empty = await call(postR.POST, 'POST', { body: { scope: 'all' } });
+    expect(empty).toMatchObject({ status: 422, body: { code: 'EXPORT_EMPTY' } });
+    expect(env.storage.objects.size).toBe(0);
+    expect(env.jobs.rows.size).toBe(0);
+    expect(env.quota.rows.size).toBe(0);
+    expect(bag.pending).toHaveLength(0);
   });
 
   it('别人的任务 404，过期 410，非法 id 400', async () => {
@@ -137,6 +134,37 @@ describe('POST/GET /exports', () => {
   });
 
   it('走 rateLimit：同一用户第 11 次 POST 429 且带 Retry-After', async () => {
+    const space = await st.repo.insertSpace({
+      user_id: UID,
+      name: '笔记',
+      type: 'custom',
+      role_key: null,
+      description: null,
+      icon: null,
+      sort: 0,
+      is_system: false,
+    });
+    const cat = await st.repo.insertCategory({
+      user_id: UID,
+      space_id: space.id,
+      parent_id: null,
+      name: '算法',
+      sort: 0,
+    });
+    await st.repo.insertEntry({
+      user_id: UID,
+      space_id: space.id,
+      category_id: cat.id,
+      title: '有',
+      question: null,
+      key_points: [],
+      content_md: '正文',
+      tags: [],
+      difficulty: null,
+      source_type: 'manual',
+      source_ref_id: null,
+      status: 'active',
+    });
     st.repo.quotaOverrides.set(UID, { export_daily: 100 });
     const limit = EXPORT_RATE.post.user.limit;
     for (let i = 0; i < limit; i += 1) {

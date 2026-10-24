@@ -122,7 +122,7 @@ function render(entry: MdEntry, spaceName: string, categoryName: string): string
 /**
  * 只读当前用户的空间、分类、条目。
  * 路径是 {空间}/{分类}/{标题}.md；没有分类时直接放在 {空间}/ 下。
- * 没有任何条目时返回 README.md（空知识库不生成空 zip）。
+ * 没有任何条目时返回空列表。空导出由 createExport 在预留配额前拒绝。
  */
 export async function collectMarkdown(
   ctx: Ctx,
@@ -147,9 +147,6 @@ export async function collectMarkdown(
       }
       loaded.push({ entry, space, category: catById.get(entry.category_id) ?? null });
     }
-  }
-  if (loaded.length === 0) {
-    return [{ name: 'README.md', data: Buffer.from('本次导出没有条目。\n', 'utf8') }];
   }
 
   const spaceRows = [...new Map(loaded.map((item) => [item.space.id, item.space])).values()].sort(
