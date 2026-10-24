@@ -209,7 +209,7 @@ describe('Q6-14 对话输入', () => {
     expect(keyboardLift(box)).toBe(0);
   });
 
-  it.fails('Enter 发送；组字中的 Enter（isComposing）不发送', async () => {
+  it('Enter 发送；组字中的 Enter（isComposing）不发送', async () => {
     renderChat();
     const box = await screen.findByRole('textbox', { name: '继续说…' });
     fireEvent.change(box, { target: { value: '你好' } });
@@ -239,6 +239,18 @@ describe('Q6-14 对话输入', () => {
     expect(box.value).toContain('\n');
     expect(mockChat.state.messages).toHaveLength(0);
     expect(screen.getByRole('button', { name: '发送' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('Shift+Enter 不提交', async () => {
+    renderChat();
+    const box = await screen.findByRole('textbox', { name: '继续说…' });
+    fireEvent.change(box, { target: { value: '你好' } });
+    const event = keydown(box, { key: 'Enter', code: 'Enter', shiftKey: true });
+    expect(event.defaultPrevented).toBe(false);
+    await settle();
+    expect(mockChat.state.lastSend).toBeNull();
+    expect(mockChat.state.convs).toHaveLength(0);
+    expect(mockChat.state.messages).toHaveLength(0);
   });
 
   it('P12 恰好 CHAT_MAX 可发送，超出后计数变红且发送禁用', async () => {
