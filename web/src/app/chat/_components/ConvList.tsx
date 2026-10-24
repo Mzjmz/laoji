@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
+import { touchTarget } from '@/lib/responsive';
 import {
   deleteConversation,
   groupByDay,
@@ -65,8 +66,8 @@ export function ConvList({
           aria-current={c.id === current ? 'true' : undefined}
           className={
             c.id === current
-              ? 'min-w-0 flex-1 truncate rounded bg-primary-soft px-2 py-1 text-left text-sm text-primary-deep'
-              : 'min-w-0 flex-1 truncate rounded px-2 py-1 text-left text-sm text-ink'
+              ? 'min-h-11 min-w-0 flex-1 truncate rounded bg-primary-soft px-2 py-1 text-left text-sm text-primary-deep'
+              : 'min-h-11 min-w-0 flex-1 truncate rounded px-2 py-1 text-left text-sm text-ink'
           }
         >
           {c.title || c.book_title || '未命名'}
@@ -75,6 +76,7 @@ export function ConvList({
           type="button"
           size="sm"
           variant="ghost"
+          className={touchTarget}
           aria-label="会话菜单"
           onClick={() => setMenu(menu === c.id ? null : (c.id ?? null))}
         >
@@ -82,11 +84,12 @@ export function ConvList({
         </Button>
       </div>
       {menu === c.id && (
-        <div className="flex gap-1 px-2">
+        <div className="flex flex-wrap gap-1 px-2">
           <Button
             type="button"
             size="sm"
             variant="ghost"
+            className={touchTarget}
             onClick={() => {
               setRenaming({ id: c.id!, title: c.title || '' });
               setMenu(null);
@@ -98,6 +101,7 @@ export function ConvList({
             type="button"
             size="sm"
             variant="ghost"
+            className={touchTarget}
             onClick={() => {
               setDeleting(c.id!);
               setMenu(null);
@@ -111,8 +115,11 @@ export function ConvList({
   );
 
   return (
-    <div className="flex flex-col gap-4 p-4" data-testid="conv-list">
-      <Button type="button" size="sm" onClick={onCreate}>
+    <div
+      className="flex w-full min-w-0 flex-col gap-4 overflow-x-hidden p-4"
+      data-testid="conv-list"
+    >
+      <Button type="button" size="sm" className={`w-full ${touchTarget}`} onClick={onCreate}>
         {createLabel}
       </Button>
       <Input

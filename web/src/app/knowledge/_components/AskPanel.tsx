@@ -21,6 +21,7 @@ import {
 import { confirmOrganize, type EntryInput, type OrganizeResult } from '@/lib/knowledge/api';
 import { runOrganize } from '@/lib/knowledge/organize';
 import { useCategories, useSpaces } from '@/lib/knowledge/queries';
+import { narrowPage, narrowSelect } from '@/lib/responsive';
 import { useKbSelection } from './use-kb-selection';
 import {
   Bubbles,
@@ -90,19 +91,19 @@ export function AskPanel() {
 
   const messages = detail.data?.messages ?? [];
   return (
-    <div data-page="P08" className="flex h-full flex-col gap-3 p-4">
-      <header className="flex items-center justify-between gap-2">
+    <div data-page="P08" className={`flex h-full flex-col gap-3 p-4 ${narrowPage}`}>
+      <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <XiaojiMini size={24} />
           <h2 className="text-sm text-ink">问老己</h2>
         </div>
-        <QuotaBadge quotaKey="qa_daily" />
+        <QuotaBadge quotaKey="qa_daily" className="max-w-full" />
       </header>
       <label className="flex flex-col gap-1 text-xs text-fg-2">
         范围
         <select
           aria-label="范围"
-          className="h-10 rounded border border-border bg-card px-2 text-sm text-ink"
+          className={`h-11 rounded border border-border bg-card px-2 text-sm text-ink ${narrowSelect}`}
           value={mode ?? 'space'}
           onChange={(e) => setMode(e.target.value as Scope['mode'])}
         >
@@ -114,7 +115,7 @@ export function AskPanel() {
       {mode === 'categories' && (
         <select
           aria-label="分类"
-          className="h-10 rounded border border-border bg-card px-2 text-sm text-ink"
+          className={`h-11 rounded border border-border bg-card px-2 text-sm text-ink ${narrowSelect}`}
           value={cat}
           onChange={(e) => setCat(e.target.value)}
         >

@@ -61,7 +61,7 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
 export function RichText({ content, citations }: { content: string; citations?: Citation[] }) {
   const parts = content.split(/(\[\d+\])/g);
   return (
-    <p className="whitespace-pre-wrap text-sm text-ink">
+    <p className="whitespace-pre-wrap break-words text-sm text-ink">
       {parts.map((part, i) => {
         const m = /^\[(\d+)\]$/.exec(part);
         if (!m) return <span key={i}>{part}</span>;
@@ -90,22 +90,28 @@ export function ScopeCard({ payload }: { payload: Record<string, unknown> }) {
   const [confirmed, setConfirmed] = useState(payload.confirmed === true);
   const [editing, setEditing] = useState(false);
   return (
-    <div data-testid="scope-card" className="mt-2 rounded bg-card p-4 shadow-card">
+    <div data-testid="scope-card" className="mt-2 min-w-0 rounded bg-card p-4 shadow-card">
       <p className="text-sm text-ink">范围确认卡片</p>
-      <p className="text-xs text-fg-2">
+      <p className="break-words text-xs text-fg-2">
         {String(payload.book_title ?? '')} · {String(payload.pages ?? 12)} 页 ·{' '}
         {String(payload.purpose ?? '读书笔记')}
       </p>
       {editing && <p className="text-xs text-fg-2">可以改章节、用途和页数。</p>}
-      <div className="mt-2 flex gap-2">
+      <div className="mt-2 flex flex-wrap gap-2">
         {confirmed ? (
           <span className="text-xs text-green-deep">已确认</span>
         ) : (
-          <Button type="button" size="sm" onClick={() => setConfirmed(true)}>
+          <Button type="button" size="sm" className="min-h-11" onClick={() => setConfirmed(true)}>
             确认范围
           </Button>
         )}
-        <Button type="button" size="sm" variant="secondary" onClick={() => setEditing(true)}>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="min-h-11"
+          onClick={() => setEditing(true)}
+        >
           修改
         </Button>
       </div>
@@ -136,14 +142,14 @@ export function Bubbles({
           data-role={m.role}
           data-status={m.status}
           data-id={m.id}
-          className="flex gap-2"
+          className="flex min-w-0 gap-2"
         >
           {m.role === 'assistant' && <XiaojiMini size={24} />}
           <div
             className={
               m.role === 'user'
-                ? 'ml-auto max-w-full rounded bg-primary-soft px-4 py-2'
-                : 'max-w-full rounded bg-muted px-4 py-2'
+                ? 'ml-auto min-w-0 max-w-full break-words rounded bg-primary-soft px-4 py-2'
+                : 'min-w-0 max-w-full break-words rounded bg-muted px-4 py-2'
             }
           >
             <RichText content={m.content ?? ''} citations={m.citations} />
@@ -160,11 +166,11 @@ export function Bubbles({
             {!!m.citations?.length && !m.no_kb_hit && (
               <ul className="mt-2 flex flex-col gap-1">
                 {m.citations.map((c, i) => (
-                  <li key={`${c.entry_id}-${i}`}>
+                  <li key={`${c.entry_id}-${i}`} className="min-w-0 break-words">
                     <Link
                       href={`/knowledge/entries/${c.entry_id}`}
                       data-cite-card={i + 1}
-                      className="text-xs text-primary-deep"
+                      className="inline-flex min-h-11 items-center break-words text-xs text-primary-deep"
                     >
                       [{i + 1}] {c.title}
                     </Link>
@@ -176,17 +182,24 @@ export function Bubbles({
             {(m.status === 'interrupted' || m.status === 'failed') && (
               <div data-cell="S14" className="mt-2 flex flex-col items-start gap-2">
                 <ErrorText copyKey="qa.interrupted" />
-                <Button type="button" size="sm" variant="secondary" onClick={() => onRetry(m)}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="min-h-11"
+                  onClick={() => onRetry(m)}
+                >
                   重试
                 </Button>
               </div>
             )}
             {m.role === 'assistant' && m.status === 'ok' && (
-              <div className="mt-2 flex gap-2">
+              <div className="mt-2 flex flex-wrap gap-2">
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
+                  className="min-h-11"
                   aria-pressed={m.feedback === 'up'}
                   onClick={() => onFeedback(m, m.feedback === 'up' ? null : 'up')}
                 >
@@ -196,13 +209,20 @@ export function Bubbles({
                   type="button"
                   size="sm"
                   variant="ghost"
+                  className="min-h-11"
                   aria-pressed={m.feedback === 'down'}
                   onClick={() => onFeedback(m, m.feedback === 'down' ? null : 'down')}
                 >
                   踩
                 </Button>
                 {onSave && (
-                  <Button type="button" size="sm" variant="ghost" onClick={() => onSave(m)}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="min-h-11"
+                    onClick={() => onSave(m)}
+                  >
                     存为条目
                   </Button>
                 )}
@@ -218,7 +238,7 @@ export function Bubbles({
         <div
           data-testid="organizing"
           role="status"
-          className="flex items-center gap-2 text-xs text-fg-2"
+          className="flex min-w-0 flex-wrap items-center gap-2 break-words text-xs text-fg-2"
         >
           <XiaojiPose pose="think" size={48} />
           <span className="inline-block h-2 w-2 rounded-full bg-blue" />
@@ -259,7 +279,7 @@ export function Composer({
         if (disabled || busy || empty || over) return;
         onSubmit(value);
       }}
-      className="flex flex-col gap-2"
+      className="flex w-full min-w-0 flex-col gap-2"
     >
       <Textarea
         data-testid="composer"
@@ -272,11 +292,11 @@ export function Composer({
       />
       <div className="flex items-center justify-end gap-2">
         {busy ? (
-          <Button type="button" variant="secondary" size="sm" onClick={onStop}>
+          <Button type="button" variant="secondary" size="sm" className="min-h-11" onClick={onStop}>
             停止
           </Button>
         ) : (
-          <Button type="submit" size="sm" disabled={disabled || empty || over}>
+          <Button type="submit" size="sm" className="min-h-11" disabled={disabled || empty || over}>
             发送
           </Button>
         )}

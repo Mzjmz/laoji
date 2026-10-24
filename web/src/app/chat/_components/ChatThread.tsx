@@ -21,6 +21,7 @@ import {
   type Scope,
 } from '@/lib/chat/api';
 import { useSpaces } from '@/lib/knowledge/queries';
+import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
 import { Bubbles, Composer, Disclaimer, useTurn, userContentBefore } from './turn';
 
 export function ChatThread() {
@@ -89,12 +90,13 @@ export function ChatThread() {
   const messages = detail.data?.messages ?? [];
 
   return (
-    <div data-page="P12" className="flex min-h-full flex-col gap-4">
+    <div data-page="P12" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-base text-ink">{detail.data?.title || '对话'}</h1>
-        <div className="flex items-center gap-2">
-          <QuotaBadge quotaKey="qa_daily" />
+        <h1 className="min-w-0 break-words text-base text-ink">{detail.data?.title || '对话'}</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <QuotaBadge quotaKey="qa_daily" className="max-w-full" />
           <Checkbox
+            className={touchTarget}
             label="引用知识库"
             checked={kbOn}
             onChange={(e) => void toggle(e.target.checked)}
@@ -104,7 +106,7 @@ export function ChatThread() {
       {kbOn && (
         <select
           aria-label="范围"
-          className="h-10 max-w-xs rounded border border-border bg-card px-4 text-sm text-ink"
+          className={`h-11 rounded border border-border bg-card px-4 text-sm text-ink sm:max-w-xs ${narrowSelect}`}
           value={scopeId}
           onChange={(e) => void pickSpace(e.target.value)}
         >
@@ -136,7 +138,13 @@ export function ChatThread() {
           />
           <div className="flex flex-col items-center gap-2">
             {EXAMPLES.map((ex) => (
-              <Button key={ex} type="button" variant="secondary" onClick={() => void submit(ex)}>
+              <Button
+                key={ex}
+                type="button"
+                variant="secondary"
+                className="h-auto min-h-11 w-full max-w-full whitespace-normal text-center"
+                onClick={() => void submit(ex)}
+              >
                 {ex}
               </Button>
             ))}
