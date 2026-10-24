@@ -1,12 +1,49 @@
 import { describe, expect, it } from 'vitest';
 import * as oneR from '@/app/api/v1/conversations/[conversationId]/route';
 import * as convR from '@/app/api/v1/conversations/route';
+import * as msgR from '@/app/api/v1/conversations/[conversationId]/messages/route';
 import type { MsgRole, MsgStatus } from '@/server/kb/repo/types';
-import { UID, OTHER } from './helpers';
+import { createEntry } from '@/server/kb/services/entries';
+import { createCategory, createSpace } from '@/server/kb/services/spaces';
+import { UID, OTHER, memCtx } from './helpers';
 import { TOKEN, call, installMemDeps } from './route-helpers';
 
 const st = installMemDeps();
 const MISSING = '44444444-4444-4444-8444-444444444444';
+let n = 0;
+
+function eventsOf(text: string) {
+  return text
+    .split('\n\n')
+    .filter((b) => b.trim())
+    .map((block) => {
+      const event = block
+        .split('\n')
+        .find((l) => l.startsWith('event: '))
+        ?.slice('event: '.length);
+      const raw = block
+        .split('\n')
+        .find((l) => l.startsWith('data: '))
+        ?.slice('data: '.length);
+      return { event, data: raw ? (JSON.parse(raw) as Record<string, unknown>) : {} };
+    });
+}
+function send(id: string, content: string) {
+  return call(msgR.POST, 'POST', { params: { conversationId: id }, body: { content } });
+}
+async function seedEntry(title: string) {
+  n += 1;
+  const ctx = memCtx(st.repo, UID, st.embedder, st.llm);
+  const sp = await createSpace(ctx, { name: `空间${n}` });
+  const cat = await createCategory(ctx, sp.id, { name: '分类' });
+  const entry = await createEntry(ctx, {
+    title,
+    category_id: cat.id,
+    status: 'active',
+    content_md: '正文',
+  });
+  return entry;
+}
 
 function msg(conversation_id: string, role: MsgRole, content: string, status: MsgStatus = 'ok') {
   return st.repo.insertMessage({
@@ -271,5 +308,50 @@ describe('/conversations', () => {
     });
     expect(created.book_title).toBe(title50);
     expect(created.book_author).toBe(author50);
+  });
+
+  it('AC-10-2 会话中途 PATCH use_kb，下一轮立即生效', async () => {
+    const entry = await seedEntry('开关条目');
+    st.llm.citations = [{ entry_id: entry.id, snippet: '开关条目' }];
+    const c = await create({ type: 'chat', use_kb: false });
+    expect(c.use_kb).toBe(false);
+
+    const off = eventsOf((await send(c.id, '先关着')).text);
+    expect(off.map((e) => e.event)).toEqual(['delta', 'delta', 'done']);
+    expect(off.at(-1)?.data).toMatchObject({ no_kb_hit: false });
+    const firstId = String(off.at(-1)?.data.message_id);
+
+    const opened = await call(oneR.PATCH, 'PATCH', {
+      params: { conversationId: c.id },
+      body: { use_kb: true },
+    });
+    expect(opened.status).toBe(200);
+    expect(opened.body).toMatchObject({ id: c.id, use_kb: true });
+    const on = eventsOf((await send(c.id, '打开后问')).text);
+    expect(on.map((e) => e.event)).toEqual(['delta', 'delta', 'citations', 'done']);
+    expect(on.find((e) => e.event === 'citations')?.data.citations).toEqual([
+      { entry_id: entry.id, title: '开关条目', snippet: '开关条目' },
+    ]);
+    expect(on.at(-1)?.data).toMatchObject({ no_kb_hit: false });
+
+    const closed = await call(oneR.PATCH, 'PATCH', {
+      params: { conversationId: c.id },
+      body: { use_kb: false },
+    });
+    expect(closed.body).toMatchObject({ use_kb: false });
+    const again = eventsOf((await send(c.id, '再关上')).text);
+    expect(again.map((e) => e.event)).toEqual(['delta', 'delta', 'done']);
+    expect(again.at(-1)?.data).toMatchObject({ no_kb_hit: false });
+
+    const turns = st.repo.messages.filter(
+      (m) => m.conversation_id === c.id && m.role === 'assistant',
+    );
+    expect(turns).toHaveLength(3);
+    expect(turns[0]).toMatchObject({ id: firstId, citations: [], no_kb_hit: false });
+    expect(turns[1]?.citations).toEqual([
+      { entry_id: entry.id, title: '开关条目', snippet: '开关条目' },
+    ]);
+    expect(turns[1]?.no_kb_hit).toBe(false);
+    expect(turns[2]).toMatchObject({ citations: [], no_kb_hit: false });
   });
 });
