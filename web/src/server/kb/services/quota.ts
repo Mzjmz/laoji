@@ -1,18 +1,45 @@
+import { z } from 'zod';
 import type { Ctx } from '../context';
 import { shanghaiDate, shanghaiDayEnd } from '../clock';
 
-/** export_daily 不返回（导出为 P1，额度卡隐藏，裁定 §2）；PPT 大纲计入 qa_daily（裁定 §9）。 */
-export const QUOTA_KEYS = [
+/** GET /quota 额度项。PPT 大纲计入 qa_daily（裁定 §9）。 */
+export const quotaKeySchema = z.enum([
   'qa_daily',
   'organize_daily',
   'jobprep_daily',
   'questions_daily',
   'ppt_daily',
-] as const;
+  'export_daily',
+]);
+
+export const QUOTA_KEYS = quotaKeySchema.options;
+
+/**
+ * openapi getQuota item / schema v2.2 quota_usage + quota_config：
+ * used、reserved、limit，remaining = limit − (used + reserved) 且 ≥ 0。warn80 可选。
+ */
+export const quotaItemSchema = z.object({
+  key: quotaKeySchema,
+  used: z.int(),
+  reserved: z.int(),
+  limit: z.int(),
+  remaining: z.int().min(0),
+  warn80: z.boolean().optional(),
+});
+
+export const quotaResponseSchema = z.object({
+  date: z.string(),
+  reset_at: z.string(),
+  items: z.array(quotaItemSchema),
+});
+
+export type QuotaResponse = z.infer<typeof quotaResponseSchema>;
+
+/** warn80 仅 jobprep/questions，读 quota_warn_log。 */
 const WARN_KEYS = new Set<string>(['jobprep_daily', 'questions_daily']);
 
-/** GET /quota：remaining = limit − (used + reserved)，与受理判定同口径；warn80 仅 jobprep/questions，读 quota_warn_log。 */
-export async function getQuota(ctx: Ctx) {
+/** GET /quota：remaining = limit − (used + reserved)，与受理判定同口径。 */
+export async function getQuota(ctx: Ctx): Promise<QuotaResponse> {
   const date = shanghaiDate(ctx.clock.now());
   const [limits, usage, warns] = await Promise.all([
     ctx.repo.getQuotaLimits(ctx.userId),

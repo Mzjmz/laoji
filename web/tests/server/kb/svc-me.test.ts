@@ -4,7 +4,7 @@ import { ROLE_TEMPLATES, roleTemplate } from '@/server/kb/role-templates';
 import { getPublicConfig } from '@/server/kb/services/config';
 import { READING_SPACE_NAME, completeOnboarding } from '@/server/kb/services/onboarding';
 import { getMe, updateMe } from '@/server/kb/services/profile';
-import { QUOTA_KEYS, getQuota } from '@/server/kb/services/quota';
+import { QUOTA_KEYS, getQuota, quotaResponseSchema } from '@/server/kb/services/quota';
 import { MemoryRepo } from '@/server/kb/repo/memory';
 import { bindAvatar, signAvatarUrl } from '@/server/profile/avatar';
 import { UID, err, memCtx } from './helpers';
@@ -33,15 +33,25 @@ describe('config', () => {
 });
 
 describe('quota', () => {
-  it('不返回 export_daily；remaining = limit − (used + reserved)；warn80 仅 jobprep/questions', async () => {
+  it('返回 export_daily；remaining = limit − (used + reserved)；warn80 仅 jobprep/questions', async () => {
     const ctx = memCtx();
-    ctx.repo.usage.set(`${UID}:2026-10-28`, [{ key: 'qa_daily', used: 10, reserved: 5 }]);
+    ctx.repo.usage.set(`${UID}:2026-10-28`, [
+      { key: 'qa_daily', used: 10, reserved: 5 },
+      { key: 'export_daily', used: 1, reserved: 0 },
+    ]);
     ctx.repo.warns.set(`${UID}:2026-10-28`, ['jobprep_daily']);
     const q = await getQuota(ctx);
+    expect(quotaResponseSchema.parse(q)).toEqual(q);
     expect(q.date).toBe('2026-10-28');
     expect(q.reset_at).toBe('2026-10-28T16:00:00.000Z');
     expect(q.items.map((i) => i.key)).toEqual([...QUOTA_KEYS]);
-    expect(q.items.some((i) => i.key === ('export_daily' as string))).toBe(false);
+    expect(q.items.find((i) => i.key === 'export_daily')).toEqual({
+      key: 'export_daily',
+      used: 1,
+      reserved: 0,
+      limit: 5,
+      remaining: 4,
+    });
     expect(q.items[0]).toEqual({
       key: 'qa_daily',
       used: 10,
@@ -52,6 +62,7 @@ describe('quota', () => {
     expect(q.items.find((i) => i.key === 'jobprep_daily')).toMatchObject({ warn80: true });
     expect(q.items.find((i) => i.key === 'questions_daily')).toMatchObject({ warn80: false });
     expect(q.items.find((i) => i.key === 'ppt_daily')).not.toHaveProperty('warn80');
+    expect(q.items.find((i) => i.key === 'export_daily')).not.toHaveProperty('warn80');
   });
 });
 

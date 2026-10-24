@@ -43,11 +43,25 @@ describe('me / onboarding / quota', () => {
       body: { details: { reason: 'already_onboarded' } },
     });
   });
-  it('GET /quota 不含 export_daily；未登录 401', async () => {
+  it('GET /quota 含 export_daily（limit/used/remaining）；未登录 401', async () => {
     const r = await call(quotaR.GET, 'GET');
-    const keys = (r.body?.items as { key: string }[]).map((i) => i.key);
-    expect(keys).not.toContain('export_daily');
-    expect(keys).toHaveLength(5);
+    const items = r.body?.items as {
+      key: string;
+      used: number;
+      reserved: number;
+      limit: number;
+      remaining: number;
+    }[];
+    const keys = items.map((i) => i.key);
+    expect(keys).toContain('export_daily');
+    expect(keys).toHaveLength(6);
+    expect(items.find((i) => i.key === 'export_daily')).toEqual({
+      key: 'export_daily',
+      used: 0,
+      reserved: 0,
+      limit: 5,
+      remaining: 5,
+    });
     expect((await call(quotaR.GET, 'GET', { token: null })).status).toBe(401);
   });
 });
