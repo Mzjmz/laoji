@@ -9,4 +9,4 @@ create function storage.foldername(name text) returns text[] language sql immuta
 grant usage on schema public, auth, storage to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
-grant select on storage.objects to authenticated;
+grant select, insert, update, delete on storage.objects to authenticated;
