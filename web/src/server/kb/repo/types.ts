@@ -207,7 +207,7 @@ export interface Repo {
   ): Promise<EntryRow | null>;
   softDeleteEntry(userId: string, id: string): Promise<boolean>;
 
-  /** memory 给完整分页和 total；Supabase 调 0005 search_entries，total 按返回行数估计。 */
+  /** memory 在分页前给出 total；Supabase 调 0011 search_entries_with_total，total 取返回列。 */
   searchEntries(userId: string, q: SearchQuery): Promise<{ hits: SearchHitRow[]; total: number }>;
   /** 按 (entry_id, chunk_index, model) 覆盖。Supabase 走 service_role。 */
   upsertEmbedding(row: EmbeddingRow): Promise<void>;
