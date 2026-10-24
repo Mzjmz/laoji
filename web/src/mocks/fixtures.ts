@@ -73,6 +73,7 @@ export const STUB: { [O in keyof Ops]?: Res<O> } = {
       { key: 'jobprep_daily', used: 2, reserved: 0, limit: 10, remaining: 8, warn80: false },
       { key: 'questions_daily', used: 0, reserved: 0, limit: 5, remaining: 5, warn80: false },
       { key: 'qa_daily', used: 15, reserved: 1, limit: 20, remaining: 4, warn80: true },
+      { key: 'organize_daily', used: 4, reserved: 0, limit: 30, remaining: 26, warn80: false },
     ],
   },
   verifyOtp: { session: SESSION, is_new_user: false, onboarded: true },
