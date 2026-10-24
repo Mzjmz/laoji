@@ -455,4 +455,72 @@ describe('AC-08-4 失败与中断不计次', () => {
     expect(e.httpStatus).toBe(row?.status);
     expect(hook).toHaveBeenCalledTimes(0);
   });
+
+  it('超过场景 timeout_ms 返回 AI_TIMEOUT，counted=false，计次钩子 0 次', async () => {
+    vi.useFakeTimers();
+    try {
+      const row = errorRow('AI_TIMEOUT');
+      let attempts = 0;
+      const provider: LLMProvider = {
+        name: 'slow',
+        async chat(req) {
+          attempts += 1;
+          await new Promise<never>((_, reject) => {
+            const onAbort = () => reject(new Error('aborted'));
+            if (req.signal.aborted) onAbort();
+            else req.signal.addEventListener('abort', onAbort, { once: true });
+          });
+          throw new Error('unreachable');
+        },
+        async embed() {
+          throw new Error('unused');
+        },
+        async *stream() {
+          throw new Error('unused');
+        },
+      };
+      const { gw, hook, log } = openCounted(provider);
+      const pending = gw.chat({ scene: 'qa', messages: msgs, counted: true }).catch((x) => x);
+      for (let i = 0; i < 3; i++) await vi.advanceTimersByTimeAsync(60_000);
+      const e = await pending;
+      expect(e).toBeInstanceOf(LLMError);
+      expect(e.code).toBe('AI_TIMEOUT');
+      expect(e.code).toBe(row.code);
+      expect(e.httpStatus).toBe(row.status);
+      expect(attempts).toBe(3);
+      expect(log.rows).toHaveLength(3);
+      expect(
+        log.rows.every((r) => r.ok === false && r.counted === false && r.error === 'timeout'),
+      ).toBe(true);
+      expect(hook).toHaveBeenCalledTimes(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('上游 5xx 返回 AI_UPSTREAM_ERROR，记录 counted=false', async () => {
+    const row = errorRow('AI_UPSTREAM_ERROR');
+    const { gw, hook, log } = openCounted(new MockProvider({ faults: ['5xx', '5xx', '5xx'] }));
+    const e = await gw.chat({ scene: 'qa', messages: msgs, counted: true }).catch((x) => x);
+    expect(e).toBeInstanceOf(LLMError);
+    expect(e.code).toBe('AI_UPSTREAM_ERROR');
+    expect(e.code).toBe(row.code);
+    expect(e.httpStatus).toBe(row.status);
+    expect(log.rows).toHaveLength(3);
+    expect(log.rows.every((r) => r.ok === false && r.counted === false && r.error === '5xx')).toBe(
+      true,
+    );
+    expect(hook).toHaveBeenCalledTimes(0);
+  });
+
+  it('成功调用计次一次', async () => {
+    const { gw, hook, log } = openCounted(new MockProvider({ faults: ['5xx'] }));
+    const r = await gw.chat({ scene: 'qa', messages: msgs, counted: true });
+    expect(r.attempts).toBe(2);
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect(log.rows.map((row) => [row.ok, row.counted])).toEqual([
+      [false, false],
+      [true, true],
+    ]);
+  });
 });

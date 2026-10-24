@@ -189,7 +189,8 @@ export class LLMGateway {
       cost_usd: calcCost(model, usage, cfg.prices),
       latency_ms: latency,
       ok,
-      counted: r.counted ?? false,
+      // 失败或中断不计次。记录里的 counted 必须是 false，不能沿用调用前的预留值。
+      counted: ok ? (r.counted ?? false) : false,
       redacted_count: r.redacted_count ?? 0,
       attempt: n,
       error,
@@ -240,12 +241,18 @@ export class LLMGateway {
 
   private timeoutCtl(ms: number, outer?: AbortSignal) {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), ms);
+    let timedOut = false;
+    const t = setTimeout(() => {
+      timedOut = true;
+      ctl.abort();
+    }, ms);
     const onOuter = () => ctl.abort();
     if (outer?.aborted) ctl.abort();
     else outer?.addEventListener('abort', onOuter, { once: true });
     return {
       signal: ctl.signal,
+      /** 只有场景计时器触发才是超时。调用方 abort 也会中止上游，但 timedOut 仍为 false。 */
+      timedOut: () => timedOut,
       /** 首字已到就停超时。调用方 abort 必须继续传到上游，不能在这里摘掉。 */
       clearTimer: () => {
         clearTimeout(t);
@@ -255,6 +262,17 @@ export class LLMGateway {
         outer?.removeEventListener('abort', onOuter);
       },
     };
+  }
+
+  /** 场景超时 → timeout；调用方中止或其它失败 → 保持上游分类，未分类的按 network。 */
+  private asUpstream(e: unknown, timedOut: boolean, callerAborted: boolean): UpstreamError {
+    if (e instanceof UpstreamError) {
+      if (e.kind === 'timeout' && callerAborted && !timedOut)
+        return new UpstreamError('network', 'client abort');
+      return e;
+    }
+    if (timedOut) return new UpstreamError('timeout', 'model timeout');
+    return new UpstreamError('network', 'provider error');
   }
 
   private toFinal(err: unknown): LLMError {
@@ -295,10 +313,7 @@ export class LLMGateway {
           cost_usd: calcCost(model, res.usage, cfg.prices),
         };
       } catch (e) {
-        const err =
-          e instanceof UpstreamError
-            ? e
-            : new UpstreamError(tc.signal.aborted ? 'timeout' : 'network', 'provider error');
+        const err = this.asUpstream(e, tc.timedOut(), r.signal?.aborted ?? false);
         const usage: Usage = (e as { usage?: Usage }).usage ?? {
           tokens_in: 0,
           tokens_cached: 0,
@@ -348,12 +363,9 @@ export class LLMGateway {
         }
         throw new UpstreamError('malformed', 'stream ended without done');
       } catch (e) {
-        const err =
-          e instanceof UpstreamError
-            ? e
-            : new UpstreamError(tc.signal.aborted ? 'timeout' : 'network', 'provider error');
+        const err = this.asUpstream(e, tc.timedOut(), r.signal?.aborted ?? false);
         await this.log(
-          started ? { ...r, counted: false } : r,
+          r,
           cfg,
           model,
           n,
@@ -393,7 +405,7 @@ export class LLMGateway {
       cost_usd: calcEmbedCost(model, usage, cfg.embed_prices),
       latency_ms: latency,
       ok,
-      counted: opts.counted ?? false,
+      counted: ok ? (opts.counted ?? false) : false,
       redacted_count: opts.redacted_count ?? 0,
       attempt: n,
       error,
@@ -457,10 +469,7 @@ export class LLMGateway {
           cost_usd: calcEmbedCost(route.model, res.usage, cfg.embed_prices),
         };
       } catch (e) {
-        const err =
-          e instanceof UpstreamError
-            ? e
-            : new UpstreamError(tc.signal.aborted ? 'timeout' : 'network', 'provider error');
+        const err = this.asUpstream(e, tc.timedOut(), opts.signal?.aborted ?? false);
         const usage: Usage = (e as { usage?: Usage }).usage ?? {
           tokens_in: 0,
           tokens_cached: 0,
