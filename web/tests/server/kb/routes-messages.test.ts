@@ -4,6 +4,7 @@ import * as convR from '@/app/api/v1/conversations/route';
 import * as msgR from '@/app/api/v1/conversations/[conversationId]/messages/route';
 import * as fbR from '@/app/api/v1/messages/[messageId]/feedback/route';
 import { shanghaiDayEnd } from '@/server/kb/clock';
+import { COMMON_PROPS, EVENT_WHITELIST } from '@/server/kb/events/whitelist';
 import type { UploadTextRow } from '@/server/kb/repo/types';
 import { createEntry } from '@/server/kb/services/entries';
 import { qaRateKey } from '@/server/kb/services/quota-hold';
@@ -137,6 +138,59 @@ describe('POST /conversations/{id}/messages', () => {
     expect(plain.map((e) => e.event)).toEqual(['delta', 'delta', 'done']);
     expect(plain[2]?.data).toMatchObject({ no_kb_hit: false });
   });
+
+  it('AC-08-9 cite_invalid 的 SSE 与详情 JSON 不含 cite_invalid，Message.status 为 ok', async () => {
+    await seed('检索词');
+    const id = await create({ type: 'qa', use_kb: true });
+    st.llm.fault = 'cite_invalid';
+    const bad = await send(id, { content: '检索词' });
+    expect(bad.status).toBe(200);
+    expect(bad.text).not.toContain('cite_invalid');
+    expect(JSON.stringify(bad.body)).not.toContain('cite_invalid');
+    const got = await call(oneR.GET, 'GET', { params: { conversationId: id } });
+    expect(got.status).toBe(200);
+    expect(JSON.stringify(got.body)).not.toContain('cite_invalid');
+    const messages = got.body?.messages as {
+      role: string;
+      status: string;
+      citations: unknown[];
+      no_kb_hit: boolean;
+    }[];
+    const asst = messages.find((m) => m.role === 'assistant');
+    expect(asst).toMatchObject({ status: 'ok', citations: [], no_kb_hit: true });
+    expect(quota()).toEqual({ used: 1, reserved: 0 });
+  });
+
+  it.fails(
+    'AC-08-9: cite_invalid 未写入 repo.events（qa_answer.status=cite_invalid）',
+    async () => {
+      await seed('检索词');
+      const id = await create({ type: 'qa', use_kb: true });
+      st.llm.fault = 'cite_invalid';
+      const bad = await send(id, { content: '检索词' });
+      expect(bad.status).toBe(200);
+      const spec = EVENT_WHITELIST.qa_answer;
+      expect(spec?.source).not.toBe('client');
+      const allowed = new Set<string>([...(spec?.props ?? []), ...COMMON_PROPS]);
+      const tracked = st.repo.events.filter(
+        (e) => e.name === 'qa_answer' && e.props.status === 'cite_invalid',
+      );
+      expect(tracked).toHaveLength(1);
+      expect(tracked[0]).toMatchObject({
+        user_id: UID,
+        name: 'qa_answer',
+        props: {
+          status: 'cite_invalid',
+          no_kb_hit: true,
+          citation_count: 0,
+          scope: 'all',
+        },
+      });
+      for (const key of Object.keys(tracked[0]?.props ?? {})) {
+        expect(allowed.has(key)).toBe(true);
+      }
+    },
+  );
 
   it('引用片段不在原文、或条目不在范围内，整组丢弃', async () => {
     const { entry } = await seed('范围内');
