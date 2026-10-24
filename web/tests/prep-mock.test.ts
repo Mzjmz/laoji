@@ -212,9 +212,14 @@ describe('面试准备 mock 配额与状态机', () => {
       headers: { 'x-mock-scenario': 'redact_failed', 'content-type': 'application/json' },
       body: '{}',
     });
-    expect(redacted.status).toBe(422);
+    expect(redacted.status).toBe(201);
+    expect(await redacted.json()).toMatchObject({
+      redact_status: 'failed',
+      redact_fail_reason: 'strong_rule_hit',
+    });
     const card2 = await create({ title: '脱敏失败卡' });
     expect(card2.notice).toBe('redact_failed');
+    expect(card2.redact_status).toBe('failed');
     const third = await upload('c.txt');
     const free = await request<PrepCard>('patch', '/job-cards/{jobCardId}', {
       params: { jobCardId: card2.id! },
@@ -240,6 +245,20 @@ describe('面试准备 mock 配额与状态机', () => {
     await poll(card2.id!);
     expect(mockPrep.quota().used).toBe(beforeFree + 1);
     expect(JSON.stringify(mockPrep.events())).not.toContain(RESUME);
+  });
+
+  it('AC-09-32 脱敏失败的解析按无简历计 1 次，响应 redact_status=failed', async () => {
+    const card = await create({ title: '脱敏失败解析' });
+    const started = await breakdown(card.id!, 'redact_failed');
+    expect(started.redact_status).toBe('failed');
+    expect(started.notice).toBe('redact_failed');
+    expect(started.has_resume).toBe(false);
+    const done = await poll(card.id!);
+    expect(done.analyze_status).toBe('ready');
+    expect(done.match?.basis).toBe('none');
+    expect(done.match?.score).toBeNull();
+    expect(done.redact_status).toBe('failed');
+    expect(mockPrep.quota()).toMatchObject({ used: 1, reserved: 0 });
   });
 
   it('AC-09-43 用户当日重试达 10 次后返回 scope=user', async () => {

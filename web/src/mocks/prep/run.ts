@@ -124,8 +124,6 @@ export function beginRun(rec: Rec, from: number, scenario: string) {
 
 export function gate(scenario: string) {
   if (scenario === 'circuit_open') return err(503, 'AI_CIRCUIT_OPEN');
-  if (scenario === 'redact_failed')
-    return err(422, 'RESUME_REDACT_FAILED', { redact_fail_reason: 'strong_rule_hit' });
   if (scenario === 'too_fast')
     return err(429, 'RATE_LIMITED', { scope: 'jobprep' }, { 'Retry-After': '60' });
   if (scenario === 'task_in_progress') return err(409, 'TASK_IN_PROGRESS', { phase: 'running' });
@@ -138,9 +136,19 @@ export function redactingConflict() {
   return err(409, 'STATE_CONFLICT', { reason: 'redacting' });
 }
 
+function dropFailedResume(rec: Rec) {
+  rec.card.notice = 'redact_failed';
+  rec.card.has_resume = false;
+  rec.card.resume_file_id = null;
+  rec.card.redact_status = 'failed';
+  rec.hadRedact = true;
+  rec.snapshot = null;
+}
+
 export function startAnalysis(rec: Rec, scenario: string) {
   const blocked = gate(scenario);
   if (blocked) return blocked;
+  if (scenario === 'redact_failed') dropFailedResume(rec);
   if (rec.card.notice === 'pending') return redactingConflict();
   if (rec.card.phase === 'running') return err(409, 'TASK_IN_PROGRESS', { phase: 'running' });
   if (!takeRate()) return err(429, 'RATE_LIMITED', { scope: 'jobprep' }, { 'Retry-After': '60' });

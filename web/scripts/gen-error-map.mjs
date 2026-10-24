@@ -46,6 +46,11 @@ const cell = (s) =>
   String(s ?? '')
     .replace(/\|/g, '\\|')
     .replace(/\r?\n/g, ' ');
+const internal = Array.isArray(data.internal_only) ? data.internal_only : [];
+const internalRows = internal.map((e) => `| ${cell(e.code)} | ${cell(e.note ?? '')} |`).join('\n');
+const internalSection = internal.length
+  ? `\n## 仅内部\n\n不进入公开 API，也不进入错误码映射。\n\n| code | 说明 |\n|---|---|\n${internalRows}\n`
+  : '';
 const copyRows = Object.entries(copy)
   .map(([k, v]) => `| ${cell(k)} | ${cell(v)} |`)
   .join('\n');
@@ -71,7 +76,7 @@ ${copyRows}
 | code | HTTP | details | 文案 key | 提示方式 | 界面 |
 |---|---|---|---|---|---|
 ${errRows}
-`;
+${internalSection}`;
 
 const same = (p, text) => fs.existsSync(p) && fs.readFileSync(p, 'utf8') === text;
 if (check) {

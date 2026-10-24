@@ -128,7 +128,6 @@
     {"code":"AI_TIMEOUT","status":504,"details":"—","cell":"J5、S1（整理超时）","keys":["prep.failed","organize.timeout"],"display":"同上","raw":"prep.failed、organize.timeout"},
     {"code":"AI_CIRCUIT_OPEN","status":503,"details":"—","cell":"S35（prep 沿用）","keys":["ai.circuit_open","prep.circuit_open"],"display":"全站 AI 入口红字，不扣次数；仅后期开启","raw":"ai.circuit_open、prep.circuit_open"},
     {"code":"FEATURE_DISABLED","status":403,"details":"feature_*","cell":"prep 五步「即将开放」灰态","keys":["prep.coming_soon"],"display":"入口灰态；直接调用时 toast","raw":"prep.coming_soon"},
-    {"code":"RESUME_REDACT_FAILED","status":422,"details":"redact_fail_reason","cell":"J14","keys":["prep.resume_redact_failed"],"display":"失败卡片 + 「重新上传」，无小己","raw":"prep.resume_redact_failed"},
     {"code":"RETRY_LIMIT","status":429,"details":"scope=card","cell":"J16a","keys":["prep.retry_limit_card"],"display":"「重试此步」置灰 + 红字 + 「重新生成」","raw":"prep.retry_limit_card"},
     {"code":"RETRY_LIMIT","status":429,"details":"scope=user","cell":"J16b","keys":["prep.retry_limit_user"],"display":"同上（10 读配置）","raw":"prep.retry_limit_user"},
     {"code":"RETRY_EXPIRED","status":409,"details":"—","cell":"J23","keys":["prep.retry_expired"],"display":"红字 + 「重新生成」","raw":"prep.retry_expired"},
@@ -139,5 +138,11 @@
     {"code":"GONE","status":410,"details":"reason=file_deleted","cell":"P13 ④「文件已清理」","keys":["ppt.file_deleted"],"display":"行内提示 + 「重新生成」","raw":"ppt.file_deleted"},
     {"code":"GONE","status":410,"details":"导出链接","cell":"S2","keys":["export.link_expired","common.expired"],"display":"行内提示","raw":"export.link_expired；无 reason 用 common.expired"},
     {"code":"INTERNAL_ERROR","status":500,"details":"—","cell":"S39","keys":["common.error"],"display":"toast","raw":"common.error"}
+  ],
+  "internal_only": [
+    {
+      "code": "RESUME_REDACT_FAILED",
+      "note": "internal-only / removed from API（2026-10-24）。J14 改为成功响应 redact_status=failed，前端文案仍用 prep.resume_redact_failed。不进入公开错误码，只出现在日志或内部事件。"
+    }
   ]
 }
