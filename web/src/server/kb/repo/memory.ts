@@ -1,10 +1,14 @@
 import type {
   OnboardingPlan,
   CategoryRow,
+  CitationRow,
+  ConversationQuery,
+  ConversationRow,
   EmbeddingRow,
   EntryQuery,
   EntryRow,
   EventRow,
+  MessageRow,
   OrganizeOutput,
   OrganizeTaskRow,
   OrganizeTaskType,
@@ -63,6 +67,8 @@ export class MemoryRepo implements Repo {
   entries: EntryRow[] = [];
   embeddings: EmbeddingRow[] = [];
   files: UploadTextRow[] = [];
+  conversations: ConversationRow[] = [];
+  messages: MessageRow[] = [];
   tasks: OrganizeTaskRow[] = [];
   /** entry_id → embedding_retry。失败 +1；不放进 Entry 响应。 */
   embeddingRetry = new Map<string, number>();
@@ -483,6 +489,102 @@ export class MemoryRepo implements Repo {
     const t = await this.getOrganizeTask(u, id);
     if (!t || t.output.confirmed) return false;
     t.output = { ...t.output, confirmed: true };
+    return true;
+  }
+
+  async insertConversation(
+    row: Omit<ConversationRow, 'id' | 'created_at' | 'updated_at' | 'deleted_at'>,
+  ) {
+    const now = this.ts();
+    const c: ConversationRow = {
+      ...row,
+      id: this.id(),
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+    };
+    this.conversations.push(c);
+    return c;
+  }
+
+  async listConversations(u: string, q: ConversationQuery) {
+    let rows = this.conversations.filter(
+      (c) => c.user_id === u && !c.deleted_at && c.type === q.type,
+    );
+    if (q.text) {
+      const n = q.text.toLowerCase();
+      const hit = new Set(
+        this.messages
+          .filter((m) => m.user_id === u && m.content.toLowerCase().includes(n))
+          .map((m) => m.conversation_id),
+      );
+      rows = rows.filter(
+        (c) =>
+          (c.title ?? '').toLowerCase().includes(n) ||
+          (c.book_title ?? '').toLowerCase().includes(n) ||
+          (c.book_author ?? '').toLowerCase().includes(n) ||
+          hit.has(c.id),
+      );
+    }
+    rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id));
+    if (q.after) {
+      const after = q.after;
+      rows = rows.filter((c) => {
+        const cmp = c.updated_at.localeCompare(after.key) || c.id.localeCompare(after.id);
+        return cmp < 0;
+      });
+    }
+    return rows.slice(0, q.limit);
+  }
+
+  async getConversation(u: string, id: string) {
+    return this.conversations.find((c) => c.user_id === u && c.id === id && !c.deleted_at) ?? null;
+  }
+
+  async updateConversation(
+    u: string,
+    id: string,
+    patch: Partial<Pick<ConversationRow, 'title' | 'use_kb' | 'space_scope'>>,
+  ) {
+    const c = await this.getConversation(u, id);
+    if (!c) return null;
+    Object.assign(c, patch, { updated_at: this.ts() });
+    return c;
+  }
+
+  async softDeleteConversation(u: string, id: string) {
+    const c = await this.getConversation(u, id);
+    if (!c) return false;
+    c.deleted_at = this.ts();
+    return true;
+  }
+
+  async insertMessage(row: Omit<MessageRow, 'id' | 'created_at'>) {
+    const now = this.ts();
+    const citations: CitationRow[] = row.citations.map((c) => ({ ...c }));
+    const m: MessageRow = { ...row, citations, id: this.id(), created_at: now };
+    this.messages.push(m);
+    const c = this.conversations.find(
+      (x) => x.id === row.conversation_id && x.user_id === row.user_id && !x.deleted_at,
+    );
+    if (c) c.updated_at = now;
+    return m;
+  }
+
+  async listMessages(u: string, conversationId: string) {
+    return this.messages
+      .filter((m) => m.user_id === u && m.conversation_id === conversationId)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+  }
+
+  async getMessage(u: string, id: string) {
+    return this.messages.find((m) => m.user_id === u && m.id === id) ?? null;
+  }
+
+  async setMessageFeedback(u: string, id: string, feedback: 'up' | 'down' | null) {
+    const m = await this.getMessage(u, id);
+    if (!m) return false;
+    m.feedback = feedback;
     return true;
   }
 }

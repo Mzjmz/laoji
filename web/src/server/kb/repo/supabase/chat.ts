@@ -1,11 +1,14 @@
 import type {
+  ConversationQuery,
+  ConversationRow,
+  MessageRow,
   OrganizeOutput,
   OrganizeTaskRow,
   OrganizeTaskType,
   QuotaSettle,
   UploadTextRow,
 } from '../types';
-import { SupabaseBase, check, must } from './base';
+import { SupabaseBase, check, must, q } from './base';
 
 const TASK_TYPES = new Set<OrganizeTaskType>(['organize', 'split', 'reading_to_entry']);
 const UPLOAD_COLS = 'id,user_id,purpose,parse_status,extracted_text,file_deleted_at';
@@ -191,6 +194,134 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
         .eq('user_id', u)
         .eq('id', id),
     );
+    return true;
+  }
+
+  async insertConversation(
+    row: Omit<ConversationRow, 'id' | 'created_at' | 'updated_at' | 'deleted_at'>,
+  ): Promise<ConversationRow> {
+    return must(
+      await this.db.from('conversation').insert(row).select('*').single(),
+    ) as ConversationRow;
+  }
+
+  async listConversations(u: string, query: ConversationQuery): Promise<ConversationRow[]> {
+    let b = this.db
+      .from('conversation')
+      .select('*')
+      .eq('user_id', u)
+      .eq('type', query.type)
+      .is('deleted_at', null);
+    if (query.after) {
+      const k = q(query.after.key);
+      const id = q(query.after.id);
+      b = b.or(`updated_at.lt.${k},and(updated_at.eq.${k},id.lt.${id})`);
+    }
+    if (query.text) {
+      const needle = query.text.replace(/[%_\\,().]/g, ' ');
+      const p = q(`%${needle}%`);
+      const msgHits = (check(
+        await this.db
+          .from('message')
+          .select('conversation_id')
+          .eq('user_id', u)
+          .ilike('content', `%${needle}%`),
+      ) ?? []) as { conversation_id: string }[];
+      const ids = [...new Set(msgHits.map((m) => m.conversation_id))];
+      const extra = ids.length ? `,id.in.(${ids.join(',')})` : '';
+      b = b.or(`title.ilike.${p},book_title.ilike.${p},book_author.ilike.${p}${extra}`);
+    }
+    return (check(
+      await b
+        .order('updated_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(query.limit),
+    ) ?? []) as ConversationRow[];
+  }
+
+  async getConversation(u: string, id: string): Promise<ConversationRow | null> {
+    return check(
+      await this.db
+        .from('conversation')
+        .select('*')
+        .eq('user_id', u)
+        .eq('id', id)
+        .is('deleted_at', null)
+        .maybeSingle(),
+    ) as ConversationRow | null;
+  }
+
+  async updateConversation(
+    u: string,
+    id: string,
+    patch: Partial<Pick<ConversationRow, 'title' | 'use_kb' | 'space_scope'>>,
+  ): Promise<ConversationRow | null> {
+    const cur = await this.getConversation(u, id);
+    if (!cur) return null;
+    return must(
+      await this.db
+        .from('conversation')
+        .update({ ...patch, updated_at: new Date(this.now()).toISOString() })
+        .eq('user_id', u)
+        .eq('id', id)
+        .select('*')
+        .single(),
+    ) as ConversationRow;
+  }
+
+  async softDeleteConversation(u: string, id: string): Promise<boolean> {
+    const cur = await this.getConversation(u, id);
+    if (!cur) return false;
+    check(
+      await this.db
+        .from('conversation')
+        .update({ deleted_at: new Date(this.now()).toISOString() })
+        .eq('user_id', u)
+        .eq('id', id),
+    );
+    return true;
+  }
+
+  async insertMessage(row: Omit<MessageRow, 'id' | 'created_at'>): Promise<MessageRow> {
+    const saved = must(
+      await this.db.from('message').insert(row).select('*').single(),
+    ) as MessageRow;
+    check(
+      await this.db
+        .from('conversation')
+        .update({ updated_at: new Date(this.now()).toISOString() })
+        .eq('user_id', row.user_id)
+        .eq('id', row.conversation_id),
+    );
+    return saved;
+  }
+
+  async listMessages(u: string, conversationId: string): Promise<MessageRow[]> {
+    return (check(
+      await this.db
+        .from('message')
+        .select('*')
+        .eq('user_id', u)
+        .eq('conversation_id', conversationId)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true }),
+    ) ?? []) as MessageRow[];
+  }
+
+  async getMessage(u: string, id: string): Promise<MessageRow | null> {
+    return check(
+      await this.db.from('message').select('*').eq('user_id', u).eq('id', id).maybeSingle(),
+    ) as MessageRow | null;
+  }
+
+  async setMessageFeedback(
+    u: string,
+    id: string,
+    feedback: 'up' | 'down' | null,
+  ): Promise<boolean> {
+    const cur = await this.getMessage(u, id);
+    if (!cur) return false;
+    check(await this.db.from('message').update({ feedback }).eq('user_id', u).eq('id', id));
     return true;
   }
 }
