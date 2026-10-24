@@ -75,6 +75,39 @@ export interface EventRow {
   client_ts: string | null;
 }
 
+export interface EmbeddingRow {
+  entry_id: string;
+  chunk_index: number;
+  user_id: string;
+  space_id: string;
+  chunk_text: string;
+  model: string;
+  embedding: number[];
+}
+
+export type SearchMode = 'hybrid' | 'keyword' | 'semantic';
+export type SearchSort = 'relevance' | 'updated';
+/** 检索端口入参。query_vec 由服务层填入；关键词或降级时为 null。 */
+export interface SearchQuery {
+  query: string;
+  mode: SearchMode;
+  space_ids?: string[];
+  category_ids?: string[];
+  tags?: string[];
+  difficulty?: Difficulty;
+  sort: SearchSort;
+  offset: number;
+  limit: number;
+  query_vec: number[] | null;
+  model: string;
+}
+export interface SearchHitRow {
+  entry_id: string;
+  kw_score: number;
+  vec_score: number;
+  score: number;
+}
+
 export type EntrySort = 'updated_desc' | 'created_desc' | 'title_asc';
 export interface EntryQuery {
   space_id?: string;
@@ -133,6 +166,8 @@ export interface Repo {
 
   listCategories(userId: string, spaceId: string): Promise<CategoryRow[]>;
   getCategory(userId: string, id: string): Promise<CategoryRow | null>;
+  /** 按 id 一次取出，供检索补 category_name，避免 N+1。 */
+  getCategoriesByIds(userId: string, ids: string[]): Promise<CategoryRow[]>;
   insertCategory(
     row: Omit<CategoryRow, 'id' | 'created_at' | 'updated_at' | 'deleted_at'>,
   ): Promise<CategoryRow>;
@@ -146,6 +181,7 @@ export interface Repo {
   /** 过滤 + 排序 + 游标分页；返回最多 limit 行。 */
   listEntries(userId: string, q: EntryQuery): Promise<EntryRow[]>;
   getEntry(userId: string, id: string): Promise<EntryRow | null>;
+  getEntriesByIds(userId: string, ids: string[]): Promise<EntryRow[]>;
   insertEntry(
     row: Omit<
       EntryRow,
@@ -170,6 +206,18 @@ export interface Repo {
     patch: Partial<EntryRow>,
   ): Promise<EntryRow | null>;
   softDeleteEntry(userId: string, id: string): Promise<boolean>;
+
+  /** memory 给完整分页和 total；Supabase 调 0005 search_entries，total 按返回行数估计。 */
+  searchEntries(userId: string, q: SearchQuery): Promise<{ hits: SearchHitRow[]; total: number }>;
+  /** 按 (entry_id, chunk_index, model) 覆盖。Supabase 走 service_role。 */
+  upsertEmbedding(row: EmbeddingRow): Promise<void>;
+  /** 只改 embedding_status / embedding_retry，不动 version。retryDelta>0 时累加。 */
+  setEmbeddingStatus(
+    userId: string,
+    entryId: string,
+    status: EntryRow['embedding_status'],
+    retryDelta?: number,
+  ): Promise<EntryRow | null>;
 }
 
 /** 名称唯一冲突（对应唯一索引 *_name_uq）。 */

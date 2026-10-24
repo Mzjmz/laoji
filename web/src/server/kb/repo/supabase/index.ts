@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getServiceClient, getUserClient } from '@/server/db/supabase';
 import { rateLimit } from '@/server/http/rate-limit';
 import { registerDepsFactory, systemClock } from '../../context';
+import type { Embedder } from '../../embed';
 import type { Repo } from '../types';
 import { ENTRY_METHODS, SupabaseEntriesRepo } from './entries';
 import type { EntriesRepo } from './entries';
@@ -43,8 +44,8 @@ export function supabaseTokenVerifier(svc: SupabaseClient) {
   };
 }
 
-/** 注册默认 Supabase 依赖工厂（C2b 调用：registerSupabaseDeps((u, s, n) => new SupabaseCoreRepo(u, s, n))）。 */
-export function registerSupabaseDeps(makeRest: RestRepoFactory): void {
+/** 注册默认 Supabase 依赖工厂（C2b 调用：registerSupabaseDeps((u, s, n) => new SupabaseCoreRepo(u, s, n), embedder)）。 */
+export function registerSupabaseDeps(makeRest: RestRepoFactory, embedder: Embedder): void {
   registerDepsFactory((req) => {
     const svc = getServiceClient();
     const userDb = req ? getUserClient(req) : null;
@@ -53,6 +54,7 @@ export function registerSupabaseDeps(makeRest: RestRepoFactory): void {
       clock: systemClock,
       tokens: supabaseTokenVerifier(svc),
       rateLimit,
+      embedder,
     };
   });
 }

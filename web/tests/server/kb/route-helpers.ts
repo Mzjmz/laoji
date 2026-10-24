@@ -1,5 +1,6 @@
 import { afterEach, beforeEach } from 'vitest';
 import { setDeps } from '@/server/kb/context';
+import { MockEmbedder } from '@/server/kb/embed';
 import { MemoryRepo } from '@/server/kb/repo/memory';
 import { clock, memCtx } from './helpers';
 
@@ -7,14 +8,21 @@ export const TOKEN = 'tok-u1';
 
 /** 路由测试：setDeps 注入内存 Repo；Bearer TOKEN 对应 helpers.UID；限流替身可控。 */
 export function installMemDeps() {
-  const st = { repo: new MemoryRepo(), limited: new Set<string>(), keys: [] as string[] };
+  const st = {
+    repo: new MemoryRepo(),
+    limited: new Set<string>(),
+    keys: [] as string[],
+    embedder: new MockEmbedder(),
+  };
   beforeEach(() => {
     st.repo = memCtx().repo;
+    st.embedder = new MockEmbedder();
     st.limited.clear();
     st.keys.length = 0;
     setDeps({
       repo: st.repo,
       clock,
+      embedder: st.embedder,
       tokens: { verify: async (t) => (t === TOKEN ? memCtx(st.repo).userId : null) },
       rateLimit: async ({ key }) => {
         st.keys.push(key);
