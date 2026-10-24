@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { t } from '@/lib/i18n';
+import type { Entry } from '@/lib/knowledge/api';
 import { DIFFICULTY_LABEL, mmdd, SOURCE_LABEL } from '@/lib/knowledge/labels';
 import { useCategories, useEntries, useSpaces } from '@/lib/knowledge/queries';
 import { QuotaBadge } from '@/components/ui/QuotaBadge';
@@ -12,6 +14,12 @@ import { useComposer } from './composer';
 import { OrganizeCompare } from './OrganizeCompare';
 import { narrowPage, touchTarget } from '@/lib/responsive';
 import { useKbSelection } from './use-kb-selection';
+
+function embeddingCopyKey(status?: Entry['embedding_status']) {
+  if (status === 'pending') return 'entry.embedding_pending' as const;
+  if (status === 'failed') return 'entry.embedding_failed' as const;
+  return null;
+}
 
 function ListSkeleton() {
   return (
@@ -99,41 +107,49 @@ export function EntryList() {
       ) : (
         <>
           <ul className="flex flex-col gap-4" data-testid="entry-list">
-            {items.map((e) => (
-              <li
-                key={e.id}
-                data-testid="entry-card"
-                className="rounded-card bg-card p-4 shadow-card"
-              >
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Link
-                    href={`/knowledge/entries/${e.id}`}
-                    className="min-w-0 break-words text-sm text-ink"
-                  >
-                    {e.title}
-                  </Link>
-                  {e.difficulty && (
-                    <span className="rounded-full bg-muted px-2 text-xs text-fg-2">
-                      {DIFFICULTY_LABEL[e.difficulty]}
-                    </span>
+            {items.map((e) => {
+              const embeddingKey = embeddingCopyKey(e.embedding_status);
+              return (
+                <li
+                  key={e.id}
+                  data-testid="entry-card"
+                  className="rounded-card bg-card p-4 shadow-card"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Link
+                      href={`/knowledge/entries/${e.id}`}
+                      className="min-w-0 break-words text-sm text-ink"
+                    >
+                      {e.title}
+                    </Link>
+                    {e.difficulty && (
+                      <span className="rounded-full bg-muted px-2 text-xs text-fg-2">
+                        {DIFFICULTY_LABEL[e.difficulty]}
+                      </span>
+                    )}
+                    {e.status === 'draft' && <span className="text-xs text-fg-3">（草稿）</span>}
+                  </div>
+                  {e.excerpt && (
+                    <p data-testid="entry-excerpt" className="mt-2 line-clamp-2 text-xs text-fg-2">
+                      {e.excerpt}
+                    </p>
                   )}
-                  {e.status === 'draft' && <span className="text-xs text-fg-3">（草稿）</span>}
-                </div>
-                {e.excerpt && (
-                  <p data-testid="entry-excerpt" className="mt-2 line-clamp-2 text-xs text-fg-2">
-                    {e.excerpt}
-                  </p>
-                )}
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-fg-3">
-                  {e.tags?.map((t) => (
-                    <span key={t}>#{t}</span>
-                  ))}
-                  <span className="min-w-0 break-words sm:ml-auto">
-                    {e.source_type ? SOURCE_LABEL[e.source_type] : ''} · {mmdd(e.updated_at)}
-                  </span>
-                </div>
-              </li>
-            ))}
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-fg-3">
+                    {embeddingKey && (
+                      <span data-cell="S11" data-testid="index-hint" data-copy-key={embeddingKey}>
+                        {t(embeddingKey)}
+                      </span>
+                    )}
+                    {e.tags?.map((tag) => (
+                      <span key={tag}>#{tag}</span>
+                    ))}
+                    <span className="min-w-0 break-words sm:ml-auto">
+                      {e.source_type ? SOURCE_LABEL[e.source_type] : ''} · {mmdd(e.updated_at)}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
           {entries.hasNextPage && (
             <Button
