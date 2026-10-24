@@ -194,10 +194,8 @@ export async function handleUpload(deps: PipelineDeps, input: UploadInput): Prom
       fail_reason: reason,
       redacted_count: null,
     });
-    return apiError(422, 'RESUME_REDACT_FAILED', 'resume redact failed', {
-      upload_file_id: row.id,
-      reason,
-    });
+    // 公开契约是 201 + redact_status=failed。RESUME_REDACT_FAILED 只出现在上面的内部日志。
+    return { status: 201, body: row };
   }
 
   row = await repo.updateUploadFile(row.user_id, row.id, {

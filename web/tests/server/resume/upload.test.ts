@@ -84,10 +84,19 @@ describe('BE-6 上传与脱敏流程', () => {
     ]);
     assertNoPii(f.logs);
   });
-  it('AC-09-27 MOCK_REDACT_SKIP=phone ⇒ 422 RESUME_REDACT_FAILED、failed/strong_rule_hit、删原文件', async () => {
+  it('AC-09-27 MOCK_REDACT_SKIP=phone ⇒ 201 redact_status=failed/strong_rule_hit、删原文件，不返回 422', async () => {
     const { f, deps } = setup({ redactSkip: ['phone'] });
     const res = await handleUpload(deps, up());
-    expect(res).toMatchObject({ status: 422, body: { error: { code: 'RESUME_REDACT_FAILED' } } });
+    expect(res).toMatchObject({
+      status: 201,
+      body: {
+        redact_status: 'failed',
+        redact_fail_reason: 'strong_rule_hit',
+        extracted_text: null,
+        resume_text_redacted: null,
+      },
+    });
+    expect(res).not.toMatchObject({ status: 422 });
     const row = [...f.rows.values()][0];
     expect(row).toMatchObject({
       redact_status: 'failed',
@@ -102,13 +111,18 @@ describe('BE-6 上传与脱敏流程', () => {
       redacted_count: null,
     });
     assertNoPii(f.logs);
+    expect(f.logs.some((l) => l.includes('resume_redact_failed'))).toBe(true);
+    expect(f.logs.some((l) => l.includes('RESUME_REDACT_FAILED'))).toBe(true);
   });
-  it('脱敏 30s 超时 ⇒ failed/timeout 422', async () => {
+  it('脱敏 30s 超时 ⇒ 201 failed/timeout，不返回 422', async () => {
     const { f, deps } = setup({
       redactTimeoutMs: 10,
       redactImpl: () => new Promise(() => undefined) as never,
     });
-    expect(await handleUpload(deps, up())).toMatchObject({ status: 422 });
+    expect(await handleUpload(deps, up())).toMatchObject({
+      status: 201,
+      body: { redact_status: 'failed', redact_fail_reason: 'timeout' },
+    });
     expect([...f.rows.values()][0]).toMatchObject({
       redact_status: 'failed',
       redact_fail_reason: 'timeout',

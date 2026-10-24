@@ -269,7 +269,7 @@ export function redact(input: string, opts: { skip?: SkipKind[] } = {}): RedactR
   return { text: r.s, count: count + r.n, fullName };
 }
 
-/** 兜底：NFKC + 去掉数字之间的空白和短横，再跑三类正则；返回命中数（>0 ⇒ RESUME_REDACT_FAILED） */
+/** 兜底：NFKC + 去掉数字之间的空白和短横，再跑三类正则；返回命中数（>0 则发送前丢掉整段简历） */
 export function residual(text: string): number {
   const t = text.normalize('NFKC').replace(/(?<=\d)[\s\-‐‑‒–—−]+(?=\d)/g, '');
   return (
@@ -277,6 +277,14 @@ export function residual(text: string): number {
     (t.match(emailRe()) ?? []).length +
     (t.match(idcardRe()) ?? []).filter(idChecksumOk).length
   );
+}
+
+/** 自述 / JD 发送前把手机、邮箱、身份证换成占位符。简历命中则整段丢掉，不走这里。 */
+export function maskPiiPlaceholders(text: string): string {
+  return text
+    .replace(phoneRe(), '[手机]')
+    .replace(emailRe(), '[邮箱]')
+    .replace(idcardRe(), (m) => (idChecksumOk(m) ? '[证件号]' : m));
 }
 
 /** AC-09-29 经历区逐字比对 */
