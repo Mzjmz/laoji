@@ -27,6 +27,7 @@ import {
   type Scope,
 } from '@/lib/chat/api';
 import type { Entry, EntryInput } from '@/lib/knowledge/api';
+import { shanghaiQuotaDay } from '@/lib/shanghai-day';
 
 const p = (path: string) => MOCK_BASE + path;
 const feAScenario = (r: Request) =>
@@ -73,6 +74,8 @@ interface State {
   convs: (Conversation & { deleted?: boolean })[];
   messages: Stored[];
   qaUsed: number;
+  /** qaUsed 所属的上海日。空串表示还没对齐过，第一次不把测试注入的次数清掉。 */
+  qaDay: string;
   warnLogged: boolean;
   prompts: string[];
   lastSend: {
@@ -87,6 +90,7 @@ const st: State = {
   convs: [],
   messages: [],
   qaUsed: 0,
+  qaDay: '',
   warnLogged: false,
   prompts: [],
   lastSend: null,
@@ -105,6 +109,7 @@ function reset() {
   st.convs = [];
   st.messages = [];
   st.qaUsed = 0;
+  st.qaDay = '';
   st.warnLogged = false;
   st.prompts = [];
   st.lastSend = null;
@@ -147,7 +152,19 @@ function hits(arm: Arm) {
   );
 }
 
+/** 跨过上海 0 点后当天用量从 0 起算，与 quota_usage 按 date 分行一致。 */
+function bindQuotaDay() {
+  const day = shanghaiQuotaDay();
+  if (st.qaDay === day) return;
+  if (st.qaDay) {
+    st.qaUsed = 0;
+    st.warnLogged = false;
+  }
+  st.qaDay = day;
+}
+
 function quotaBody() {
+  bindQuotaDay();
   const remaining = Math.max(0, QA_DAILY_LIMIT - st.qaUsed);
   const qa = {
     key: 'qa_daily' as const,
@@ -335,6 +352,7 @@ export const chatHandlers: HttpHandler[] = [
     if (body.retry_of && !st.messages.some((m) => m.id === body.retry_of && m.role === 'assistant'))
       return err(400, 'VALIDATION_ERROR', { field: 'retry_of' });
     const arm = takeArm(request);
+    bindQuotaDay();
     if (arm.used != null) st.qaUsed = arm.used;
     if (st.qaUsed >= QA_DAILY_LIMIT)
       return err(429, 'QUOTA_EXCEEDED', { key: 'qa_daily', limit: QA_DAILY_LIMIT, remaining: 0 });
