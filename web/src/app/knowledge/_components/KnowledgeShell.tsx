@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/shell/AppShell';
+import { AskPanel } from './AskPanel';
 import { ComposerProvider } from './composer';
 import { CreateSpaceDialog } from './CreateSpaceDialog';
 import { EntryDrawer } from './EntryDrawer';
@@ -13,7 +14,9 @@ export function KnowledgeShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   return (
     <ComposerProvider>
-      <AppShell secondary={<SpaceNav />}>{children}</AppShell>
+      <AppShell secondary={<SpaceNav />} aside={<AskPanel />}>
+        {children}
+      </AppShell>
       <EntryDrawer />
       <CreateSpaceDialog onCreated={(id) => router.push(kbHref(id))} />
     </ComposerProvider>
