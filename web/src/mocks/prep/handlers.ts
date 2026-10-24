@@ -1,0 +1,192 @@
+/**
+ * 面试准备 HTTP handlers。
+ * /config/public 只给出 job_cards_max、resume_files_max 两个整数上限。
+ * 没有 HEAD /files/{fileId}。
+ */
+import { http, HttpResponse, type HttpHandler } from 'msw';
+import type { PrepChecklistItem } from '@/lib/prep/types';
+import { err, MOCK_BASE } from '../utils';
+import { applyInput } from './card-write';
+import { advance, gate, retryStep, startAnalysis } from './run';
+import {
+  blankRec,
+  cards,
+  files,
+  iso,
+  publish,
+  pushEvent,
+  readJson,
+  release,
+  scenarioOf,
+  shanghaiDate,
+  st,
+  summary,
+  validate,
+  lenBucket,
+} from './state';
+import { upload } from './upload';
+
+const p = (path: string) => MOCK_BASE + path;
+
+function checklistOf(raw: unknown, prev: PrepChecklistItem[]) {
+  if (!Array.isArray(raw)) return err(400, 'VALIDATION_ERROR', { field: 'items' });
+  const items: PrepChecklistItem[] = [];
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') return err(400, 'VALIDATION_ERROR', { field: 'id' });
+    const it = row as {
+      id?: unknown;
+      text?: unknown;
+      done?: unknown;
+      target_category_id?: unknown;
+    };
+    if (typeof it.id !== 'string' || it.id.length === 0)
+      return err(400, 'VALIDATION_ERROR', { field: 'id' });
+    const old = prev.find((x) => x.id === it.id);
+    items.push({
+      id: it.id,
+      text: String(it.text ?? old?.text ?? ''),
+      done: !!it.done,
+      target_category_id:
+        it.target_category_id === undefined
+          ? (old?.target_category_id ?? null)
+          : it.target_category_id == null
+            ? null
+            : String(it.target_category_id),
+    });
+  }
+  return items;
+}
+
+export const prepHandlers: HttpHandler[] = [
+  http.get(p('/config/public'), () =>
+    HttpResponse.json({
+      wechat_login_enabled: false,
+      resume_upload_enabled: st.uploadEnabled,
+      terms_version: 'v1',
+      feature_questions_enabled: st.questions,
+      job_cards_max: st.cardsMax,
+      resume_files_max: st.resumeFilesMax,
+    }),
+  ),
+  http.get(p('/quota'), () =>
+    HttpResponse.json({
+      date: shanghaiDate(st.clock()),
+      reset_at: '2026-10-23T16:00:00Z',
+      items: [
+        {
+          key: 'jobprep_daily',
+          used: st.used,
+          reserved: st.reserved,
+          limit: st.limit,
+          remaining: Math.max(0, st.limit - st.used - st.reserved),
+          warn80: st.limit > 0 && (st.used + st.reserved) / st.limit >= 0.8,
+        },
+        { key: 'questions_daily', used: 0, reserved: 0, limit: 5, remaining: 5, warn80: false },
+        { key: 'qa_daily', used: 15, reserved: 1, limit: 20, remaining: 4, warn80: true },
+        { key: 'organize_daily', used: 0, reserved: 0, limit: 30, remaining: 30, warn80: false },
+        { key: 'ppt_daily', used: 0, reserved: 0, limit: 3, remaining: 3, warn80: false },
+        { key: 'export_daily', used: 0, reserved: 0, limit: 5, remaining: 5, warn80: false },
+      ],
+    }),
+  ),
+  http.get(p('/job-cards'), () => {
+    const items = [...cards.values()]
+      .map((r) => summary(publish(r)))
+      .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+    return HttpResponse.json({ items, next_cursor: null });
+  }),
+  http.post(p('/job-cards'), async ({ request }) => {
+    const scenario = scenarioOf(request);
+    if (scenario === 'resume_upload_disabled') return err(403, 'RESUME_UPLOAD_DISABLED');
+    if (cards.size >= st.cardsMax)
+      return err(409, 'LIMIT_EXCEEDED', { key: 'job_cards', limit: st.cardsMax });
+    const b = await readJson(request);
+    const bad = validate(b, true);
+    if (bad) return bad;
+    const rec = blankRec();
+    const applied = applyInput(rec, b, true);
+    if (applied) return applied;
+    cards.set(rec.card.id!, rec);
+    pushEvent('jobcard_create', {
+      job_card_id: rec.card.id!,
+      source: b.jd_file_id ? 'file' : 'paste',
+      has_resume: !!rec.card.has_resume,
+      has_self_intro: !!rec.card.self_intro,
+      jd_len_bucket: lenBucket(rec.card.jd_text?.length ?? 0),
+    });
+    return HttpResponse.json(publish(rec), { status: 201 });
+  }),
+  http.get(p('/job-cards/:jobCardId'), ({ params }) => {
+    const rec = cards.get(String(params.jobCardId));
+    if (!rec) return err(404, 'NOT_FOUND');
+    advance(rec);
+    return HttpResponse.json(publish(rec));
+  }),
+  http.patch(p('/job-cards/:jobCardId'), async ({ params, request }) => {
+    const rec = cards.get(String(params.jobCardId));
+    if (!rec) return err(404, 'NOT_FOUND');
+    const b = await readJson(request);
+    const bad = validate(b, false);
+    if (bad) return bad;
+    const applied = applyInput(rec, b, false);
+    if (applied) return applied;
+    return HttpResponse.json(publish(rec));
+  }),
+  http.delete(p('/job-cards/:jobCardId'), ({ params }) => {
+    const id = String(params.jobCardId);
+    const rec = cards.get(id);
+    if (!rec) return err(404, 'NOT_FOUND');
+    release(rec, 'card_deleted');
+    cards.delete(id);
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.post(p('/job-cards/:jobCardId/breakdown'), ({ params, request }) => {
+    const scenario = scenarioOf(request);
+    const blocked = gate(scenario);
+    if (blocked) return blocked;
+    const rec = cards.get(String(params.jobCardId));
+    if (!rec) return err(404, 'NOT_FOUND');
+    return startAnalysis(rec, scenario);
+  }),
+  http.post(p('/job-cards/:jobCardId/match'), ({ params, request }) => {
+    const scenario = scenarioOf(request);
+    const rec = cards.get(String(params.jobCardId));
+    if (!rec) return err(404, 'NOT_FOUND');
+    if (rec.card.analyze_status !== 'ready') return err(409, 'STATE_CONFLICT');
+    return startAnalysis(rec, scenario);
+  }),
+  http.post(p('/job-cards/:jobCardId/retry'), ({ params, request }) => {
+    const scenario = scenarioOf(request);
+    return retryStep(cards.get(String(params.jobCardId)), scenario);
+  }),
+  http.post(p('/job-cards/:jobCardId/questions'), ({ request }) => {
+    if (!st.questions && scenarioOf(request) !== 'ok') return err(409, 'FEATURE_DISABLED');
+    if (!st.questions) return err(409, 'FEATURE_DISABLED');
+    return HttpResponse.json({ questions_status: 'generating' }, { status: 202 });
+  }),
+  http.patch(p('/job-cards/:jobCardId/checklist'), async ({ params, request }) => {
+    const rec = cards.get(String(params.jobCardId));
+    if (!rec) return err(404, 'NOT_FOUND');
+    const b = await readJson(request);
+    const items = checklistOf(b.items, rec.card.plan?.checklist ?? []);
+    if (!Array.isArray(items)) return items;
+    rec.card.plan = { ...rec.card.plan, checklist: items };
+    rec.card.updated_at = iso();
+    return HttpResponse.json(publish(rec));
+  }),
+  http.post(p('/files'), ({ request }) => upload(request)),
+  http.delete(p('/files/:fileId'), ({ params }) => {
+    const f = files.get(String(params.fileId));
+    if (!f) return err(404, 'NOT_FOUND');
+    if (!f.file_deleted_at) {
+      f.file_deleted_at = iso();
+      f.resume_deleted_at = f.purpose === 'resume' ? f.file_deleted_at : f.resume_deleted_at;
+      f.resume_text_redacted = null;
+      f.extracted_text = null;
+      for (const rec of cards.values()) {
+        if (rec.card.resume_file_id === f.id) rec.card.resume_file_id = null;
+      }
+    }
+    return new HttpResponse(null, { status: 204 });
+  }),
+];
