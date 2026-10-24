@@ -14,7 +14,6 @@ import { UniqueViolation } from './types';
 /** 内存实现：单测与本地 mock 用，语义对齐 schema（软删除、名称部分唯一索引、乐观锁）。 */
 export class MemoryRepo implements Repo {
   profiles = new Map<string, ProfileRow>();
-  avatars = new Map<string, string>(); // `${userId}:${fileId}` -> url
   publicConfig: Record<string, unknown> = {
     wechat_login_enabled: false,
     terms_version: '2026-10-v1',
@@ -53,9 +52,6 @@ export class MemoryRepo implements Repo {
     if (!p) throw new Error('profile missing');
     Object.assign(p, patch);
     return p;
-  }
-  async resolveAvatarUrl(u: string, f: string) {
-    return this.avatars.get(`${u}:${f}`) ?? null;
   }
 
   featureQuestionsEnabled = false;

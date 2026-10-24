@@ -1,14 +1,19 @@
 import { HttpError, invalid } from '@/server/http/respond';
+import { bindAvatar, signAvatarUrl } from '@/server/profile/avatar';
 import type { Ctx } from '../context';
 import type { ProfileRow } from '../repo/types';
-import { asObject, str, uuid } from '@/server/http/validate';
+import { asObject, str } from '@/server/http/validate';
 
-export function toProfile(p: ProfileRow) {
+/** 响应头像为现签 URL。只提交 id 与 avatar_file_id，不把库存 avatar_url 交给签名。 */
+export async function toProfile(p: ProfileRow) {
   return {
     id: p.id,
     email: p.email,
     nickname: p.nickname,
-    avatar_url: p.avatar_url,
+    // 签名失败不影响 /me：降级为 null。
+    avatar_url: await signAvatarUrl({ id: p.id, avatar_file_id: p.avatar_file_id }).catch(
+      () => null,
+    ),
     target_roles: p.target_roles,
     onboarded: p.onboarded,
     created_at: p.created_at,
@@ -18,23 +23,27 @@ export function toProfile(p: ProfileRow) {
 export async function getMe(ctx: Ctx) {
   const p = await ctx.repo.getProfile(ctx.userId);
   if (!p) throw new HttpError('UNAUTHORIZED', '登录已过期，请重新登录');
-  return toProfile(p);
+  return await toProfile(p);
 }
 
-/** PATCH /me（F15 设置）：昵称 1–20 字（去首尾空格后），头像需为本人已上传文件。 */
+/** PATCH /me（F15 设置）：昵称 1–20 字（去首尾空格后）。头像只绑 file id，URL 现签。 */
 export async function updateMe(ctx: Ctx, body: unknown) {
   const b = asObject(body);
-  const patch: { nickname?: string; avatar_url?: string } = {};
+  const patch: { nickname?: string; avatar_file_id?: null; avatar_url?: null } = {};
   if (b.nickname !== undefined)
     patch.nickname = str(b.nickname, 'nickname', { min: 1, max: 20, trim: true });
-  if (b.avatar_file_id !== undefined) {
-    const url = await ctx.repo.resolveAvatarUrl(
-      ctx.userId,
-      uuid(b.avatar_file_id, 'avatar_file_id'),
-    );
-    if (!url) throw invalid('avatar_file_id', 'not_found');
-    patch.avatar_url = url;
+  const fileId = b.avatar_file_id;
+  if (fileId === undefined && patch.nickname === undefined) throw invalid('body', 'empty_patch');
+  if (fileId === null) {
+    // 清空头像：直接置空列，不走 bindAvatar。
+    patch.avatar_file_id = null;
+    patch.avatar_url = null;
+  } else if (fileId !== undefined) {
+    // 404 / 400 由 bindAvatar 抛出，不在这里改写成 not_found。
+    await bindAvatar(ctx.userId, typeof fileId === 'string' ? fileId : '');
   }
-  if (Object.keys(patch).length === 0) throw invalid('body', 'empty_patch');
-  return toProfile(await ctx.repo.updateProfile(ctx.userId, patch));
+  if (Object.keys(patch).length > 0) await ctx.repo.updateProfile(ctx.userId, patch);
+  const p = await ctx.repo.getProfile(ctx.userId);
+  if (!p) throw new HttpError('UNAUTHORIZED', '登录已过期，请重新登录');
+  return await toProfile(p);
 }
