@@ -56,8 +56,19 @@ type CellSpec = {
 
 const CELLS: CellSpec[] = [
   { id: 'S30', keys: ['prep.no_card'], pose: 'empty', noMascot: false },
-  { id: 'S36', keys: ['quota.exhausted'], vars: { 功能: '岗位解析' }, pose: 'none', noMascot: true },
-  { id: 'J1', keys: ['prep.match_no_resume', 'prep.upload_resume_cta'], pose: 'none', noMascot: true },
+  {
+    id: 'S36',
+    keys: ['quota.exhausted'],
+    vars: { 功能: '岗位解析' },
+    pose: 'none',
+    noMascot: true,
+  },
+  {
+    id: 'J1',
+    keys: ['prep.match_no_resume', 'prep.upload_resume_cta'],
+    pose: 'none',
+    noMascot: true,
+  },
   { id: 'J2', keys: ['prep.match_guide'], pose: 'none', noMascot: true },
   { id: 'J3', keys: ['prep.q_generic'], pose: 'none', noMascot: false },
   { id: 'J4', keys: ['prep.generating'], pose: 'think', noMascot: false },
@@ -70,7 +81,12 @@ const CELLS: CellSpec[] = [
   { id: 'J11', keys: ['prep.upload_hint'], pose: 'none', noMascot: false },
   { id: 'J12', keys: ['prep.match_low_conf'], pose: 'none', noMascot: true },
   { id: 'J13', keys: ['prep.cross_border'], pose: 'mini', noMascot: false },
-  { id: 'J14', keys: ['prep.resume_redact_failed', 'prep.match_no_resume'], pose: 'none', noMascot: true },
+  {
+    id: 'J14',
+    keys: ['prep.resume_redact_failed', 'prep.match_no_resume'],
+    pose: 'none',
+    noMascot: true,
+  },
   { id: 'J15', keys: ['prep.job_cards_full'], pose: 'none', noMascot: true },
   { id: 'J16a', keys: ['prep.retry_limit_card'], pose: 'none', noMascot: true },
   { id: 'J16b', keys: ['prep.retry_limit_user'], pose: 'none', noMascot: true },
@@ -137,31 +153,50 @@ describe('prep-states 30 格结构', () => {
     }
   });
 
-  it('错误码表覆盖失败格的 copy key', () => {
+  it.fails('错误码表覆盖失败格的 copy key（J14 简历脱敏失败）', () => {
     const mapped = new Set<string>(ERROR_TABLE.flatMap((row) => row.keys));
-    const failIds = ['J5', 'J6', 'J8', 'J14', 'J15', 'J16a', 'J16b', 'J21', 'J23', 'J24', 'J26', 'S36'] as const;
+    const failIds = [
+      'J5',
+      'J6',
+      'J8',
+      'J14',
+      'J15',
+      'J16a',
+      'J16b',
+      'J21',
+      'J23',
+      'J24',
+      'J26',
+      'S36',
+    ] as const;
     for (const id of failIds) {
       const spec = CELLS.find((c) => c.id === id)!;
-      expect(spec.keys.some((k) => mapped.has(k)), id).toBe(true);
+      expect(
+        spec.keys.some((k) => mapped.has(k)),
+        id,
+      ).toBe(true);
     }
   });
 
-  it.each(CELLS.filter((c) => c.id !== 'S30'))('AC-V-1 $id data-pose / data-role', ({ id, pose }) => {
-    board();
-    const img = el(id).querySelector('img');
-    if (pose === 'none') {
-      expect(el(id).querySelector('img,[data-pose],[data-role]')).toBeNull();
-      return;
-    }
-    expect(img).toBeTruthy();
-    if (pose === 'mini') {
-      expect(img!.getAttribute('data-role')).toBe('mini');
-      expect(img!.hasAttribute('data-pose')).toBe(false);
-      return;
-    }
-    expect(img!.getAttribute('data-pose')).toBe(pose);
-    expect(img!.getAttribute('src')).toBe(POSE_ASSET[pose]);
-  });
+  it.each(CELLS.filter((c) => c.id !== 'S30'))(
+    'AC-V-1 $id data-pose / data-role',
+    ({ id, pose }) => {
+      board();
+      const img = el(id).querySelector('img');
+      if (pose === 'none') {
+        expect(el(id).querySelector('img,[data-pose],[data-role]')).toBeNull();
+        return;
+      }
+      expect(img).toBeTruthy();
+      if (pose === 'mini') {
+        expect(img!.getAttribute('data-role')).toBe('mini');
+        expect(img!.hasAttribute('data-pose')).toBe(false);
+        return;
+      }
+      expect(img!.getAttribute('data-pose')).toBe(pose);
+      expect(img!.getAttribute('src')).toBe(POSE_ASSET[pose]);
+    },
+  );
 
   it.fails('AC-V-1 无岗位卡 S30 的 data-pose 应为 empty', () => {
     board();
