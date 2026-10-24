@@ -191,4 +191,50 @@ describe('/conversations', () => {
     const list = await call(convR.GET, 'GET', { path: '/?type=qa' });
     expect(list.body?.items).toEqual([]);
   });
+
+  it('AC-10-1 PATCH 标题 50 个码点成功，51 个含 emoji 或孤立代理项返回 400', async () => {
+    const face = '😀';
+    expect([...face]).toHaveLength(1);
+    expect(face.length).toBe(2);
+    const c = await create({ type: 'chat' });
+
+    const fifty = '名'.repeat(50);
+    const ok = await call(oneR.PATCH, 'PATCH', {
+      params: { conversationId: c.id },
+      body: { title: fifty },
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ title: fifty });
+
+    const fiftyEmoji = `${'名'.repeat(49)}${face}`;
+    expect([...fiftyEmoji]).toHaveLength(50);
+    expect(fiftyEmoji.length).toBe(51);
+    const okEmoji = await call(oneR.PATCH, 'PATCH', {
+      params: { conversationId: c.id },
+      body: { title: fiftyEmoji },
+    });
+    expect(okEmoji.status).toBe(200);
+    expect(okEmoji.body).toMatchObject({ title: fiftyEmoji });
+
+    const tooLong = `${fifty}${face}`;
+    expect([...tooLong]).toHaveLength(51);
+    const bad = await call(oneR.PATCH, 'PATCH', {
+      params: { conversationId: c.id },
+      body: { title: tooLong },
+    });
+    expect(bad.status).toBe(400);
+    expect(bad.body).toMatchObject({ details: { field: 'title', reason: 'max_length_50' } });
+
+    const lone = `${fifty}\uD83D`;
+    expect([...lone]).toHaveLength(51);
+    const badLone = await call(oneR.PATCH, 'PATCH', {
+      params: { conversationId: c.id },
+      body: { title: lone },
+    });
+    expect(badLone.status).toBe(400);
+    expect(badLone.body).toMatchObject({ details: { field: 'title', reason: 'max_length_50' } });
+
+    const still = await call(oneR.GET, 'GET', { params: { conversationId: c.id } });
+    expect(still.body).toMatchObject({ title: fiftyEmoji });
+  });
 });
