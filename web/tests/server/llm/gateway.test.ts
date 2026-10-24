@@ -369,7 +369,7 @@ describe('AC-08-4 失败与中断不计次', () => {
     expect(hook).toHaveBeenCalledTimes(1);
   });
 
-  it.fails('AC-08-4 流式中途 abort，计次钩子调用 0 次', async () => {
+  it('AC-08-4 流式中途 abort，计次钩子调用 0 次', async () => {
     const ac = new AbortController();
     let release!: () => void;
     const paused = new Promise<void>((resolve) => {
@@ -392,7 +392,7 @@ describe('AC-08-4 失败与中断不计次', () => {
         yield { type: 'done', usage: ZERO_USAGE };
       },
     };
-    const { gw, hook } = openCounted(provider);
+    const { gw, hook, log } = openCounted(provider);
     const iter = gw
       .stream({ scene: 'qa', messages: msgs, signal: ac.signal, counted: true })
       [Symbol.asyncIterator]();
@@ -408,6 +408,8 @@ describe('AC-08-4 失败与中断不计次', () => {
       outcome = e instanceof LLMError ? e.code : 'throw';
     }
     expect(hook).toHaveBeenCalledTimes(0);
+    expect(log.rows).toHaveLength(1);
+    expect(log.rows[0]).toMatchObject({ ok: false, counted: false });
     expect(sawAbort).toBe(true);
     expect(outcome).not.toBe('done');
   });

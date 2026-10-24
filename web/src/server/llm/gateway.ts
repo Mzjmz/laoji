@@ -242,9 +242,14 @@ export class LLMGateway {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), ms);
     const onOuter = () => ctl.abort();
-    outer?.addEventListener('abort', onOuter, { once: true });
+    if (outer?.aborted) ctl.abort();
+    else outer?.addEventListener('abort', onOuter, { once: true });
     return {
       signal: ctl.signal,
+      /** 首字已到就停超时。调用方 abort 必须继续传到上游，不能在这里摘掉。 */
+      clearTimer: () => {
+        clearTimeout(t);
+      },
       done: () => {
         clearTimeout(t);
         outer?.removeEventListener('abort', onOuter);
@@ -332,7 +337,7 @@ export class LLMGateway {
           if (c.type === 'delta') {
             if (!started) {
               started = true;
-              tc.done();
+              tc.clearTimer();
             }
             yield c;
           } else {
@@ -348,7 +353,7 @@ export class LLMGateway {
             ? e
             : new UpstreamError(tc.signal.aborted ? 'timeout' : 'network', 'provider error');
         await this.log(
-          r,
+          started ? { ...r, counted: false } : r,
           cfg,
           model,
           n,
