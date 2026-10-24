@@ -33,7 +33,7 @@ describe('config', () => {
 });
 
 describe('quota', () => {
-  it('返回 export_daily；remaining = limit − (used + reserved)；warn80 含 export_daily', async () => {
+  it('返回六项；remaining = limit − (used + reserved)；每项都有 warn80', async () => {
     const ctx = memCtx();
     ctx.repo.usage.set(`${UID}:2026-10-28`, [
       { key: 'qa_daily', used: 10, reserved: 5 },
@@ -59,10 +59,13 @@ describe('quota', () => {
       reserved: 5,
       limit: 50,
       remaining: 35,
+      warn80: false,
     });
     expect(q.items.find((i) => i.key === 'jobprep_daily')).toMatchObject({ warn80: true });
     expect(q.items.find((i) => i.key === 'questions_daily')).toMatchObject({ warn80: false });
-    expect(q.items.find((i) => i.key === 'ppt_daily')).not.toHaveProperty('warn80');
+    expect(q.items.find((i) => i.key === 'organize_daily')).toMatchObject({ warn80: false });
+    expect(q.items.find((i) => i.key === 'ppt_daily')).toMatchObject({ warn80: false });
+    expect(q.items.every((i) => typeof i.warn80 === 'boolean')).toBe(true);
   });
 
   it('export_daily warn80：低于 80% 为 false，达到或超过 80% 为 true', async () => {
@@ -82,6 +85,31 @@ describe('quota', () => {
     ctx.repo.usage.set(key, [{ key: 'export_daily', used: 1, reserved: 0 }]);
     ctx.repo.warns.set(key, ['export_daily']);
     expect(await item()).toMatchObject({ used: 1, reserved: 0, limit: 5, warn80: true });
+  });
+
+  it('ppt_daily=3 第 2 次 warn80；达线或 warn log 对六项同口径，释放不撤回', async () => {
+    const ctx = memCtx();
+    const key = `${UID}:2026-10-28`;
+    const byKey = async (k: string) => (await getQuota(ctx)).items.find((i) => i.key === k);
+
+    ctx.repo.usage.set(key, [
+      { key: 'ppt_daily', used: 1, reserved: 0 },
+      { key: 'organize_daily', used: 24, reserved: 0 },
+    ]);
+    expect(await byKey('ppt_daily')).toMatchObject({ used: 1, limit: 3, warn80: false });
+    expect(await byKey('organize_daily')).toMatchObject({ used: 24, limit: 30, warn80: true });
+
+    ctx.repo.usage.set(key, [{ key: 'ppt_daily', used: 1, reserved: 1 }]);
+    expect(await byKey('ppt_daily')).toMatchObject({
+      used: 1,
+      reserved: 1,
+      limit: 3,
+      warn80: true,
+    });
+
+    ctx.repo.usage.set(key, [{ key: 'qa_daily', used: 0, reserved: 0 }]);
+    ctx.repo.warns.set(key, ['qa_daily']);
+    expect(await byKey('qa_daily')).toMatchObject({ used: 0, reserved: 0, warn80: true });
   });
 });
 

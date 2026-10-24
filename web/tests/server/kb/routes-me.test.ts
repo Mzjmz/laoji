@@ -64,6 +64,14 @@ describe('me / onboarding / quota', () => {
       remaining: 5,
       warn80: false,
     });
+    expect(items.map((i) => [i.key, i.warn80])).toEqual([
+      ['qa_daily', false],
+      ['organize_daily', false],
+      ['jobprep_daily', false],
+      ['questions_daily', false],
+      ['ppt_daily', false],
+      ['export_daily', false],
+    ]);
     expect((await call(quotaR.GET, 'GET', { token: null })).status).toBe(401);
   });
 });
