@@ -117,14 +117,14 @@ const PLACEMENT: Record<PrepCellId, CSSProperties> = GRID.reduce(
   {} as Record<PrepCellId, CSSProperties>,
 );
 
-function WarnIcon() {
+function WarnIcon({ size = 12, stroke = 'var(--pink)' }: { size?: number; stroke?: string }) {
   return (
     <svg
-      width="12"
-      height="12"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
-      stroke="var(--pink)"
+      stroke={stroke}
       strokeWidth="2.4"
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -133,6 +133,46 @@ function WarnIcon() {
       <path d="M12 3 2 20h20zM12 10v4M12 17h0" />
     </svg>
   );
+}
+
+function MarkIcon({ stroke }: { stroke: string }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={stroke}
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="m5 12 5 5 9-10" />
+    </svg>
+  );
+}
+
+function PlusIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+function RoleIcon({ src }: { src: string }) {
+  return <img className="role" src={src} alt="" width={24} height={24} />;
 }
 
 function Bead({ src }: { src: string }) {
@@ -167,7 +207,9 @@ function CellS30() {
     <Frame id="S30" title="还没有岗位卡" sub="prep.no_card · 面试准备首页空态">
       <div className="fc ac g8 center">
         <XiaojiPose pose="empty" size={64} className="illu" />
-        <div className="m" data-copy-key="prep.no_card">{t('prep.no_card')}</div>
+        <div className="m" data-copy-key="prep.no_card">
+          {t('prep.no_card')}
+        </div>
         <div className="f12 c3" />
       </div>
       <span className="btn pri">新建岗位卡</span>
@@ -177,18 +219,26 @@ function CellS30() {
 
 function CellJ1() {
   return (
-    <Frame id="J1" title="无简历（P0）" sub="出分但浅色；prep.match_no_resume + prep.upload_resume_cta">
+    <Frame
+      id="J1"
+      title="无简历（P0）"
+      sub="出分但浅色；prep.match_no_resume + prep.upload_resume_cta"
+    >
       <div className="fx ac g16">
         <div className="fc ac score">
           <span className="f28 num c3">64</span>
           <span className="f12 c3">/ 100</span>
         </div>
         <div className="fc g8">
-          <span className="tag t-or" data-copy-key="prep.match_no_resume">{t('prep.match_no_resume')}</span>
+          <span className="tag t-or" data-copy-key="prep.match_no_resume">
+            {t('prep.match_no_resume')}
+          </span>
           <span className="f12 c3">依据：自述 + 知识库条目</span>
         </div>
       </div>
-      <span className="btn pri" data-copy-key="prep.upload_resume_cta">{t('prep.upload_resume_cta')}</span>
+      <span className="btn pri" data-copy-key="prep.upload_resume_cta">
+        {t('prep.upload_resume_cta')}
+      </span>
     </Frame>
   );
 }
@@ -206,7 +256,9 @@ function CellJ12() {
           <span className="f12 c3">/ 100</span>
         </div>
         <div className="fc g8">
-          <span className="tag muted" data-copy-key="prep.match_low_conf">{t('prep.match_low_conf')}</span>
+          <span className="tag muted" data-copy-key="prep.match_low_conf">
+            {t('prep.match_low_conf')}
+          </span>
           <span className="f12 c3">依据：简历 + 条目，有效证据技能 &lt; 3</span>
         </div>
       </div>
@@ -217,8 +269,14 @@ function CellJ12() {
 
 function CellJ2() {
   return (
-    <Frame id="J2" title="简历 / 知识库 / 自述都没有 · 匹配度（P0）" sub="不显示分数，改引导态 prep.match_guide">
-      <div className="cite block" data-copy-key="prep.match_guide">{t('prep.match_guide')}</div>
+    <Frame
+      id="J2"
+      title="简历 / 知识库 / 自述都没有 · 匹配度（P0）"
+      sub="不显示分数，改引导态 prep.match_guide"
+    >
+      <div className="cite block" data-copy-key="prep.match_guide">
+        {t('prep.match_guide')}
+      </div>
       <div className="fx g8">
         <span className="btn pri">上传简历</span>
         <span className="btn">写自述</span>
@@ -231,8 +289,14 @@ function CellJ2() {
 
 function CellJ3() {
   return (
-    <Frame id="J3" title="简历 / 知识库 / 自述都没有 · 押题（P1）" sub="prep.q_generic · 押题照常生成，整体标注">
-      <span className="tag t-pk" data-copy-key="prep.q_generic">{t('prep.q_generic')}</span>
+    <Frame
+      id="J3"
+      title="简历 / 知识库 / 自述都没有 · 押题（P1）"
+      sub="prep.q_generic · 押题照常生成，整体标注"
+    >
+      <span className="tag t-pk" data-copy-key="prep.q_generic">
+        {t('prep.q_generic')}
+      </span>
       <div className="cite f12 pad">Hive 数据倾斜如何定位与处理？</div>
       <div className="cite f12 pad">Spark 宽依赖为什么会切分 Stage？</div>
       <span className="f12 c3">补充自述或知识后可重新生成（计次）</span>
@@ -245,7 +309,9 @@ function CellJ4() {
     <Frame id="J4" title="生成中" sub="prep.generating · 匹配为异步后台调用">
       <div className="fc ac g8 center">
         <XiaojiPose pose="think" size={64} className="illu" />
-        <div className="m" data-copy-key="prep.generating">{t('prep.generating')}</div>
+        <div className="m" data-copy-key="prep.generating">
+          {t('prep.generating')}
+        </div>
         <span className="fx ac g4">
           <Bead src="/assets/bead-blue.png" />
           <Bead src="/assets/bead-pink.png" />
@@ -259,7 +325,9 @@ function CellJ4() {
 function CellJ5() {
   return (
     <Frame id="J5" title="生成失败" sub="prep.failed · 失败退回次数">
-      <div className="cite block" data-copy-key="prep.failed">{t('prep.failed')}</div>
+      <div className="cite block" data-copy-key="prep.failed">
+        {t('prep.failed')}
+      </div>
       <span className="btn pri">重试</span>
     </Frame>
   );
@@ -267,11 +335,137 @@ function CellJ5() {
 
 function CellJ6() {
   return (
-    <Frame id="J6" title="JD 过短 / 自述超长" sub="prep.jd_too_short / prep.self_intro_limit · 新建岗位卡校验">
+    <Frame
+      id="J6"
+      title="JD 过短 / 自述超长"
+      sub="prep.jd_too_short / prep.self_intro_limit · 新建岗位卡校验"
+    >
       <div className="inp">负责数据开发</div>
-      <span className="err-t" data-copy-key="prep.jd_too_short"><WarnIcon />{t('prep.jd_too_short')}</span>
+      <span className="err-t" data-copy-key="prep.jd_too_short">
+        <WarnIcon />
+        {t('prep.jd_too_short')}
+      </span>
       <div className="inp">自述 · 501/500</div>
-      <span className="err-t" data-copy-key="prep.self_intro_limit"><WarnIcon />{t('prep.self_intro_limit')}</span>
+      <span className="err-t" data-copy-key="prep.self_intro_limit">
+        <WarnIcon />
+        {t('prep.self_intro_limit')}
+      </span>
+    </Frame>
+  );
+}
+
+function CellJ7() {
+  return (
+    <Frame
+      id="J7"
+      title="匹配度 ≥80 · happy（P0）"
+      sub="有简历（basis=resume）且 ≥80 时显示 happy + prep.match_high；其余不放小己"
+    >
+      <div className="fx ac g16">
+        <div className="fc ac score hot">
+          <span className="f28 num cp">86</span>
+          <span className="f12 c3">/ 100</span>
+        </div>
+        <XiaojiPose pose="happy" size={64} className="illu" />
+        <span className="f12 c2 f1" data-copy-key="prep.match_high">
+          {t('prep.match_high')}
+        </span>
+      </div>
+    </Frame>
+  );
+}
+
+function CellJ8() {
+  return (
+    <Frame id="J8" title="生成太频繁" sub="prep.too_fast · 频控每分钟 2 次，不计次">
+      <span className="err-t" data-copy-key="prep.too_fast">
+        <WarnIcon />
+        {t('prep.too_fast')}
+      </span>
+      <span className="btn dis">重新生成</span>
+    </Frame>
+  );
+}
+
+function RoleRow({
+  src,
+  title,
+  meta,
+  on,
+}: {
+  src: string;
+  title: string;
+  meta: string;
+  on?: boolean;
+}) {
+  return (
+    <div className={on ? 'fx ac g8 opt-row on' : 'fx ac g8 opt-row'}>
+      <RoleIcon src={src} />
+      <div className="f1">
+        <div className="m clamp">{title}</div>
+        <div className="f12 c3">{meta}</div>
+      </div>
+      {on ? <MarkIcon stroke="var(--primary)" /> : null}
+    </div>
+  );
+}
+
+function CellJ9() {
+  return (
+    <Frame id="J9" title="岗位卡切换器 · 展开" sub="无提示文案（纯交互） · 多张卡切换 + 新建入口">
+      <div className="fx ac g8 switcher">
+        <RoleIcon src="/assets/role-bigdata.png" />
+        <div className="f1">
+          <div className="f12 c3">当前岗位</div>
+          <div className="m clamp">大数据开发工程师 · 示例科技</div>
+        </div>
+        <span className="c3">▴</span>
+      </div>
+      <div className="card menu">
+        <RoleRow
+          src="/assets/role-bigdata.png"
+          title="大数据开发工程师"
+          meta="示例科技 · 杭州"
+          on
+        />
+        <RoleRow src="/assets/role-dw.png" title="数据仓库工程师" meta="示例数据 · 上海" />
+        <RoleRow src="/assets/role-dev.png" title="数据开发工程师" meta="示例云 · 北京" />
+        <div className="rule" />
+        <div className="fx ac g8 cp m menu-add">
+          <PlusIcon />
+          新建岗位卡
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
+function CellJ10() {
+  return (
+    <Frame
+      id="J10"
+      title="步骤部分失败 · 进度 0%"
+      sub="prep.step_failed · 拆解 ok、匹配失败：保留拆解，只重试失败步；① 未完成，进度 0%"
+    >
+      <div className="fx ac g8">
+        <span className="m">备战五步</span>
+        <span className="ml num c3">0%</span>
+      </div>
+      <div className="bar">
+        <i />
+      </div>
+      <div className="cite f12 pad">
+        <MarkIcon stroke="var(--green)" />
+        1a 岗位拆解 · 已生成
+      </div>
+      <div className="fc g8 fail-box">
+        <span className="m">1c 简历匹配度</span>
+        <span className="err-t" data-copy-key="prep.step_failed">
+          <WarnIcon />
+          {t('prep.step_failed')}
+        </span>
+      </div>
+      <span className="btn pri">重试此步</span>
     </Frame>
   );
 }
@@ -285,6 +479,10 @@ const RICH: Partial<Record<PrepCellId, () => ReactNode>> = {
   J4: CellJ4,
   J5: CellJ5,
   J6: CellJ6,
+  J7: CellJ7,
+  J8: CellJ8,
+  J9: CellJ9,
+  J10: CellJ10,
 };
 
 /** 状态板一格。活页面用同一套文案 key，不在这里放业务请求。 */

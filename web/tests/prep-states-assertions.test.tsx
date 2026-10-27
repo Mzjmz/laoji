@@ -184,7 +184,7 @@ describe('prep-states 30 格结构', () => {
       board();
       const img = el(id).querySelector('img');
       if (pose === 'none') {
-        expect(el(id).querySelector('img,[data-pose],[data-role]')).toBeNull();
+        expect(el(id).querySelector('[data-pose],[data-role]')).toBeNull();
         return;
       }
       expect(img).toBeTruthy();
@@ -206,7 +206,7 @@ describe('prep-states 30 格结构', () => {
   it('AC-09-24 失败态与引导态不渲染小己', () => {
     board();
     for (const spec of CELLS.filter((c) => c.noMascot)) {
-      expect(el(spec.id).querySelector('img,[data-pose],[data-role]'), spec.id).toBeNull();
+      expect(el(spec.id).querySelector('[data-pose],[data-role]'), spec.id).toBeNull();
     }
   });
 
