@@ -269,6 +269,39 @@ function scanTests(): Map<string, string[]> {
   return hits;
 }
 
+/** Q10-01..16 coverage that left the not-implemented whitelist. */
+const PROMOTED = [
+  'AC-12-5',
+  'AC-12-6',
+  'AC-12-7',
+  'AC-12-10',
+  'AC-G-1',
+  'AC-G-2',
+  'AC-G-19',
+  'AC-15-2',
+  'AC-15-4',
+  'AC-09-21',
+  'AC-09-30',
+  'AC-09-33',
+  'AC-09-44',
+];
+
+function parseCounts(md: string): Record<string, number> {
+  const counts: Record<string, number> = {};
+  let inCounts = false;
+  for (const line of md.split(/\r?\n/)) {
+    if (line.startsWith('## Counts')) {
+      inCounts = true;
+      continue;
+    }
+    if (!inCounts) continue;
+    const matched = line.match(/^\| (automated|manual|not-implemented|total) \| (\d+) \|$/);
+    if (!matched || !matched[1] || !matched[2]) continue;
+    counts[matched[1]] = Number(matched[2]);
+  }
+  return counts;
+}
+
 function splitEvidence(evidence: string): { file: string; title: string } {
   const matched = evidence.match(/^(web\/tests\/.+?\.(?:ts|tsx)):(.+)$/);
   if (!matched || !matched[1] || !matched[2]) throw new Error(`bad evidence: ${evidence}`);
@@ -325,5 +358,24 @@ describe('AC trace', () => {
     for (const row of rows) {
       if (row.kind === 'manual') expect(row.evidence.startsWith('web/tests/')).toBe(false);
     }
+  });
+
+  it('AC-12-5 AC-12-6 AC-12-7 AC-12-10 AC-G-1 AC-G-2 AC-G-19 AC-15-2 AC-15-4 AC-09-21 AC-09-30 AC-09-33 AC-09-44 are automated and off the whitelist', () => {
+    for (const id of PROMOTED) {
+      expect(rows.find((row) => row.id === id)?.kind).toBe('automated');
+      expect(NOT_IMPLEMENTED).not.toContain(id);
+      expect(hits.has(id)).toBe(true);
+    }
+    expect(md.includes('白名单含 AC-12-5')).toBe(false);
+  });
+
+  it('counts automated, manual, and not-implemented rows', () => {
+    const counts = parseCounts(md);
+    const tally = (kind: Kind) => rows.filter((row) => row.kind === kind).length;
+    expect(counts.automated).toBe(tally('automated'));
+    expect(counts.manual).toBe(tally('manual'));
+    expect(counts['not-implemented']).toBe(tally('not-implemented'));
+    expect(counts.total).toBe(rows.length);
+    expect(counts.total).toBe(164);
   });
 });

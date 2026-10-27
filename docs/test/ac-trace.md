@@ -8,7 +8,7 @@
 |---|---|
 | automated | `web/tests` 有该 AC 标签。证据为 `文件:用例名`。标签在 `describe` 上时，用例名仍取里面的 `it` |
 | manual | 没有标签。PRD 方式含人工，或模型为真实（Phase 1；本仓库不调用真实模型） |
-| not-implemented | 没有标签。PRD 要求 mock、fixture 或 staging 自动化。白名单含 AC-12-5、AC-12-7，以及下表全部 not-implemented 行 |
+| not-implemented | 没有标签。PRD 要求 mock、fixture 或 staging 自动化。白名单即下表全部 not-implemented 行 |
 
 | AC | result | evidence |
 |---|---|---|
