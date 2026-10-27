@@ -53,6 +53,15 @@ const scenarioOf = (req: Request): Scenario =>
 
 const toMsw = (p: string) => MOCK_BASE + p.replace(/\{(\w+)\}/g, ':$1');
 
+/** openapi QUOTA_EXCEEDED + 附录 F：details.key=ppt_link_reissue，每天 10 次。 */
+const pptLinkLimit = () =>
+  err(429, 'QUOTA_EXCEEDED', {
+    key: 'ppt_link_reissue',
+    limit: 10,
+    remaining: 0,
+    reset_at: '2026-10-23T16:00:00Z',
+  });
+
 // ---- 岗位卡内存状态机：每次 GET 推进一步，模拟服务端自动推进 1→2→3 ----
 const cards = new Map<string, { card: JobCard; scenario: Scenario; ticks: number }>();
 const resetHooks: (() => void)[] = [];
@@ -323,15 +332,17 @@ const special: HttpHandler[] = [
   }),
   http.get(toMsw('/ppt/projects/:projectId/download'), ({ request }) => {
     const s = scenarioOf(request);
+    // 410 场景留给既有用例。默认 404：openapi 一期不实现这条废弃 GET，不返回签名 URL。
     if (s === 'ppt_file_deleted') return err(410, 'GONE', { reason: 'file_deleted' });
     if (s === 'ppt_entry_closed') return err(410, 'GONE', { reason: 'entry_closed' });
-    if (s === 'ppt_link_limit') return err(429, 'RATE_LIMITED', { scope: 'ppt_download' });
-    return HttpResponse.json({ url: 'https://example.invalid/mock.pptx', expires_at: now() });
+    if (s === 'ppt_link_limit') return pptLinkLimit();
+    return err(404, 'NOT_FOUND');
   }),
   http.post(toMsw('/ppt/projects/:projectId/download-link'), ({ request }) => {
     const s = scenarioOf(request);
     if (s === 'ppt_file_deleted') return err(410, 'GONE', { reason: 'file_deleted' });
     if (s === 'ppt_entry_closed') return err(410, 'GONE', { reason: 'entry_closed' });
+    if (s === 'ppt_link_limit') return pptLinkLimit();
     return HttpResponse.json({ url: 'https://example.invalid/mock.pptx', expires_at: now() });
   }),
   http.post(toMsw('/auth/otp'), ({ request }) => {
