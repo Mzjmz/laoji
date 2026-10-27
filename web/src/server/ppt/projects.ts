@@ -5,7 +5,9 @@ import { toLlmHttpError } from '@/server/kb/llm';
 import { holdQuota } from '@/server/kb/services/quota-hold';
 import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { asObject, int, oneOf, str, strArray, uuid, type Obj } from '@/server/http/validate';
+import { savePptDownloadRow } from './download';
 import { buildPptx } from './render';
+import { savePptDownloadIfConfigured } from './supabase-adapter';
 import { PPT_TEMPLATE_IDS, templateById } from './templates';
 
 const STEPS = ['scope', 'outline', 'template', 'generate'] as const;
@@ -294,16 +296,30 @@ export async function generatePpt(ctx: Ctx, db: PptDb, id: string, schedule: Ppt
       const bytes = buildPptx(pages, skin);
       const now = ctx.clock.now().getTime();
       await hold.settle();
-      p.file = {
+      const file = {
         key: `${p.userId}/${p.id}.pptx`,
         bytes,
         fileExpiresAt: new Date(now + 30 * DAY_MS).toISOString(),
         downloadExpiresAt: new Date(now + 7 * DAY_MS).toISOString(),
       };
+      p.file = file;
       p.status = 'succeeded';
       p.step = 'generate';
       p.error = null;
       unflag(p, 'generate');
+      const record = {
+        id: p.id,
+        userId: p.userId,
+        status: 'succeeded' as const,
+        fileKey: file.key,
+        filePresent: true,
+        fileExpiresAt: file.fileExpiresAt,
+        downloadUrlExpiresAt: file.downloadExpiresAt,
+        linkReissueDate: null,
+        linkReissueCount: 0,
+      };
+      savePptDownloadRow(record);
+      await savePptDownloadIfConfigured(record);
     } catch {
       p.status = 'failed';
       p.error = 'ppt.failed';

@@ -42,6 +42,11 @@ export function pptDownloadDb(): PptDownloadDb {
   return (current ??= new PptDownloadDb());
 }
 
+/** 生成成功后由项目层写入。形状与 reissuePptDownloadLink 读取的行一致。 */
+export function savePptDownloadRow(row: PptDownloadRow): void {
+  pptDownloadDb().rows.set(row.id, row);
+}
+
 const COPY = {
   entry_closed: '下载入口已关闭（生成超过 7 天），请重新生成',
   file_deleted: '文件已被清理，请重新生成',

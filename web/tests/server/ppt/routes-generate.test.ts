@@ -139,9 +139,7 @@ describe('PPT generate 与 download-link', () => {
     expect(await pptUsed()).toBe(1);
   });
 
-  // DEFECT: generatePpt 只把文件写入 PptDb。download-link 只读 PptDownloadDb，
-  // 生成成功后现签得到 404，发不出 10 分钟链接，窗口内也无法重签。
-  it.fails(
+  it(
     'AC-12-5 DEFECT: generate 之后 download-link 现签 10 分钟，窗口内重签一份新链接，ppt_daily 不增加',
     async () => {
       const id = await projectId();
