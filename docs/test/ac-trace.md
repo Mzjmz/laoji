@@ -77,7 +77,7 @@
 | AC-09-13 | automated | web/tests/track.test.ts:AC-09-13 只保留白名单键，丢弃正文类字段 |
 | AC-09-14 | not-implemented | whitelist |
 | AC-09-15 | not-implemented | whitelist |
-| AC-09-16 | not-implemented | whitelist |
+| AC-09-16 | automated | web/tests/components/jobcard-form-limits.test.tsx:AC-09-16 岗位卡简历上传 |
 | AC-09-17a | automated | web/tests/prep-mock.test.ts:AC-09-17a 步骤 2 失败保留预留，重试成功只结算 1 次 |
 | AC-09-17b | automated | web/tests/prep-mock.test.ts:AC-09-17b 步骤 3 失败与重试不再改配额 |
 | AC-09-18 | not-implemented | whitelist |
