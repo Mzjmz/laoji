@@ -183,8 +183,8 @@ function renderListAndThread(id: string) {
   );
 }
 
-function topTodayTitle(): string {
-  const section = screen.getByRole('heading', { name: '今天' }).closest('section');
+async function topTodayTitle(): Promise<string> {
+  const section = (await screen.findByRole('heading', { name: '今天' })).closest('section');
   if (!section) throw new Error('缺少今天');
   return within(section).getAllByRole('button')[0]?.textContent ?? '';
 }
@@ -335,8 +335,8 @@ describe('ConvList 标题与空列表', () => {
     });
     renderListAndThread(newer.id);
     expect(await screen.findByRole('heading', { level: 1, name: FIRST_SENTENCE })).toBeTruthy();
-    expect(topTodayTitle()).toBe(FIRST_SENTENCE);
-    expect(screen.getByRole('button', { name: OLDER_TITLE })).toBeTruthy();
+    expect(await topTodayTitle()).toBe(FIRST_SENTENCE);
+    expect(await screen.findByRole('button', { name: OLDER_TITLE })).toBeTruthy();
   });
 
   it('AC-10-1 标题失败时主区和列表显示前 30 个码点', async () => {
@@ -351,7 +351,7 @@ describe('ConvList 标题与空列表', () => {
     expect(heading.textContent).toBe(LONG_TITLE);
     expect(heading.textContent).not.toBe(LONG_SOURCE);
     expect([...LONG_TITLE]).toHaveLength(30);
-    expect(topTodayTitle()).toBe(LONG_TITLE);
+    expect(await topTodayTitle()).toBe(LONG_TITLE);
   });
 
   it('分页第一页只渲染本页 items', async () => {

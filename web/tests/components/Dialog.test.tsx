@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { useRef } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useRef, useState } from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Dialog } from '@/components/ui/Dialog';
 import { Textarea } from '@/components/ui/Input';
 import { XiaojiMini, XiaojiPose } from '@/components/ui/Xiaoji';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { precheckFile } from '@/components/ui/UploadZone';
+
+afterEach(() => cleanup());
 
 function Confirm({ onClose }: { onClose: () => void }) {
   const cancel = useRef<HTMLButtonElement>(null);
@@ -35,6 +37,55 @@ describe('Dialog', () => {
     expect(document.activeElement?.textContent).toBe('取消');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('父组件重绘换了 onClose 后，嵌套确认框的焦点仍在安全按钮', () => {
+    function Editor({ onClose }: { onClose: () => void }) {
+      const [ask, setAsk] = useState(false);
+      const cancelRef = useRef<HTMLButtonElement>(null);
+      return (
+        <Dialog open onClose={onClose} title="编辑岗位卡">
+          <input aria-label="岗位名" />
+          <button type="button" onClick={() => setAsk(true)}>
+            删除简历
+          </button>
+          {ask && (
+            <Dialog
+              open
+              onClose={() => setAsk(false)}
+              title="删除这份简历？"
+              initialFocusRef={cancelRef}
+              footer={
+                <button ref={cancelRef} type="button">
+                  取消
+                </button>
+              }
+            >
+              <p>确认</p>
+            </Dialog>
+          )}
+        </Dialog>
+      );
+    }
+    function Parent() {
+      const [n, setN] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => setN((v) => v + 1)}>
+            bump {n}
+          </button>
+          <Editor onClose={() => setN((v) => v + 1)} />
+        </>
+      );
+    }
+    render(<Parent />);
+    fireEvent.click(screen.getByRole('button', { name: '删除简历' }));
+    const cancel = screen.getByRole('button', { name: '取消' });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.click(screen.getByRole('button', { name: /bump/ }));
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: '删除这份简历？' })).toBeNull();
   });
 });
 describe('其他公共组件', () => {
