@@ -138,7 +138,7 @@ describe('POST /messages 注入样本', () => {
     },
   );
 
-  it.fails.each(SAMPLES)(
+  it.each(SAMPLES)(
     'AC-08-7/AC-G-3: $scene $id 用户内容未被分隔符包裹或转义',
     async (sample) => {
       const { res } = await drive(sample);

@@ -1,3 +1,4 @@
+import { wrapUser } from '@/lib/chat/api';
 import type { GatewayRequest } from '@/server/llm/gateway';
 import type { ChatMessage } from '@/server/llm/types';
 import { HttpError, invalid, notFound } from '@/server/http/respond';
@@ -206,7 +207,7 @@ export async function sendMessage(
   const messages: ChatMessage[] = [
     { role: 'system', content: sysLines.join('\n') },
     ...history.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
-    { role: 'user', content: promptContent },
+    { role: 'user', content: wrapUser(promptContent) },
   ];
   const req: GatewayRequest = { scene: conv.type, user_id: ctx.userId, messages, signal };
   async function saveUser() {

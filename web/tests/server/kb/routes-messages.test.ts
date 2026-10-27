@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { wrapUser } from '@/lib/chat/api';
 import * as oneR from '@/app/api/v1/conversations/[conversationId]/route';
 import * as convR from '@/app/api/v1/conversations/route';
 import * as msgR from '@/app/api/v1/conversations/[conversationId]/messages/route';
@@ -381,7 +382,7 @@ describe('POST /conversations/{id}/messages', () => {
     const contents = st.llm.lastReq?.messages.map((m) => m.content) ?? [];
     expect(contents.includes('h0')).toBe(false);
     expect(contents.includes('h1')).toBe(true);
-    expect(contents.at(-1)).toBe('newest');
+    expect(contents.at(-1)).toBe(wrapUser('newest'));
     expect(st.llm.lastReq?.messages.filter((m) => m.role !== 'system')).toHaveLength(21);
 
     const reading = await create({ type: 'reading', book_title: '短书' });
@@ -416,7 +417,7 @@ describe('POST /conversations/{id}/messages', () => {
     expect(res.status).toBe(200);
     expect(eventsOf(res.text).at(-1)?.event).toBe('done');
     expect(st.llm.lastReq?.scene).toBe('reading');
-    expect(st.llm.lastReq?.messages.at(-1)?.content).toBe(content);
+    expect(st.llm.lastReq?.messages.at(-1)?.content).toBe(wrapUser(content));
     const user = st.repo.messages.find((m) => m.role === 'user');
     expect(user?.content).toBe(content);
     expect(quota()).toEqual({ used: 1, reserved: 0 });
@@ -846,7 +847,7 @@ describe('最近 10 个已完成轮', () => {
     expect(dialogueOf(st.llm.lastReq?.messages)).toEqual([
       'user:问01',
       'assistant:答01',
-      'user:后续问',
+      `user:${wrapUser('后续问')}`,
     ]);
   });
 
@@ -857,7 +858,7 @@ describe('最近 10 个已完成轮', () => {
     expect(res.status).toBe(200);
     const messages = st.llm.lastReq?.messages ?? [];
     expect(messages.filter((m) => m.role === 'system')).toHaveLength(1);
-    expect(dialogueOf(messages)).toEqual(roundsDialogue(1, 10, '当前问'));
+    expect(dialogueOf(messages)).toEqual(roundsDialogue(1, 10, wrapUser('当前问')));
     expect(dialogueOf(messages)).toContain('user:问01');
     expect(dialogueOf(messages)).toContain('assistant:答01');
   });
@@ -868,7 +869,7 @@ describe('最近 10 个已完成轮', () => {
     const res = await send(id, { content: '当前问' });
     expect(res.status).toBe(200);
     const dialogue = dialogueOf(st.llm.lastReq?.messages);
-    expect(dialogue).toEqual(roundsDialogue(2, 11, '当前问'));
+    expect(dialogue).toEqual(roundsDialogue(2, 11, wrapUser('当前问')));
     expect(dialogue).not.toContain('user:问01');
     expect(dialogue).not.toContain('assistant:答01');
     expect(dialogue[0]).toBe('user:问02');
@@ -891,7 +892,7 @@ describe('最近 10 个已完成轮', () => {
     expect(messages.some((m) => m.content.includes('旁白'))).toBe(false);
     expect(messages.some((m) => m.content.includes('夹在轮中'))).toBe(false);
     expect(messages.some((m) => m.content.includes('结尾系统'))).toBe(false);
-    expect(dialogueOf(messages)).toEqual(roundsDialogue(1, 10, '当前问'));
+    expect(dialogueOf(messages)).toEqual(roundsDialogue(1, 10, wrapUser('当前问')));
   });
 
   it('AC-Q8-04-5: 重试成功后上下文仍重复带上中断的脏轮', async () => {
@@ -912,13 +913,13 @@ describe('最近 10 个已完成轮', () => {
     const after = await send(id, { content: '重试之后' });
     expect(after.status).toBe(200);
     expect({ retry: retryDialogue, after: dialogueOf(st.llm.lastReq?.messages) }).toEqual({
-      retry: ['user:问01', 'assistant:答01', 'user:要重试的问题'],
+      retry: ['user:问01', 'assistant:答01', `user:${wrapUser('要重试的问题')}`],
       after: [
         'user:问01',
         'assistant:答01',
         'user:要重试的问题',
         'assistant:重试后的完整回答',
-        'user:重试之后',
+        `user:${wrapUser('重试之后')}`,
       ],
     });
   });
