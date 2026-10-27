@@ -1,3 +1,4 @@
+import { AchievementSoon } from '@/components/achievement/AchievementSoon';
 import { NicknameForm } from '@/components/settings/NicknameForm';
 import { AppShell } from '@/components/shell/AppShell';
 
@@ -7,6 +8,7 @@ export default function SettingsAccountPage() {
     <AppShell showAccount={false}>
       <h1 className="mb-4 text-base text-ink">账号</h1>
       <NicknameForm />
+      <AchievementSoon label="成就墙" className="mt-6" />
     </AppShell>
   );
 }

@@ -2,6 +2,7 @@
 /** P04 栏 2：空间列表（条目数、系统空间标记）+ 当前空间的分类（按 sort，含计数）。S29 骨架 / 失败重试。 */
 import Link from 'next/link';
 import { useState } from 'react';
+import { AchievementSoon } from '@/components/achievement/AchievementSoon';
 import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -148,6 +149,8 @@ export function SpaceNav() {
           <NewCategory spaceId={spaceId} />
         </div>
       )}
+      {/* P04 左下。P05 / P06 / P08 与 P04 共用这个外壳，页面上只保留一张知识园丁。 */}
+      <AchievementSoon label="知识园丁" />
     </div>
   );
 }
