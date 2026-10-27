@@ -1,15 +1,17 @@
 import type { components } from '@/api/generated/schema';
+import { codePointLength } from '@/lib/code-point-length';
 
 type JobCard = components['schemas']['JobCard'];
 
-/** JD / 自述长度（PRD F09）。与 mock 校验共用，避免前后端口径分叉。 */
+/** JD / 自述长度（PRD F09）。JD 按码点计，表单和 mock 共用这个判断。 */
 export const JD_MIN = 50;
 export const JD_MAX = 20_000;
 export const SELF_MAX = 500;
 
 export function jdLengthIssue(text: string): 'short' | 'long' | null {
-  if (text.length < JD_MIN) return 'short';
-  if (text.length > JD_MAX) return 'long';
+  const n = codePointLength(text);
+  if (n < JD_MIN) return 'short';
+  if (n > JD_MAX) return 'long';
   return null;
 }
 

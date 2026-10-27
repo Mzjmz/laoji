@@ -236,12 +236,10 @@ afterEach(() => {
 });
 
 describe('AC-09-1 岗位卡 JD 码点边界', () => {
-  // DEFECT: JobCardForm 用 jdLengthIssue，按 String.length（UTF-16 码元）拦截。
   // openapi JobCard.jd_text minLength 50 是 JSON Schema 的字符串长度，即 Unicode 码点。
   // PRD v2.7 AC-09-1 / F09：少于 50 字提交时拦截，提示 prep.jd_too_short。
   // 48 个汉字 + 1 个 emoji = 49 个码点、50 个 UTF-16 码元；家庭表情同样使码点少于 UTF-16。
-  // 表单把这两种 49 码点当成够长并提交。
-  it.fails('AC-09-1 JD 49 个码点（含 emoji）拦截，提示 prep.jd_too_short', async () => {
+  it('AC-09-1 JD 49 个码点（含 emoji）拦截，提示 prep.jd_too_short', async () => {
     const samples = [withSmile(49), withFamily(49)];
     expect(samples.map(codePoints)).toEqual([49, 49]);
     expect(samples.every((jd) => jd.length > codePoints(jd))).toBe(true);

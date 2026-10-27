@@ -220,9 +220,8 @@ describe('job_card 内存仓库', () => {
     expect((await db.delete(USER, card.id))!.jd_text).toBeNull();
   });
 
-  // DEFECT: lib/prep/progress.ts 的 jdLengthIssue 按 UTF-16 码元计。
-  // 25 个 emoji 是 25 个码点、50 个码元。0002 char_length 应拦截，前端当成 50 字放行。
-  it.fails('DEFECT: AC-09-1 jdLengthIssue 把 25 个 emoji 当成 50 字放行', () => {
+  // 25 个 emoji 是 25 个码点、50 个 UTF-16 码元。按码点计仍过短。
+  it('DEFECT: AC-09-1 jdLengthIssue 把 25 个 emoji 当成 50 字放行', () => {
     expect(jdLengthIssue('😀'.repeat(25))).toBe('short');
   });
 });

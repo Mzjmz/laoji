@@ -60,7 +60,7 @@
 | AC-08-7 | automated | web/tests/chat-api.test.ts:AC-08-7 用户内容包在分隔符里，回答不回显系统提示 |
 | AC-08-8 | automated | web/tests/components/ask-narrow.test.tsx:AC-08-8 宽度 ${width}：问老己无固定宽度，并显示免责声明 |
 | AC-08-9 | automated | web/tests/chat-api.test.ts:AC-08-9 无 [n] 或引用越界降级为非知识库，并记 cite_invalid，仍计次 |
-| AC-09-1 | automated | web/tests/prep-ui.test.tsx:AC-09-1 JD 49 字拦截，50 字可提交 |
+| AC-09-1 | automated | web/tests/components/jobcard-form-limits.test.tsx:AC-09-1 JD 49 个码点（含 emoji）拦截，提示 prep.jd_too_short |
 | AC-09-2 | automated | web/tests/prep-ui.test.tsx:AC-09-2 生成核心解读、硬软技能和三条发展线，进度 100 |
 | AC-09-3 | not-implemented | whitelist |
 | AC-09-4 | automated | web/tests/components/prep-match-empty-kb.test.tsx:AC-09-4 有简历且知识库为空的匹配 |
