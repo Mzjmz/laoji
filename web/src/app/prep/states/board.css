@@ -223,3 +223,175 @@ body:has(.prep-states) {
   text-align: center;
   padding: 8px;
 }
+.prep-states .ml {
+  margin-left: auto;
+}
+.prep-states .f1 {
+  flex: 1;
+  min-width: 0;
+}
+.prep-states .cp {
+  color: var(--primary);
+}
+.prep-states .cd {
+  color: var(--pink-deep);
+}
+.prep-states .clamp {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.prep-states .nowrap {
+  white-space: nowrap;
+}
+.prep-states .as {
+  align-items: flex-start;
+}
+.prep-states .score.hot {
+  background: var(--primary-soft);
+}
+.prep-states .btn.dis {
+  background: var(--muted);
+  color: var(--fg-3);
+  box-shadow: none;
+}
+.prep-states .btn.gh {
+  height: 32px;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--fg-2);
+  box-shadow: none;
+}
+.prep-states .btn.warn {
+  background: var(--pink-deep);
+  color: var(--primary-fg);
+}
+.prep-states .t-bl {
+  background: var(--blue-soft);
+}
+.prep-states .fld {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.prep-states .fld > label {
+  color: var(--fg-2);
+  font-size: 12px;
+  font-weight: 800;
+}
+.prep-states .fld .inp {
+  box-shadow: var(--emboss-pressed);
+}
+.prep-states .inp.c3 {
+  color: var(--fg-3);
+}
+.prep-states .inp svg,
+.prep-states .tag svg,
+.prep-states .cite svg,
+.prep-states .fx > svg {
+  flex: none;
+}
+.prep-states .ta {
+  height: 64px;
+  padding: 16px;
+  border-radius: var(--r);
+  background: var(--muted);
+  box-shadow: var(--emboss-pressed);
+  font-family: PrepCJK, sans-serif;
+  font-size: 14px;
+  line-height: 1.75;
+}
+.prep-states .bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--pill);
+  background: var(--muted);
+}
+.prep-states .bar i {
+  display: block;
+  width: 0;
+  height: 8px;
+  background: var(--primary);
+}
+.prep-states .fail-box {
+  padding: 16px;
+  border-radius: var(--r);
+  background: var(--pink-soft);
+}
+.prep-states .switcher {
+  padding: 8px 16px;
+  border-radius: var(--pill);
+  background: var(--card);
+  box-shadow: var(--ring-focus);
+}
+.prep-states .card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--r);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.prep-states .menu {
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px;
+}
+.prep-states .opt-row {
+  padding: 8px;
+  border-radius: var(--r);
+}
+.prep-states .opt-row.on {
+  background: var(--primary-soft);
+}
+.prep-states .rule {
+  margin: 4px 0;
+  border-top: 1px solid var(--border);
+}
+.prep-states .menu-add {
+  padding: 8px;
+}
+.prep-states .role {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  object-fit: contain;
+  max-width: none;
+}
+.prep-states .modal {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: auto;
+  padding: 16px;
+  border-radius: var(--r);
+  background: var(--card);
+  box-shadow: var(--emboss-sticker);
+}
+.prep-states {
+  --emboss-sticker:
+    inset 0 2px 1px rgba(255, 255, 255, 0.6), inset 0 -3px 1px rgba(0, 0, 0, 0.18),
+    0 3px 0 rgba(0, 0, 0, 0.12), 0 8px 16px -6px rgba(0, 0, 0, 0.35);
+}
+.prep-states .pin-off {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  opacity: 0;
+  pointer-events: none;
+}
+.prep-states .clip-ch {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
