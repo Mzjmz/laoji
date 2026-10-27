@@ -105,7 +105,7 @@
 | AC-09-39 | automated | web/tests/prep-ui.test.tsx:AC-09-39 确认删除后 toast、切到下一张，次数不退，无卡进空态 |
 | AC-09-40 | automated | web/tests/components/prep-partial-ui.test.tsx:AC-09-40 部分失败时保留成功步、失败步可重试、跳过步不可点 |
 | AC-09-41 | automated | web/tests/prep-mock.test.ts:AC-09-41 普通重传计次，J14 后第一次重新生成免费 |
-| AC-09-42 | not-implemented | whitelist |
+| AC-09-42 | automated | web/tests/prep-flags-1b1d.test.tsx:AC-09-42 岗位真相局与面试策略按开关裁剪 |
 | AC-09-43 | automated | web/tests/prep-mock.test.ts:AC-09-43 用户当日重试达 10 次后返回 scope=user |
 | AC-09-44 | automated | web/tests/prep-flags-ui.test.tsx:AC-09-44 押题开关关闭 |
 | AC-09-47 | automated | web/tests/prep-mock.test.ts:AC-09-47 删卡保留共享简历，删简历清空正文但保留各卡快照 |
