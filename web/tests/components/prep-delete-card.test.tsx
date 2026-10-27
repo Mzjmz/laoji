@@ -143,7 +143,7 @@ describe('AC-09-39 删除岗位卡', () => {
     renderApp(<PrepApp pollMs={20} />);
     await openSwitcher();
     expect(switcherTitles()).toEqual(['丙', '乙', '甲']);
-    expect(currentJob()).toBe('乙');
+    await waitFor(() => expect(currentJob()).toBe('乙'));
 
     const note = await askDelete(mid.id!);
     expect(note.getAttribute('data-cell')).toBe('J18');
@@ -154,7 +154,7 @@ describe('AC-09-39 删除岗位卡', () => {
     expect(toast.getAttribute('data-copy-key')).toBe('prep.card_deleted');
     expect(toast.textContent).toBe(t('prep.card_deleted'));
     await waitFor(() => expect(screen.queryAllByText('乙')).toHaveLength(0));
-    expect(currentJob()).toBe('甲');
+    await waitFor(() => expect(currentJob()).toBe('甲'));
     expect(highlightedTitle()).toBe('甲');
     expect(switcherTitles()).toEqual(['丙', '甲']);
   });
@@ -167,12 +167,12 @@ describe('AC-09-39 删除岗位卡', () => {
     renderApp(<PrepApp pollMs={20} />);
     await openSwitcher();
     expect(switcherTitles()).toEqual(['丙', '乙', '甲']);
-    expect(currentJob()).toBe('甲');
+    await waitFor(() => expect(currentJob()).toBe('甲'));
 
     await askDelete(oldest.id!);
     acceptDelete();
     await waitFor(() => expect(screen.queryAllByText('甲')).toHaveLength(0));
-    expect(currentJob()).toBe('乙');
+    await waitFor(() => expect(currentJob()).toBe('乙'));
     expect(highlightedTitle()).toBe('乙');
     expect(switcherTitles()).toEqual(['丙', '乙']);
   });
@@ -189,7 +189,7 @@ describe('AC-09-39 删除岗位卡', () => {
     const copy = screen.getByText(t('prep.no_card'));
     expect(copy.getAttribute('data-copy-key')).toBe('prep.no_card');
     await waitFor(() => expect(screen.queryAllByText('仅此一张')).toHaveLength(0));
-    expect(currentJob()).toBe('还没有岗位卡');
+    await waitFor(() => expect(currentJob()).toBe('还没有岗位卡'));
     expect(screen.queryByText(t('prep.job_cards_full'))).toBeNull();
   });
 
@@ -244,7 +244,7 @@ describe('AC-09-39 删除岗位卡', () => {
     acceptDelete();
     await waitFor(() => expect(screen.queryAllByText('已计次')).toHaveLength(0));
     expect(screen.getAllByText('留下').length).toBeGreaterThan(0);
-    expect(currentJob()).toBe('留下');
+    await waitFor(() => expect(currentJob()).toBe('留下'));
     expect(screen.getByText('岗位解析 今日剩余 9/10').getAttribute('data-quota')).toBe(
       'jobprep_daily',
     );
