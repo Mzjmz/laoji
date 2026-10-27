@@ -1,0 +1,158 @@
+/**
+ * job_card 端口。列对齐 0002_jobcard_ppt_export.sql 的 job_card。
+ * phase、redact_status 不在表上，不要加进本行。
+ */
+
+export const JOB_CARDS_MAX = 50;
+
+/** 0002 列名，顺序与建表一致。 */
+export const JOB_CARD_COLUMNS = [
+  'id',
+  'user_id',
+  'title',
+  'company',
+  'jd_text',
+  'jd_file_id',
+  'resume_file_id',
+  'self_intro',
+  'resume_snapshot',
+  'j14_free_regen_used',
+  'config_snapshot',
+  'step_status',
+  'analyze_status',
+  'questions_status',
+  'match_score',
+  'match_basis',
+  'confidence',
+  'breakdown_json',
+  'match_json',
+  'plan_json',
+  'questions_json',
+  'generic_questions',
+  'progress',
+  'stale',
+  'last_error',
+  'created_at',
+  'updated_at',
+  'deleted_at',
+] as const;
+
+export type BreakdownStep = 'pending' | 'running' | 'ok' | 'failed';
+export type LaterStep = BreakdownStep | 'skipped';
+
+/** 步骤 1 没有 skipped（0002 step_status check）。 */
+export interface StepStatus {
+  breakdown: BreakdownStep;
+  match: LaterStep;
+  plan: LaterStep;
+}
+
+export type AnalyzeStatus = 'none' | 'generating' | 'partial' | 'ready' | 'failed';
+export type QuestionsStatus = 'none' | 'generating' | 'ready' | 'failed';
+export type MatchBasis = 'resume' | 'kb' | 'self' | 'none';
+export type MatchConfidence = 'normal' | 'low';
+
+export interface JobCardRow {
+  id: string;
+  user_id: string;
+  title: string;
+  company: string | null;
+  jd_text: string;
+  jd_file_id: string | null;
+  resume_file_id: string | null;
+  self_intro: string | null;
+  resume_snapshot: string | null;
+  j14_free_regen_used: boolean;
+  config_snapshot: Record<string, unknown> | null;
+  step_status: StepStatus;
+  analyze_status: AnalyzeStatus;
+  questions_status: QuestionsStatus;
+  match_score: number | null;
+  match_basis: MatchBasis | null;
+  confidence: MatchConfidence | null;
+  breakdown_json: Record<string, unknown> | null;
+  match_json: Record<string, unknown> | null;
+  plan_json: Record<string, unknown> | null;
+  questions_json: unknown[] | null;
+  generic_questions: boolean;
+  progress: 0 | 50 | 100;
+  stale: boolean;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+/** 建卡可写列。其余列用 0002 的 default。 */
+export interface JobCardInsert {
+  user_id: string;
+  title: string;
+  company?: string | null;
+  jd_text: string;
+  jd_file_id?: string | null;
+  resume_file_id?: string | null;
+  self_intro?: string | null;
+  resume_snapshot?: string | null;
+  config_snapshot?: Record<string, unknown> | null;
+}
+
+export type JobCardTextField = 'title' | 'company' | 'jd_text' | 'self_intro';
+
+/** 长度按 Unicode 码点，对齐 0002 char_length。 */
+export class JobCardConstraintError extends Error {
+  readonly name = 'JobCardConstraintError';
+  constructor(
+    readonly field: JobCardTextField | 'step_status' | 'config_snapshot',
+    readonly reason: 'too_short' | 'too_long' | 'invalid',
+  ) {
+    super(`${field}:${reason}`);
+  }
+}
+
+/** 未软删张数达到上限。路由映射 409 LIMIT_EXCEEDED，details.key=job_cards。 */
+export class JobCardLimitError extends Error {
+  readonly name = 'JobCardLimitError';
+  readonly key = 'job_cards' as const;
+  constructor(readonly limit: number) {
+    super('job_cards_max');
+  }
+}
+
+const BREAKDOWN: readonly BreakdownStep[] = ['pending', 'running', 'ok', 'failed'];
+const LATER: readonly LaterStep[] = ['pending', 'running', 'ok', 'failed', 'skipped'];
+
+export function assertStepStatus(step: StepStatus): void {
+  if (
+    !step ||
+    !BREAKDOWN.includes(step.breakdown) ||
+    !LATER.includes(step.match) ||
+    !LATER.includes(step.plan)
+  ) {
+    throw new JobCardConstraintError('step_status', 'invalid');
+  }
+}
+
+/** 回写 analyze_status，使行满足 job_card_status_chk。running 优先于终态。 */
+export function deriveAnalyzeStatus(step: StepStatus): AnalyzeStatus {
+  if (step.breakdown === 'running' || step.match === 'running' || step.plan === 'running') {
+    return 'generating';
+  }
+  if (step.breakdown === 'failed') return 'failed';
+  if (step.breakdown === 'ok' && step.match === 'ok' && step.plan === 'ok') return 'ready';
+  const stalled = (s: LaterStep) => s === 'failed' || s === 'skipped';
+  if (step.breakdown === 'ok' && (stalled(step.match) || stalled(step.plan))) return 'partial';
+  if (step.breakdown === 'ok') return 'generating';
+  return 'none';
+}
+
+export interface JobCardRepo {
+  /** cardsMax 缺省 JOB_CARDS_MAX。调用方传入当前配置，改配置不必发版。 */
+  create(input: JobCardInsert, cardsMax?: number): Promise<JobCardRow>;
+  /** 跨用户、不存在、已软删都返回 null。 */
+  get(userId: string, id: string): Promise<JobCardRow | null>;
+  /** 该用户未软删的卡，updated_at 降序。 */
+  list(userId: string): Promise<JobCardRow[]>;
+  updateStepStatus(userId: string, id: string, stepStatus: StepStatus): Promise<JobCardRow | null>;
+  /** 软删。清空简历副本、自述和生成结果。不持有配额，不退已结算次数。 */
+  delete(userId: string, id: string): Promise<JobCardRow | null>;
+}
