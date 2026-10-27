@@ -5,6 +5,7 @@
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import { MOCK_BASE, err } from './handlers';
+import { API_MOCKING } from '@/lib/env';
 import type { Category, Entry, EntryInput, OrganizeResult, Space } from '@/lib/knowledge/api';
 
 const p = (path: string) => MOCK_BASE + path;
@@ -44,6 +45,57 @@ interface State {
   tasks: Map<string, OrganizeResult>;
 }
 const st: State = { spaces: [], categories: [], entries: [], organizeUsed: 0, tasks: new Map() };
+/** 开发 mock 跨整页刷新共享的知识库。单测不打开 API_MOCKING，不写 localStorage。 */
+const KB_KEY = 'laoji:mock:kb';
+let mutePersist = false;
+
+function persist() {
+  if (mutePersist || !API_MOCKING || typeof localStorage === 'undefined') return;
+  localStorage.setItem(
+    KB_KEY,
+    JSON.stringify({
+      seq,
+      spaces: st.spaces,
+      categories: st.categories,
+      entries: st.entries,
+      organizeUsed: st.organizeUsed,
+    }),
+  );
+}
+
+function forgetPersisted() {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(KB_KEY);
+  } catch {
+    // 隐私模式：当次内存状态仍可用
+  }
+}
+
+function loadPersisted(): boolean {
+  if (!API_MOCKING || typeof localStorage === 'undefined') return false;
+  const raw = localStorage.getItem(KB_KEY);
+  if (!raw) return false;
+  try {
+    const data = JSON.parse(raw) as {
+      seq?: number;
+      spaces?: Space[];
+      categories?: Category[];
+      entries?: State['entries'];
+      organizeUsed?: number;
+    };
+    if (!Array.isArray(data.spaces) || !Array.isArray(data.categories) || !Array.isArray(data.entries))
+      return false;
+    seq = data.seq ?? 0;
+    st.spaces = data.spaces;
+    st.categories = data.categories;
+    st.entries = data.entries;
+    st.organizeUsed = data.organizeUsed ?? 0;
+    st.tasks = new Map();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const listItem = (e: Entry): Entry => {
   const rest = { ...e };
@@ -52,6 +104,8 @@ const listItem = (e: Entry): Entry => {
 };
 
 function seed() {
+  forgetPersisted();
+  mutePersist = true;
   seq = 0;
   st.spaces = [];
   st.categories = [];
@@ -89,6 +143,7 @@ function seed() {
     status: 'active',
     source_type: 'manual',
   });
+  mutePersist = false;
 }
 
 function addEntry(input: EntryInput): Entry {
@@ -104,6 +159,7 @@ function addEntry(input: EntryInput): Entry {
   };
   st.entries.push(e);
   recount();
+  persist();
   return e;
 }
 
@@ -115,16 +171,62 @@ function recount() {
 
 const findEntry = (id: string) => st.entries.find((e) => e.id === id && !e.deleted);
 
+/** 引导落库：与 auth onboarding 共用这一份空间/分类，避免 P04 仍读种子「数据开发」。 */
+function provisionRoles(roles: { key: string; name: string; categories: string[] }[]): Space[] {
+  const created: Space[] = [];
+  for (const r of roles) {
+    const s: Space = {
+      id: uuid(),
+      name: r.name,
+      type: 'role',
+      role_key: r.key as Space['role_key'],
+      description: null,
+      icon: null,
+      is_system: false,
+      entry_count: 0,
+      updated_at: iso(),
+    };
+    st.spaces.push(s);
+    created.push(s);
+    r.categories.forEach((name, i) => {
+      st.categories.push({
+        id: uuid(),
+        space_id: s.id,
+        parent_id: null,
+        name,
+        sort: i,
+        entry_count: 0,
+      });
+    });
+  }
+  const reading: Space = {
+    id: uuid(),
+    name: '读书',
+    type: 'reading',
+    role_key: null,
+    description: null,
+    icon: null,
+    is_system: true,
+    entry_count: 0,
+    updated_at: iso(),
+  };
+  st.spaces.push(reading);
+  created.push(reading);
+  persist();
+  return created;
+}
+
 export const mockKnowledge = {
   reset: seed,
   state: st,
+  provisionRoles,
   /** 模拟「别处改过」：服务端 version +1 */
   bumpVersion(id: string) {
     const e = findEntry(id);
     if (e) e.version = (e.version ?? 1) + 1;
   },
 };
-seed();
+if (!loadPersisted()) seed();
 
 export const knowledgeHandlers: HttpHandler[] = [
   // ---- spaces ----
@@ -152,6 +254,7 @@ export const knowledgeHandlers: HttpHandler[] = [
       updated_at: iso(),
     };
     st.spaces.push(s);
+    persist();
     return HttpResponse.json(s, { status: 201 });
   }),
   http.patch(p('/spaces/:spaceId'), async ({ params, request }) => {
@@ -162,6 +265,7 @@ export const knowledgeHandlers: HttpHandler[] = [
     if (st.spaces.some((x) => x.name === name && x.id !== s.id))
       return err(409, 'CONFLICT_NAME_EXISTS');
     Object.assign(s, { name, updated_at: iso() });
+    persist();
     return HttpResponse.json(s);
   }),
   http.delete(p('/spaces/:spaceId'), async ({ params, request }) => {
@@ -172,6 +276,8 @@ export const knowledgeHandlers: HttpHandler[] = [
     if (b.confirm_name !== s.name) return err(400, 'VALIDATION_ERROR', { field: 'confirm_name' });
     st.spaces = st.spaces.filter((x) => x !== s);
     st.entries.forEach((e) => e.space_id === s.id && (e.deleted = true));
+    recount();
+    persist();
     return new HttpResponse(null, { status: 204 });
   }),
   // ---- categories ----
@@ -195,6 +301,7 @@ export const knowledgeHandlers: HttpHandler[] = [
       entry_count: 0,
     };
     st.categories.push(c);
+    persist();
     return HttpResponse.json(c, { status: 201 });
   }),
   http.put(p('/spaces/:spaceId/categories/order'), async ({ request }) => {
@@ -207,6 +314,7 @@ export const knowledgeHandlers: HttpHandler[] = [
       const c = st.categories.find((x) => x.id === id);
       if (c) c.sort = i;
     });
+    persist();
     return new HttpResponse(null, { status: 204 });
   }),
   http.patch(p('/categories/:categoryId'), async ({ params, request }) => {
@@ -216,6 +324,7 @@ export const knowledgeHandlers: HttpHandler[] = [
     if (st.categories.some((x) => x.space_id === c.space_id && x.name === name && x.id !== c.id))
       return err(409, 'CONFLICT_NAME_EXISTS');
     c.name = name;
+    persist();
     return HttpResponse.json(c);
   }),
   http.delete(p('/categories/:categoryId'), async ({ params, request }) => {
@@ -233,6 +342,7 @@ export const knowledgeHandlers: HttpHandler[] = [
     } else inside.forEach((e) => (e.deleted = true));
     st.categories = st.categories.filter((x) => x !== c);
     recount();
+    persist();
     return new HttpResponse(null, { status: 204 });
   }),
   // ---- entries ----
@@ -283,6 +393,7 @@ export const knowledgeHandlers: HttpHandler[] = [
       updated_at: iso(),
     });
     recount();
+    persist();
     return HttpResponse.json(e);
   }),
   http.delete(p('/entries/:entryId'), ({ params }) => {
@@ -290,6 +401,7 @@ export const knowledgeHandlers: HttpHandler[] = [
     if (!e) return err(404, 'NOT_FOUND');
     e.deleted = true;
     recount();
+    persist();
     return new HttpResponse(null, { status: 204 });
   }),
   // ---- files ----
@@ -364,6 +476,7 @@ export const knowledgeHandlers: HttpHandler[] = [
         .map((e) => ({ item_index: i, entry_id: e.id, title: e.title })),
     );
     st.organizeUsed += 1;
+    persist();
     const r: OrganizeResult = {
       task_id: uuid(),
       original_text: text,

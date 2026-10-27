@@ -13,6 +13,8 @@
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import { MOCK_BASE, err } from './handlers';
+import { API_MOCKING } from '@/lib/env';
+import { mockKnowledge } from '@/mocks/fe-b-knowledge';
 import { findRoleTemplate } from '@/lib/auth/role-templates';
 
 export const MOCK_OTP = '123456';
@@ -26,6 +28,60 @@ const WHITELIST = new Set([
 const COOLDOWN_MS = 60_000,
   DAILY_MAX = 10,
   MAX_FAIL = 5;
+/** 开发 mock 的刷新凭据：cookie（30 天）+ localStorage。只在 API_MOCKING 时落 storage，单测不写。 */
+const REFRESH_COOKIE = 'laoji_mock_refresh';
+const REFRESH_KEY = 'laoji:mock:refresh';
+const AUTH_KEY = 'laoji:mock:auth';
+const REFRESH_MAX_AGE = 60 * 60 * 24 * 30;
+
+function decodeCookie(v: string) {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
+}
+
+function writeRefreshEmail(email: string | null) {
+  if (typeof document !== 'undefined') {
+    document.cookie = email
+      ? `${REFRESH_COOKIE}=${encodeURIComponent(email)}; Path=/; Max-Age=${REFRESH_MAX_AGE}; SameSite=Lax`
+      : `${REFRESH_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+  }
+  if (!API_MOCKING || typeof localStorage === 'undefined') return;
+  if (email) localStorage.setItem(REFRESH_KEY, email);
+  else localStorage.removeItem(REFRESH_KEY);
+}
+
+function readRefreshEmail(header: string | null, cookies: Record<string, string>): string | null {
+  const fromMsw = cookies[REFRESH_COOKIE];
+  if (fromMsw) return decodeCookie(fromMsw);
+  if (typeof document !== 'undefined') {
+    const m = document.cookie.match(/(?:^|;\s*)laoji_mock_refresh=([^;]*)/);
+    if (m?.[1]) return decodeCookie(m[1]);
+  }
+  if (header) {
+    const m = header.match(/(?:^|;\s*)laoji_mock_refresh=([^;]*)/);
+    if (m?.[1]) return decodeCookie(m[1]);
+  }
+  if (API_MOCKING && typeof localStorage !== 'undefined') return localStorage.getItem(REFRESH_KEY);
+  return null;
+}
+
+function persistAuth() {
+  writeRefreshEmail(st.currentEmail);
+  if (!API_MOCKING || typeof localStorage === 'undefined') return;
+  localStorage.setItem(AUTH_KEY, JSON.stringify({ users: [...st.users.entries()] }));
+}
+
+function clearAuthPersist() {
+  writeRefreshEmail(null);
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(AUTH_KEY);
+  } catch {
+    // 隐私模式
+  }
+}
 
 interface OtpRow {
   failCount: number;
@@ -51,6 +107,7 @@ export const mockAuth = {
     st.currentEmail = null;
     st.clock = () => Date.now();
     st.users = new Map([['old@example.com', { onboarded: true, roles: ['dw'] }]]);
+    clearAuthPersist();
   },
   setClock(fn: () => number) {
     st.clock = fn;
@@ -65,17 +122,6 @@ export const mockAuth = {
   user: (email: string) => st.users.get(email),
 };
 
-const space = (name: string, type: 'role' | 'reading', role_key: string | null) => ({
-  id: crypto.randomUUID(),
-  name,
-  type,
-  role_key,
-  description: null,
-  icon: null,
-  is_system: type === 'reading',
-  entry_count: 0,
-  updated_at: new Date(st.clock()).toISOString(),
-});
 const session = () => ({
   access_token: 'mock-access',
   expires_at: Math.floor(st.clock() / 1000) + 3600,
@@ -135,18 +181,24 @@ export const authHandlers: HttpHandler[] = [
     const isNew = !st.users.has(email);
     if (isNew) st.users.set(email, { onboarded: false, roles: [] });
     st.currentEmail = email;
+    persistAuth();
     return HttpResponse.json({
       session: session(),
       is_new_user: isNew,
       onboarded: st.users.get(email)!.onboarded,
     });
   }),
-  // 模拟 httpOnly cookie：登录后（currentEmail 非空）refresh 成功；logout 清 cookie 后 401
-  http.post(p('/auth/refresh'), () =>
-    st.currentEmail ? HttpResponse.json(session()) : err(401, 'UNAUTHORIZED'),
-  ),
+  // 开发 mock：刷新凭据在 cookie / localStorage，整页重载后仍能换 access token。生产会话不走这里。
+  http.post(p('/auth/refresh'), ({ request, cookies }) => {
+    const email = st.currentEmail ?? readRefreshEmail(request.headers.get('cookie'), cookies);
+    if (!email || !st.users.has(email)) return err(401, 'UNAUTHORIZED');
+    st.currentEmail = email;
+    persistAuth();
+    return HttpResponse.json(session());
+  }),
   http.post(p('/auth/logout'), () => {
     st.currentEmail = null;
+    clearAuthPersist();
     return new HttpResponse(null, { status: 204 });
   }),
   http.get(p('/me'), () => {
@@ -173,10 +225,33 @@ export const authHandlers: HttpHandler[] = [
       return err(400, 'VALIDATION_ERROR', { field: 'roles' });
     u.onboarded = true;
     u.roles = roles;
-    const spaces = [
-      ...roles.map((r) => space(findRoleTemplate(r)!.name, 'role', r)),
-      space('读书', 'reading', null),
-    ];
+    persistAuth();
+    const spaces = mockKnowledge.provisionRoles(
+      roles.map((r) => {
+        const t = findRoleTemplate(r)!;
+        return { key: t.key, name: t.name, categories: [...t.categories] };
+      }),
+    );
     return HttpResponse.json(spaces);
   }),
 ];
+
+/** 整页重载后模块内存被清空：从 cookie / localStorage 恢复当前用户，供随后的 /me。 */
+function restoreAuth() {
+  if (API_MOCKING && typeof localStorage !== 'undefined') {
+    const raw = localStorage.getItem(AUTH_KEY);
+    if (raw) {
+      try {
+        const data = JSON.parse(raw) as {
+          users?: [string, { onboarded: boolean; roles: string[] }][];
+        };
+        if (Array.isArray(data.users)) st.users = new Map(data.users);
+      } catch {
+        // 坏数据则保留种子用户
+      }
+    }
+  }
+  const email = readRefreshEmail(null, {});
+  if (email && st.users.has(email)) st.currentEmail = email;
+}
+restoreAuth();
