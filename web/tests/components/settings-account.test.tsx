@@ -2,7 +2,7 @@
 /**
  * AC-15-2 / AC-15-4。设置页：注销只有邮件申请说明；昵称按码点。
  * 不重复 C10a 的头像、额度、导出隐藏和停用态。
- * 文案只用附录 F 已有 key。注销说明没有对应 key 时用 it.fails，不新造 key，不改产品代码。
+ * 文案只用附录 F key。注销说明用 profile.delete_by_email。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -108,11 +108,9 @@ describe('AC-15-2 / AC-15-4 设置页账号', () => {
     expect(calls.some((line) => /\/account\b|\/users\b|deactivate/i.test(line))).toBe(false);
   });
 
-  it.fails(
+  it(
     'AC-15-2 设置页只有邮件申请注销说明（7 个工作日），且说明使用已有附录 F key',
     async () => {
-      // DEFECT: 附录 F（docs/spec/error-codes.json）没有「邮件申请注销、7 个工作日」的文案 key。
-      // 设置页也没有这段说明。不新增 key，不改产品代码。
       renderPage();
       await ready();
       const keys = deletionNoteKeys();
