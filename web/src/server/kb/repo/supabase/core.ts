@@ -1,4 +1,5 @@
 import { HttpError } from '@/server/http/respond';
+import { resolveQaDailyLimit } from '@/server/testConfig/resolve';
 import type {
   CategoryRow,
   EventRow,
@@ -94,6 +95,7 @@ export class SupabaseCoreRepo extends SupabaseChatRepo implements RestRepo {
     const out: Record<string, number> = {};
     for (const r of rows.filter((x) => !x.user_id)) out[r.key] = r.default_value;
     for (const r of rows.filter((x) => x.user_id)) out[r.key] = r.default_value;
+    out.qa_daily = await resolveQaDailyLimit(u, out.qa_daily, { now: this.now });
     return out;
   }
   async getQuotaUsage(u: string, date: string) {

@@ -1,4 +1,5 @@
 import { HttpError } from '@/server/http/respond';
+import { resolveQaDailyLimit } from '@/server/testConfig/resolve';
 import type { Ctx } from '../context';
 import { shanghaiDate, shanghaiDayEnd } from '../clock';
 
@@ -32,7 +33,12 @@ export type QuotaKey = 'qa_daily' | 'organize_daily' | 'ppt_daily';
 export async function holdQuota(ctx: Ctx, key: QuotaKey) {
   const date = shanghaiDate(ctx.clock.now());
   const limits = await ctx.repo.getQuotaLimits(ctx.userId);
-  const limit = limits[key] ?? 0;
+  const limit =
+    key === 'qa_daily'
+      ? await resolveQaDailyLimit(ctx.userId, limits[key], {
+          now: () => ctx.clock.now().getTime(),
+        })
+      : (limits[key] ?? 0);
   const rows = await ctx.repo.getQuotaUsage(ctx.userId, date);
   const row = rows.find((r) => r.key === key);
   const used = row?.used ?? 0;

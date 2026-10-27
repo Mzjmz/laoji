@@ -21,6 +21,7 @@ import type {
   SpaceRow,
   UploadTextRow,
 } from './types';
+import { resolveQaDailyLimit } from '../../testConfig/resolve.js';
 import { UniqueViolation } from './types';
 
 /** 低于此值的余弦不算语义命中（对齐 rag_no_basis_threshold.hybrid；mock 向量近正交）。 */
@@ -104,7 +105,9 @@ export class MemoryRepo implements Repo {
     return { ...this.publicConfig };
   }
   async getQuotaLimits(u: string) {
-    return { ...this.quotaDefaults, ...(this.quotaOverrides.get(u) ?? {}) };
+    const limits = { ...this.quotaDefaults, ...(this.quotaOverrides.get(u) ?? {}) };
+    limits.qa_daily = await resolveQaDailyLimit(u, limits.qa_daily);
+    return limits;
   }
   async getQuotaUsage(u: string, d: string) {
     return this.usage.get(`${u}:${d}`) ?? [];

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { resolveQaDailyLimit } from '@/server/testConfig/resolve';
 import type { Ctx } from '../context';
 import { shanghaiDate, shanghaiDayEnd } from '../clock';
 
@@ -61,11 +62,15 @@ function atWarnLine(used: number, reserved: number, limit: number): boolean {
 /** GET /quota：remaining = limit − (used + reserved)，与受理判定同口径。 */
 export async function getQuota(ctx: Ctx): Promise<QuotaResponse> {
   const date = shanghaiDate(ctx.clock.now());
-  const [limits, usage, warns] = await Promise.all([
+  const [rawLimits, usage, warns] = await Promise.all([
     ctx.repo.getQuotaLimits(ctx.userId),
     ctx.repo.getQuotaUsage(ctx.userId, date),
     ctx.repo.getQuotaWarnKinds(ctx.userId, date),
   ]);
+  const limits = { ...rawLimits };
+  limits.qa_daily = await resolveQaDailyLimit(ctx.userId, limits.qa_daily, {
+    now: () => ctx.clock.now().getTime(),
+  });
   const items = QUOTA_KEYS.map((key) => {
     const u = usage.find((x) => x.key === key);
     const used = u?.used ?? 0;

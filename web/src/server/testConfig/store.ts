@@ -54,6 +54,17 @@ export class InMemoryTestConfigStore implements TestConfigStore {
   }
 }
 
+/** 进程内默认 store：测试钩子路由与额度读路径共用。测试可 setTestConfigStore 注入。 */
+let activeStore: TestConfigStore | undefined;
+
+export function getTestConfigStore(): TestConfigStore {
+  return (activeStore ??= new InMemoryTestConfigStore());
+}
+
+export function setTestConfigStore(store: TestConfigStore | undefined): void {
+  activeStore = store;
+}
+
 /** Supabase/pg 实现（桩，service_role 连接）：表 test_config_override 见迁移 0008。 */
 export class PgTestConfigStore implements TestConfigStore {
   constructor(private db: SqlExecutor) {}
