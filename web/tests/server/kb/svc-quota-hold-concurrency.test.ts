@@ -1,8 +1,8 @@
 /**
  * AC-G-15：holdQuota 在只剩 1 次（used = limit − 1）时两笔并发预扣只能成一笔。
  * 结算与释放之后 used 等于成功结算的次数。同一笔重复结算必须幂等。
- * 已发出的 warn80 在释放后不撤回。
- * 与 PRD v2.7 / openapi 不符的路径用 it.fails 锁住，不改产品代码。
+ * 成功结算发出的 warn80 在释放后不撤回。
+ * 预留跨过 80% 后释放就写入 warn 与 AC-16-6 冲突，该条保持 it.fails，不改产品代码。
  */
 import { describe, expect, it } from 'vitest';
 import { shanghaiDate } from '@/server/kb/clock';
@@ -102,8 +102,7 @@ describe('AC-G-15 quota hold 并发、结算与 warn80', () => {
     }
   });
 
-  it.fails('AC-G-15: 同一笔预扣重复结算应幂等且 used 只加 1', async () => {
-    // DEFECT: hold.settle 不看 done，每次都调用 settleQuota。第二次把 used 再加 1。
+  it('AC-G-15: 同一笔预扣重复结算应幂等且 used 只加 1', async () => {
     const key: QuotaKey = 'qa_daily';
     const ctx = ctxFor(key, LIMIT, 0, 0);
     const hold = await holdQuota(ctx, key);
@@ -114,8 +113,7 @@ describe('AC-G-15 quota hold 并发、结算与 warn80', () => {
     expect(warnsOf(ctx)).toEqual([]);
   });
 
-  it.fails('AC-G-15: 同一笔预扣并发结算两次应只记一次', async () => {
-    // DEFECT: settle 在 await settleQuota 之后才把 done 设为 true，两笔并发都会入账。
+  it('AC-G-15: 同一笔预扣并发结算两次应只记一次', async () => {
     const key: QuotaKey = 'qa_daily';
     const ctx = ctxFor(key, LIMIT, 0, 0);
     const hold = await holdQuota(ctx, key);
@@ -125,8 +123,7 @@ describe('AC-G-15 quota hold 并发、结算与 warn80', () => {
     expect(first.remaining).toBe(LIMIT - 1);
   });
 
-  it.fails('AC-G-15: 已释放的同一笔预扣再结算不应增加 used', async () => {
-    // DEFECT: release 会把 done 设为 true，但 settle 不读 done，已释放的预扣仍会 used +1。
+  it('AC-G-15: 已释放的同一笔预扣再结算不应增加 used', async () => {
     const key: QuotaKey = 'organize_daily';
     const ctx = ctxFor(key, LIMIT, 1, 0);
     const hold = await holdQuota(ctx, key);
@@ -137,9 +134,12 @@ describe('AC-G-15 quota hold 并发、结算与 warn80', () => {
   });
 
   it.fails('AC-G-15: 预留跨过 80% 后释放不撤回已发出的 warn80', async () => {
-    // DEFECT: openapi getQuota.warn80：预留时 (used+reserved)/limit ≥ 80% 触发，释放后不撤回，
-    // 以 quota_warn_log 按用户 + kind + 受理日去重。上限 5 已用 3 再预留 1 次已到线，
-    // holdQuota 不写 warn 记录，release 把 reserved 减回后 getQuota.warn80 从 true 回到 false。
+    // DEFECT vs AC-16-6: openapi getQuota.warn80 写预留时 (used+reserved)/limit ≥ 80% 触发，
+    // 释放后不撤回，以 quota_warn_log 按用户 + kind + 受理日去重。上限 5 已用 3 再预留 1 次已到线，
+    // 失败释放不写 quota_warn_log，release 把 reserved 减回后 getQuota.warn80 从 true 回到 false。
+    // AC-16-6 要求 warn80 只在成功结算且 used（不含 reserved）跨过 80% 时记录。
+    // 若失败释放写入 warn，随后成功重试的 settle 返回 warn80:false，用户看不到第一次 80% 提醒。
+    // 本条保持 it.fails，不改产品代码。
     const key: QuotaKey = 'qa_daily';
     const ctx = ctxFor(key, LIMIT, 3, 0);
     const hold = await holdQuota(ctx, key);
