@@ -278,9 +278,8 @@ describe('AC-10-1 AC-G-11 ConvList 重命名长度', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
-  it.fails('AC-10-1 AC-G-11: 前端 PATCH 51 的文案 key 与服务端相同', async () => {
-    // DEFECT: web/src/mocks/fe-b-chat.ts 超长标题只回 details.field=title，没有 reason=max_length_50。
-    // 对照表因此落到 common.error。服务端 str() 回 reason=max_length_50，key 是 prep.title_too_long。
+  it('AC-10-1 AC-G-11: 前端 PATCH 51 的文案 key 与服务端相同', async () => {
+    // 51 个码点：mock 与服务端都回 field=title、reason=max_length_50，文案 key 都是 prep.title_too_long。
     // ConvList 自己在超过 50 个码点时直接关对话框，不发这支 PATCH。
     const ctx = memCtx();
     const created = await createConvRow(ctx, { type: 'chat' });
@@ -312,9 +311,8 @@ describe('AC-10-1 AC-G-11 ConvList 重命名长度', () => {
     expect(clientKey).toBe(serverKey);
   });
 
-  it.fails('AC-10-1: PATCH 空标题应返回 400，openapi minLength 1', async () => {
-    // DEFECT: conversations.ts 的 patchOf 对 title 只设 max:50 和 trim，没有 min:1。
-    // api/openapi.yaml updateConversation 的 title 是 minLength 1、maxLength 50。空串仍被写入。
+  it('AC-10-1: PATCH 空标题应返回 400，openapi minLength 1', async () => {
+    // openapi updateConversation 的 title 是 minLength 1、maxLength 50。空串与 trim 后的空白返回 400，不写入。
     const ctx = memCtx();
     const created = await createConvRow(ctx, { type: 'chat' });
     await patchConvRow(ctx, created.id, { title: '原标题' });

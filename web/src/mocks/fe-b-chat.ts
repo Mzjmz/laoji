@@ -317,8 +317,9 @@ export const chatHandlers: HttpHandler[] = [
     const b = (await request.json()) as { title?: string; use_kb?: boolean; space_scope?: Scope };
     if (b.title != null) {
       const title = b.title.trim();
-      if (!title || Array.from(title).length > 50)
-        return err(400, 'VALIDATION_ERROR', { field: 'title' });
+      if (!title) return err(400, 'VALIDATION_ERROR', { field: 'title' });
+      if (Array.from(title).length > 50)
+        return err(400, 'VALIDATION_ERROR', { field: 'title', reason: 'max_length_50' });
       c.title = title;
     }
     if (b.use_kb != null) c.use_kb = b.use_kb;
