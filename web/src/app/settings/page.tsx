@@ -1,5 +1,6 @@
 import { AchievementSoon } from '@/components/achievement/AchievementSoon';
 import { AvatarForm } from '@/components/settings/AvatarForm';
+import { LogoutButton } from '@/components/settings/LogoutButton';
 import { NicknameForm } from '@/components/settings/NicknameForm';
 import { QuotaCard } from '@/components/settings/QuotaCard';
 import { t } from '@/lib/i18n';
@@ -13,6 +14,7 @@ export default function SettingsAccountPage() {
       <AvatarForm />
       <QuotaCard />
       <AchievementSoon label="成就墙" className="mt-6" />
+      <LogoutButton />
       <section className="mt-6 max-w-md" aria-label="注销账号">
         <p data-copy-key="profile.delete_by_email" className="text-sm text-fg-2">
           {t('profile.delete_by_email')}
