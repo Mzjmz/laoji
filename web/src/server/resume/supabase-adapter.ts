@@ -53,6 +53,16 @@ export function supabaseFileRepo(db: SupabaseClient): FileRepo {
       if (r.error) throw new Error(`db error ${r.error.code}`);
       return (r.data as UploadFileRow[]) ?? [];
     },
+    async findParseFailedOriginals(cutoffIso, limit) {
+      const r = await t()
+        .select('*')
+        .in('parse_status', ['failed', 'scanned_pdf'])
+        .is('file_deleted_at', null)
+        .lte('created_at', cutoffIso)
+        .limit(limit);
+      if (r.error) throw new Error(`db error ${r.error.code}`);
+      return (r.data as UploadFileRow[]) ?? [];
+    },
     async insertEvent(e) {
       const r = await db.from('event').insert({ user_id: e.user_id, name: e.name, props: e.props });
       if (r.error) throw new Error(`db error ${r.error.code}`);

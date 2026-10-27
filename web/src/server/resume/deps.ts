@@ -1,6 +1,6 @@
 import 'server-only';
 // BE-6 依赖装配：生产用 Supabase，测试用 setResumeDeps 注入替身
-import { sweepStaleRedactPending } from './cleanup';
+import { sweepParseFailedOriginals, sweepStaleRedactPending } from './cleanup';
 import { textParser } from './pdf-parser';
 import type { PipelineDeps } from './upload-pipeline';
 import { readSkipFromEnv } from './redact';
@@ -28,5 +28,8 @@ export async function getResumeDeps(): Promise<PipelineDeps> {
 
 /** 每日清理入口（cron 路由归 L1，直接调用本函数） */
 export async function runResumeDailyCleanup(now = new Date()): Promise<{ swept: number }> {
-  return { swept: await sweepStaleRedactPending(await getResumeDeps(), now) };
+  const deps = await getResumeDeps();
+  const pending = await sweepStaleRedactPending(deps, now);
+  const parseFailed = await sweepParseFailedOriginals(deps, now);
+  return { swept: pending + parseFailed };
 }
