@@ -15,6 +15,10 @@ import {
   PptDb,
   updatePptProject,
 } from '@/server/ppt/projects';
+import { matchPrepSkills } from '@/server/prep/match';
+import { planPrepChecklist } from '@/server/prep/plan';
+import { generatePrepQuestions } from '@/server/prep/questions';
+import { analyzePrepResume } from '@/server/prep/resume';
 import type { ConvType } from '@/server/kb/repo/types';
 import { UID, memCtx } from '../kb/helpers';
 
@@ -37,11 +41,17 @@ interface CallSite {
 }
 
 type LiveScene = 'qa' | 'chat' | 'reading' | 'organize' | 'ppt_outline';
+type PrepScene = (typeof PREP_SCENES)[number];
+type CoveredScene = LiveScene | PrepScene;
 
-const SITES: { id: string; scenes: readonly LiveScene[] }[] = [
+const SITES: { id: string; scenes: readonly CoveredScene[] }[] = [
   { id: 'server/kb/services/messages.ts#stream#0', scenes: ['qa', 'chat', 'reading'] },
   { id: 'server/kb/services/organize.ts#chat#0', scenes: ['organize'] },
   { id: 'server/ppt/projects.ts#chat#0', scenes: ['ppt_outline'] },
+  { id: 'server/prep/match.ts#chat#0', scenes: ['job_match'] },
+  { id: 'server/prep/plan.ts#chat#0', scenes: ['job_plan'] },
+  { id: 'server/prep/questions.ts#chat#0', scenes: ['job_questions'] },
+  { id: 'server/prep/resume.ts#chat#0', scenes: ['job_analyze'] },
 ];
 
 function walk(dir: string, out: string[]) {
@@ -157,12 +167,34 @@ async function drivePpt(): Promise<GatewayRequest> {
   return req;
 }
 
-async function drive(scene: LiveScene): Promise<{ req: GatewayRequest; mode: 'chat' | 'stream' }> {
+async function drivePrep(scene: PrepScene): Promise<GatewayRequest> {
+  const llm = new MockLlm();
+  const ctx = memCtx(undefined, UID, undefined, llm);
+  const jd_text = '虚构岗位：离线数仓开发';
+  if (scene === 'job_analyze') {
+    await analyzePrepResume(ctx, { jd_text, resume_text: '虚构简历：熟悉 Hive SQL' });
+  } else if (scene === 'job_match') {
+    await matchPrepSkills(ctx, { jd_text, evidence: '虚构证据：做过指标口径' });
+  } else if (scene === 'job_plan') {
+    await planPrepChecklist(ctx, { jd_text, notes: '虚构缺口：指标治理' });
+  } else {
+    await generatePrepQuestions(ctx, { jd_text, resume_text: '虚构简历：熟悉 Hive SQL' });
+  }
+  const req = llm.lastReq;
+  if (!req) throw new Error('MockLlm.lastReq missing');
+  expect(req.scene).toBe(scene);
+  return req;
+}
+
+async function drive(
+  scene: CoveredScene,
+): Promise<{ req: GatewayRequest; mode: 'chat' | 'stream' }> {
   if (scene === 'qa' || scene === 'chat' || scene === 'reading') {
     return { req: await driveConv(scene), mode: 'stream' };
   }
   if (scene === 'organize') return { req: await driveOrganize(), mode: 'chat' };
-  return { req: await drivePpt(), mode: 'chat' };
+  if (scene === 'ppt_outline') return { req: await drivePpt(), mode: 'chat' };
+  return { req: await drivePrep(scene), mode: 'chat' };
 }
 
 async function xaiBody(req: ProviderRequest, stream: boolean): Promise<Record<string, unknown>> {
@@ -226,7 +258,7 @@ async function expectReasoningLow(req: GatewayRequest, mode: 'chat' | 'stream') 
   }
 }
 
-async function check(scene: LiveScene) {
+async function check(scene: CoveredScene) {
   const { req, mode } = await drive(scene);
   expect(req.scene).toBe(scene);
   await expectReasoningLow(req, mode);
@@ -262,19 +294,17 @@ describe('AC-16-7 reasoning_effort 调用点', () => {
     await check('ppt_outline');
   });
 
-  it.fails(
-    'AC-16-7: prep 没有网关调用点，请求体缺少 reasoning_effort=low，日志也没有该字段',
-    async () => {
-      const prepSites = enumerateGatewayCallers().filter(isPrepSite);
-      const captured = new Map<string, GatewayRequest>();
-      for (const scene of PREP_SCENES) {
-        const site = prepSites.find((s) => s.window.includes(scene));
-        const req = captured.get(scene);
-        expect(site, scene).toBeTruthy();
-        expect(req, scene).toMatchObject({ scene });
-        if (!req || !site) continue;
-        await expectReasoningLow(req, site.callee);
-      }
-    },
-  );
+  it('AC-16-7: prep 没有网关调用点，请求体缺少 reasoning_effort=low，日志也没有该字段', async () => {
+    const prepSites = enumerateGatewayCallers().filter(isPrepSite);
+    const captured = new Map<string, GatewayRequest>();
+    for (const scene of PREP_SCENES) captured.set(scene, await drivePrep(scene));
+    for (const scene of PREP_SCENES) {
+      const site = prepSites.find((s) => s.window.includes(scene));
+      const req = captured.get(scene);
+      expect(site, scene).toBeTruthy();
+      expect(req, scene).toMatchObject({ scene });
+      if (!req || !site) continue;
+      await expectReasoningLow(req, site.callee);
+    }
+  });
 });
