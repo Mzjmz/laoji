@@ -1,4 +1,5 @@
 import { AchievementSoon } from '@/components/achievement/AchievementSoon';
+import { AvatarForm } from '@/components/settings/AvatarForm';
 import { NicknameForm } from '@/components/settings/NicknameForm';
 import { t } from '@/lib/i18n';
 
@@ -8,6 +9,7 @@ export default function SettingsAccountPage() {
     <>
       <h1 className="mb-4 text-base text-ink">账号</h1>
       <NicknameForm />
+      <AvatarForm />
       <AchievementSoon label="成就墙" className="mt-6" />
       <section className="mt-6 max-w-md" aria-label="注销账号">
         <p data-copy-key="profile.delete_by_email" className="text-sm text-fg-2">
