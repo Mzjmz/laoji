@@ -166,7 +166,7 @@ describe('PPT /projects AC-12', () => {
     expect(listed.map((item) => item.name)).toEqual(['糖果紫', '水墨雅致', '清爽蓝']);
   });
 
-  it.fails('AC-12-11: 未选择模板时 template_id 为 null，PRD 要求默认糖果紫', async () => {
+  it('AC-12-11: 未选择模板时 template_id 为 null，PRD 要求默认糖果紫', async () => {
     const { id } = await project();
     const viewed = await call(GET, 'GET', { params: { projectId: id } });
     expect(viewed.status).toBe(200);

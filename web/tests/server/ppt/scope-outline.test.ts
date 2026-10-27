@@ -56,7 +56,7 @@ describe('PPT 第 1–2 步', () => {
     expect(res.body).toMatchObject({
       step: 'scope',
       status: 'draft',
-      template_id: null,
+      template_id: 'candy_purple',
       stale_flags: {},
       scope: { book_title: '深度工作', audience: '团队分享', pages: 12, focus_chapters: [] },
     });

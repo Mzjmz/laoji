@@ -32,6 +32,8 @@ interface Project {
   scope: PptScope;
   outline: Page[] | null;
   templateId: string | null;
+  /** PATCH template_id only. The create default must not stale or unlock later steps. */
+  templateSelected: boolean;
   status: Status;
   stale: Record<string, boolean>;
   error: string | null;
@@ -120,13 +122,13 @@ function unflag(p: Project, key: string) {
 function markStale(p: Project) {
   const flags = { ...p.stale };
   if (p.outline) flags.outline = true;
-  if (p.templateId) flags.template = true;
+  if (p.templateSelected) flags.template = true;
   if (p.file) flags.generate = true;
   p.stale = flags;
 }
 function reach(p: Project, step: Step) {
   if (step === 'outline' && !p.outline) throw invalid('step', 'not_reached');
-  if (step === 'template' && !p.templateId) throw invalid('step', 'not_reached');
+  if (step === 'template' && !p.templateSelected) throw invalid('step', 'not_reached');
   if (step === 'generate' && p.status !== 'succeeded') throw invalid('step', 'not_reached');
 }
 export async function createPptProject(ctx: Ctx, db: PptDb, body: unknown) {
@@ -146,7 +148,8 @@ export async function createPptProject(ctx: Ctx, db: PptDb, body: unknown) {
       focus_chapters: [],
     },
     outline: null,
-    templateId: null,
+    templateId: 'candy_purple',
+    templateSelected: false,
     status: 'draft',
     stale: {},
     error: null,
@@ -177,6 +180,7 @@ export function updatePptProject(ctx: Ctx, db: PptDb, id: string, body: unknown)
     const next = oneOf(b.template_id, 'template_id', PPT_TEMPLATE_IDS);
     if (p.file && next !== p.templateId) p.stale = { ...p.stale, generate: true };
     p.templateId = next;
+    p.templateSelected = true;
     unflag(p, 'template');
   }
   if (b.step !== undefined) {
@@ -267,7 +271,7 @@ export async function generatePpt(ctx: Ctx, db: PptDb, id: string, schedule: Ppt
   if (p.status === 'generating') return view(p);
   if (!p.outline) throw invalid('outline', 'required');
   if (p.outline.length < 3 || p.outline.length > 30) pagesRange('outline');
-  if (!p.templateId) throw invalid('template_id', 'required');
+  if (!p.templateSelected || !p.templateId) throw invalid('template_id', 'required');
   if (p.stale.outline || p.stale.template) throw invalid('stale_flags', 'needs_confirm');
   const skin = templateById(p.templateId);
   if (!skin) throw invalid('template_id', 'unknown');
