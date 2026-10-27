@@ -1,8 +1,12 @@
 // BE-6 每日清理：pending 超过 30 秒的简历 ⇒ failed/timeout，清原文、删原文件、补终态埋点（裁定第 4 条）
+// 解析失败 / 扫描件原文件满 24h 删除（AC-09-33）；未满保留。删除失败走 removeOriginal（L11）。
 import { emitRedactEvent, removeOriginal } from './upload-pipeline';
 import type { FileRepo, FileStorage } from './ports';
 import { REDACT_TIMEOUT_MS } from './timeout';
 import type { Logger } from './safe-log';
+
+/** 解析失败原文件最长保留 24 小时（AC-09-33 / F09）。满此时长即删，差 1ms 仍留。 */
+const PARSE_FAILED_RETAIN_MS = 24 * 60 * 60 * 1000;
 
 export async function sweepStaleRedactPending(
   deps: { repo: FileRepo; storage: FileStorage; log: Logger },
@@ -26,4 +30,20 @@ export async function sweepStaleRedactPending(
   }
   deps.log('resume_pending_sweep', { task: 'BE-6', redacted_count: rows.length });
   return rows.length;
+}
+
+/** 解析失败或扫描件、且 created_at 不晚于 now-24h 的原文件。成功删除记入返回值。 */
+export async function sweepParseFailedOriginals(
+  deps: { repo: FileRepo; storage: FileStorage; log: Logger },
+  now = new Date(),
+): Promise<number> {
+  const cutoff = new Date(now.getTime() - PARSE_FAILED_RETAIN_MS).toISOString();
+  const rows = await deps.repo.findParseFailedOriginals(cutoff, 500);
+  let deleted = 0;
+  for (const row of rows) {
+    const updated = await removeOriginal(deps, row);
+    if (updated.file_deleted_at) deleted += 1;
+  }
+  deps.log('resume_parse_fail_sweep', { task: 'BE-6', redacted_count: deleted });
+  return deleted;
 }

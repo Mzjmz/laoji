@@ -90,7 +90,7 @@ describe('AC-09-33 解析失败原文件 24h 清理', () => {
   });
 
   // DEFECT: 23h59m 仍应留着原文件。cleanup.ts 没有这条时间分支。
-  it.fails('AC-09-33: 解析失败原文件在 23h59m 仍在', async () => {
+  it('AC-09-33: 解析失败原文件在 23h59m 仍在', async () => {
     const f = makeFakes();
     const reasons: ParseFailReason[] = ['corrupt', 'unsupported', 'timeout'];
     const rows: UploadFileRow[] = [];
@@ -122,7 +122,7 @@ describe('AC-09-33 解析失败原文件 24h 清理', () => {
   });
 
   // DEFECT: 满 24h 应由清理删掉原文件并写 file_deleted_at。该清扫不存在。
-  it.fails('AC-09-33: 解析失败原文件满 24h 被清理', async () => {
+  it('AC-09-33: 解析失败原文件满 24h 被清理', async () => {
     const f = makeFakes();
     const corrupt = await seed(f, 'corrupt', { parse_fail_reason: 'corrupt' });
     const unsupported = await seed(f, 'unsupported', { parse_fail_reason: 'unsupported' });
@@ -160,7 +160,7 @@ describe('AC-09-33 解析失败原文件 24h 清理', () => {
 
   // DEFECT: 清扫时存储删除失败应 delete_attempts+1，并发 L11 告警（resume_file_delete_failed）。
   // 原文件留下。F09 另写「指数退避重试 3 次再告警」；cleanup.ts 没有重试分支，本用例按一次失败锁定。
-  it.fails('AC-09-33: 清理删除失败时 delete_attempts+1 并记 L11 告警', async () => {
+  it('AC-09-33: 清理删除失败时 delete_attempts+1 并记 L11 告警', async () => {
     const f = makeFakes();
     const row = await seed(f, 'stuck', { parse_fail_reason: 'corrupt' });
     f.storage.remove = async () => {

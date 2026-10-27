@@ -48,6 +48,8 @@ export interface FileRepo {
   resumeDelete(userId: string, id: string): Promise<boolean>;
   /** redact_status='pending' 且 created_at 早于 cutoff 的简历 */
   findStalePending(cutoffIso: string, limit: number): Promise<UploadFileRow[]>;
+  /** parse_status 为 failed 或 scanned_pdf、原文件未删、created_at 不晚于 cutoff（含整 24h） */
+  findParseFailedOriginals(cutoffIso: string, limit: number): Promise<UploadFileRow[]>;
   insertEvent(e: {
     user_id: string;
     name: 'resume_redact_result';
