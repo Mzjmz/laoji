@@ -81,7 +81,7 @@
 | AC-09-17a | automated | web/tests/prep-mock.test.ts:AC-09-17a 步骤 2 失败保留预留，重试成功只结算 1 次 |
 | AC-09-17b | automated | web/tests/prep-mock.test.ts:AC-09-17b 步骤 3 失败与重试不再改配额 |
 | AC-09-18 | not-implemented | whitelist |
-| AC-09-19 | not-implemented | whitelist |
+| AC-09-19 | automated | web/tests/server/prep-score.test.ts:固定档位与权重算出 §4.6 整数分，仅条目证据最高部分 |
 | AC-09-20 | manual | 真实模型或性能，Phase 1 |
 | AC-09-21 | automated | web/tests/prep-flags-ui.test.tsx:AC-09-21 岗位卡弹窗的跨境说明和简历字段 |
 | AC-09-22 | automated | web/tests/prep-ui.test.tsx:AC-09-22 高分 happy，证据不足则低置信度且没有 J7 |
@@ -181,7 +181,7 @@
 
 | result | rows |
 |---|---|
-| automated | 138 |
+| automated | 139 |
 | manual | 9 |
-| not-implemented | 17 |
+| not-implemented | 16 |
 | total | 164 |
