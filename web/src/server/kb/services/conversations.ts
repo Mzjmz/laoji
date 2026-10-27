@@ -144,7 +144,7 @@ export async function getConversation(ctx: Ctx, id: string) {
 
 function patchOf(b: Obj) {
   const patch: Partial<Pick<ConversationRow, 'title' | 'use_kb' | 'space_scope'>> = {};
-  if (b.title !== undefined) patch.title = str(b.title, 'title', { max: 50, trim: true });
+  if (b.title !== undefined) patch.title = str(b.title, 'title', { min: 1, max: 50, trim: true });
   if (b.use_kb !== undefined) patch.use_kb = bool(b.use_kb, 'use_kb');
   if (b.space_scope !== undefined) patch.space_scope = parseScope(b.space_scope);
   return patch;
