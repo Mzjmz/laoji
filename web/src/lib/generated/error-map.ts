@@ -343,7 +343,18 @@ export const ERROR_TABLE = [
       "upload.too_large"
     ],
     "display": "上传区红字",
-    "raw": "upload.too_large、头像同 S33"
+    "raw": "upload.too_large"
+  },
+  {
+    "code": "PAYLOAD_TOO_LARGE",
+    "status": 413,
+    "details": "POST /api/v1/me/avatar；field=file；reason=too_large",
+    "cell": "S33",
+    "keys": [
+      "profile.avatar_too_large"
+    ],
+    "display": "上传区红字",
+    "raw": "profile.avatar_too_large"
   },
   {
     "code": "UNSUPPORTED_FILE_TYPE",
