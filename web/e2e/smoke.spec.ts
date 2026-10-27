@@ -1,6 +1,6 @@
 /**
  * C12 冒烟：登录 → 引导 → 新建空间/分类 → 新条目 → 刷新仍在。
- * 浏览器 MSW（见 playwright.config.ts）。基线做不到的 AC 用 it.fails。
+ * 浏览器 MSW（见 playwright.config.ts）。
  */
 import { expect, test, type Page, type Response } from '@playwright/test';
 
@@ -14,14 +14,6 @@ const DW_CATEGORIES = [
   'OLAP（ClickHouse）',
   '项目经验',
 ];
-
-type Case = (args: { page: Page }) => Promise<void>;
-/** Playwright 的预期失败是 test.fail；调用形如仓库要求的 it.fails(标题, 用例)。 */
-const it = Object.assign(test, {
-  fails(title: string, body: Case) {
-    test.fail(title, body);
-  },
-});
 
 async function sendCode(page: Page, email: string) {
   await page.goto('/login');
@@ -77,7 +69,7 @@ test('AC-01-7 新用户验证通过后建立会话并进入引导', async ({ pag
   await expect(page.locator('[data-page="P03"]')).toBeVisible();
 });
 
-it.fails('AC-01-8 老用户验证通过进入 P04，刷新后 30 天内免登录', async ({ page }) => {
+test('AC-01-8 老用户验证通过进入 P04，刷新后 30 天内免登录', async ({ page }) => {
   const res = await verify(page, 'old@example.com');
   const body = (await res.json()) as { is_new_user: boolean; onboarded: boolean };
   expect(body).toMatchObject({ is_new_user: false, onboarded: true });
@@ -87,7 +79,7 @@ it.fails('AC-01-8 老用户验证通过进入 P04，刷新后 30 天内免登录
   await expect(page).not.toHaveURL(/\/login/);
 });
 
-it.fails('AC-03-1 只选数据仓库后生成该空间、7 个分类和读书空间，进入 P04', async ({ page }) => {
+test('AC-03-1 只选数据仓库后生成该空间、7 个分类和读书空间，进入 P04', async ({ page }) => {
   await verify(page, 'new@example.com');
   const res = await finishOnboarding(page);
   const spaces = (await res.json()) as { name: string; type: string }[];
@@ -116,7 +108,7 @@ test('冒烟：引导后新建空间、分类并录入条目', async ({ page }) 
   await expect(page.getByTestId('entry-card').filter({ hasText: '冒烟条目' })).toBeVisible();
 });
 
-it.fails('AC-04-5 拖拽分类排序后刷新，顺序保持', async ({ page }) => {
+test('AC-04-5 拖拽分类排序后刷新，顺序保持', async ({ page }) => {
   await verify(page, 'old@example.com');
   await expect(page.locator('[data-page="P04"]')).toBeVisible();
   const names = categoryNames(page);
