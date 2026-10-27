@@ -198,13 +198,13 @@ describe('cite_invalid 日志', () => {
     assertNoProbe(blob, [user, body, snippet]);
   });
 
-  it.fails(
+  it(
     'AC-08-9 每条消息恰好一条 cite_invalid 记录，且只含 message_id/entry_id/reason',
     async () => {
-      // DEFECT: AC-08-9 sendMessage 在引用不合规时不写 cite_invalid 记录。
+      // AC-08-9：引用不合规时写一条 cite_invalid。
       // PRD v2.7 F08 要求内部记下 cite_invalid，§4.5 与开发规范 §8 禁止日志带正文。
-      // 记录应落在 repo.events，name=cite_invalid，props 只有 message_id、entry_id、reason。
-      // 一条助手消息一条，即使模型一次返回多条非法引用。当前 repo.events 仍为空。
+      // 记录落在 repo.events，name=cite_invalid，props 只有 message_id、entry_id、reason。
+      // 一条助手消息一条，即使模型一次返回多条非法引用。
       const firstUser = 'USERPROBE_Q10_15_REC_A';
       const firstBody = 'BODYPROBE_Q10_15_REC_A';
       await seed(firstUser, firstBody);

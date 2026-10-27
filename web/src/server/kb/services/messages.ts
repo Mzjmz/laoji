@@ -7,6 +7,7 @@ import type { Ctx } from '../context';
 import type { LlmStreamChunk } from '../llm';
 import { toLlmHttpError } from '../llm';
 import type { CitationRow, ConversationRow, EntryRow, MessageRow, ScopeRow, SearchHitRow } from '../repo/types';
+import { trackServerEvent } from './events';
 import { QA_RATE, assertRate, holdQuota, qaRateKey } from './quota-hold';
 
 function chars(s: string): number {
@@ -68,7 +69,7 @@ function markersMatch(content: string, count: number): boolean {
 /**
  * 引用必须属于当前用户、active、在会话范围内，snippet 是原文子串，
  * 且 entry_id 在本次可引用的 Top5（已去掉 AC-08-6(c) 的低分命中）。
- * 正文 [n] 必须与这组引用对齐。任一条失败即 cite_invalid：整组丢弃。
+ * 正文 [n] 必须与这组引用对齐。任一条失败即 cite_invalid：整组丢弃，只记第一条的 entry_id。
  */
 function acceptCitations(
   entries: EntryRow[],
@@ -76,20 +77,28 @@ function acceptCitations(
   scope: ScopeRow,
   allowedIds: ReadonlySet<string>,
   answer: string,
-): { citations: CitationRow[]; invalid: boolean } {
+): { citations: CitationRow[]; invalid: boolean; entry_id?: string; reason?: string } {
   if (!raw?.length) return { citations: [], invalid: false };
   const byId = new Map(entries.map((e) => [e.id, e]));
   const citations: CitationRow[] = [];
+  const reject = (entry_id: string, reason: string) => ({
+    citations: [] as CitationRow[],
+    invalid: true,
+    entry_id,
+    reason,
+  });
   for (const c of raw) {
-    if (!allowedIds.has(c.entry_id)) return { citations: [], invalid: true };
+    if (!allowedIds.has(c.entry_id)) return reject(c.entry_id, 'not_in_candidates');
     const e = byId.get(c.entry_id);
-    if (!e || e.status !== 'active' || !inScope(e, scope)) return { citations: [], invalid: true };
+    if (!e || e.status !== 'active' || !inScope(e, scope)) {
+      return reject(c.entry_id, 'entry_unavailable');
+    }
     const hay = `${e.title}\n${e.question ?? ''}\n${e.content_md ?? ''}`;
     const snippet = c.snippet ?? e.title;
-    if (!snippet || !hay.includes(snippet)) return { citations: [], invalid: true };
+    if (!snippet || !hay.includes(snippet)) return reject(c.entry_id, 'snippet_mismatch');
     citations.push({ entry_id: e.id, title: e.title, snippet });
   }
-  if (!markersMatch(answer, citations.length)) return { citations: [], invalid: true };
+  if (!markersMatch(answer, citations.length)) return reject(raw[0].entry_id, 'marker_mismatch');
   return { citations, invalid: false };
 }
 
@@ -291,7 +300,7 @@ export async function sendMessage(
         new Set(hits.map((e) => e.id)),
         deltas.join(''),
       )
-    : { citations: [] as CitationRow[], invalid: false };
+    : { citations: [] as CitationRow[], invalid: false, entry_id: undefined, reason: undefined };
   const citations = judged.invalid ? [] : judged.citations;
   const no_kb_hit = conv.use_kb && citations.length === 0;
   try {
@@ -312,6 +321,13 @@ export async function sendMessage(
       status: 'ok',
     });
     const quota = await hold.settle();
+    if (judged.invalid && judged.entry_id && judged.reason) {
+      await trackServerEvent(ctx.repo, ctx.userId, 'cite_invalid', {
+        message_id: assistant.id,
+        entry_id: judged.entry_id,
+        reason: judged.reason,
+      });
+    }
     const events: { event: string; data: unknown }[] = deltas.map((text) => ({
       event: 'delta',
       data: { text },
