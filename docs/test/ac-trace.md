@@ -75,7 +75,7 @@
 | AC-09-11 | automated | web/tests/prep-mock.test.ts:AC-09-11 一分钟内第 3 次生成提示太频繁且不计次 |
 | AC-09-12 | automated | web/tests/prep-states-assertions.test.tsx:③④⑤及②灰态标即将开放、不可点、无「二期」 |
 | AC-09-13 | automated | web/tests/track.test.ts:AC-09-13 只保留白名单键，丢弃正文类字段 |
-| AC-09-14 | not-implemented | whitelist |
+| AC-09-14 | automated | web/tests/components/analysis-truth-strategy.test.tsx:AC-09-14 岗位解析完成时真相局含优势、挑战和避雷建议 |
 | AC-09-15 | not-implemented | whitelist |
 | AC-09-16 | automated | web/tests/components/jobcard-form-limits.test.tsx:AC-09-16 岗位卡简历上传 |
 | AC-09-17a | automated | web/tests/prep-mock.test.ts:AC-09-17a 步骤 2 失败保留预留，重试成功只结算 1 次 |
@@ -181,7 +181,7 @@
 
 | result | rows |
 |---|---|
-| automated | 137 |
+| automated | 138 |
 | manual | 9 |
-| not-implemented | 18 |
+| not-implemented | 17 |
 | total | 164 |
