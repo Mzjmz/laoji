@@ -3,9 +3,9 @@
  * 覆盖只走现有 testConfig（PUT/DELETE scope_user_id），不改 quota_config schema。
  * GET /quota 即 getQuota（路由原样返回它）。受理即 holdQuota。
  * 用户级条目写入后 resolveConfig 为 100；另一用户为默认 50。
- * getQuota 与 holdQuota 不读该条目，三条产品期望在 BASE 上失败，标 it.fails。
+ * getQuota / holdQuota 按 用户级测试覆盖 → 全局测试覆盖 → quota_config → 代码默认 读 qa_daily。
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { shanghaiDate } from '@/server/kb/clock';
 import type { Ctx } from '@/server/kb/context';
 import { HttpError } from '@/server/http/respond';
@@ -16,6 +16,7 @@ import {
   handlePut,
   InMemoryTestConfigStore,
   resolveConfig,
+  setTestConfigStore,
   type HandlerDeps,
 } from '@/server/testConfig';
 import { OTHER, UID, memCtx } from './helpers';
@@ -31,6 +32,10 @@ type Mem = ReturnType<typeof memCtx>;
 function hooks() {
   const now = () => Date.parse('2026-10-28T02:00:00Z');
   const store = new InMemoryTestConfigStore();
+  setTestConfigStore(store);
+  vi.stubEnv('TEST_HOOKS_ENABLED', 'true');
+  vi.stubEnv('TEST_HOOKS_SECRET', SECRET);
+  vi.stubEnv('APP_ENV', 'dev');
   const d: HandlerDeps = { store, env: ENV, now };
   const read = (uid: string | null) => resolveConfig('qa_daily', uid, { store, env: ENV, now });
   return { d, read };
@@ -83,7 +88,12 @@ async function tryAdmit(ctx: Ctx) {
 }
 
 describe('AC-16-2 qa_daily 单用户覆盖', () => {
-  it.fails('AC-16-2: 用户 A 的 qa_daily 覆盖为 100 时 GET /quota 仍返回默认上限', async () => {
+  afterEach(() => {
+    setTestConfigStore(undefined);
+    vi.unstubAllEnvs();
+  });
+
+  it('AC-16-2: 用户 A 的 qa_daily 覆盖为 100 时 GET /quota 仍返回默认上限', async () => {
     const { d, read } = hooks();
     await putUser(d, UID, 100);
     expect(await read(UID)).toBe(100);
@@ -108,7 +118,7 @@ describe('AC-16-2 qa_daily 单用户覆盖', () => {
     expect(q.items.find((i) => i.key === 'export_daily')).toMatchObject({ limit: 5 });
   });
 
-  it.fails('AC-16-2: 用户 A 的 qa_daily 覆盖为 100 时受理仍按默认上限', async () => {
+  it('AC-16-2: 用户 A 的 qa_daily 覆盖为 100 时受理仍按默认上限', async () => {
     const { d, read } = hooks();
     await putUser(d, UID, 100);
     expect(await read(UID)).toBe(100);
@@ -156,34 +166,31 @@ describe('AC-16-2 qa_daily 单用户覆盖', () => {
     });
   });
 
-  it.fails(
-    'AC-16-2: 删除 qa_daily 覆盖后应恢复默认，但覆盖存在时 GET /quota 与受理都未使用 100',
-    async () => {
-      const { d, read } = hooks();
-      await putUser(d, UID, 100);
-      expect(await read(UID)).toBe(100);
+  it('AC-16-2: 删除 qa_daily 覆盖后应恢复默认，但覆盖存在时 GET /quota 与受理都未使用 100', async () => {
+    const { d, read } = hooks();
+    await putUser(d, UID, 100);
+    expect(await read(UID)).toBe(100);
 
-      const a = memCtx();
-      setUsed(a, 10);
-      expect(qaOf(await getQuota(a)).limit).toBe(100);
-      setUsed(a, 99);
-      expect(await tryAdmit(a)).toEqual({ admitted: true });
+    const a = memCtx();
+    setUsed(a, 10);
+    expect(qaOf(await getQuota(a)).limit).toBe(100);
+    setUsed(a, 99);
+    expect(await tryAdmit(a)).toEqual({ admitted: true });
 
-      await deleteUser(d, UID);
-      expect(await read(UID)).toBe(DEFAULT_QA);
-      expect(await read(OTHER)).toBe(DEFAULT_QA);
+    await deleteUser(d, UID);
+    expect(await read(UID)).toBe(DEFAULT_QA);
+    expect(await read(OTHER)).toBe(DEFAULT_QA);
 
-      const after = memCtx(a.repo, UID);
-      expect(qaOf(await getQuota(after)).limit).toBe(DEFAULT_QA);
-      setUsed(after, DEFAULT_QA);
-      expect(await tryAdmit(after)).toEqual({
-        admitted: false,
-        code: 'QUOTA_EXCEEDED',
-        status: 429,
-        limit: DEFAULT_QA,
-      });
-      setUsed(after, DEFAULT_QA - 1);
-      expect(await tryAdmit(after)).toEqual({ admitted: true });
-    },
-  );
+    const after = memCtx(a.repo, UID);
+    expect(qaOf(await getQuota(after)).limit).toBe(DEFAULT_QA);
+    setUsed(after, DEFAULT_QA);
+    expect(await tryAdmit(after)).toEqual({
+      admitted: false,
+      code: 'QUOTA_EXCEEDED',
+      status: 429,
+      limit: DEFAULT_QA,
+    });
+    setUsed(after, DEFAULT_QA - 1);
+    expect(await tryAdmit(after)).toEqual({ admitted: true });
+  });
 });

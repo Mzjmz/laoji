@@ -1,5 +1,5 @@
 import { TEST_CONFIG_KEYS, type TestConfigKey } from './keys.js';
-import type { TestConfigStore } from './store.js';
+import { getTestConfigStore, type TestConfigStore } from './store.js';
 import { testHooksActive, type Env } from './env.js';
 import type { ConfigSource } from '../llm/config.js';
 
@@ -42,6 +42,24 @@ export async function resolveConfig(
     if (!Number.isNaN(+b)) return +b;
   }
   return spec.default;
+}
+
+/**
+ * qa_daily 上限：用户级测试覆盖 → 全局测试覆盖 → quota_config（调用方传入）→ 代码默认 50。
+ * 其它 *_daily 不走这里。钩子关闭时等于 quotaConfigValue / 默认。
+ */
+export async function resolveQaDailyLimit(
+  userId: string,
+  quotaConfigValue: number | undefined,
+  d: { store?: TestConfigStore; env?: Env; now?: () => number } = {},
+): Promise<number> {
+  const v = await resolveConfig('qa_daily', userId, {
+    store: d.store ?? getTestConfigStore(),
+    env: d.env,
+    now: d.now,
+    base: async () => quotaConfigValue,
+  });
+  return typeof v === 'number' ? v : (quotaConfigValue ?? TEST_CONFIG_KEYS.qa_daily.default);
 }
 
 /** 给 LLM 网关用：在正式 system_config 上叠加全局测试覆盖（网关配置不分用户）。钩子关闭时原样返回。 */

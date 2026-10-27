@@ -8,6 +8,7 @@ import type {
   QuotaSettle,
   UploadTextRow,
 } from '../types';
+import { resolveQaDailyLimit } from '@/server/testConfig/resolve';
 import { SupabaseBase, check, must, q } from './base';
 
 const TASK_TYPES = new Set<OrganizeTaskType>(['organize', 'split', 'reading_to_entry']);
@@ -58,7 +59,9 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
     ) ?? []) as { default_value: number; user_id: string | null }[];
     const over = rows.find((r) => r.user_id);
     const base = rows.find((r) => !r.user_id);
-    return (over ?? base)?.default_value ?? 0;
+    const raw = (over ?? base)?.default_value ?? 0;
+    if (key !== 'qa_daily') return raw;
+    return resolveQaDailyLimit(u, raw, { now: this.now });
   }
 
   private async usageRow(u: string, key: string, date: string): Promise<UsageCell | null> {
