@@ -63,7 +63,7 @@
 | AC-09-1 | automated | web/tests/prep-ui.test.tsx:AC-09-1 JD 49 字拦截，50 字可提交 |
 | AC-09-2 | automated | web/tests/prep-ui.test.tsx:AC-09-2 生成核心解读、硬软技能和三条发展线，进度 100 |
 | AC-09-3 | not-implemented | whitelist |
-| AC-09-4 | not-implemented | whitelist |
+| AC-09-4 | automated | web/tests/components/prep-match-empty-kb.test.tsx:AC-09-4 有简历且知识库为空的匹配 |
 | AC-09-5a | automated | web/tests/prep-ui.test.tsx:AC-09-5a 自述或知识库命中只显示未上传简历，不显示低置信度 |
 | AC-09-5b | automated | web/tests/prep-ui.test.tsx:AC-09-5b 无简历匹配卡显示上传简历，点击打开简历字段 |
 | AC-09-6 | automated | web/tests/prep-ui.test.tsx:AC-09-6 无简历无自述无知识库时显示匹配引导，押题格标通用题 |
