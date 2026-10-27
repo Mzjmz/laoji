@@ -33,6 +33,8 @@ export const EVENT_WHITELIST: Readonly<Record<string, EventSpec>> = {
   search: c('mode', 'result_count', 'latency_ms'),
   qa_ask: s('scope', 'citation_count', 'no_kb_hit', 'status'),
   qa_answer: s('scope', 'citation_count', 'no_kb_hit', 'status'),
+  // AC-08-9：仅服务端。一条消息一条，props 只有这三个字段，不带正文。
+  cite_invalid: s('message_id', 'entry_id', 'reason'),
   qa_feedback: c('value', 'answer_id', 'job_card_id'),
   chat_send: s('use_kb'),
   jobcard_create: s('job_card_id', 'source', 'has_resume', 'has_self_intro', 'jd_len_bucket'),
