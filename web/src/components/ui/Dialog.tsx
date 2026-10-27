@@ -30,13 +30,22 @@ export function Dialog({
 }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  // 焦点只在打开时设置。onClose 经常是内联函数，和焦点放在同一个 effect 里时，
+  // 父组件重绘会重跑 effect，把嵌套确认框里已落到安全按钮上的焦点抢走。
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
     const box = ref.current;
     const first = initialFocusRef?.current ?? box?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? box)?.focus();
+    return () => {
+      prev?.focus?.();
+    };
+  }, [open, initialFocusRef]);
+  useEffect(() => {
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      const box = ref.current;
       if (e.key === 'Escape') {
         e.stopPropagation();
         onClose();
@@ -54,11 +63,8 @@ export function Dialog({
       }
     };
     document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      prev?.focus?.();
-    };
-  }, [open, onClose, initialFocusRef]);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center">
