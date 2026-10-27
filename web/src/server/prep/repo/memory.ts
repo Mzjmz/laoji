@@ -1,0 +1,144 @@
+import 'server-only';
+import {
+  JOB_CARDS_MAX,
+  JobCardConstraintError,
+  JobCardLimitError,
+  assertStepStatus,
+  deriveAnalyzeStatus,
+  type JobCardInsert,
+  type JobCardRepo,
+  type JobCardRow,
+  type JobCardTextField,
+  type StepStatus,
+} from './types';
+
+const PENDING: StepStatus = { breakdown: 'pending', match: 'pending', plan: 'pending' };
+
+/** 码点个数，对齐 PostgreSQL char_length，不用 UTF-16 码元。 */
+function chars(value: string): number {
+  return [...value].length;
+}
+
+function checkLen(field: JobCardTextField, value: string, min: number, max: number): void {
+  const n = chars(value);
+  if (n < min) throw new JobCardConstraintError(field, 'too_short');
+  if (n > max) throw new JobCardConstraintError(field, 'too_long');
+}
+
+function clone<T>(row: T): T {
+  return structuredClone(row);
+}
+
+/** 进程内 job_card。软删过滤、张数上限和列 check 与 0002 对齐。 */
+export class MemoryJobCardRepo implements JobCardRepo {
+  readonly rows = new Map<string, JobCardRow>();
+
+  constructor(private readonly now: () => Date = () => new Date()) {}
+
+  private stamp(): string {
+    return this.now().toISOString();
+  }
+
+  private visible(userId: string, id: string): JobCardRow | undefined {
+    const row = this.rows.get(id);
+    if (!row || row.user_id !== userId || row.deleted_at) return undefined;
+    return row;
+  }
+
+  private activeCount(userId: string): number {
+    let n = 0;
+    for (const row of this.rows.values()) if (row.user_id === userId && !row.deleted_at) n += 1;
+    return n;
+  }
+
+  async create(input: JobCardInsert, cardsMax: number = JOB_CARDS_MAX): Promise<JobCardRow> {
+    checkLen('title', input.title, 1, 50);
+    checkLen('jd_text', input.jd_text, 50, 20_000);
+    if (input.company != null) checkLen('company', input.company, 0, 50);
+    if (input.self_intro != null) checkLen('self_intro', input.self_intro, 0, 500);
+    const snapshot = input.config_snapshot ?? null;
+    if (snapshot !== null && (typeof snapshot !== 'object' || Array.isArray(snapshot))) {
+      throw new JobCardConstraintError('config_snapshot', 'invalid');
+    }
+    if (this.activeCount(input.user_id) >= cardsMax) throw new JobCardLimitError(cardsMax);
+    const at = this.stamp();
+    const row: JobCardRow = {
+      id: crypto.randomUUID(),
+      user_id: input.user_id,
+      title: input.title,
+      company: input.company ?? null,
+      jd_text: input.jd_text,
+      jd_file_id: input.jd_file_id ?? null,
+      resume_file_id: input.resume_file_id ?? null,
+      self_intro: input.self_intro ?? null,
+      resume_snapshot: input.resume_snapshot ?? null,
+      j14_free_regen_used: false,
+      config_snapshot: snapshot ? clone(snapshot) : null,
+      step_status: { ...PENDING },
+      analyze_status: 'none',
+      questions_status: 'none',
+      match_score: null,
+      match_basis: null,
+      confidence: null,
+      breakdown_json: null,
+      match_json: null,
+      plan_json: null,
+      questions_json: null,
+      generic_questions: false,
+      progress: 0,
+      stale: false,
+      last_error: null,
+      created_at: at,
+      updated_at: at,
+      deleted_at: null,
+    };
+    this.rows.set(row.id, row);
+    return clone(row);
+  }
+
+  async get(userId: string, id: string): Promise<JobCardRow | null> {
+    const row = this.visible(userId, id);
+    return row ? clone(row) : null;
+  }
+
+  async list(userId: string): Promise<JobCardRow[]> {
+    return [...this.rows.values()]
+      .filter((row) => row.user_id === userId && !row.deleted_at)
+      .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0))
+      .map((row) => clone(row));
+  }
+
+  async updateStepStatus(
+    userId: string,
+    id: string,
+    stepStatus: StepStatus,
+  ): Promise<JobCardRow | null> {
+    const row = this.visible(userId, id);
+    if (!row) return null;
+    assertStepStatus(stepStatus);
+    row.step_status = { ...stepStatus };
+    row.analyze_status = deriveAnalyzeStatus(row.step_status);
+    row.updated_at = this.stamp();
+    return clone(row);
+  }
+
+  async delete(userId: string, id: string): Promise<JobCardRow | null> {
+    const row = this.visible(userId, id);
+    if (!row) return null;
+    const at = this.stamp();
+    row.deleted_at = at;
+    row.updated_at = at;
+    // 简历副本随卡删除（0003）。jd_text/title 受 0002 check 不能写成空，软删行里保留。
+    row.resume_snapshot = null;
+    row.self_intro = null;
+    row.breakdown_json = null;
+    row.match_json = null;
+    row.plan_json = null;
+    row.questions_json = null;
+    row.match_score = null;
+    row.match_basis = null;
+    row.confidence = null;
+    row.last_error = null;
+    return clone(row);
+  }
+}

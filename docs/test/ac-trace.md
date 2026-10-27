@@ -181,7 +181,7 @@
 
 | result | rows |
 |---|---|
-| automated | 111 |
-| manual | 11 |
-| not-implemented | 42 |
+| automated | 137 |
+| manual | 9 |
+| not-implemented | 18 |
 | total | 164 |
