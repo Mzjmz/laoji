@@ -1,4 +1,6 @@
 'use client';
+/* eslint-disable @next/next/no-img-element -- 状态板珠子是 design-v7 静态 PNG */
+import type { CSSProperties, ReactNode } from 'react';
 import { XiaojiMini, XiaojiPose, type Pose } from '@/components/ui/Xiaoji';
 import { t, type CopyKey } from '@/lib/i18n';
 
@@ -81,15 +83,217 @@ function copyText(key: CopyKey) {
   return t(key);
 }
 
+/** design-v7 格位：列 x 24/376/728/1080，宽 336；行 y 含卡片阴影边界。 */
+const COL_X = [24, 376, 728, 1080] as const;
+const ROW_Y = [
+  [75, 316],
+  [338, 579],
+  [601, 1004],
+  [1026, 1413],
+  [1435, 1757],
+  [1779, 2014],
+  [2036, 2443],
+  [2465, 2833],
+] as const;
+const GRID: readonly (readonly PrepCellId[])[] = [
+  ['S30', 'J1', 'J12', 'J2'],
+  ['J3', 'J4', 'J5', 'J6'],
+  ['J7', 'J8', 'J9', 'J10'],
+  ['J11', 'J14', 'J15', 'J16a'],
+  ['J16b', 'J17', 'J13', 'J18'],
+  ['J19a', 'J19b', 'J20', 'J21'],
+  ['J22', 'J23', 'J24', 'J25'],
+  ['J26', 'S36'],
+];
+
+const PLACEMENT: Record<PrepCellId, CSSProperties> = GRID.reduce(
+  (acc, row, ri) => {
+    const [y0, y1] = ROW_Y[ri] ?? [0, 0];
+    row.forEach((id, ci) => {
+      acc[id] = { left: COL_X[ci], top: y0, width: 336, height: y1 - y0 };
+    });
+    return acc;
+  },
+  {} as Record<PrepCellId, CSSProperties>,
+);
+
+function WarnIcon() {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="var(--pink)"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M12 3 2 20h20zM12 10v4M12 17h0" />
+    </svg>
+  );
+}
+
+function Bead({ src }: { src: string }) {
+  return <img className="bead" src={src} alt="" width={12} height={12} />;
+}
+
+function Frame({
+  id,
+  sub,
+  title,
+  children,
+}: {
+  id: PrepCellId;
+  sub: string;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section data-cell={id} data-testid="prep-cell" className="st" style={PLACEMENT[id]}>
+      <div className="fx ac g8">
+        <span className="sid">{id}</span>
+        <span className="m">{title}</span>
+      </div>
+      <div className="f12 c2">{sub}</div>
+      {children}
+    </section>
+  );
+}
+
+function CellS30() {
+  return (
+    <Frame id="S30" title="还没有岗位卡" sub="prep.no_card · 面试准备首页空态">
+      <div className="fc ac g8 center">
+        <XiaojiPose pose="empty" size={64} className="illu" />
+        <div className="m" data-copy-key="prep.no_card">{t('prep.no_card')}</div>
+        <div className="f12 c3" />
+      </div>
+      <span className="btn pri">新建岗位卡</span>
+    </Frame>
+  );
+}
+
+function CellJ1() {
+  return (
+    <Frame id="J1" title="无简历（P0）" sub="出分但浅色；prep.match_no_resume + prep.upload_resume_cta">
+      <div className="fx ac g16">
+        <div className="fc ac score">
+          <span className="f28 num c3">64</span>
+          <span className="f12 c3">/ 100</span>
+        </div>
+        <div className="fc g8">
+          <span className="tag t-or" data-copy-key="prep.match_no_resume">{t('prep.match_no_resume')}</span>
+          <span className="f12 c3">依据：自述 + 知识库条目</span>
+        </div>
+      </div>
+      <span className="btn pri" data-copy-key="prep.upload_resume_cta">{t('prep.upload_resume_cta')}</span>
+    </Frame>
+  );
+}
+
+function CellJ12() {
+  return (
+    <Frame
+      id="J12"
+      title="有简历 · 低置信度（P0）"
+      sub="basis=resume 且 confidence=low 时才标 prep.match_low_conf"
+    >
+      <div className="fx ac g16">
+        <div className="fc ac score">
+          <span className="f28 num c3">64</span>
+          <span className="f12 c3">/ 100</span>
+        </div>
+        <div className="fc g8">
+          <span className="tag muted" data-copy-key="prep.match_low_conf">{t('prep.match_low_conf')}</span>
+          <span className="f12 c3">依据：简历 + 条目，有效证据技能 &lt; 3</span>
+        </div>
+      </div>
+      <div className="cite f12 pad">简历 ·「[姓名] 负责离线数仓建设 3 年」</div>
+    </Frame>
+  );
+}
+
+function CellJ2() {
+  return (
+    <Frame id="J2" title="简历 / 知识库 / 自述都没有 · 匹配度（P0）" sub="不显示分数，改引导态 prep.match_guide">
+      <div className="cite block" data-copy-key="prep.match_guide">{t('prep.match_guide')}</div>
+      <div className="fx g8">
+        <span className="btn pri">上传简历</span>
+        <span className="btn">写自述</span>
+        <span className="btn">去记录</span>
+      </div>
+      <span className="f12 c3">仍显示岗位拆解与备战清单</span>
+    </Frame>
+  );
+}
+
+function CellJ3() {
+  return (
+    <Frame id="J3" title="简历 / 知识库 / 自述都没有 · 押题（P1）" sub="prep.q_generic · 押题照常生成，整体标注">
+      <span className="tag t-pk" data-copy-key="prep.q_generic">{t('prep.q_generic')}</span>
+      <div className="cite f12 pad">Hive 数据倾斜如何定位与处理？</div>
+      <div className="cite f12 pad">Spark 宽依赖为什么会切分 Stage？</div>
+      <span className="f12 c3">补充自述或知识后可重新生成（计次）</span>
+    </Frame>
+  );
+}
+
+function CellJ4() {
+  return (
+    <Frame id="J4" title="生成中" sub="prep.generating · 匹配为异步后台调用">
+      <div className="fc ac g8 center">
+        <XiaojiPose pose="think" size={64} className="illu" />
+        <div className="m" data-copy-key="prep.generating">{t('prep.generating')}</div>
+        <span className="fx ac g4">
+          <Bead src="/assets/bead-blue.png" />
+          <Bead src="/assets/bead-pink.png" />
+          <Bead src="/assets/bead-orange.png" />
+        </span>
+      </div>
+    </Frame>
+  );
+}
+
+function CellJ5() {
+  return (
+    <Frame id="J5" title="生成失败" sub="prep.failed · 失败退回次数">
+      <div className="cite block" data-copy-key="prep.failed">{t('prep.failed')}</div>
+      <span className="btn pri">重试</span>
+    </Frame>
+  );
+}
+
+function CellJ6() {
+  return (
+    <Frame id="J6" title="JD 过短 / 自述超长" sub="prep.jd_too_short / prep.self_intro_limit · 新建岗位卡校验">
+      <div className="inp">负责数据开发</div>
+      <span className="err-t" data-copy-key="prep.jd_too_short"><WarnIcon />{t('prep.jd_too_short')}</span>
+      <div className="inp">自述 · 501/500</div>
+      <span className="err-t" data-copy-key="prep.self_intro_limit"><WarnIcon />{t('prep.self_intro_limit')}</span>
+    </Frame>
+  );
+}
+
+const RICH: Partial<Record<PrepCellId, () => ReactNode>> = {
+  S30: CellS30,
+  J1: CellJ1,
+  J12: CellJ12,
+  J2: CellJ2,
+  J3: CellJ3,
+  J4: CellJ4,
+  J5: CellJ5,
+  J6: CellJ6,
+};
+
 /** 状态板一格。活页面用同一套文案 key，不在这里放业务请求。 */
 export function PrepStateCell({ id }: { id: PrepCellId }) {
+  const Rich = RICH[id];
+  if (Rich) return <Rich />;
   const spec = SPEC[id];
   return (
-    <section
-      data-cell={id}
-      data-testid="prep-cell"
-      className="rounded bg-card p-4 text-sm text-ink"
-    >
+    <section data-cell={id} data-testid="prep-cell" className="st clip" style={PLACEMENT[id]}>
       <p className="mb-1 text-xs text-fg-3">{id}</p>
       {spec.pose === 'mini' && <XiaojiMini />}
       {spec.pose !== 'mini' && spec.pose !== 'none' && <XiaojiPose pose={spec.pose} size={96} />}
@@ -115,7 +319,7 @@ export function PrepStateCell({ id }: { id: PrepCellId }) {
 
 export function PrepStateBoard() {
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <div className="prep-states">
       {PREP_CELL_IDS.map((id) => (
         <PrepStateCell key={id} id={id} />
       ))}

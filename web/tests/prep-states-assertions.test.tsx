@@ -198,7 +198,7 @@ describe('prep-states 30 格结构', () => {
     },
   );
 
-  it.fails('AC-V-1 无岗位卡 S30 的 data-pose 应为 empty', () => {
+  it('AC-V-1 无岗位卡 S30 的 data-pose 应为 empty', () => {
     board();
     expect(el('S30').querySelector('img')?.getAttribute('data-pose')).toBe('empty');
   });

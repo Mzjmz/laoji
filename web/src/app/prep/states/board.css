@@ -1,0 +1,225 @@
+/* prep-states 状态板，对照 design-v7/prep/prep-states.html 的格位。颜色只用 :root token。 */
+@font-face {
+  font-family: PrepNunito;
+  src: url('/fonts/Nunito-wght.ttf') format('truetype');
+  font-weight: 200 1000;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: PrepBaloo;
+  src: url('/fonts/Baloo2-wght.ttf') format('truetype');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: PrepCJK;
+  src: local('Noto Sans SC'), local('Noto Sans SC Regular');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+body:has(.prep-states) {
+  margin: 0;
+  background: var(--bg);
+}
+
+.prep-states-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.prep-states {
+  position: relative;
+  width: 1440px;
+  height: 2860px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: PrepNunito, PrepCJK, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+.prep-states,
+.prep-states * {
+  box-sizing: border-box;
+}
+
+.prep-states .st {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: var(--card);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-card);
+}
+
+.prep-states .st.clip {
+  overflow: hidden;
+}
+
+.prep-states .fx {
+  display: flex;
+}
+.prep-states .fc {
+  display: flex;
+  flex-direction: column;
+}
+.prep-states .ac {
+  align-items: center;
+}
+.prep-states .g4 {
+  gap: 4px;
+}
+.prep-states .g8 {
+  gap: 8px;
+}
+.prep-states .g16 {
+  gap: 16px;
+}
+.prep-states .f12 {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.prep-states .f28 {
+  font-size: 28px;
+  line-height: 1.2;
+}
+.prep-states .m {
+  font-weight: 700;
+}
+.prep-states .c2 {
+  color: var(--fg-2);
+}
+.prep-states .c3 {
+  color: var(--fg-3);
+}
+.prep-states .sid {
+  font-family: PrepBaloo, PrepNunito, sans-serif;
+  font-weight: 800;
+  color: var(--primary);
+}
+.prep-states .num {
+  font-family: PrepBaloo, PrepNunito, sans-serif;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.prep-states .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  align-self: flex-start;
+  padding: 0 16px;
+  border-radius: var(--pill);
+  background: var(--muted);
+  color: var(--ink);
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: var(--emboss-raised);
+}
+.prep-states .btn.pri {
+  background: var(--primary);
+  color: var(--primary-fg);
+  box-shadow: var(--emboss-primary);
+}
+.prep-states .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--pill);
+  background: var(--card);
+  box-shadow: var(--emboss-chip);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.prep-states .t-or {
+  background: var(--orange-soft);
+}
+.prep-states .t-pk {
+  background: var(--pink-soft);
+}
+.prep-states .tag.muted {
+  background: var(--muted);
+  color: var(--fg-2);
+}
+.prep-states .cite {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--r);
+  background: var(--muted);
+}
+.prep-states .cite.pad {
+  padding: 8px 16px;
+}
+.prep-states .cite.block {
+  padding: 16px;
+  text-align: center;
+  justify-content: center;
+}
+.prep-states .score {
+  width: 88px;
+  height: 88px;
+  flex: none;
+  border-radius: var(--pill);
+  background: var(--muted);
+  box-shadow: var(--emboss-pressed);
+  justify-content: center;
+}
+.prep-states .inp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: var(--r);
+  background: var(--muted);
+  box-shadow: var(--ring-focus);
+  color: var(--ink);
+}
+.prep-states .err-t {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.prep-states .err-t svg {
+  flex: none;
+}
+.prep-states .illu,
+.prep-states .bead {
+  flex: none;
+  object-fit: contain;
+  max-width: none;
+}
+.prep-states .illu {
+  width: 64px;
+  height: 64px;
+}
+.prep-states .bead {
+  width: 12px;
+  height: 12px;
+}
+.prep-states .center {
+  text-align: center;
+  padding: 8px;
+}
