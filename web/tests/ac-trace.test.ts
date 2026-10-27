@@ -178,7 +178,6 @@ const EXPECTED = [
 const NOT_IMPLEMENTED = [
   'AC-09-3',
   'AC-09-10b',
-  'AC-09-14',
   'AC-09-15',
   'AC-09-18',
   'AC-09-19',
