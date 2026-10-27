@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、44 行映射、97 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、45 行映射、97 条文案。
 
 ## 文案
 
@@ -130,6 +130,7 @@
 | STATE_CONFLICT | 409 | — | common.error | toast，并刷新数据 | S39 |
 | STATE_CONFLICT | 409 | reason=version_conflict | entry.version_conflict | 编辑区顶部红字 +「刷新」，本地草稿保留，不弹 toast | S41（P05 顶部） |
 | PAYLOAD_TOO_LARGE | 413 | — | upload.too_large | 上传区红字 | P06、S1、S33 |
+| PAYLOAD_TOO_LARGE | 413 | POST /api/v1/me/avatar；field=file；reason=too_large | profile.avatar_too_large | 上传区红字 | S33 |
 | UNSUPPORTED_FILE_TYPE | 415 | — | upload.bad_type | 上传区红字 | P06、S1 |
 | SCANNED_PDF | 422 | — | upload.scanned_pdf、prep.resume_parse_failed | 上传区红字；简历用失败卡片 + 「重新上传」 | P06、S1；简历走 J21 |
 | OTP_INVALID | 400 | 剩余次数 n | auth.code_wrong | 验证码框下红字 | P02 |
