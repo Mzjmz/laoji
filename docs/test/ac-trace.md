@@ -1,0 +1,187 @@
+# AC trace（PRD v2.7.x）
+
+附录 E 共 164 条（PRD v2.7.1，`docs/prd/当前版/PRD-v2.7.md`，不在本仓库 git 树内）。扫描基线 `b2d3641354a7e9ef059a6db672773b892617335d`。AC-09-45、AC-09-46、AC-16-4 不列入。AC-09-17 与 AC-09-38 只保留 a/b。
+
+`web/tests/ac-trace.test.ts` 只读本表和 `web/tests`，不引用新包。扫描跳过 `ac-trace.test.ts` 自身。`AC-12-2/3` 这类斜杠缩写同时引用两边的编号。
+
+| result | 含义 |
+|---|---|
+| automated | `web/tests` 有该 AC 标签。证据为 `文件:用例名`。标签在 `describe` 上时，用例名仍取里面的 `it` |
+| manual | 没有标签。PRD 方式含人工，或模型为真实（Phase 1；本仓库不调用真实模型） |
+| not-implemented | 没有标签。PRD 要求 mock、fixture 或 staging 自动化。白名单含 AC-12-5、AC-12-7，以及下表全部 not-implemented 行 |
+
+| AC | result | evidence |
+|---|---|---|
+| AC-01-1 | automated | web/tests/auth-lib.test.ts:AC-01-1 未勾选协议：获取验证码不进入 sending，提示 auth.terms_required 并抖动 |
+| AC-01-2 | automated | web/tests/auth-lib.test.ts:AC-01-2 abc@ 不合法 |
+| AC-01-3 | automated | web/tests/auth-api.test.ts:AC-01-3 白名单内发码 204；60 秒内再发 429 RATE_LIMITED 带 Retry-After |
+| AC-01-4 | automated | web/tests/auth-api.test.ts:AC-01-4 同邮箱当天已发 10 次 → RATE_LIMITED |
+| AC-01-5 | automated | web/tests/auth-api.test.ts:AC-01-5 验证码过期 → OTP_EXPIRED |
+| AC-01-6 | automated | web/tests/auth-api.test.ts:AC-01-6 连错 5 次后正确码也失效；第 1–4 次 n 依次为 4,3,2,1 |
+| AC-01-7 | automated | web/tests/auth-api.test.ts:AC-01-7 新用户验证通过 → 保存会话，去 P03；完成引导后 /me.onboarded=true |
+| AC-01-8 | automated | web/tests/auth-api.test.ts:AC-01-8 老用户 → P04 |
+| AC-01-9 | automated | web/tests/components/login-responsive.test.tsx:AC-01-9 宽度 ${width}：登录页与邮箱弹层无固定宽度类，且能完成登录 |
+| AC-01-10 | automated | web/tests/auth-api.test.ts:AC-01-10 白名单外 → 403 NOT_INVITED |
+| AC-01-11 | automated | web/tests/auth-api.test.ts:AC-01-11 邮件服务失败 → 502 EMAIL_SEND_FAILED；S37 停用 → 403 ACCOUNT_DISABLED |
+| AC-02-0 | automated | web/tests/components/login-responsive.test.tsx:AC-02-0 宽度 375：邮箱为主按钮，微信为次按钮并带即将开放 |
+| AC-02-1 | automated | web/tests/components/login-screen.test.tsx:AC-02-1 勾选/未勾选点微信都只弹 auth.wechat_soon + 埋点，不弹协议提示、不发请求 |
+| AC-03-1 | automated | web/tests/auth-lib.test.ts:AC-03-1 只选数据仓库 → 7 个分类 |
+| AC-03-2 | automated | web/tests/auth-api.test.ts:AC-03-2 跳过 → 只有读书空间 |
+| AC-03-3 | automated | web/tests/auth-lib.test.ts:AC-03-3 卡面分类数由 categories.length 得出（8/7/7） |
+| AC-03-4 | automated | web/tests/components/login-screen.test.tsx:AC-03-4 未选：主按钮置灰并提示 onboarding.need_role（S28） |
+| AC-04-1 | automated | web/tests/components/knowledge-p06.test.tsx:AC-04-1 新建同名空间：提示 space.name_exists，「创建」置灰直到改名 |
+| AC-04-2 | automated | web/tests/components/knowledge-p06.test.tsx:AC-04-2 删除有条目的分类：弹窗显示 entry_count，必须选移到其他分类或一起删除 |
+| AC-04-3 | automated | web/tests/components/knowledge-p06.test.tsx:AC-04-3 已有 20 个空间：新建置灰并提示 space.limit；服务端 LIMIT_EXCEEDED(resource=space) 也提示 |
+| AC-04-4 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-4 系统空间（读书）没有删除选项 |
+| AC-04-5 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-5 拖拽调整顺序 → PUT order，刷新后顺序保持 |
+| AC-04-6 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-6 未输入正确空间名时确认不可用；输对后删除并回传空间名 |
+| AC-05-1 | automated | web/tests/components/entry-narrow.test.tsx:AC-05-1 宽度 ${width}：详情与编辑无固定宽度，标题为空不能保存 |
+| AC-05-2 | automated | web/tests/components/knowledge-p06.test.tsx:AC-05-2 上传 12MB PDF：提示 upload.too_large，不发请求 |
+| AC-05-3 | automated | web/tests/components/knowledge-p06.test.tsx:AC-05-3 扫描件 PDF：服务端 422 SCANNED_PDF → upload.scanned_pdf |
+| AC-05-4 | automated | web/tests/components/entry-p05.test.tsx:AC-05-4 自动保存只写 localStorage，不发 PATCH、不加 version |
+| AC-05-5 | automated | web/tests/components/knowledge-p06.test.tsx:AC-05-5 选 .docx：提示 upload.bad_type |
+| AC-06-1 | automated | web/tests/components/drawer-narrow.test.tsx:AC-06-1 宽度 ${width}：录入抽屉上下排列且无固定宽度 |
+| AC-06-2 | automated | web/tests/components/drawer-narrow.test.tsx:AC-06-2 宽度 ${width}：AI 对比左右栏改为上下堆叠 |
+| AC-06-3 | automated | web/tests/components/knowledge-organize.test.tsx:AC-06-3 重新整理超时：文案 organize.timeout，原文保留，可重试，额度不变 |
+| AC-06-4 | automated | web/tests/components/knowledge-organize.test.tsx:AC-06-4 次数用完整理按钮置灰（S36），直接保存仍可用并入库 |
+| AC-06-5 | automated | web/tests/components/entry-p05.test.tsx:显示全文、所属与来源；S11 向量完成前显示索引中（AC-06-5 前半） |
+| AC-06-6 | manual | 人工，真实，Phase 1 |
+| AC-07-1 | automated | web/tests/components/search-narrow.test.tsx:AC-07-1 宽度 ${width}：搜索框和筛选项无固定宽度，窄屏各自占满一行 |
+| AC-07-2 | manual | 真实模型或性能，Phase 1 |
+| AC-07-3 | automated | web/tests/components/search-p07.test.tsx:AC-07-3 无匹配：显示 S9 search.empty 和「去问 AI」 |
+| AC-07-4 | automated | web/tests/components/search-p07.test.tsx:AC-07-4 筛选空间 A：只带 space_ids=[A]，结果只来自 A |
+| AC-07-5 | automated | web/tests/client-stream.test.ts:AC-07-5 search degraded |
+| AC-08-1 | automated | web/tests/components/ask-p08.test.tsx:AC-08-1 知识库命中时回答逐段出现，1–5 条引用各自链到条目 id |
+| AC-08-2 | automated | web/tests/chat-api.test.ts:AC-08-2 混合分 0.34/向量分 0.44 无依据且计次，0.35 与 0.45 有依据 |
+| AC-08-3 | automated | web/tests/chat-api.test.ts:AC-08-3 已满 50 次再问返回 QUOTA_EXCEEDED，不写入消息 |
+| AC-08-4 | automated | web/tests/chat-api.test.ts:AC-08-4 中断与上游错误不计次，重试带 retry_of |
+| AC-08-5 | automated | web/tests/chat-api.test.ts:AC-08-5 第 40 次成功 warn80 为真，第 41 次不再提示 |
+| AC-08-6 | automated | web/tests/chat-api.test.ts:AC-08-6 引用满足 (a)(b)(c)，不合规则判 cite_invalid |
+| AC-08-7 | automated | web/tests/chat-api.test.ts:AC-08-7 用户内容包在分隔符里，回答不回显系统提示 |
+| AC-08-8 | automated | web/tests/components/ask-narrow.test.tsx:AC-08-8 宽度 ${width}：问老己无固定宽度，并显示免责声明 |
+| AC-08-9 | automated | web/tests/chat-api.test.ts:AC-08-9 无 [n] 或引用越界降级为非知识库，并记 cite_invalid，仍计次 |
+| AC-09-1 | automated | web/tests/prep-ui.test.tsx:AC-09-1 JD 49 字拦截，50 字可提交 |
+| AC-09-2 | automated | web/tests/prep-ui.test.tsx:AC-09-2 生成核心解读、硬软技能和三条发展线，进度 100 |
+| AC-09-3 | not-implemented | whitelist |
+| AC-09-4 | not-implemented | whitelist |
+| AC-09-5a | automated | web/tests/prep-ui.test.tsx:AC-09-5a 自述或知识库命中只显示未上传简历，不显示低置信度 |
+| AC-09-5b | automated | web/tests/prep-ui.test.tsx:AC-09-5b 无简历匹配卡显示上传简历，点击打开简历字段 |
+| AC-09-6 | automated | web/tests/prep-ui.test.tsx:AC-09-6 无简历无自述无知识库时显示匹配引导，押题格标通用题 |
+| AC-09-7 | manual | 人工，真实，Phase 1 |
+| AC-09-8 | automated | web/tests/prep-ui.test.tsx:AC-09-8 勾选刷新后仍在，去补笔记预填空间和分类 |
+| AC-09-9 | automated | web/tests/prep-ui.test.tsx:AC-09-9 步骤 1 失败提示失败且不扣次，可以重新生成 |
+| AC-09-10a | automated | web/tests/prep-states-assertions.test.tsx:AC-09-10a S36 生成岗位解析按钮置灰 |
+| AC-09-10b | not-implemented | whitelist |
+| AC-09-11 | automated | web/tests/prep-mock.test.ts:AC-09-11 一分钟内第 3 次生成提示太频繁且不计次 |
+| AC-09-12 | automated | web/tests/prep-states-assertions.test.tsx:③④⑤及②灰态标即将开放、不可点、无「二期」 |
+| AC-09-13 | automated | web/tests/track.test.ts:AC-09-13 只保留白名单键，丢弃正文类字段 |
+| AC-09-14 | not-implemented | whitelist |
+| AC-09-15 | not-implemented | whitelist |
+| AC-09-16 | not-implemented | whitelist |
+| AC-09-17a | automated | web/tests/prep-mock.test.ts:AC-09-17a 步骤 2 失败保留预留，重试成功只结算 1 次 |
+| AC-09-17b | automated | web/tests/prep-mock.test.ts:AC-09-17b 步骤 3 失败与重试不再改配额 |
+| AC-09-18 | not-implemented | whitelist |
+| AC-09-19 | not-implemented | whitelist |
+| AC-09-20 | manual | 真实模型或性能，Phase 1 |
+| AC-09-21 | automated | web/tests/prep-flags-ui.test.tsx:AC-09-21 岗位卡弹窗的跨境说明和简历字段 |
+| AC-09-22 | automated | web/tests/prep-ui.test.tsx:AC-09-22 高分 happy，证据不足则低置信度且没有 J7 |
+| AC-09-23 | automated | web/tests/prep-states-assertions.test.tsx:AC-09-23 J10 文案 prep.step_failed、进度 0%、无小己 |
+| AC-09-24 | automated | web/tests/prep-states-assertions.test.tsx:AC-09-24 失败态与引导态不渲染小己 |
+| AC-09-25 | automated | web/tests/prep-mock.test.ts:AC-09-25 第 4 次重试此步达卡上限，重新生成仍计 1 次 |
+| AC-09-26 | not-implemented | whitelist |
+| AC-09-27 | automated | web/tests/server/resume/redact.test.ts:AC-09-27 MOCK_REDACT_SKIP 跳过后兜底命中 |
+| AC-09-28 | manual | 人工，真实，Phase 1 |
+| AC-09-29 | automated | web/tests/server/resume/redact.test.ts:AC-09-29 样本输出与 expected 完全一致 |
+| AC-09-30 | automated | web/tests/prep-flags-ui.test.tsx:AC-09-30 简历脱敏未完成时不能生成 |
+| AC-09-31 | not-implemented | whitelist |
+| AC-09-32 | automated | web/tests/prep-mock.test.ts:AC-09-32 脱敏失败的解析按无简历计 1 次，响应 redact_status=failed |
+| AC-09-33 | automated | web/tests/server/resume/cleanup-24h.test.ts:AC-09-33 解析失败原文件 24h 清理 |
+| AC-09-34 | not-implemented | whitelist |
+| AC-09-35 | not-implemented | whitelist |
+| AC-09-36 | automated | web/tests/prep-states-assertions.test.tsx:AC-09-36 J15 新建岗位卡按钮置灰 |
+| AC-09-37 | automated | web/tests/server/resume/routes.test.ts:AC-09-37 开关关闭 403 RESUME_UPLOAD_DISABLED，带 request_id |
+| AC-09-38a | not-implemented | whitelist |
+| AC-09-38b | not-implemented | whitelist |
+| AC-09-39 | automated | web/tests/prep-ui.test.tsx:AC-09-39 确认删除后 toast、切到下一张，次数不退，无卡进空态 |
+| AC-09-40 | automated | web/tests/components/prep-partial-ui.test.tsx:AC-09-40 部分失败时保留成功步、失败步可重试、跳过步不可点 |
+| AC-09-41 | automated | web/tests/prep-mock.test.ts:AC-09-41 普通重传计次，J14 后第一次重新生成免费 |
+| AC-09-42 | not-implemented | whitelist |
+| AC-09-43 | automated | web/tests/prep-mock.test.ts:AC-09-43 用户当日重试达 10 次后返回 scope=user |
+| AC-09-44 | automated | web/tests/prep-flags-ui.test.tsx:AC-09-44 押题开关关闭 |
+| AC-09-47 | automated | web/tests/prep-mock.test.ts:AC-09-47 删卡保留共享简历，删简历清空正文但保留各卡快照 |
+| AC-09-48 | automated | web/tests/components/Button.test.tsx:AC-09-48 ErrorText 渲染 RESUME_UPLOAD_DISABLED 文案（J26） |
+| AC-09-49 | not-implemented | whitelist |
+| AC-09-50 | not-implemented | whitelist |
+| AC-09-51 | automated | web/tests/mocks.test.ts:AC-09-51 409 TASK_IN_PROGRESS |
+| AC-09-52 | automated | web/tests/prep-mock.test.ts:AC-09-52 受理日过后重试此步过期并释放预留 |
+| AC-09-53 | automated | web/tests/mocks.test.ts:AC-09-53 J25 确认后额度已满 429 quota.exhausted |
+| AC-10-1 | automated | web/tests/chat-api.test.ts:AC-10-1 首句生成标题并置顶；标题失败时截取前 30 字 |
+| AC-10-2 | automated | web/tests/chat-api.test.ts:AC-10-2 关闭引用知识库时回答不含 [n]；打开时带引用 |
+| AC-10-3 | automated | web/tests/chat-api.test.ts:AC-10-3 搜索只命中标题或正文相符的会话 |
+| AC-10-4 | automated | web/tests/components/chat-narrow.test.tsx:AC-10-4 宽度 ${width}：会话抽屉打开可见列表，关闭后主区可点 |
+| AC-11-1 | automated | web/tests/chat-api.test.ts:AC-11-1 读书会话书名为空或超过 50 字、作者超过 50 字时拒绝 |
+| AC-11-2 | automated | web/tests/components/reading-p13.test.tsx:AC-11-2 发送笔记后返回观点、金句、章节、感悟，并计 1 次 qa |
+| AC-11-3 | automated | web/tests/components/reading-narrow.test.tsx:AC-11-3 宽度 ${width}：读书抽屉打开可见列表，关闭后主区可点 |
+| AC-12-1 | automated | web/tests/server/ppt/scope-outline.test.ts:AC-12-1 读书会话创建项目，范围初值停在第 1 步 |
+| AC-12-2 | automated | web/tests/server/ppt/scope-outline.test.ts:AC-12-2/3 大纲顺序可保存，回到范围后内容还在 |
+| AC-12-3 | automated | web/tests/server/ppt/projects-ac12.test.ts:AC-12-3: 回到范围后章节、用途、页数和大纲都还在 |
+| AC-12-4 | automated | web/tests/server/ppt/projects-ac12.test.ts:AC-12-4: 页数 2 与 31 为 pages_range，3 与 30 可通过（范围与大纲） |
+| AC-12-5 | automated | web/tests/server/ppt/contract.test.ts:AC-12-5/8/9: POST generate 202 的 status、stale_flags、file_expires_at、download_url_expires_at 名称与 required 对齐 PptProject |
+| AC-12-6 | automated | web/tests/server/ppt/outline-fallback.test.ts:AC-12-6/AC-16-7: grok-4.7 超时后降级 grok-4.3 一次，成功只计 1 次，两次请求 reasoning_effort=low |
+| AC-12-7 | automated | web/tests/server/ppt/routes-generate.test.ts:AC-12-7: 同一上海日第 11 次重签 429（ppt.link_limit），次日重置，不计 ppt_daily |
+| AC-12-8 | automated | web/tests/server/ppt/projects-ac12.test.ts:AC-12-8: 已生成后回改第 1 步，第 2–4 步记入 stale_flags |
+| AC-12-9 | automated | web/tests/server/ppt/download.test.ts:AC-12-9 现签 10 分钟，过期拒绝后再签，不计 ppt_daily |
+| AC-12-10 | automated | web/tests/server/ppt/render-fit.test.ts:AC-12-10: 三套模板共用标题与正文字号下限 |
+| AC-12-11 | automated | web/tests/server/ppt/projects-ac12.test.ts:AC-12-11: 模板候选恰好 3 套：糖果紫、水墨雅致、清爽蓝 |
+| AC-12-12 | automated | web/tests/server/ppt/download.test.ts:AC-12-12 第 7 天末仍可签，第 8 天与第 31 天 entry_closed |
+| AC-13-1 | automated | web/tests/components/reading-p13.test.tsx:AC-13-1 确认前不建读书分类；确认后新增以书名命名的分类，source=reading |
+| AC-13-2 | automated | web/tests/components/reading-p13.test.tsx:AC-13-2 同一本书再存时提示已有条数，只新增不覆盖 |
+| AC-14-1 | automated | web/tests/server/export/ac-f14.test.ts:AC-14-1 两个空间共 10 条，zip 内为空间/分类/标题.md |
+| AC-14-2 | automated | web/tests/server/export/ac-f14.test.ts:AC-14-2 标题中的「/」在文件名里变成「_」 |
+| AC-14-3 | automated | web/tests/server/export/ac-f14.test.ts:AC-14-3 没有条目时拒绝导出并提示 export.empty |
+| AC-14-4 | automated | web/tests/server/export/ac-f14.test.ts:AC-14-4 超过 24 小时返回 GONE 与 export.link_expired |
+| AC-14-5 | automated | web/tests/server/export/ac-f14.test.ts:AC-14-5 当天第 6 次导出被拒绝 |
+| AC-15-1 | automated | web/tests/server/profile/avatar.test.ts:AC-15-1 超过 2MB 返回 413 PAYLOAD_TOO_LARGE，刚好 2MB 仍可上传 |
+| AC-15-2 | automated | web/tests/components/settings-account.test.tsx:AC-15-2 / AC-15-4 设置页账号 |
+| AC-15-3 | automated | web/tests/server/kb/routes-quota.test.ts:AC-15-3 GET /quota 六项均含 limit、used、reserved、remaining，reset_at 为北京时间 0 点 |
+| AC-15-4 | automated | web/tests/components/settings-account.test.tsx:AC-15-2 / AC-15-4 设置页账号 |
+| AC-16-1 | automated | web/tests/server/testConfig/config-ttl.test.ts:AC-16-1: 不发版把 qa_daily 改为 5，刷新后上限显示 5 |
+| AC-16-2 | automated | web/tests/server/kb/svc-quota-override.test.ts:AC-16-2: 用户 A 的 qa_daily 覆盖为 100 时 GET /quota 仍返回默认上限 |
+| AC-16-3 | automated | web/tests/server/kb/svc-quota-day.test.ts:AC-16-3 上海 0 点前 1 秒（UTC 15:59:59）六项已用不归零 |
+| AC-16-5 | automated | web/tests/server/llm/config-log.test.ts:空 system_config 时 circuit_enabled 为 false，花费 1000 仍放行且无 AI_CIRCUIT_OPEN 与 llm_circuit_open |
+| AC-16-6 | automated | web/tests/server/kb/svc-quota-warn80.test.ts:AC-16-6 六项默认上限的 80% 阈值 |
+| AC-16-7 | automated | web/tests/server/llm/reasoning-effort-callsites.test.ts:AC-16-7 源码里的网关调用点都必须有对应用例 |
+| AC-16-8 | automated | web/tests/server/kb/routes-quota-429.test.ts:AC-16-8: 日配额用尽应返回 429 QUOTA_EXCEEDED，details 让前端选 S36（quota.exhausted）。BASE 没有 POST /job-cards/{jobCardId}/breakdown |
+| AC-16-9 | manual | 人工 |
+| AC-16-10 | automated | web/tests/server/kb/routes-quota.test.ts:AC-16-10 jobprep 已结算 7、预留 1、上限 10 时 GET /quota 剩余为 2 |
+| AC-G-1 | automated | web/tests/static/ac-g1-scope.test.ts:AC-G-1 违规样本打印 file:line：可用面试入口、禁入入口/路由、微信域名 |
+| AC-G-2 | automated | web/tests/components/achievement-soon.test.tsx:AC-G-2 P04 知识库知识园丁只有静态「即将开放」，没有数字，不调用成就接口 |
+| AC-G-3 | automated | web/tests/chat-prompt.test.ts:AC-08-7 / AC-G-3 前提：注入样本不少于 10 条 |
+| AC-G-4 | automated | web/tests/server/kb/cite-invalid-log.test.ts:AC-08-9 AC-G-4 cite_invalid 路径的事件和 stdout 不含用户原文或条目正文 |
+| AC-G-5 | automated | web/tests/server/kb/routes-messages.test.ts:AC-G-5 用户 A 向用户 B 的会话发消息返回 404 |
+| AC-G-6 | not-implemented | whitelist |
+| AC-G-7 | automated | web/tests/server/resume/upload-security.test.ts:AC-G-7 扩展名是 .pdf 但文件头不是 PDF：415 UNSUPPORTED_FILE_TYPE 且不落库 |
+| AC-G-8 | automated | web/tests/components/a11y-dialogs.test.tsx:AC-G-8: delete-category confirm has no cancel button, focus is not on the safe button |
+| AC-G-9 | not-implemented | whitelist |
+| AC-G-10 | automated | web/tests/server/auth/otp.test.ts:AC-G-10 同一 IP 1 小时内第 21 次（不同邮箱）RATE_LIMITED，不发信 |
+| AC-G-11 | automated | web/tests/server/export/ac-f14.test.ts:AC-G-11 重名标题生成「标题(2).md」 |
+| AC-G-12 | not-implemented | whitelist |
+| AC-G-13 | automated | web/tests/server/ppt/download.test.ts:AC-G-13 当天第 11 次 429，上海日界重置，不计 ppt_daily |
+| AC-G-14 | manual | 人工 |
+| AC-G-15 | automated | web/tests/server/ppt/generate-guards.test.ts:AC-G-15: 并发两次 POST generate 只预扣一次且不重复结算 |
+| AC-G-16 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-09-32 / AC-G-16 兜底仍命中：不把简历文本交给模型，按无简历计 1 次 |
+| AC-G-17 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-G-17 上传时已失败（无快照）同样按无简历计 1 次，模型看不到原文 |
+| AC-G-18 | not-implemented | whitelist |
+| AC-OPS-1 | manual | 人工，staging |
+| AC-OPS-2 | manual | 人工，staging |
+| AC-G-19 | automated | web/tests/server/kb/routes-config-public.test.ts:AC-G-19 匿名 200，键是 public_config 白名单子集，不含预算熔断限额 |
+| AC-V-1 | automated | web/tests/components/Dialog.test.tsx:AC-V-1 mini 用 data-role 不带 data-pose；pose 带 data-pose 与对应资产 |
+
+## Counts
+
+| result | rows |
+|---|---|
+| automated | 111 |
+| manual | 11 |
+| not-implemented | 42 |
+| total | 164 |
