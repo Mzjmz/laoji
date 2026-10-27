@@ -136,13 +136,14 @@ describe('GET /quota', () => {
     expect(q.items).toEqual([
       item('qa_daily', 0, 0, false),
       item('organize_daily', 0, 0, false),
-      item('jobprep_daily', 7, 1, true),
+      item('jobprep_daily', 7, 1, false),
       item('questions_daily', 0, 0, false),
       item('ppt_daily', 0, 0, false),
       item('export_daily', 0, 0, false),
     ]);
     const job = q.items.find((row) => row.key === 'jobprep_daily');
-    expect(job).toMatchObject({ used: 7, reserved: 1, limit: 10, remaining: 2, warn80: true });
+    // v2.7.7：warn80 只看已结算 used。7 < max(1, floor(10*0.8))=8，预留 1 不触发。
+    expect(job).toMatchObject({ used: 7, reserved: 1, limit: 10, remaining: 2, warn80: false });
     expect(job?.remaining).toBe(10 - (7 + 1));
   });
 });

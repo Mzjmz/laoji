@@ -1,8 +1,7 @@
 /**
  * AC-G-15：holdQuota 在只剩 1 次（used = limit − 1）时两笔并发预扣只能成一笔。
  * 结算与释放之后 used 等于成功结算的次数。同一笔重复结算必须幂等。
- * 成功结算发出的 warn80 在释放后不撤回。
- * 预留跨过 80% 后释放就写入 warn 与 AC-16-6 冲突，该条保持 it.fails，不改产品代码。
+ * v2.7.7：预留跨过 80% 不写 warn80。成功结算发出的 warn80 在释放后不撤回。
  */
 import { describe, expect, it } from 'vitest';
 import { shanghaiDate } from '@/server/kb/clock';
@@ -133,13 +132,9 @@ describe('AC-G-15 quota hold 并发、结算与 warn80', () => {
     expect(counts(ctx, key)).toEqual({ used: 1, reserved: 0 });
   });
 
-  it.fails('AC-G-15: 预留跨过 80% 后释放不撤回已发出的 warn80', async () => {
-    // DEFECT vs AC-16-6: openapi getQuota.warn80 写预留时 (used+reserved)/limit ≥ 80% 触发，
-    // 释放后不撤回，以 quota_warn_log 按用户 + kind + 受理日去重。上限 5 已用 3 再预留 1 次已到线，
-    // 失败释放不写 quota_warn_log，release 把 reserved 减回后 getQuota.warn80 从 true 回到 false。
-    // AC-16-6 要求 warn80 只在成功结算且 used（不含 reserved）跨过 80% 时记录。
-    // 若失败释放写入 warn，随后成功重试的 settle 返回 warn80:false，用户看不到第一次 80% 提醒。
-    // 本条保持 it.fails，不改产品代码。
+  it('AC-G-15 预留跨过 80% 后释放不写 warn80', async () => {
+    // v2.7.7：上限 5 已用 3 再预留 1 次，used+reserved 到线但未结算。不写日志。
+    // 释放后仍无日志，GET /quota 保持 false。旧规则「预留触发且释放不撤回」已废。
     const key: QuotaKey = 'qa_daily';
     const ctx = ctxFor(key, LIMIT, 3, 0);
     const hold = await holdQuota(ctx, key);
@@ -149,19 +144,20 @@ describe('AC-G-15 quota hold 并发、结算与 warn80', () => {
       reserved: 1,
       limit: LIMIT,
       remaining: 1,
-      warn80: true,
+      warn80: false,
     });
+    expect(warnsOf(ctx)).toEqual([]);
 
     await hold.release();
     const after = (await getQuota(ctx)).items.find((item) => item.key === key);
     expect(counts(ctx, key)).toEqual({ used: 3, reserved: 0 });
-    expect(warnsOf(ctx)).toEqual([key]);
+    expect(warnsOf(ctx)).toEqual([]);
     expect(after).toMatchObject({
       used: 3,
       reserved: 0,
       limit: LIMIT,
       remaining: 2,
-      warn80: true,
+      warn80: false,
     });
   });
 

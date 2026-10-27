@@ -28,10 +28,10 @@ export type QuotaKey = 'qa_daily' | 'organize_daily' | 'ppt_daily';
 
 /**
  * 成功才结算。熔断 / 超时 / 上游错误 / 流中断走 release，used 与 reserved 回到调用前。
- * warn80 在结算时计算：used ≥ max(1, floor(limit*0.8)) 且 quota_warn_log 首次插入。
+ * v2.7.7：warn80 只在成功结算使 used 达到 max(1, floor(limit*0.8)) 且当日
+ * quota_warn_log 首次插入时为 true。预留、挂起、释放、失败不写日志，也不撤回已有日志。
+ * limit ≤ 0 不提醒。同一用户、同一 kind、同一上海日只记一次。
  * 同一笔 settle 只入账一次（重复与并发都返回第一次的结果）；已 release 后再 settle 不改额度。
- * 失败释放不写 quota_warn_log。warn80 只在成功结算且 used（不含 reserved）跨过 80% 时记录。
- * （jobprep 的 quota_reserve 在预留时提醒；organize/qa 按契约在结算时提醒。）
  */
 export async function holdQuota(ctx: Ctx, key: QuotaKey) {
   const date = shanghaiDate(ctx.clock.now());
