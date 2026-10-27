@@ -5,7 +5,7 @@ import { asObject, oneOf, str, uuid } from '@/server/http/validate';
 import type { Ctx } from '../context';
 import type { LlmStreamChunk } from '../llm';
 import { toLlmHttpError } from '../llm';
-import type { CitationRow, ConversationRow, EntryRow, ScopeRow, SearchHitRow } from '../repo/types';
+import type { CitationRow, ConversationRow, EntryRow, MessageRow, ScopeRow, SearchHitRow } from '../repo/types';
 import { QA_RATE, assertRate, holdQuota, qaRateKey } from './quota-hold';
 
 function chars(s: string): number {
@@ -13,6 +13,30 @@ function chars(s: string): number {
 }
 function contentMax(type: ConversationRow['type']): number {
   return type === 'qa' ? 1000 : 20000;
+}
+
+/** 最近 10 个已完成轮。一轮 = user 紧跟 status=ok 的 assistant。 */
+const CTX_ROUNDS = 10;
+
+/**
+ * 模型上下文里的历史。库里的 system 不占一轮。
+ * 中断或失败的助手连同紧挨着的上一条 user 整轮丢掉；retry 成功后那一轮不再出现。
+ * 封顶仍是 20 条，和原先 qa/reading 的窗口一致。
+ */
+function contextHistory(rows: MessageRow[]): ChatMessage[] {
+  const seq = rows.filter((m) => m.role === 'user' || m.role === 'assistant');
+  const kept: ChatMessage[] = [];
+  for (let i = 0; i < seq.length; i++) {
+    const cur = seq[i];
+    const next = seq[i + 1];
+    if (cur.role === 'user' && next?.role === 'assistant' && next.status !== 'ok') {
+      i += 1;
+      continue;
+    }
+    if (cur.role === 'assistant' && cur.status !== 'ok') continue;
+    kept.push({ role: cur.role, content: cur.content });
+  }
+  return kept.slice(-CTX_ROUNDS * 2);
 }
 function asScope(s: ScopeRow | null | undefined): ScopeRow {
   if (s && (s.mode === 'space' || s.mode === 'categories' || s.mode === 'all')) return s;
@@ -173,9 +197,7 @@ export async function sendMessage(
       hits = [];
     }
   }
-  const history = (await ctx.repo.listMessages(ctx.userId, conv.id))
-    .filter((m) => m.role === 'user' || m.role === 'assistant')
-    .slice(-20);
+  const history = contextHistory(await ctx.repo.listMessages(ctx.userId, conv.id));
   const sysLines = ['你是老己，用简洁中文回答。', '若引用知识库，只能使用下面候选条目的 id。'];
   if (hits.length) {
     sysLines.push('CITE_CANDIDATES:');
