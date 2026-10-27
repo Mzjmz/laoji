@@ -189,7 +189,6 @@ const NOT_IMPLEMENTED = [
   'AC-09-35',
   'AC-09-38a',
   'AC-09-38b',
-  'AC-09-42',
   'AC-09-49',
   'AC-09-50',
   'AC-G-6',
