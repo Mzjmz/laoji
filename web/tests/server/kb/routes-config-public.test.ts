@@ -86,7 +86,7 @@ describe('AC-G-19 GET /config/public', () => {
     expect(keysOutsideWhitelist(r.body)).toEqual([]);
   });
 
-  it.fails(
+  it(
     'AC-G-19 public_config 里的 daily_budget/cost_cutoff/circuit/限额覆盖仍被返回',
     async () => {
       // DEFECT: AC-G-19 getPublicConfig 原样展开 public_config 的全部键。
