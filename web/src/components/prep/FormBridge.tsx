@@ -10,6 +10,7 @@ export function FormBridge(props: {
   mode: 'create' | 'edit';
   card: PrepCard | null;
   jobsFull: boolean;
+  focusResume?: boolean;
   onClose: () => void;
   onSaved: (card: PrepCard) => void;
   onDeleteCard?: () => void;
@@ -23,6 +24,7 @@ export function FormBridge(props: {
       mode={props.mode}
       card={props.card}
       uploadEnabled={data?.resume_upload_enabled !== false}
+      focusResume={props.focusResume}
       resumes={resumeLibrary.list()}
       resumeFilesMax={resumeFilesMax}
       jobsFull={props.jobsFull}

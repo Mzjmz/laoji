@@ -16,7 +16,7 @@ export function MatchView({
   onToggle,
 }: {
   card: PrepCard;
-  onUpload: () => void;
+  onUpload: (intent?: 'resume') => void;
   onToggle: (item: PrepChecklistItem, done: boolean) => Promise<void>;
 }) {
   const cfg = usePublicConfig();
@@ -43,11 +43,11 @@ export function MatchView({
           <p data-copy-key="prep.match_guide">{t('prep.match_guide')}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {uploadOn && (
-              <Button type="button" onClick={onUpload}>
+              <Button type="button" onClick={() => onUpload()}>
                 上传简历
               </Button>
             )}
-            <Button type="button" variant="secondary" onClick={onUpload}>
+            <Button type="button" variant="secondary" onClick={() => onUpload()}>
               写自述
             </Button>
             <Link href={`/knowledge/new?space_id=${PREP_SPACE_ID}`}>去记录</Link>
@@ -80,7 +80,12 @@ export function MatchView({
         <div data-cell="J1" className="mt-2">
           <p data-copy-key="prep.match_no_resume">{t('prep.match_no_resume')}</p>
           {uploadOn && (
-            <Button type="button" data-testid="upload-resume" className="mt-2" onClick={onUpload}>
+            <Button
+              type="button"
+              data-testid="upload-resume"
+              className="mt-2"
+              onClick={() => onUpload('resume')}
+            >
               {t('prep.upload_resume_cta')}
             </Button>
           )}

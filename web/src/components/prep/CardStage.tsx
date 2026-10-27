@@ -54,7 +54,7 @@ export function CardStage({
   const [inline, setInline] = useState<{ key: CopyKey; text: string } | null>(null);
   const [holdRedact, setHoldRedact] = useState(false);
   const [regen, setRegen] = useState(false);
-  const [form, setForm] = useState<'edit' | null>(null);
+  const [form, setForm] = useState<'edit' | 'resume' | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const tracked = useRef(new Set<string>());
   const report = (e: unknown) => {
@@ -151,7 +151,7 @@ export function CardStage({
       ) : (
         <MatchView
           card={card}
-          onUpload={() => setForm('edit')}
+          onUpload={(intent) => setForm(intent === 'resume' ? 'resume' : 'edit')}
           onToggle={async (item, done) => {
             const items = checklist.map((it) =>
               it.id === item.id ? { ...it, done } : { ...it, done: !!it.done },
@@ -240,11 +240,12 @@ export function CardStage({
           </p>
         </Dialog>
       )}
-      {form === 'edit' && (
+      {form != null && (
         <FormBridge
           mode="edit"
           card={card}
           jobsFull={false}
+          focusResume={form === 'resume'}
           onClose={() => setForm(null)}
           onSaved={() => setForm(null)}
         />

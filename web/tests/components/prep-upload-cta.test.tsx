@@ -148,9 +148,7 @@ describe('AC-09-5b 匹配卡上传简历入口', () => {
     expect(field.textContent).not.toContain(t('prep.resume_upload_disabled'));
   });
 
-  it.fails('AC-09-5b 点击 prep.upload_resume_cta 后简历字段获得焦点', async () => {
-    // DEFECT: AC-09-5b 点击应打开简历字段。CardStage 只 setForm('edit')，
-    // JobCardForm 没有把 Dialog initialFocusRef 指到简历字段，焦点落在岗位名输入框。
+  it('AC-09-5b 点击 prep.upload_resume_cta 后简历字段获得焦点', async () => {
     await openMatch({ self_intro: '做过离线数仓和指标口径' });
     fireEvent.click(await screen.findByRole('button', { name: t(CTA) }));
     const field = await screen.findByTestId('resume-field');

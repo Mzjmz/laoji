@@ -25,6 +25,7 @@ export function JobCardForm({
   resumes,
   resumeFilesMax = 20,
   jobsFull,
+  focusResume = false,
   onClose,
   onSaved,
   onDeleteCard,
@@ -35,12 +36,15 @@ export function JobCardForm({
   resumes: KnownResume[];
   resumeFilesMax?: number;
   jobsFull: boolean;
+  /** 匹配卡上传简历入口打开后，焦点落在简历字段。 */
+  focusResume?: boolean;
   onClose: () => void;
   onSaved: (card: PrepCard) => void;
   onDeleteCard?: () => void;
 }) {
   const qc = useQueryClient();
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
+  const resumeFocusRef = useRef<HTMLSelectElement>(null);
   const [title, setTitle] = useState(card?.title ?? '');
   const [company, setCompany] = useState(card?.company ?? '');
   const [jd, setJd] = useState(card?.jd_text ?? '');
@@ -192,6 +196,7 @@ export function JobCardForm({
       onClose={onClose}
       className="max-w-lg"
       title={mode === 'create' ? '新建岗位卡' : '编辑岗位卡'}
+      initialFocusRef={focusResume ? resumeFocusRef : undefined}
       footer={
         <>
           {mode === 'edit' && onDeleteCard ? (
@@ -256,6 +261,7 @@ export function JobCardForm({
             <>
               <p className="mb-2 text-ink">简历附件 · 可选</p>
               <select
+                ref={resumeFocusRef}
                 aria-label="已有简历"
                 className="mb-2 h-10 w-full rounded border border-border bg-card px-3 text-sm"
                 value={resumeId ?? ''}
