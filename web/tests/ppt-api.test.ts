@@ -1,0 +1,144 @@
+/** PPT 调用层 × 未挂到 handlers.ts 的 mock。路径、请求体、错误 key。 */
+import { beforeEach, describe, expect, it } from 'vitest';
+import { server } from '@/mocks/node';
+import { mockPpt, pptHandlers } from '@/mocks/ppt-handlers';
+import * as ppt from '@/lib/ppt/api';
+import { ApiError } from '@/lib/errors';
+
+const CONV = '00000000-0000-4000-8000-0000000000c1';
+const page = (title: string) => ({ title, points: ['甲要点', '乙要点'] });
+
+async function fail(p: Promise<unknown>) {
+  try {
+    await p;
+  } catch (e) {
+    return e as ApiError;
+  }
+  throw new Error('expected failure');
+}
+
+beforeEach(() => {
+  mockPpt.reset();
+  server.use(...pptHandlers);
+});
+
+describe('ppt api', () => {
+  it('AC-12-1 创建项目 POST /ppt/projects，停在范围第 1 步', async () => {
+    const project = await ppt.createProject(CONV);
+    expect(mockPpt.calls[0]).toEqual({
+      method: 'POST',
+      path: '/ppt/projects',
+      body: { conversation_id: CONV },
+    });
+    expect(project).toMatchObject({
+      conversation_id: CONV,
+      step: 'scope',
+      status: 'draft',
+      template_id: 'candy_purple',
+      scope: { book_title: '虚构书稿', audience: '团队分享', pages: 12, focus_chapters: [] },
+      stale_flags: {},
+      file_expires_at: null,
+      download_url_expires_at: null,
+      error: null,
+    });
+  });
+
+  it('AC-12-2 大纲顺序 PATCH 后还在，回到范围也不丢', async () => {
+    const created = await ppt.createProject(CONV);
+    const outline = [page('丙'), page('乙'), page('甲')];
+    expect((await ppt.saveOutline(created.id, { outline })).outline).toEqual(outline);
+    expect(mockPpt.calls[1]).toEqual({
+      method: 'PATCH',
+      path: `/ppt/projects/${created.id}`,
+      body: { outline },
+    });
+    const back = await ppt.saveOutline(created.id, { step: 'scope' });
+    expect(back).toMatchObject({ step: 'scope', outline });
+    expect((await ppt.getProject(created.id)).outline).toEqual(outline);
+    expect(mockPpt.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      'POST /ppt/projects',
+      `PATCH /ppt/projects/${created.id}`,
+      `PATCH /ppt/projects/${created.id}`,
+      `GET /ppt/projects/${created.id}`,
+    ]);
+  });
+
+  it('AC-12-11 模板列表恰好 3 套：糖果紫、水墨雅致、清爽蓝', async () => {
+    const list = await ppt.listTemplates();
+    expect(mockPpt.calls[0]).toEqual({ method: 'GET', path: '/ppt/templates' });
+    expect(list.map((item) => [item.id, item.name])).toEqual([
+      ['candy_purple', '糖果紫'],
+      ['ink_wash', '水墨雅致'],
+      ['clear_blue', '清爽蓝'],
+    ]);
+  });
+
+  it('AC-12-6 大纲 POST /outline：502 为 ppt.failed，429 为 quota.exhausted', async () => {
+    const created = await ppt.createProject(CONV);
+    mockPpt.fail('upstream');
+    const upstream = await fail(ppt.generateOutline(created.id));
+    expect(upstream).toMatchObject({ status: 502, code: 'AI_UPSTREAM_ERROR' });
+    expect(ppt.pptError(upstream).key).toBe('ppt.failed');
+    expect(ppt.pptError(upstream).text).toBe('生成失败，已退回次数');
+    mockPpt.fail('quota');
+    const quota = await fail(ppt.generateOutline(created.id));
+    expect(quota).toMatchObject({
+      status: 429,
+      code: 'QUOTA_EXCEEDED',
+      details: { key: 'qa_daily' },
+    });
+    expect(ppt.pptError(quota).key).toBe('quota.exhausted');
+    const made = await ppt.generateOutline(created.id);
+    expect(made.step).toBe('outline');
+    expect(made.outline).toHaveLength(12);
+    expect(
+      mockPpt.calls.filter((call) => call.path.endsWith('/outline')).map((call) => call.method),
+    ).toEqual(['POST', 'POST', 'POST']);
+  });
+
+  it('AC-12-4/5 页数越界为 ppt.pages_range；POST /generate 为 202；ppt_daily 用尽为 quota.exhausted', async () => {
+    const created = await ppt.createProject(CONV);
+    const short = await fail(ppt.saveOutline(created.id, { outline: [page('甲'), page('乙')] }));
+    expect(short).toMatchObject({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      details: { field: 'outline', reason: 'pages_range' },
+    });
+    expect(ppt.pptError(short)).toMatchObject({
+      key: 'ppt.pages_range',
+      text: '页数需在 3–30 之间',
+    });
+    const wide = await fail(
+      ppt.saveOutline(created.id, {
+        scope: { book_title: '虚构书稿', audience: '团队分享', pages: 31, focus_chapters: [] },
+      }),
+    );
+    expect(ppt.pptError(wide).key).toBe('ppt.pages_range');
+    expect((await ppt.getProject(created.id)).scope.pages).toBe(12);
+    await ppt.saveOutline(created.id, {
+      outline: [page('甲'), page('乙'), page('丙')],
+      template_id: 'candy_purple',
+    });
+    const accepted = await ppt.generate(created.id);
+    expect(accepted.status).toBe('generating');
+    expect(mockPpt.calls.at(-1)).toEqual({
+      method: 'POST',
+      path: `/ppt/projects/${created.id}/generate`,
+    });
+    mockPpt.fail('quota');
+    const denied = await fail(ppt.generate(created.id));
+    expect(denied).toMatchObject({
+      status: 429,
+      code: 'QUOTA_EXCEEDED',
+      details: { key: 'ppt_daily' },
+    });
+    expect(ppt.pptError(denied).key).toBe('quota.exhausted');
+  });
+
+  it('AC-12-5 调用层不提供下载方法，mock 也不挂下载路由', () => {
+    expect('download' in ppt).toBe(false);
+    expect(pptHandlers.some((handler) => String(handler.info.path).includes('download'))).toBe(
+      false,
+    );
+  });
+});
