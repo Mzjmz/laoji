@@ -53,12 +53,12 @@ function send(
 ) {
   return call(msgR.POST, 'POST', { params: { conversationId: id }, body, ...extra });
 }
-async function seed(title: string, status: 'active' | 'draft' = 'active') {
+async function seed(title: string, status: 'active' | 'draft' = 'active', content_md = '正文') {
   n += 1;
   const ctx = memCtx(st.repo, UID, st.embedder, st.llm);
   const sp = await createSpace(ctx, { name: `空间${n}` });
   const cat = await createCategory(ctx, sp.id, { name: '分类' });
-  const entry = await createEntry(ctx, { title, category_id: cat.id, status, content_md: '正文' });
+  const entry = await createEntry(ctx, { title, category_id: cat.id, status, content_md });
   return { sp, entry: entry as { id: string; title: string } };
 }
 function addFile(p: Partial<UploadTextRow> & Pick<UploadTextRow, 'id'>) {
@@ -96,8 +96,10 @@ describe('POST /conversations/{id}/messages', () => {
   });
 
   it('use_kb 命中时 SSE 顺序为 delta、delta、citations、done', async () => {
-    const { entry } = await seed('检索词');
+    // 正文留空则嵌入文本等于问句，向量分才过 0.45；[1] 对准这一条引用。
+    const { entry } = await seed('检索词', 'active', '');
     const id = await create({ type: 'qa', use_kb: true });
+    st.llm.deltas = ['根据你的笔记，', '可以这样理解[1]。'];
     const res = await send(id, { content: '检索词' });
     expect(res.status).toBe(200);
     expect(res.body).toBeNull();
@@ -115,7 +117,7 @@ describe('POST /conversations/{id}/messages', () => {
     expect(got.body).not.toHaveProperty('user_id');
     const messages = got.body?.messages as { role: string; content: string; no_kb_hit: boolean }[];
     expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
-    expect(messages[1]?.content).toBe('根据你的笔记，可以这样理解。');
+    expect(messages[1]?.content).toBe('根据你的笔记，可以这样理解[1]。');
     expect(messages[1]?.no_kb_hit).toBe(false);
     expect(quota()).toEqual({ used: 1, reserved: 0 });
 
@@ -253,10 +255,13 @@ describe('POST /conversations/{id}/messages', () => {
     expect(draft.map((e) => e.event)).toEqual(['delta', 'delta', 'done']);
     expect(draft[2]?.data).toMatchObject({ no_kb_hit: true });
 
-    const { entry } = await seed('关键词');
+    // 15 字标题、正文空：关键词混合分 ≥0.35。vec=0 只因嵌入失败，不是两条都低于阈值。
+    const kwTitle = '关键词回退仍然可以引用这条笔记';
+    const { entry } = await seed(kwTitle, 'active', '');
     st.embedder.fail = true;
+    st.llm.deltas = ['根据你的笔记，', '可以这样理解[1]。'];
     const id = await create({ type: 'qa', use_kb: true });
-    const ev = eventsOf((await send(id, { content: '关键词' })).text);
+    const ev = eventsOf((await send(id, { content: kwTitle })).text);
     expect(ev.map((e) => e.event)).toEqual(['delta', 'delta', 'citations', 'done']);
     expect((ev[2]?.data.citations as { entry_id: string }[])[0]?.entry_id).toBe(entry.id);
   });
@@ -464,24 +469,27 @@ describe('POST /conversations/{id}/messages', () => {
     const sp = await createSpace(ctx, { name: `空间${n}` });
     const inside = await createCategory(ctx, sp.id, { name: '分类内' });
     const outside = await createCategory(ctx, sp.id, { name: '分类外' });
+    // 两条标题都等于问句、正文留空：向量分过 0.45。只因 category_ids 才不引用分类外那条。[1] 对准这一条。
+    const title = '分类内词条';
     const inEntry = (await createEntry(ctx, {
-      title: '分类内词条',
+      title,
       category_id: inside.id,
       status: 'active',
-      content_md: '分类内正文',
+      content_md: '',
     })) as { id: string };
     const outEntry = (await createEntry(ctx, {
-      title: '分类外词条',
+      title,
       category_id: outside.id,
       status: 'active',
-      content_md: '分类外正文',
+      content_md: '',
     })) as { id: string };
+    st.llm.deltas = ['根据你的笔记，', '可以这样理解[1]。'];
     const id = await create({
       type: 'qa',
       use_kb: true,
       space_scope: { mode: 'categories', category_ids: [inside.id] },
     });
-    const ev = eventsOf((await send(id, { content: '分类' })).text);
+    const ev = eventsOf((await send(id, { content: title })).text);
     expect(ev.map((e) => e.event)).toEqual(['delta', 'delta', 'citations', 'done']);
     expect(ev[2]?.data.citations).toEqual([
       { entry_id: inEntry.id, title: '分类内词条', snippet: '分类内词条' },

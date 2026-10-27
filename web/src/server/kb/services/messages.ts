@@ -5,7 +5,7 @@ import { asObject, oneOf, str, uuid } from '@/server/http/validate';
 import type { Ctx } from '../context';
 import type { LlmStreamChunk } from '../llm';
 import { toLlmHttpError } from '../llm';
-import type { CitationRow, ConversationRow, EntryRow, ScopeRow } from '../repo/types';
+import type { CitationRow, ConversationRow, EntryRow, ScopeRow, SearchHitRow } from '../repo/types';
 import { QA_RATE, assertRate, holdQuota, qaRateKey } from './quota-hold';
 
 function chars(s: string): number {
@@ -24,19 +24,39 @@ function inScope(e: EntryRow, scope: ScopeRow): boolean {
   return true;
 }
 
+/** AC-08-6(c)。两条都低于阈值才拒绝；只低一条仍可引用（关键词回退 vec=0 但混合分达标）。 */
+const HYBRID_MIN = 0.35;
+const VECTOR_MIN = 0.45;
+
+function belowCiteThreshold(h: SearchHitRow): boolean {
+  return h.score < HYBRID_MIN && h.vec_score < VECTOR_MIN;
+}
+
+/** AC-08-6(b)。[n] 必须落在 1..条数，且每条引用都在正文里出现。 */
+function markersMatch(content: string, count: number): boolean {
+  const marks = [...content.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
+  if (!marks.every((n) => n >= 1 && n <= count)) return false;
+  for (let n = 1; n <= count; n++) if (!marks.includes(n)) return false;
+  return true;
+}
+
 /**
- * 引用必须属于当前用户、active、且在会话范围内；snippet 必须是条目原文的子串。
- * 任一条失败即 cite_invalid：整组丢弃，调用方不发 citations，no_kb_hit=true。
+ * 引用必须属于当前用户、active、在会话范围内，snippet 是原文子串，
+ * 且 entry_id 在本次可引用的 Top5（已去掉 AC-08-6(c) 的低分命中）。
+ * 正文 [n] 必须与这组引用对齐。任一条失败即 cite_invalid：整组丢弃。
  */
 function acceptCitations(
   entries: EntryRow[],
   raw: { entry_id: string; snippet?: string }[] | undefined,
   scope: ScopeRow,
+  allowedIds: ReadonlySet<string>,
+  answer: string,
 ): { citations: CitationRow[]; invalid: boolean } {
   if (!raw?.length) return { citations: [], invalid: false };
   const byId = new Map(entries.map((e) => [e.id, e]));
   const citations: CitationRow[] = [];
   for (const c of raw) {
+    if (!allowedIds.has(c.entry_id)) return { citations: [], invalid: true };
     const e = byId.get(c.entry_id);
     if (!e || e.status !== 'active' || !inScope(e, scope)) return { citations: [], invalid: true };
     const hay = `${e.title}\n${e.question ?? ''}\n${e.content_md ?? ''}`;
@@ -44,6 +64,7 @@ function acceptCitations(
     if (!snippet || !hay.includes(snippet)) return { citations: [], invalid: true };
     citations.push({ entry_id: e.id, title: e.title, snippet });
   }
+  if (!markersMatch(answer, citations.length)) return { citations: [], invalid: true };
   return { citations, invalid: false };
 }
 
@@ -71,12 +92,14 @@ async function retrieve(ctx: Ctx, conv: ConversationRow, content: string): Promi
     model: ctx.embedder.model,
   });
   if (!hits.length) return [];
+  const citeable = hits.filter((h) => !belowCiteThreshold(h));
+  if (!citeable.length) return [];
   const entries = await ctx.repo.getEntriesByIds(
     ctx.userId,
-    hits.map((h) => h.entry_id),
+    citeable.map((h) => h.entry_id),
   );
   const byId = new Map(entries.map((e) => [e.id, e]));
-  return hits.flatMap((h) => {
+  return citeable.flatMap((h) => {
     const e = byId.get(h.entry_id);
     return e && e.status === 'active' ? [e] : [];
   });
@@ -238,7 +261,13 @@ export async function sendMessage(
   const citedIds = (done.citations ?? []).map((c) => c.entry_id);
   const citedEntries = conv.use_kb ? await ctx.repo.getEntriesByIds(ctx.userId, citedIds) : [];
   const judged = conv.use_kb
-    ? acceptCitations(citedEntries, done.citations, scope)
+    ? acceptCitations(
+        citedEntries,
+        done.citations,
+        scope,
+        new Set(hits.map((e) => e.id)),
+        deltas.join(''),
+      )
     : { citations: [] as CitationRow[], invalid: false };
   const citations = judged.invalid ? [] : judged.citations;
   const no_kb_hit = conv.use_kb && citations.length === 0;
