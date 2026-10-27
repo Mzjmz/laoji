@@ -1,4 +1,5 @@
 // 发送简历给模型之前的兜底。脱敏失败不是错误状态：丢掉简历，按无简历继续，计 1 次。
+import { codePointLength } from '@/lib/code-point-length';
 import { JD_MAX, JD_MIN, SELF_MAX } from '@/lib/prep/progress';
 import type { Logger } from './safe-log';
 import { isScannedPdf } from './scanned-pdf';
@@ -59,7 +60,8 @@ function j6(field: J6Field): GuardResult {
  */
 export function guardResumeForModel(input: GuardInput): GuardResult {
   const jd = input.jdText ?? '';
-  if (jd.length < JD_MIN || jd.length > JD_MAX) return j6('jd_text');
+  const jdLen = codePointLength(jd);
+  if (jdLen < JD_MIN || jdLen > JD_MAX) return j6('jd_text');
   const selfRaw = input.selfIntro ?? null;
   if (selfRaw != null && selfRaw.length > SELF_MAX) return j6('self_intro');
 

@@ -1,4 +1,5 @@
 import 'server-only';
+import { codePointLength } from '@/lib/code-point-length';
 import {
   JOB_CARDS_MAX,
   JobCardConstraintError,
@@ -14,13 +15,9 @@ import {
 
 const PENDING: StepStatus = { breakdown: 'pending', match: 'pending', plan: 'pending' };
 
-/** 码点个数，对齐 PostgreSQL char_length，不用 UTF-16 码元。 */
-function chars(value: string): number {
-  return [...value].length;
-}
-
+/** 长度按码点，对齐 PostgreSQL char_length。 */
 function checkLen(field: JobCardTextField, value: string, min: number, max: number): void {
-  const n = chars(value);
+  const n = codePointLength(value);
   if (n < min) throw new JobCardConstraintError(field, 'too_short');
   if (n > max) throw new JobCardConstraintError(field, 'too_long');
 }
