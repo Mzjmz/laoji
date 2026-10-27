@@ -39,7 +39,8 @@ export type QuotaResponse = z.infer<typeof quotaResponseSchema>;
 
 /**
  * openapi getQuota.warn80 适用于全部六项。未列入的 key 不返回该字段。
- * true：本项已达 80% 线，或 quota_warn_log 已记录（释放后不撤回）。
+ * v2.7.7：true 仅当已结算 used 达到线，或 quota_warn_log 已记录（不撤回）。
+ * reserved 不计入这条线。
  */
 const WARN_KEYS = new Set<string>([
   'qa_daily',
@@ -51,12 +52,13 @@ const WARN_KEYS = new Set<string>([
 ]);
 
 /**
- * 与 quota_reserve 相同：第 n 次 n >= greatest(1, floor(limit * 0.8))。
- * limit ≤ 0 不提醒。整数比较等价于 floor(limit * 4 / 5)。
+ * v2.7.7：只看已结算 used。第 n 次 n >= max(1, floor(limit * 0.8))。
+ * 预留、挂起、释放、失败都不靠这条线。limit ≤ 0 不提醒。
+ * 整数比较等价于 floor(limit * 4 / 5)。
  */
-function atWarnLine(used: number, reserved: number, limit: number): boolean {
+function atWarnLine(used: number, limit: number): boolean {
   if (limit <= 0) return false;
-  return used + reserved >= Math.max(1, Math.floor((limit * 4) / 5));
+  return used >= Math.max(1, Math.floor((limit * 4) / 5));
 }
 
 /** GET /quota：remaining = limit − (used + reserved)，与受理判定同口径。 */
@@ -77,7 +79,7 @@ export async function getQuota(ctx: Ctx): Promise<QuotaResponse> {
     const reserved = u?.reserved ?? 0;
     const limit = limits[key] ?? 0;
     const warn80 = WARN_KEYS.has(key)
-      ? warns.includes(key) || atWarnLine(used, reserved, limit)
+      ? warns.includes(key) || atWarnLine(used, limit)
       : undefined;
     return {
       key,

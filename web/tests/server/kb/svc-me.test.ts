@@ -79,8 +79,9 @@ describe('quota', () => {
     ctx.repo.usage.set(key, [{ key: 'export_daily', used: 4, reserved: 0 }]);
     expect(await item()).toMatchObject({ used: 4, reserved: 0, limit: 5, warn80: true });
 
+    // v2.7.7：used 2 低于 max(1, floor(5*0.8))=4，reserved 2 不计入。
     ctx.repo.usage.set(key, [{ key: 'export_daily', used: 2, reserved: 2 }]);
-    expect(await item()).toMatchObject({ used: 2, reserved: 2, limit: 5, warn80: true });
+    expect(await item()).toMatchObject({ used: 2, reserved: 2, limit: 5, warn80: false });
 
     ctx.repo.usage.set(key, [{ key: 'export_daily', used: 1, reserved: 0 }]);
     ctx.repo.warns.set(key, ['export_daily']);
@@ -99,12 +100,13 @@ describe('quota', () => {
     expect(await byKey('ppt_daily')).toMatchObject({ used: 1, limit: 3, warn80: false });
     expect(await byKey('organize_daily')).toMatchObject({ used: 24, limit: 30, warn80: true });
 
+    // v2.7.7：used 1 低于 ppt 线 2，reserved 1 不计入。
     ctx.repo.usage.set(key, [{ key: 'ppt_daily', used: 1, reserved: 1 }]);
     expect(await byKey('ppt_daily')).toMatchObject({
       used: 1,
       reserved: 1,
       limit: 3,
-      warn80: true,
+      warn80: false,
     });
 
     ctx.repo.usage.set(key, [{ key: 'qa_daily', used: 0, reserved: 0 }]);
