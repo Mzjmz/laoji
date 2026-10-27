@@ -171,6 +171,44 @@ function PlusIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+function FileIcon() {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+      <path d="M14 3v6h6" />
+    </svg>
+  );
+}
+
+function InfoIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8h.01M11 12h1v5h1" />
+    </svg>
+  );
+}
+
 function RoleIcon({ src }: { src: string }) {
   return <img className="role" src={src} alt="" width={24} height={24} />;
 }
@@ -470,6 +508,159 @@ function CellJ10() {
   );
 }
 
+function CellJ11() {
+  return (
+    <Frame
+      id="J11"
+      title="简历附件（开关默认开启）"
+      sub="prep.upload_hint · resume_upload_enabled 默认 true；上传后先自动去除个人信息，无同意弹窗"
+    >
+      <div className="fld">
+        <label>简历附件 · 可选</label>
+        <div className="inp c3">
+          <PlusIcon />
+          上传简历（pdf / md / txt）
+        </div>
+        <span className="f12 c3" data-copy-key="prep.upload_hint">
+          {t('prep.upload_hint')}
+        </span>
+      </div>
+      <span className="tag t-bl">
+        <FileIcon />
+        简历_示例.pdf · 已去除个人信息
+      </span>
+    </Frame>
+  );
+}
+
+function CellJ15() {
+  return (
+    <Frame
+      id="J15"
+      title="岗位卡达上限"
+      sub="prep.job_cards_full · job_cards_max=50 · 新建按钮置灰"
+    >
+      <span className="btn dis">新建岗位卡</span>
+      <span className="err-t" data-copy-key="prep.job_cards_full">
+        <WarnIcon />
+        {t('prep.job_cards_full')}
+      </span>
+    </Frame>
+  );
+}
+
+function CellJ16a() {
+  return (
+    <Frame
+      id="J16a"
+      title="重试达上限 · 单卡"
+      sub="prep.retry_limit_card · 429 RETRY_LIMIT scope=card"
+    >
+      <span className="btn dis">重试此步 · 3/3</span>
+      <span className="err-t" data-copy-key="prep.retry_limit_card">
+        <WarnIcon />
+        {t('prep.retry_limit_card')}
+      </span>
+      <span className="btn">重新生成</span>
+    </Frame>
+  );
+}
+
+function CellJ16b() {
+  return (
+    <Frame id="J16b" title="重试达上限 · 用户" sub="prep.retry_limit_user · scope=user">
+      <span className="btn dis">重试此步 · 10/10</span>
+      <span className="err-t" data-copy-key="prep.retry_limit_user">
+        <WarnIcon />
+        {t('prep.retry_limit_user')}
+      </span>
+      <span className="f12 c3">10 读配置 job_step_retry_user_daily</span>
+      <span className="btn">重新生成</span>
+    </Frame>
+  );
+}
+
+function CellJ17() {
+  return (
+    <Frame id="J17" title="简历脱敏中" sub="prep.resume_pending · redact_status=pending，不放小己">
+      <div className="fx ac g8">
+        <span className="fx ac g4">
+          <Bead src="/assets/bead-blue.png" />
+          <Bead src="/assets/bead-pink.png" />
+          <Bead src="/assets/bead-orange.png" />
+        </span>
+        <span className="f12 c2" data-copy-key="prep.resume_pending">
+          {t('prep.resume_pending')}
+        </span>
+      </div>
+    </Frame>
+  );
+}
+
+function CellJ13() {
+  const text = t('prep.cross_border');
+  const mark = '[了解更多]';
+  const at = text.indexOf(mark);
+  const body = at < 0 ? text : text.slice(0, at);
+  return (
+    <Frame
+      id="J13"
+      title="编辑岗位卡 · 个人信息提示"
+      sub="编辑 JD / 自述时同样显示 prep.cross_border"
+    >
+      <XiaojiMini className="pin-off" size={1} />
+      <div className="fx ac g8">
+        <span className="m">编辑岗位卡</span>
+        <span className="ml c3">✕</span>
+      </div>
+      <div className="fld">
+        <label>JD</label>
+        <div className="ta">负责离线/实时数仓建设……（示例）</div>
+      </div>
+      <div className="cite f12 c2 pad as" data-copy-key="prep.cross_border">
+        <InfoIcon />
+        <span className="f1">
+          {body}
+          {at >= 0 ? <span className="clip-ch">[</span> : null}
+        </span>
+        {at >= 0 ? (
+          <span className="cp m nowrap">
+            了解更多<span className="clip-ch">]</span>
+          </span>
+        ) : null}
+      </div>
+      <div className="fx ac g8">
+        <span className="f12 m cd">删除岗位卡</span>
+        <span className="ml btn pri">保存</span>
+      </div>
+    </Frame>
+  );
+}
+
+function CellJ18() {
+  return (
+    <Frame
+      id="J18"
+      title="删除岗位卡 · 二次确认"
+      sub="prep.delete_card_confirm · 入口：岗位卡「删除」、编辑弹窗「删除岗位卡」；危险样式；删除后不可恢复"
+    >
+      <div className="modal">
+        <div className="fx ac g8">
+          <WarnIcon size={16} stroke="var(--pink-deep)" />
+          <span className="m">删除「大数据开发工程师」岗位卡？</span>
+        </div>
+        <div className="f12 c2" data-copy-key="prep.delete_card_confirm">
+          {t('prep.delete_card_confirm')}
+        </div>
+        <div className="fx g8">
+          <span className="ml btn gh">取消</span>
+          <span className="btn warn">确认删除</span>
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
 const RICH: Partial<Record<PrepCellId, () => ReactNode>> = {
   S30: CellS30,
   J1: CellJ1,
@@ -483,6 +674,13 @@ const RICH: Partial<Record<PrepCellId, () => ReactNode>> = {
   J8: CellJ8,
   J9: CellJ9,
   J10: CellJ10,
+  J11: CellJ11,
+  J15: CellJ15,
+  J16a: CellJ16a,
+  J16b: CellJ16b,
+  J17: CellJ17,
+  J13: CellJ13,
+  J18: CellJ18,
 };
 
 /** 状态板一格。活页面用同一套文案 key，不在这里放业务请求。 */
