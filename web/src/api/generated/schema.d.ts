@@ -1300,20 +1300,20 @@ export interface components {
              * @description 默认 candy_purple
              * @enum {string}
              */
-            id?: "candy_purple" | "ink_wash" | "clear_blue";
-            name?: string;
-            thumbnail_url?: string;
+            id: "candy_purple" | "ink_wash" | "clear_blue";
+            name: string;
+            thumbnail_url: string;
         };
         PptScope: {
-            book_title?: string;
-            audience?: string;
+            book_title: string;
+            audience: string;
             /**
              * @description B4：范围与大纲统一 3–30，默认 12
              * @default 12
              */
             pages: number;
             style?: string;
-            focus_chapters?: string[];
+            focus_chapters: string[];
         };
         OutlinePage: {
             title: string;
@@ -1321,29 +1321,29 @@ export interface components {
         };
         PptProject: {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** Format: uuid */
-            conversation_id?: string;
-            step?: components["schemas"]["PptStep"];
-            scope?: components["schemas"]["PptScope"];
+            conversation_id: string;
+            step: components["schemas"]["PptStep"];
+            scope: components["schemas"]["PptScope"];
             outline?: components["schemas"]["OutlinePage"][];
-            template_id?: string | null;
+            template_id: string | null;
             /** @enum {string} */
-            status?: "draft" | "generating" | "succeeded" | "failed";
-            stale_flags?: {
+            status: "draft" | "generating" | "succeeded" | "failed";
+            stale_flags: {
                 [key: string]: boolean;
             };
             /**
              * Format: date-time
              * @description 文件保留到期（生成 + 30 天）
              */
-            file_expires_at?: string | null;
+            file_expires_at: string | null;
             /**
              * Format: date-time
              * @description 下载入口关闭时间（生成 + 7 天，且不晚于 file_expires_at）；签名 URL 本身 10 分钟有效、不落库
              */
-            download_url_expires_at?: string | null;
-            error?: string | null;
+            download_url_expires_at: string | null;
+            error: string | null;
         };
         ExportJob: {
             /** Format: uuid */

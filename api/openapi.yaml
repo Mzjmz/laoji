@@ -2181,6 +2181,7 @@ components:
             created_at: { type: string, format: date-time }
     PptTemplate:
       type: object
+      required: [id, name, thumbnail_url]
       properties:
         id:
           {
@@ -2192,6 +2193,7 @@ components:
         thumbnail_url: { type: string }
     PptScope:
       type: object
+      required: [book_title, audience, pages, focus_chapters]
       properties:
         book_title: { type: string }
         audience: { type: string }
@@ -2219,6 +2221,19 @@ components:
           }
     PptProject:
       type: object
+      required:
+        [
+          id,
+          conversation_id,
+          step,
+          scope,
+          template_id,
+          status,
+          stale_flags,
+          file_expires_at,
+          download_url_expires_at,
+          error,
+        ]
       properties:
         id: { type: string, format: uuid }
         conversation_id: { type: string, format: uuid }
