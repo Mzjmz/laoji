@@ -5,7 +5,7 @@ import type { Repo } from '../repo/types';
  * 另由服务端以 service_role 读 system_config.feature_questions_enabled 只读透出，其他 system_config 项不透出。
  * 60 秒缓存在 Supabase 实现层（SupabaseCoreRepo.loadConfig：TTL + 并发合并 + 失败不缓存）。
  */
-export async function getPublicConfig(repo: Repo) {
+export async function getPublicConfig(repo: Repo): Promise<Record<string, unknown>> {
   const [cfg, questions] = await Promise.all([
     repo.getPublicConfig(),
     repo.getFeatureQuestionsEnabled(),
