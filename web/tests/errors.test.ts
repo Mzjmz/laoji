@@ -474,4 +474,17 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
       resolveError({ code: 'OTP_INVALID', message: '', details: { remaining_attempts: 3 } }).text,
     ).toBe('验证码错误，还可尝试 3 次');
   });
+  it.fails(
+    'AC-15-1: resolveError 把头像 413（field=file, reason=too_large）映射成 upload.too_large，不是 profile.avatar_too_large',
+    () => {
+      expect(COPY['profile.avatar_too_large']).toBe('头像不能超过 2MB');
+      const resolved = resolveError({
+        code: 'PAYLOAD_TOO_LARGE',
+        message: '头像不能超过 2MB',
+        details: { field: 'file', reason: 'too_large' },
+      });
+      expect(resolved.key).toBe('profile.avatar_too_large');
+      expect(resolved.text).toBe('头像不能超过 2MB');
+    },
+  );
 });
