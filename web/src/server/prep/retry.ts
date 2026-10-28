@@ -3,6 +3,7 @@ import type { Ctx } from '@/server/kb/context';
 import { shanghaiDate, shanghaiDayEnd } from '@/server/kb/clock';
 import { trackPrepEvent } from '@/server/kb/services/events';
 import { HttpError, notFound } from '@/server/http/respond';
+import type { JobprepRetryReservation, ReservationReleaseReason } from '@/server/kb/repo/types';
 import { getJobCard, prepCardDb, type PrepCardDb } from '@/server/prep/cards';
 import {
   assertCircuitClosed,
@@ -26,11 +27,22 @@ import { TEST_CONFIG_KEYS } from '@/server/testConfig/keys';
 import { resolveConfig } from '@/server/testConfig/resolve';
 import { getTestConfigStore } from '@/server/testConfig/store';
 
+/** 每用户每天。quota_usage.key 没有枚举，GET /quota 只返回六项正式键。 */
+export const JOB_STEP_RETRY_USER_KEY = 'job_step_retry_user';
+/** 每卡每天。卡 id 放在 key 里，不新增列。 */
+export function jobStepRetryCardKey(jobCardId: string): string {
+  return `job_step_retry_card:${jobCardId}`;
+}
+
 /**
- * 对齐 0003 quota_retry_start / quota_step2_failed。
- * 现有 jobprep 记在 quota_usage，没有 quota_reservation 行，所以账本放在进程内。
+ * 对齐 0003 quota_retry_start / quota_step2_failed 的列。
+ * 岗位解析预留记在 quota_usage，没有 quota_reserve 行，所以账本单独 upsert 到 quota_reservation，
+ * 不调用 quota_reserve / quota_finish（那两个会再改 quota_usage）。
+ * 计数用 quota_usage.used，经 settleQuota(limit=0) 加一，不触发 warn80。
+ * 下面的 Map 只缓存当次进程。重启后从 repo 读。
  */
 interface Reservation {
+  id: string;
   userId: string;
   jobCardId: string;
   quotaDate: string;
@@ -38,21 +50,19 @@ interface Reservation {
   phase: 'running' | 'awaiting_retry';
   leaseToken: string;
   expiresAt: number;
+  /** 本次重试开始时的 expires。表上没有这一列。 */
   startedExpiresAt: number | null;
   step2FailedAt: string | null;
-  releaseReason: 'retry_expired' | null;
+  releaseReason: ReservationReleaseReason | null;
 }
 
 const reservations = new Map<string, Reservation>();
-const cardRetries = new Map<string, number>();
-const userRetries = new Map<string, number>();
 /** 同卡重试在途互斥。has 与 add 之间不能有 await。 */
 const inflight = new Set<string>();
 
+/** 只清进程缓存。计数和账本在 repo 上。 */
 export function clearRetryLedger(): void {
   reservations.clear();
-  cardRetries.clear();
-  userRetries.clear();
   inflight.clear();
 }
 export function retryReservation(jobCardId: string): Reservation | null {
@@ -61,7 +71,54 @@ export function retryReservation(jobCardId: string): Reservation | null {
 }
 
 const dayEndMs = (quotaDate: string) => Date.parse(shanghaiDayEnd(quotaDate));
-const tally = (map: Map<string, number>, key: string) => map.get(key) ?? 0;
+
+function toRow(rec: Reservation): JobprepRetryReservation {
+  return {
+    id: rec.id,
+    userId: rec.userId,
+    jobCardId: rec.jobCardId,
+    quotaDate: rec.quotaDate,
+    status: rec.status,
+    phase: rec.phase,
+    leaseToken: rec.leaseToken,
+    expiresAt: new Date(rec.expiresAt).toISOString(),
+    step2FailedAt: rec.step2FailedAt,
+    releaseReason: rec.releaseReason,
+  };
+}
+
+function fromRow(row: JobprepRetryReservation, startedExpiresAt: number | null): Reservation {
+  const expiresAt = Date.parse(row.expiresAt);
+  if (Number.isNaN(expiresAt)) throw new Error('retry reservation row');
+  return {
+    id: row.id,
+    userId: row.userId,
+    jobCardId: row.jobCardId,
+    quotaDate: row.quotaDate,
+    status: row.status,
+    phase: row.phase,
+    leaseToken: row.leaseToken,
+    expiresAt,
+    startedExpiresAt,
+    step2FailedAt: row.step2FailedAt,
+    releaseReason: row.releaseReason,
+  };
+}
+
+async function persist(ctx: Ctx, rec: Reservation): Promise<void> {
+  reservations.set(rec.jobCardId, rec);
+  await ctx.repo.saveJobprepRetryReservation(toRow(rec));
+}
+
+async function loadReservation(ctx: Ctx, jobCardId: string): Promise<Reservation | null> {
+  const row = await ctx.repo.getJobprepRetryReservation(ctx.userId, jobCardId);
+  if (!row) return null;
+  const cached = reservations.get(jobCardId);
+  const started = cached && cached.id === row.id ? cached.startedExpiresAt : null;
+  const rec = fromRow(row, started);
+  reservations.set(jobCardId, rec);
+  return rec;
+}
 
 async function limitOf(ctx: Ctx, key: 'job_step_retry_daily' | 'job_step_retry_user_daily') {
   const value = await resolveConfig(key, ctx.userId, {
@@ -75,13 +132,25 @@ async function limitOf(ctx: Ctx, key: 'job_step_retry_daily' | 'job_step_retry_u
   return typeof value === 'number' ? Math.floor(value) : TEST_CONFIG_KEYS[key].default;
 }
 
-/** 步骤 2 失败后的预留。受理日用该步写入时的 updated_at，expires 为当日 24:00。 */
-function adoptStep2(userId: string, row: JobCardRow): Reservation {
-  const prev = reservations.get(row.id);
+async function retryCounts(ctx: Ctx, jobCardId: string, day: string) {
+  const rows = await ctx.repo.getQuotaUsage(ctx.userId, day);
+  const used = (key: string) => rows.find((item) => item.key === key)?.used ?? 0;
+  return { card: used(jobStepRetryCardKey(jobCardId)), user: used(JOB_STEP_RETRY_USER_KEY) };
+}
+
+/** limit=0：used+1，不写 quota_warn_log。 */
+async function bumpRetry(ctx: Ctx, day: string, key: string): Promise<void> {
+  await ctx.repo.settleQuota(ctx.userId, key, day, 0);
+}
+
+/** 步骤 2 失败后的预留。已有行沿用受理日，不跟卡的 updated_at 走。 */
+async function adoptStep2(ctx: Ctx, row: JobCardRow): Promise<Reservation> {
+  const prev = await loadReservation(ctx, row.id);
   if (prev) return prev;
   const quotaDate = shanghaiDate(new Date(row.updated_at));
   const created: Reservation = {
-    userId,
+    id: crypto.randomUUID(),
+    userId: ctx.userId,
     jobCardId: row.id,
     quotaDate,
     status: 'reserved',
@@ -96,7 +165,7 @@ function adoptStep2(userId: string, row: JobCardRow): Reservation {
   if (!prepReservation(row.id)) {
     openPrepReservation({
       jobCardId: row.id,
-      userId,
+      userId: ctx.userId,
       acceptedAt: new Date(row.updated_at),
       phase: 'awaiting_retry',
       expiresAt: new Date(created.expiresAt).toISOString(),
@@ -112,6 +181,7 @@ function adoptStep2(userId: string, row: JobCardRow): Reservation {
       created.quotaDate = live.quotaDate;
     }
   }
+  await persist(ctx, created);
   return created;
 }
 
@@ -142,10 +212,11 @@ async function releaseExpired(ctx: Ctx, rec: Reservation, nowMs: number): Promis
   if (!won) return;
   rec.status = 'released';
   rec.releaseReason = 'retry_expired';
+  await persist(ctx, rec);
 }
 
 async function expired(ctx: Ctx, rec: Reservation, nowMs: number): Promise<boolean> {
-  if (rec.releaseReason === 'retry_expired') return true;
+  if (rec.releaseReason === 'retry_expired' || rec.releaseReason === 'expired') return true;
   if (
     rec.status !== 'reserved' ||
     rec.phase !== 'awaiting_retry' ||
@@ -156,7 +227,7 @@ async function expired(ctx: Ctx, rec: Reservation, nowMs: number): Promise<boole
   return true;
 }
 
-async function quotaRetryStart(rec: Reservation, nowMs: number): Promise<void> {
+async function quotaRetryStart(ctx: Ctx, rec: Reservation, nowMs: number): Promise<void> {
   if (
     rec.status !== 'reserved' ||
     rec.phase !== 'awaiting_retry' ||
@@ -169,9 +240,15 @@ async function quotaRetryStart(rec: Reservation, nowMs: number): Promise<void> {
   rec.phase = 'running';
   rec.expiresAt = Date.parse(next.expiresAt);
   rec.startedExpiresAt = rec.expiresAt;
+  await persist(ctx, rec);
 }
 
-async function quotaStep2Failed(rec: Reservation, token: string, nowMs: number): Promise<boolean> {
+async function quotaStep2Failed(
+  ctx: Ctx,
+  rec: Reservation,
+  token: string,
+  nowMs: number,
+): Promise<boolean> {
   const ok = await notePrepStep2Failed(rec.jobCardId, token, nowMs);
   if (!ok) return false;
   const live = prepReservation(rec.jobCardId);
@@ -179,6 +256,7 @@ async function quotaStep2Failed(rec: Reservation, token: string, nowMs: number):
   rec.leaseToken = live?.leaseToken ?? rec.leaseToken;
   rec.step2FailedAt = new Date(nowMs).toISOString();
   rec.expiresAt = live ? Date.parse(live.expiresAt) : dayEndMs(rec.quotaDate);
+  await persist(ctx, rec);
   return true;
 }
 
@@ -190,7 +268,9 @@ async function settleOnce(ctx: Ctx, rec: Reservation, token: string, nowMs: numb
   const ok = await settlePrepReservation(rec.jobCardId, token, nowMs, () =>
     applyQuota(ctx, rec, true),
   );
-  if (ok) rec.status = 'settled';
+  if (!ok) return;
+  rec.status = 'settled';
+  await persist(ctx, rec);
 }
 
 async function assertRate(ctx: Ctx): Promise<void> {
@@ -219,12 +299,12 @@ async function runStep2(ctx: Ctx, db: PrepCardDb, id: string, rec: Reservation) 
     if (takePrepDiscarded(id)) return getJobCard(ctx, db, id);
     matched = await db.repo.get(ctx.userId, id);
   } catch (e) {
-    await quotaStep2Failed(rec, token, ctx.clock.now().getTime());
+    await quotaStep2Failed(ctx, rec, token, ctx.clock.now().getTime());
     throw e;
   }
   if (!matched) throw notFound();
   if (matched.step_status.match !== 'ok') {
-    const noted = await quotaStep2Failed(rec, token, ctx.clock.now().getTime());
+    const noted = await quotaStep2Failed(ctx, rec, token, ctx.clock.now().getTime());
     if (!noted) return getJobCard(ctx, db, id);
     if (matched.step_status.plan !== 'skipped') {
       await db.repo.applyPlan(ctx.userId, id, {
@@ -265,7 +345,7 @@ export async function retryJobCard(ctx: Ctx, jobCardId: string) {
   }
   const step2 = row.step_status.match !== 'ok';
   const nowMs = ctx.clock.now().getTime();
-  const hold = step2 ? adoptStep2(ctx.userId, row) : null;
+  const hold = step2 ? await adoptStep2(ctx, row) : null;
   if (hold?.status === 'reserved' && hold.phase === 'running' && hold.expiresAt > nowMs) {
     throw new HttpError('TASK_IN_PROGRESS', '这一步正在重试', { phase: 'running' });
   }
@@ -274,12 +354,11 @@ export async function retryJobCard(ctx: Ctx, jobCardId: string) {
   }
   const day = shanghaiDate(new Date(nowMs));
   const secrets = [row.jd_text ?? '', row.resume_snapshot ?? '', row.self_intro ?? ''];
-  if (tally(cardRetries, `${row.id}:${day}`) >= (await limitOf(ctx, 'job_step_retry_daily'))) {
+  const counts = await retryCounts(ctx, row.id, day);
+  if (counts.card >= (await limitOf(ctx, 'job_step_retry_daily'))) {
     await deny(ctx, row, 'card', secrets);
   }
-  if (
-    tally(userRetries, `${ctx.userId}:${day}`) >= (await limitOf(ctx, 'job_step_retry_user_daily'))
-  ) {
+  if (counts.user >= (await limitOf(ctx, 'job_step_retry_user_daily'))) {
     await deny(ctx, row, 'user', secrets);
   }
   await assertRate(ctx);
@@ -288,9 +367,9 @@ export async function retryJobCard(ctx: Ctx, jobCardId: string) {
   }
   inflight.add(row.id);
   try {
-    cardRetries.set(`${row.id}:${day}`, tally(cardRetries, `${row.id}:${day}`) + 1);
-    userRetries.set(`${ctx.userId}:${day}`, tally(userRetries, `${ctx.userId}:${day}`) + 1);
-    if (hold) await quotaRetryStart(hold, nowMs);
+    await bumpRetry(ctx, day, jobStepRetryCardKey(row.id));
+    await bumpRetry(ctx, day, JOB_STEP_RETRY_USER_KEY);
+    if (hold) await quotaRetryStart(ctx, hold, nowMs);
     await trackPrepEvent(
       ctx.repo,
       ctx.userId,

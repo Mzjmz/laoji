@@ -1,11 +1,13 @@
 import type {
   ConversationQuery,
   ConversationRow,
+  JobprepRetryReservation,
   MessageRow,
   OrganizeOutput,
   OrganizeTaskRow,
   OrganizeTaskType,
   QuotaSettle,
+  ReservationReleaseReason,
   UploadTextRow,
 } from '../types';
 import { resolveQaDailyLimit } from '@/server/testConfig/resolve';
@@ -15,6 +17,58 @@ const TASK_TYPES = new Set<OrganizeTaskType>(['organize', 'split', 'reading_to_e
 const UPLOAD_COLS = 'id,user_id,purpose,parse_status,extracted_text,file_deleted_at';
 
 type UsageCell = { used: number; reserved: number };
+
+/** 与真实 quota_reserve 的 task_id 错开，避免幂等命中别人的预留。 */
+const RETRY_LEDGER_TASK = 'retry-ledger';
+const retryLedgerIdem = (jobCardId: string) => `jobprep_daily:${jobCardId}:${RETRY_LEDGER_TASK}`;
+const RETRY_STATUSES = new Set(['reserved', 'settled', 'released']);
+const RETRY_PHASES = new Set(['running', 'awaiting_retry']);
+const RETRY_REASONS = new Set<ReservationReleaseReason>([
+  'step1_failed',
+  'expired',
+  'card_deleted',
+  'retry_exhausted',
+  'retry_expired',
+  'user_regenerate',
+  'failed',
+]);
+
+type RetryDb = {
+  id: string;
+  user_id: string;
+  job_card_id: string | null;
+  quota_date: string;
+  status: string;
+  phase: string;
+  lease_token: string;
+  expires_at: string;
+  step2_failed_at: string | null;
+  release_reason: string | null;
+};
+
+function mapRetry(raw: RetryDb): JobprepRetryReservation {
+  if (!raw.job_card_id || !RETRY_STATUSES.has(raw.status) || !RETRY_PHASES.has(raw.phase)) {
+    throw new Error('retry reservation row');
+  }
+  const reason = raw.release_reason;
+  if (reason != null && !RETRY_REASONS.has(reason as ReservationReleaseReason)) {
+    throw new Error('retry reservation row');
+  }
+  const expiresAt = new Date(raw.expires_at).toISOString();
+  if (Number.isNaN(Date.parse(expiresAt))) throw new Error('retry reservation row');
+  return {
+    id: raw.id,
+    userId: raw.user_id,
+    jobCardId: raw.job_card_id,
+    quotaDate: String(raw.quota_date).slice(0, 10),
+    status: raw.status as JobprepRetryReservation['status'],
+    phase: raw.phase as JobprepRetryReservation['phase'],
+    leaseToken: raw.lease_token,
+    expiresAt,
+    step2FailedAt: raw.step2_failed_at,
+    releaseReason: reason as ReservationReleaseReason | null,
+  };
+}
 type TaskDb = {
   id: string;
   user_id: string;
@@ -140,6 +194,48 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
         .eq('user_id', u)
         .eq('date', date)
         .eq('key', key),
+    );
+  }
+
+  async getJobprepRetryReservation(
+    userId: string,
+    jobCardId: string,
+  ): Promise<JobprepRetryReservation | null> {
+    const raw = check(
+      await this.svc
+        .from('quota_reservation')
+        .select(
+          'id,user_id,job_card_id,quota_date,status,phase,lease_token,expires_at,step2_failed_at,release_reason',
+        )
+        .eq('user_id', userId)
+        .eq('job_card_id', jobCardId)
+        .eq('kind', 'jobprep_daily')
+        .eq('idem_key', retryLedgerIdem(jobCardId))
+        .maybeSingle(),
+    ) as RetryDb | null;
+    return raw ? mapRetry(raw) : null;
+  }
+
+  async saveJobprepRetryReservation(row: JobprepRetryReservation): Promise<void> {
+    check(
+      await this.svc.from('quota_reservation').upsert(
+        {
+          id: row.id,
+          user_id: row.userId,
+          job_card_id: row.jobCardId,
+          kind: 'jobprep_daily',
+          task_id: RETRY_LEDGER_TASK,
+          idem_key: retryLedgerIdem(row.jobCardId),
+          lease_token: row.leaseToken,
+          quota_date: row.quotaDate,
+          status: row.status,
+          phase: row.phase,
+          expires_at: row.expiresAt,
+          step2_failed_at: row.step2FailedAt,
+          release_reason: row.releaseReason,
+        },
+        { onConflict: 'idem_key' },
+      ),
     );
   }
 

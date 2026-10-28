@@ -13,6 +13,7 @@ import type {
   OrganizeTaskRow,
   OrganizeTaskType,
   ProfileRow,
+  JobprepRetryReservation,
   QuotaSettle,
   QuotaUsageRow,
   Repo,
@@ -61,6 +62,8 @@ export class MemoryRepo implements Repo {
   };
   quotaOverrides = new Map<string, Record<string, number>>();
   usage = new Map<string, QuotaUsageRow[]>(); // `${userId}:${date}`
+  /** 失败步重试账本。跟实例走，不放模块级 Map。 */
+  jobprepRetries: JobprepRetryReservation[] = [];
   warns = new Map<string, string[]>();
   events: EventRow[] = [];
   spaces: SpaceRow[] = [];
@@ -464,6 +467,23 @@ export class MemoryRepo implements Repo {
     const row = this.usage.get(`${u}:${date}`)?.find((r) => r.key === key);
     if (!row) return;
     row.reserved = Math.max(0, row.reserved - 1);
+  }
+
+  async getJobprepRetryReservation(
+    userId: string,
+    jobCardId: string,
+  ): Promise<JobprepRetryReservation | null> {
+    const row = this.jobprepRetries.find(
+      (item) => item.userId === userId && item.jobCardId === jobCardId,
+    );
+    return row ? { ...row } : null;
+  }
+
+  async saveJobprepRetryReservation(row: JobprepRetryReservation): Promise<void> {
+    const copy = { ...row };
+    const index = this.jobprepRetries.findIndex((item) => item.jobCardId === row.jobCardId);
+    if (index < 0) this.jobprepRetries.push(copy);
+    else this.jobprepRetries[index] = copy;
   }
 
   async getUploadTexts(u: string, ids: string[]): Promise<UploadTextRow[]> {
