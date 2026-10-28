@@ -104,7 +104,7 @@
 | AC-09-38b | not-implemented | whitelist |
 | AC-09-39 | automated | web/tests/prep-ui.test.tsx:AC-09-39 确认删除后 toast、切到下一张，次数不退，无卡进空态 |
 | AC-09-40 | automated | web/tests/components/prep-partial-ui.test.tsx:AC-09-40 步骤 2 失败时跳过的步骤 3 灰态且不可点，点击不发请求 |
-| AC-09-41 | automated | web/tests/prep-mock.test.ts:AC-09-41 普通重传计次，J14 后第一次重新生成免费 |
+| AC-09-41 | automated | web/tests/components/prep-resume-reupload-toast.test.tsx:AC-09-41 用户重传成功后直接显示 prep.resume_updated，不自动重新生成、不扣次 |
 | AC-09-42 | automated | web/tests/prep-flags-1b1d.test.tsx:AC-09-42 岗位真相局与面试策略按开关裁剪 |
 | AC-09-43 | automated | web/tests/prep-mock.test.ts:AC-09-43 用户当日重试达 10 次后返回 scope=user |
 | AC-09-44 | automated | web/tests/prep-flags-ui.test.tsx:AC-09-44 押题开关关闭 |
