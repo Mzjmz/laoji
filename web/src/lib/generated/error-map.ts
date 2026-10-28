@@ -8,6 +8,7 @@ export const COPY = {
   "auth.rate_limited": "操作太频繁，请 {X} 分钟后再试",
   "auth.code_wrong": "验证码错误，还可尝试 {n} 次",
   "auth.code_expired": "验证码已过期，请重新获取",
+  "auth.code_invalidated": "验证码已失效，请重新获取",
   "auth.wechat_soon": "微信登录即将开放，请先使用邮箱登录",
   "onboarding.need_role": "至少选择 1 个岗位才能进入",
   "space.name_exists": "空间名已存在",
@@ -394,6 +395,17 @@ export const ERROR_TABLE = [
     ],
     "display": "验证码框下红字",
     "raw": "auth.code_wrong"
+  },
+  {
+    "code": "OTP_EXPIRED",
+    "status": 400,
+    "details": "reason=invalidated",
+    "cell": "S1",
+    "keys": [
+      "auth.code_invalidated"
+    ],
+    "display": "验证码框下红字",
+    "raw": "auth.code_invalidated"
   },
   {
     "code": "OTP_EXPIRED",

@@ -110,6 +110,54 @@ describe('FE-2 P02 状态机', () => {
     expect(s.code).toBe('');
     expect(s.needResend).toBe(true);
   });
+  it('AC-01-6 OTP_EXPIRED reason=invalidated → auth.code_invalidated，清空倒计时后可重新获取', () => {
+    const start = { ...ready(), code: '111111', codeSent: true, cooldownUntil: 60_000 };
+    const s = otpReducer(start, {
+      type: 'API_ERROR',
+      code: 'OTP_EXPIRED',
+      details: { reason: 'invalidated' },
+      now: 0,
+    });
+    expect(s.error).toMatchObject({
+      key: 'auth.code_invalidated',
+      code: 'OTP_EXPIRED',
+      cell: 'S3',
+    });
+    expect(s.code).toBe('');
+    expect(s.needResend).toBe(true);
+    expect(cooldownLeft(s, 0)).toBe(0);
+  });
+  it('AC-01-5 OTP_EXPIRED reason=expired 仍是 auth.code_expired', () => {
+    const s = otpReducer(
+      { ...ready(), code: '111111' },
+      {
+        type: 'API_ERROR',
+        code: 'OTP_EXPIRED',
+        details: { reason: 'expired' },
+        now: 0,
+      },
+    );
+    expect(s.error).toMatchObject({ key: 'auth.code_expired', cell: 'S3' });
+    expect(s.needResend).toBe(true);
+    expect(s.code).toBe('');
+  });
+  it('AC-01-6 OTP_INVALID remaining_attempts=0 视同作废，提示 auth.code_invalidated', () => {
+    const start = { ...ready(), code: '111111', cooldownUntil: 60_000 };
+    const s = otpReducer(start, {
+      type: 'API_ERROR',
+      code: 'OTP_INVALID',
+      details: { remaining_attempts: 0 },
+      now: 0,
+    });
+    expect(s.error).toMatchObject({
+      key: 'auth.code_invalidated',
+      code: 'OTP_EXPIRED',
+      cell: 'S3',
+    });
+    expect(s.needResend).toBe(true);
+    expect(s.code).toBe('');
+    expect(cooldownLeft(s, 0)).toBe(0);
+  });
   it('S37 ACCOUNT_DISABLED：按钮置灰，后续操作无效', () => {
     const s = otpReducer(ready('disabled@example.com'), {
       type: 'API_ERROR',

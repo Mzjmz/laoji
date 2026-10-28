@@ -151,6 +151,9 @@ function chooseKey(
       // export.link_expired 只在 ctx=export。无 reason 或其它 reason 走通用已失效。
       if (ctx === 'export') return 'export.link_expired';
       return 'common.expired';
+    case 'OTP_EXPIRED':
+      // 连错 5 次作废带 reason=invalidated；超时或其它 reason 仍是过期。
+      return d.reason === 'invalidated' ? 'auth.code_invalidated' : 'auth.code_expired';
     case 'RATE_LIMITED':
       return pick(
         keys,
