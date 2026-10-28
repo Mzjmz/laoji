@@ -1,7 +1,7 @@
 import '@/server/kb/deps';
 import { handle, json, readJson } from '@/server/http/respond';
 import { authed } from '@/server/prep/cards';
-import { patchChecklist } from '@/server/prep/checklist';
+import { checklistRepoFor, patchChecklist, readJobCard } from '@/server/prep/checklist';
 
 type P = { params: Promise<{ jobCardId: string }> };
 export const runtime = 'nodejs';
@@ -10,5 +10,8 @@ export const runtime = 'nodejs';
 export const PATCH = handle(async (req: Request, { params }: P) => {
   const { ctx, db } = await authed(req);
   const { jobCardId } = await params;
-  return json(await patchChecklist(ctx, db, jobCardId, await readJson(req)));
+  const routed = checklistRepoFor(req);
+  const repo = routed ?? db.repo;
+  const readCard = routed ? readJobCard(routed) : readJobCard(repo, db);
+  return json(await patchChecklist(ctx, repo, readCard, jobCardId, await readJson(req)));
 });
