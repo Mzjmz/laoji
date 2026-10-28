@@ -95,15 +95,12 @@ export function ChatThread() {
     <div data-page="P12" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="min-w-0 break-words text-base text-ink">{detail.data?.title || '对话'}</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <QuotaBadge quotaKey="qa_daily" className="max-w-full" />
-          <Checkbox
-            className={touchTarget}
-            label="引用知识库"
-            checked={kbOn}
-            onChange={(e) => void toggle(e.target.checked)}
-          />
-        </div>
+        <Checkbox
+          className={touchTarget}
+          label="引用知识库"
+          checked={kbOn}
+          onChange={(e) => void toggle(e.target.checked)}
+        />
       </header>
       {kbOn && (
         <select
@@ -177,16 +174,24 @@ export function ChatThread() {
       )}
       <TurnFailure err={turn.err} messages={messages} onRetry={(retryOf) => turn.retry(retryOf)} />
       <Disclaimer />
-      <Composer
-        value={text}
-        onChange={setText}
-        onSubmit={(v) => void submit(v)}
-        max={CHAT_MAX}
-        disabled={turn.exhausted}
-        busy={turn.busy}
-        onStop={turn.stop}
-        placeholder="继续说…"
-      />
+      <div data-testid="p12-input-row" className="flex min-w-0 flex-wrap items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <Composer
+            value={text}
+            onChange={setText}
+            onSubmit={(v) => void submit(v)}
+            max={CHAT_MAX}
+            disabled={turn.exhausted}
+            busy={turn.busy}
+            onStop={turn.stop}
+            placeholder="继续说…"
+          />
+        </div>
+        <QuotaBadge
+          quotaKey="qa_daily"
+          className="min-w-0 max-w-full flex-wrap whitespace-normal break-words"
+        />
+      </div>
     </div>
   );
 }
