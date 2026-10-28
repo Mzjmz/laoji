@@ -62,7 +62,7 @@
 | AC-08-9 | automated | web/tests/chat-api.test.ts:AC-08-9 无 [n] 或引用越界降级为非知识库，并记 cite_invalid，仍计次 |
 | AC-09-1 | automated | web/tests/components/jobcard-form-limits.test.tsx:AC-09-1 JD 49 个码点（含 emoji）拦截，提示 prep.jd_too_short |
 | AC-09-2 | automated | web/tests/prep-ui.test.tsx:AC-09-2 生成核心解读、硬软技能和三条发展线，进度 100 |
-| AC-09-3 | not-implemented | whitelist |
+| AC-09-3 | automated | web/tests/server/prep/match.test.ts:AC-09-3 有简历快照且知识库条目属于本人时给出 0-100 整数分、三档和证据来源 |
 | AC-09-4 | automated | web/tests/components/prep-match-empty-kb.test.tsx:AC-09-4 有简历且知识库为空的匹配 |
 | AC-09-5a | automated | web/tests/prep-ui.test.tsx:AC-09-5a 自述或知识库命中只显示未上传简历，不显示低置信度 |
 | AC-09-5b | automated | web/tests/prep-ui.test.tsx:AC-09-5b 无简历匹配卡显示上传简历，点击打开简历字段 |
@@ -80,7 +80,7 @@
 | AC-09-16 | automated | web/tests/components/jobcard-form-limits.test.tsx:AC-09-16 岗位卡简历上传 |
 | AC-09-17a | automated | web/tests/prep-mock.test.ts:AC-09-17a 步骤 2 失败保留预留，重试成功只结算 1 次 |
 | AC-09-17b | automated | web/tests/prep-mock.test.ts:AC-09-17b 步骤 3 失败与重试不再改配额 |
-| AC-09-18 | not-implemented | whitelist |
+| AC-09-18 | automated | web/tests/server/prep/match.test.ts:AC-09-18 quote 不在原文时丢弃该证据，技能降为 gap，分数按 §4.6 重算 |
 | AC-09-19 | automated | web/tests/server/prep-score.test.ts:固定档位与权重算出 §4.6 整数分，仅条目证据最高部分 |
 | AC-09-20 | manual | 真实模型或性能，Phase 1 |
 | AC-09-21 | automated | web/tests/prep-flags-ui.test.tsx:AC-09-21 岗位卡弹窗的跨境说明和简历字段 |
@@ -181,7 +181,7 @@
 
 | result | rows |
 |---|---|
-| automated | 139 |
+| automated | 141 |
 | manual | 9 |
-| not-implemented | 16 |
+| not-implemented | 14 |
 | total | 164 |
