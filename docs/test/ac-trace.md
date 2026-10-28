@@ -441,3 +441,13 @@ PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答�
 `VERCEL_ENV=production` 且 `NEXT_PUBLIC_API_MOCKING=enabled` 时，加载 `next.config.ts` 抛 `生产环境禁止开启 NEXT_PUBLIC_API_MOCKING`，生产构建失败。
 
 用例：`web/tests/security-headers.test.ts`。
+
+## Q24-02 prep 不再读仓库内部行
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+岗位卡业务层不再读 `MemoryJobCardRepo.rows`。详情、删除和建卡后的回读走 `get`；删除再走 `delete`。PATCH 先 `get`，再用 `writeEdit` 把标题、公司和 JD、简历、自述、stale、updated_at 写回同一行。接口没有通用 update，原有方法签名不改。匹配和步骤结果留在原行上。
+
+引用某份简历的未软删岗位卡改走 `list`，再按 `created_at` 升序通知，和原来的建卡顺序一致。重新生成失败时，预留撤销走 `MemoryPrepReservationRepo.delete`，不再按数组下标删行。
+
+用例仍是原来的岗位卡、匹配、流水线和简历终态测试。附录 E 的证据行不改。

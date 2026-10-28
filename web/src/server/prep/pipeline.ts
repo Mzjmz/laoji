@@ -112,6 +112,12 @@ export class MemoryPrepReservationRepo {
     this.rows.push(stored);
     return stored;
   }
+
+  /** 撤销刚插入的预留。按 id 删掉那一行。 */
+  delete(id: string): void {
+    const index = this.rows.findIndex((row) => row.id === id);
+    if (index >= 0) this.rows.splice(index, 1);
+  }
 }
 
 export interface AdmitInput {
@@ -187,8 +193,7 @@ function quotaRegenerate(
       reused: false,
       regenerated: true,
       undo() {
-        const index = repo.rows.findIndex((row) => row.id === created.id);
-        if (index >= 0) repo.rows.splice(index, 1);
+        repo.delete(created.id);
         Object.assign(old, snap);
       },
     };

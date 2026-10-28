@@ -98,6 +98,39 @@ export class MemoryJobCardRepo implements JobCardRepo {
     return row ? clone(row) : null;
   }
 
+  /**
+   * PATCH 写回。只改编辑碰到的列，匹配和步骤结果留在仓库那一行上。
+   * 接口没有通用 update，签名不能改。get 返回的是拷贝，改拷贝不会进库。
+   */
+  writeEdit(
+    userId: string,
+    id: string,
+    patch: {
+      title: string;
+      company: string | null;
+      jd_text: string | null;
+      jd_file_id: string | null;
+      resume_file_id: string | null;
+      resume_snapshot: string | null;
+      self_intro: string | null;
+      stale: boolean;
+      updated_at: string;
+    },
+  ): JobCardRow | null {
+    const row = this.visible(userId, id);
+    if (!row) return null;
+    row.title = patch.title;
+    row.company = patch.company;
+    row.jd_text = patch.jd_text;
+    row.jd_file_id = patch.jd_file_id;
+    row.resume_file_id = patch.resume_file_id;
+    row.resume_snapshot = patch.resume_snapshot;
+    row.self_intro = patch.self_intro;
+    row.stale = patch.stale;
+    row.updated_at = patch.updated_at;
+    return row;
+  }
+
   async list(userId: string): Promise<JobCardRow[]> {
     return [...this.rows.values()]
       .filter((row) => row.user_id === userId && !row.deleted_at)

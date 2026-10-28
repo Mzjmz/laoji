@@ -161,9 +161,9 @@ function view(row: JobCardRow, db: PrepCardDb) {
   };
 }
 
-function own(db: PrepCardDb, userId: string, id: string): JobCardRow {
-  const row = db.repo.rows.get(uuid(id, 'jobCardId'));
-  if (!row || row.user_id !== userId || row.deleted_at) throw notFound();
+async function own(db: PrepCardDb, userId: string, id: string): Promise<JobCardRow> {
+  const row = await db.repo.get(userId, uuid(id, 'jobCardId'));
+  if (!row) throw notFound();
   return row;
 }
 
@@ -334,17 +334,23 @@ export async function createJobCard(ctx: Ctx, db: PrepCardDb, body: unknown, gat
     },
     [jd.text, resume.snapshot ?? '', texts.selfIntro ?? ''],
   );
-  return view(db.repo.rows.get(row.id) ?? row, db);
+  return view((await db.repo.get(ctx.userId, row.id)) ?? row, db);
 }
 
 /** GET /job-cards/{id}。轮询 step_status 与 phase。 */
-export function getJobCard(ctx: Ctx, db: PrepCardDb, id: string) {
-  return view(own(db, ctx.userId, id), db);
+export async function getJobCard(ctx: Ctx, db: PrepCardDb, id: string) {
+  return view(await own(db, ctx.userId, id), db);
 }
 
 /** PATCH。改 JD、简历或自述后 stale=true。已有快照不因开关关闭而丢。重传只换快照，不预留、不跑匹配。 */
-export function updateJobCard(ctx: Ctx, db: PrepCardDb, id: string, body: unknown, gate: CardGate) {
-  const row = own(db, ctx.userId, id);
+export async function updateJobCard(
+  ctx: Ctx,
+  db: PrepCardDb,
+  id: string,
+  body: unknown,
+  gate: CardGate,
+) {
+  const row = await own(db, ctx.userId, id);
   const b = asObject(body);
   const texts = applyTexts(b);
   const jd = resolveJd(db, ctx.userId, b, { text: row.jd_text ?? '', fileId: row.jd_file_id });
@@ -355,8 +361,6 @@ export function updateJobCard(ctx: Ctx, db: PrepCardDb, id: string, body: unknow
     ...metaOf(db, row.id),
   };
   const resume = resolveResume(db, ctx.userId, b, prev, gate.uploadEnabled);
-  if (texts.title !== undefined) row.title = texts.title;
-  if (texts.company !== undefined) row.company = texts.company;
   const selfIntro = texts.selfIntro === undefined ? row.self_intro : texts.selfIntro;
   const changed =
     jd.text !== row.jd_text ||
@@ -364,18 +368,23 @@ export function updateJobCard(ctx: Ctx, db: PrepCardDb, id: string, body: unknow
     resume.fileId !== row.resume_file_id ||
     resume.snapshot !== row.resume_snapshot ||
     selfIntro !== row.self_intro;
-  row.jd_text = jd.text;
-  row.jd_file_id = jd.fileId;
-  row.resume_file_id = resume.fileId;
-  row.resume_snapshot = resume.snapshot;
-  row.self_intro = selfIntro;
-  if (changed) row.stale = true;
-  row.updated_at = db.now().toISOString();
-  db.meta.set(row.id, {
+  const saved = db.repo.writeEdit(ctx.userId, row.id, {
+    title: texts.title !== undefined ? texts.title : row.title,
+    company: texts.company !== undefined ? texts.company : row.company,
+    jd_text: jd.text,
+    jd_file_id: jd.fileId,
+    resume_file_id: resume.fileId,
+    resume_snapshot: resume.snapshot,
+    self_intro: selfIntro,
+    stale: changed ? true : row.stale,
+    updated_at: db.now().toISOString(),
+  });
+  if (!saved) throw notFound();
+  db.meta.set(saved.id, {
     redactStatus: resume.redactStatus,
     redactFailReason: resume.redactFailReason,
   });
-  return view(row, db);
+  return view(saved, db);
 }
 
 /** 流水线把本卡的 holdQuota 句柄挂上。换一轮时覆盖上一笔。 */
@@ -389,7 +398,7 @@ export function attachJobprepHold(db: PrepCardDb, jobCardId: string, hold: Jobpr
  * 未结算预留走该卡的 quota-hold.release；已结算的 release 不退次数。共享简历和其他卡不动。
  */
 export async function deleteJobCard(ctx: Ctx, db: PrepCardDb, id: string): Promise<void> {
-  const row = own(db, ctx.userId, id);
+  const row = await own(db, ctx.userId, id);
   const deleted = await db.repo.delete(ctx.userId, row.id);
   if (!deleted) throw notFound();
   const hold = db.jobprepHolds.get(row.id);
