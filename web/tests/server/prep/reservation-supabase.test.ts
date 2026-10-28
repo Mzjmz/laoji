@@ -1,6 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { describe, expect, it } from 'vitest';
-import { MemoryPrepReservationRepo, type PrepReservation } from '@/server/prep/pipeline';
+import { afterEach, describe, expect, it } from 'vitest';
+import { getQuota } from '@/server/kb/services/quota';
+import { holdQuota } from '@/server/kb/services/quota-hold';
+import { PrepCardDb, deleteJobCard, setPrepCardDb } from '@/server/prep/cards';
+import { MemoryPrepReservationRepo, admitPrepGenerate, setPrepReservations, type PrepReservation } from '@/server/prep/pipeline';
+import { clearPrepReservations, openPrepReservation, releaseExpiredPrepReservation, settlePrepReservation } from '@/server/prep/reservation';
+import { clearRetryLedger, retryJobCard } from '@/server/prep/retry';
+import { memCtx } from '../kb/helpers';
 import {
   SupabasePrepReservationRepo,
   type PrepReservationRepo,
@@ -86,15 +92,16 @@ function quotaClient(): SupabaseClient {
   return {
     from(table: string) {
       if (table !== 'quota_reservation') throw new Error(`unexpected table ${table}`);
-      const filters: { op: 'eq' | 'gt'; key: string; value: unknown }[] = [];
+      const filters: { op: 'eq' | 'gt' | 'lte'; key: string; value: unknown }[] = [];
       let action = 'select';
       let payload: Stored | null = null;
       const match = (row: Stored) =>
-        filters.every((filter) =>
-          filter.op === 'eq'
-            ? row[filter.key as keyof Stored] === filter.value
-            : String(row[filter.key as keyof Stored]) > String(filter.value),
-        );
+        filters.every((filter) => {
+          const value = row[filter.key as keyof Stored];
+          if (filter.op === 'eq') return value === filter.value;
+          const text = String(value);
+          return filter.op === 'gt' ? text > String(filter.value) : text <= String(filter.value);
+        });
       const run = () => {
         if (action === 'insert' && payload) {
           const row = { ...payload };
@@ -125,6 +132,7 @@ function quotaClient(): SupabaseClient {
         delete: () => api,
         eq: (key: string, value: unknown) => (filters.push({ op: 'eq', key, value }), api),
         gt: (key: string, value: unknown) => (filters.push({ op: 'gt', key, value }), api),
+        lte: (key: string, value: unknown) => (filters.push({ op: 'lte', key, value }), api),
         maybeSingle: () => Promise.resolve(run()),
         single: () => {
           const result = run();
@@ -188,5 +196,107 @@ describe.each(['memory', 'supabase'] as const)('PrepReservationRepo %s', (kind) 
     await repo.insert(held);
     expect(await repo.release(USER, held.id, TOKEN, 'step1_failed', NOW)).toBe(true);
     expect((await repo.findByIdem(held.idem_key))?.release_reason).toBe('step1_failed');
+  });
+});
+
+const PREP_REPO_WAS = process.env.PREP_REPO;
+const JD = `负责离线数仓与指标口径。${'岗'.repeat(40)}`;
+const admitBase = { userId: USER, jobCardId: CARD, kind: 'jobprep_daily' as const, quotaDate: DAY, limit: 10 };
+
+afterEach(() => {
+  if (PREP_REPO_WAS === undefined) delete process.env.PREP_REPO;
+  else process.env.PREP_REPO = PREP_REPO_WAS;
+  setPrepReservations(null);
+  setPrepCardDb(null);
+  clearPrepReservations();
+  clearRetryLedger();
+});
+function pair(mode: 'memory' | 'supabase') {
+  if (mode === 'supabase') process.env.PREP_REPO = 'supabase';
+  else delete process.env.PREP_REPO;
+  if (mode === 'memory') { const book = new MemoryPrepReservationRepo(); return { a: book, b: book }; }
+  const client = quotaClient();
+  const a = new SupabasePrepReservationRepo(client);
+  setPrepReservations(a);
+  return { a, b: new SupabasePrepReservationRepo(client) };
+}
+
+describe.each(['memory', 'supabase'] as const)('Q28-07 %s', (mode) => {
+  it('AC-09-51 两个实例并发受理同一张卡，恰好一边 409 TASK_IN_PROGRESS', async () => {
+    const { a, b } = pair(mode);
+    const settled = await Promise.allSettled([
+      admitPrepGenerate(a, { ...admitBase, taskId: 'a' }),
+      admitPrepGenerate(b, { ...admitBase, taskId: 'b' }),
+    ]);
+    expect(settled.filter((item) => item.status === 'fulfilled')).toHaveLength(1);
+    const denied = settled.find((item) => item.status === 'rejected');
+    expect(denied?.status === 'rejected' && denied.reason).toMatchObject({ code: 'TASK_IN_PROGRESS', status: 409 });
+    expect(await a.tally(USER, DAY, 'jobprep_daily')).toEqual({ used: 0, reserved: 1 });
+  });
+  it('FU-Q1212 第二次受理是 409，awaiting_retry 重新生成不是 409', async () => {
+    const { a } = pair(mode);
+    await admitPrepGenerate(a, { ...admitBase, taskId: 't1' });
+    await expect(admitPrepGenerate(a, { ...admitBase, taskId: 't2' })).rejects.toMatchObject({
+      code: 'TASK_IN_PROGRESS', status: 409,
+    });
+    if (a instanceof MemoryPrepReservationRepo) {
+      const active = a.findActive('jobprep_daily', CARD);
+      if (active) active.phase = 'awaiting_retry';
+      expect((await admitPrepGenerate(a, { ...admitBase, taskId: 'new' })).regenerated).toBe(true);
+      expect(await a.tally(USER, DAY, 'jobprep_daily')).toEqual({ used: 0, reserved: 1 });
+      return;
+    }
+    const held = accepted({ phase: 'awaiting_retry', task_id: 'old', job_card_id: OTHER_TOKEN });
+    await a.insert(held);
+    const again = await admitPrepGenerate(a, { ...admitBase, jobCardId: held.job_card_id!, taskId: 'new' });
+    expect(again.regenerated).toBe(true);
+    expect(await a.tally(USER, DAY, 'jobprep_daily')).toEqual({ used: 0, reserved: 2 });
+  });
+  it('AC-09-49 并发结算与过期清理恰有一边成功', async () => {
+    const { a } = pair(mode);
+    const exp = Date.parse(OPEN);
+    if (mode === 'supabase') await a.insert(accepted());
+    else openPrepReservation({ jobCardId: CARD, userId: USER, acceptedAt: new Date(NOW), leaseToken: TOKEN, expiresAt: OPEN });
+    let hits = 0;
+    const bump = async () => { hits += 1; };
+    const [settled, cleaned] = await Promise.all([
+      settlePrepReservation(CARD, TOKEN, exp - 1, bump),
+      releaseExpiredPrepReservation(CARD, exp, bump),
+    ]);
+    expect(Number(settled) + Number(cleaned)).toBe(1);
+    expect(hits).toBe(1);
+  });
+});
+it('跨实例删卡释放未结算预留，GET /quota 的 jobprep remaining 恢复', async () => {
+  process.env.PREP_REPO = 'supabase';
+  const repo = new SupabasePrepReservationRepo(quotaClient());
+  setPrepReservations(repo);
+  const ctx = memCtx();
+  const db = new PrepCardDb();
+  const card = await db.repo.create({ user_id: USER, title: '跨实例', jd_text: JD });
+  await holdQuota(ctx, 'jobprep_daily');
+  await repo.insert(accepted({ job_card_id: card.id }));
+  const jobprep = async () => (await getQuota(ctx)).items.find((item) => item.key === 'jobprep_daily');
+  expect(await jobprep()).toMatchObject({ used: 0, reserved: 1, remaining: 9 });
+  await deleteJobCard(ctx, db, card.id);
+  expect(await jobprep()).toMatchObject({ used: 0, reserved: 0, remaining: 10 });
+  expect(await repo.readReserved(USER, 'jobprep_daily', card.id)).toBeNull();
+});
+it('PREP_REPO=supabase 时重试在途看共享行的 phase，不看进程内 Set', async () => {
+  process.env.PREP_REPO = 'supabase';
+  clearRetryLedger();
+  const repo = new SupabasePrepReservationRepo(quotaClient());
+  setPrepReservations(repo);
+  const db = new PrepCardDb();
+  const card = await db.repo.create({ user_id: USER, title: '重试', jd_text: JD });
+  await db.repo.applyBreakdown(USER, card.id, {
+    step_status: { breakdown: 'ok', match: 'pending', plan: 'pending' }, breakdown_json: { summary: '拆' },
+  });
+  await db.repo.applyMatch(USER, card.id, {
+    step_status: { breakdown: 'ok', match: 'failed', plan: 'skipped' }, match_json: null, last_error: 'prep.failed',
+  });
+  await repo.insert(accepted({ job_card_id: card.id, phase: 'running' }));
+  await expect(retryJobCard(memCtx(), card.id, { repo: db.repo })).rejects.toMatchObject({
+    code: 'TASK_IN_PROGRESS', status: 409,
   });
 });

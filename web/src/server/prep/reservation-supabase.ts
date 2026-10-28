@@ -1,5 +1,6 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getServiceClient } from '@/server/db/supabase';
 import {
   PrepIndexConflict,
   type PrepQuotaKind,
@@ -85,8 +86,28 @@ function insertBody(row: PrepReservation): Raw {
   return body;
 }
 
+/** PREP_REPO=supabase 时受理、围栏、重试和删卡读这份仓储。测试进程不自动连库。 */
+export function boundReservationRepo(): SupabasePrepReservationRepo | null {
+  if (process.env.PREP_REPO !== 'supabase') return null;
+  if (SupabasePrepReservationRepo.bound) return SupabasePrepReservationRepo.bound;
+  if (process.env.NODE_ENV === 'test') return null;
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  const live = new SupabasePrepReservationRepo(getServiceClient());
+  SupabasePrepReservationRepo.bound = live;
+  return live;
+}
+
+type Pred = ['eq' | 'gt' | 'lte', string, string];
+interface Updater {
+  eq(key: string, value: string): Updater;
+  gt(key: string, value: string): Updater;
+  lte(key: string, value: string): Updater;
+  select(cols: string): { maybeSingle(): Promise<{ data: unknown; error: DbError }> };
+}
+
 /** 不接 pipeline。冲突来自 0002 已有唯一索引，条件更新不走 quota_settle。 */
 export class SupabasePrepReservationRepo implements PrepReservationRepo {
+  static bound: SupabasePrepReservationRepo | null = null;
   constructor(private readonly db: SupabaseClient) {}
   private async one(query: PromiseLike<{ data: unknown; error: DbError }>) {
     const result = await query;
@@ -166,6 +187,52 @@ export class SupabasePrepReservationRepo implements PrepReservationRepo {
       .maybeSingle();
     if (result.error) mapError(result.error);
     return result.data == null;
+  }
+  patchReserved(id: string, patch: Partial<Pick<PrepReservation, 'status' | 'phase' | 'release_reason'>>) {
+    const body: Raw = { ...patch };
+    if (patch.status === 'released') body.released_at = new Date().toISOString();
+    if (patch.status === 'settled') body.settled_at = new Date().toISOString();
+    return this.touch(body, [['eq', 'id', id], ['eq', 'status', 'reserved']]);
+  }
+  releaseExpired(id: string, now: string) {
+    return this.touch(
+      { status: 'released', released_at: now, release_reason: 'expired' },
+      [['eq', 'id', id], ['eq', 'status', 'reserved'], ['lte', 'expires_at', now]],
+    );
+  }
+  claimRetry(id: string, leaseToken: string, expiresAt: string) {
+    return this.touch(
+      { phase: 'running', lease_token: leaseToken, expires_at: expiresAt },
+      [['eq', 'id', id], ['eq', 'status', 'reserved'], ['eq', 'phase', 'awaiting_retry']],
+    );
+  }
+  noteStep2Failed(id: string, token: string, now: string, next: string, expiresAt: string) {
+    return this.touch(
+      { phase: 'awaiting_retry', lease_token: next, expires_at: expiresAt, step2_failed_at: now },
+      [['eq', 'id', id], ['eq', 'status', 'reserved'], ['eq', 'lease_token', token], ['gt', 'expires_at', now]],
+    );
+  }
+  async attachLease(jobCardId: string, token: string, expiresAt: string) {
+    const result = await this.db
+      .from('quota_reservation')
+      .update({ lease_token: token, expires_at: expiresAt })
+      .eq('kind', 'jobprep_daily')
+      .eq('job_card_id', jobCardId)
+      .eq('status', 'reserved');
+    if (result.error) mapError(result.error);
+  }
+  restoreReserved(id: string) {
+    return this.touch(
+      { status: 'reserved', phase: 'awaiting_retry', release_reason: null, released_at: null },
+      [['eq', 'id', id]],
+    );
+  }
+  private async touch(patch: Raw, preds: readonly Pred[]) {
+    let query = this.db.from('quota_reservation').update(patch) as unknown as Updater;
+    for (const [kind, key, value] of preds) query = query[kind](key, value);
+    const result = await query.select('id').maybeSingle();
+    if (result.error) mapError(result.error);
+    return result.data != null;
   }
   private reserved(kind: PrepQuotaKind, jobCardId: string) {
     return this.db

@@ -26,6 +26,11 @@ import {
 } from '@/server/prep/reservation';
 import type { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { JobCardRepo, JobCardRow } from '@/server/prep/repo/types';
+import {
+  boundReservationRepo,
+  SupabasePrepReservationRepo,
+  type PrepReservationRepo,
+} from '@/server/prep/reservation-supabase';
 
 type JobCard = components['schemas']['JobCard'];
 
@@ -133,25 +138,34 @@ export interface AdmitResult {
   reservation: PrepReservation;
   reused: boolean;
   regenerated: boolean;
-  undo?: () => void;
+  undo?: () => void | Promise<void>;
 }
 
-let book: MemoryPrepReservationRepo | null = null;
+type ReservationBook = MemoryPrepReservationRepo | SupabasePrepReservationRepo;
+let book: ReservationBook | null = null;
 
-export function prepReservations(): MemoryPrepReservationRepo {
-  return (book ??= new MemoryPrepReservationRepo());
+export function prepReservations(): ReservationBook {
+  if (book) return book;
+  const live = boundReservationRepo();
+  if (live) return live;
+  book = new MemoryPrepReservationRepo();
+  return book;
 }
 
-export function setPrepReservations(next: MemoryPrepReservationRepo | null): void {
+export function setPrepReservations(next: ReservationBook | null): void {
   book = next;
+  SupabasePrepReservationRepo.bound = next instanceof SupabasePrepReservationRepo ? next : null;
 }
 
-function reserveNew(
-  repo: MemoryPrepReservationRepo,
-  input: AdmitInput,
-  idem: string,
-): PrepReservation {
-  const tally = repo.tally(input.userId, input.quotaDate, input.kind);
+type AdmitRepo = Pick<PrepReservationRepo, 'tally' | 'findByIdem' | 'findActive' | 'insert' | 'delete'>;
+
+const TASK_IN_PROGRESS = () =>
+  new HttpError('TASK_IN_PROGRESS', '这张卡正在生成中，请等这次完成后再操作，本次不扣次数。', {
+    phase: 'running',
+  });
+
+async function reserveNew(repo: AdmitRepo, input: AdmitInput, idem: string): Promise<PrepReservation> {
+  const tally = await repo.tally(input.userId, input.quotaDate, input.kind);
   if (tally.used + tally.reserved >= input.limit) {
     throw new HttpError('QUOTA_EXCEEDED', '今天的次数用完了，明天 0 点（北京时间）恢复', {
       key: input.kind,
@@ -174,26 +188,42 @@ function reserveNew(
   });
 }
 
-function quotaRegenerate(
-  repo: MemoryPrepReservationRepo,
+async function quotaRegenerate(
+  repo: AdmitRepo,
   old: PrepReservation,
   input: AdmitInput,
   idem: string,
-): AdmitResult {
+): Promise<AdmitResult> {
   if (old.status !== 'reserved' || old.phase !== 'awaiting_retry') {
     throw new Error('not_awaiting_retry');
+  }
+  if (repo instanceof SupabasePrepReservationRepo) {
+    const extra = old as PrepReservation & { lease_token?: string; expires_at?: string };
+    const exp = Date.parse(extra.expires_at ?? '');
+    const stamp = new Date((Number.isNaN(exp) ? Date.now() : exp) - 1).toISOString();
+    const released = await repo.release(
+      old.user_id, old.id, extra.lease_token ?? '', 'user_regenerate', stamp,
+    );
+    if (!released) throw new Error('not_awaiting_retry');
+    try {
+      const created = await reserveNew(repo, input, idem);
+      return { reservation: created, reused: false, regenerated: true, undo: () => repo.delete(created.id) };
+    } catch (err) {
+      await repo.restoreReserved(old.id);
+      throw err;
+    }
   }
   const snap: PrepReservation = { ...old };
   old.status = 'released';
   old.release_reason = 'user_regenerate';
   try {
-    const created = reserveNew(repo, input, idem);
+    const created = await reserveNew(repo, input, idem);
     return {
       reservation: created,
       reused: false,
       regenerated: true,
       undo() {
-        repo.delete(created.id);
+        void repo.delete(created.id);
         Object.assign(old, snap);
       },
     };
@@ -203,52 +233,61 @@ function quotaRegenerate(
   }
 }
 
-export function admitPrepGenerate(repo: MemoryPrepReservationRepo, input: AdmitInput): AdmitResult {
+export async function admitPrepGenerate(repo: AdmitRepo, input: AdmitInput): Promise<AdmitResult> {
   const idem = prepIdemKey(input.kind, input.jobCardId, input.taskId);
-  const same = repo.findByIdem(idem);
+  const same = await repo.findByIdem(idem);
   if (same) return { reservation: same, reused: true, regenerated: false };
-  const active = repo.findActive(input.kind, input.jobCardId);
-  if (active?.phase === 'running') {
-    throw new HttpError(
-      'TASK_IN_PROGRESS',
-      '这张卡正在生成中，请等这次完成后再操作，本次不扣次数。',
-      { phase: 'running' },
-    );
-  }
+  const active = await repo.findActive(input.kind, input.jobCardId);
+  if (active?.phase === 'running') throw TASK_IN_PROGRESS();
   if (active?.phase === 'awaiting_retry') return quotaRegenerate(repo, active, input, idem);
-  return { reservation: reserveNew(repo, input, idem), reused: false, regenerated: false };
+  try {
+    return { reservation: await reserveNew(repo, input, idem), reused: false, regenerated: false };
+  } catch (err) {
+    if (err instanceof PrepIndexConflict && err.index === 'quota_reservation_active_uq') {
+      const winner = await repo.findActive(input.kind, input.jobCardId);
+      if (winner?.phase === 'awaiting_retry') return quotaRegenerate(repo, winner, input, idem);
+      throw TASK_IN_PROGRESS();
+    }
+    if (err instanceof PrepIndexConflict && err.index === 'quota_reservation_idem_key_key') {
+      const again = await repo.findByIdem(idem);
+      if (again) return { reservation: again, reused: true, regenerated: false };
+    }
+    throw err;
+  }
 }
 
-function releaseReservation(id: string, reason: ReleaseReason): void {
-  const row = prepReservations().rows.find((item) => item.id === id);
+async function releaseReservation(id: string, reason: ReleaseReason): Promise<void> {
+  const repo = prepReservations();
+  if (repo instanceof SupabasePrepReservationRepo) {
+    await repo.patchReserved(id, { status: 'released', release_reason: reason });
+    return;
+  }
+  const row = repo.rows.find((item) => item.id === id);
   if (!row || row.status !== 'reserved') return;
   row.status = 'released';
   row.release_reason = reason;
 }
 
-function syncReservation(id: string, row: JobCardRow | null): void {
-  const saved = prepReservations().rows.find((item) => item.id === id);
-  if (!saved || saved.status !== 'reserved') return;
+async function syncReservation(id: string, row: JobCardRow | null): Promise<void> {
+  const repo = prepReservations();
   const lease = row ? prepReservation(row.id) : undefined;
+  const patch: Partial<Pick<PrepReservation, 'status' | 'phase' | 'release_reason'>> = {};
   if (lease?.status === 'released') {
-    saved.status = 'released';
-    saved.release_reason = lease.releaseReason === 'expired' ? 'expired' : 'failed';
+    patch.status = 'released';
+    patch.release_reason = lease.releaseReason === 'expired' ? 'expired' : 'failed';
+  } else if (lease?.status === 'settled') patch.status = 'settled';
+  else if (!row || row.step_status.breakdown !== 'ok') {
+    patch.status = 'released';
+    patch.release_reason = 'step1_failed';
+  } else if (row.step_status.match !== 'ok') patch.phase = 'awaiting_retry';
+  else patch.status = 'settled';
+  if (repo instanceof SupabasePrepReservationRepo) {
+    await repo.patchReserved(id, patch);
     return;
   }
-  if (lease?.status === 'settled') {
-    saved.status = 'settled';
-    return;
-  }
-  if (!row || row.step_status.breakdown !== 'ok') {
-    saved.status = 'released';
-    saved.release_reason = 'step1_failed';
-    return;
-  }
-  if (row.step_status.match !== 'ok') {
-    saved.phase = 'awaiting_retry';
-    return;
-  }
-  saved.status = 'settled';
+  const saved = repo.rows.find((item) => item.id === id);
+  if (!saved || saved.status !== 'reserved') return;
+  Object.assign(saved, patch);
 }
 
 function cards(routeRepo?: JobCardRepo): JobCardRepo {
@@ -386,7 +425,7 @@ export async function runPrepPipeline(
   const repo = cards(routeRepo);
   const quotaDate = shanghaiDate(ctx.clock.now());
   const limits = await ctx.repo.getQuotaLimits(ctx.userId);
-  const admitted = admitPrepGenerate(prepReservations(), {
+  const admitted = await admitPrepGenerate(prepReservations(), {
     userId: ctx.userId,
     jobCardId,
     kind: 'jobprep_daily',
@@ -415,18 +454,18 @@ export async function runPrepPipeline(
     });
     started = true;
     if (first.step_status?.breakdown !== 'ok') {
-      releaseReservation(admitted.reservation.id, 'step1_failed');
+      await releaseReservation(admitted.reservation.id, 'step1_failed');
       return first;
     }
     const out = await runFromMatch(runCtx, repo, jobCardId);
-    syncReservation(admitted.reservation.id, await repo.get(ctx.userId, jobCardId));
+    await syncReservation(admitted.reservation.id, await repo.get(ctx.userId, jobCardId));
     return out;
   } catch (err) {
     if (!started && admitted.undo) {
-      admitted.undo();
+      await admitted.undo();
       if (releasedHold) await ctx.repo.reserveQuota(ctx.userId, 'jobprep_daily', quotaDate);
     } else if (!started) {
-      releaseReservation(admitted.reservation.id, 'failed');
+      await releaseReservation(admitted.reservation.id, 'failed');
     }
     throw err;
   }
@@ -451,12 +490,17 @@ export async function retryPrepPipeline(ctx: Ctx, jobCardId: string, routeRepo?:
   ) {
     await rotatePrepReservation(jobCardId, ctx.clock.now().getTime());
   }
-  const active = prepReservations().findActive('jobprep_daily', jobCardId);
-  if (active?.phase === 'awaiting_retry') active.phase = 'running';
+  const ledger = prepReservations();
+  const active = await ledger.findActive('jobprep_daily', jobCardId);
+  if (active?.phase === 'awaiting_retry') {
+    if (ledger instanceof SupabasePrepReservationRepo) {
+      await ledger.patchReserved(active.id, { phase: 'running' });
+    } else active.phase = 'running';
+  }
   const out =
     row.step_status.match !== 'ok'
       ? await runFromMatch(ctx, repo, jobCardId)
       : await runPlan(ctx, repo, jobCardId);
-  if (active) syncReservation(active.id, await repo.get(ctx.userId, jobCardId));
+  if (active) await syncReservation(active.id, await repo.get(ctx.userId, jobCardId));
   return out;
 }

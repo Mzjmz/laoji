@@ -309,7 +309,7 @@ describe('岗位解析流水线', () => {
     expect(scenes(provider).filter((scene) => scene === 'job_analyze')).toHaveLength(2);
   });
 
-  it('AC-09-51 相同 idem_key 返回同一条预留，不加次', () => {
+  it('AC-09-51 相同 idem_key 返回同一条预留，不加次', async () => {
     const book = new MemoryPrepReservationRepo();
     const input = {
       userId: UID,
@@ -319,15 +319,15 @@ describe('岗位解析流水线', () => {
       quotaDate: DAY,
       limit: 10,
     };
-    const first = admitPrepGenerate(book, input);
-    const second = admitPrepGenerate(book, input);
+    const first = await admitPrepGenerate(book, input);
+    const second = await admitPrepGenerate(book, input);
     expect(second.reused).toBe(true);
     expect(second.reservation.id).toBe(first.reservation.id);
     expect(book.rows).toHaveLength(1);
     expect(book.tally(UID, DAY, 'jobprep_daily')).toEqual({ used: 0, reserved: 1 });
   });
 
-  it('AC-09-51 同卡 questions_daily 不挡住 jobprep；第二条 reserved 撞上 0002 部分唯一索引', () => {
+  it('AC-09-51 同卡 questions_daily 不挡住 jobprep；第二条 reserved 撞上 0002 部分唯一索引', async () => {
     const book = new MemoryPrepReservationRepo();
     const card = 'card-1';
     book.insert({
@@ -342,7 +342,7 @@ describe('岗位解析流水线', () => {
       quota_date: DAY,
       release_reason: null,
     });
-    const job = admitPrepGenerate(book, {
+    const job = await admitPrepGenerate(book, {
       userId: UID,
       jobCardId: card,
       kind: 'jobprep_daily',
