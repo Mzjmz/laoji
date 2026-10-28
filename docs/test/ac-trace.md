@@ -17,7 +17,7 @@
 | AC-01-3 | automated | web/tests/auth-api.test.ts:AC-01-3 白名单内发码 204；60 秒内再发 429 RATE_LIMITED 带 Retry-After |
 | AC-01-4 | automated | web/tests/auth-api.test.ts:AC-01-4 同邮箱当天已发 10 次 → RATE_LIMITED |
 | AC-01-5 | automated | web/tests/auth-api.test.ts:AC-01-5 验证码过期 → OTP_EXPIRED |
-| AC-01-6 | automated | web/tests/auth-api.test.ts:AC-01-6 连错 5 次后正确码也失效；第 1–4 次 n 依次为 4,3,2,1 |
+| AC-01-6 | automated | web/tests/components/login-screen.test.tsx:AC-01-6 连错作废：OTP_EXPIRED reason=invalidated 显示 auth.code_invalidated，重新获取会再次发码 |
 | AC-01-7 | automated | web/tests/auth-api.test.ts:AC-01-7 新用户验证通过 → 保存会话，去 P03；完成引导后 /me.onboarded=true |
 | AC-01-8 | automated | web/tests/auth-api.test.ts:AC-01-8 老用户 → P04 |
 | AC-01-9 | automated | web/tests/components/login-responsive.test.tsx:AC-01-9 宽度 ${width}：登录页与邮箱弹层无固定宽度类，且能完成登录 |

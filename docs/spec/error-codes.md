@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、45 行映射、102 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、46 行映射、103 条文案。
 
 ## 文案
 
@@ -13,6 +13,7 @@
 | auth.rate_limited | 操作太频繁，请 {X} 分钟后再试 |
 | auth.code_wrong | 验证码错误，还可尝试 {n} 次 |
 | auth.code_expired | 验证码已过期，请重新获取 |
+| auth.code_invalidated | 验证码已失效，请重新获取 |
 | auth.wechat_soon | 微信登录即将开放，请先使用邮箱登录 |
 | onboarding.need_role | 至少选择 1 个岗位才能进入 |
 | space.name_exists | 空间名已存在 |
@@ -139,6 +140,7 @@
 | UNSUPPORTED_FILE_TYPE | 415 | — | upload.bad_type | 上传区红字 | P06、S1 |
 | SCANNED_PDF | 422 | — | upload.scanned_pdf、prep.resume_parse_failed | 上传区红字；简历用失败卡片 + 「重新上传」 | P06、S1；简历走 J21 |
 | OTP_INVALID | 400 | 剩余次数 n | auth.code_wrong | 验证码框下红字 | P02 |
+| OTP_EXPIRED | 400 | reason=invalidated | auth.code_invalidated | 验证码框下红字 | S1 |
 | OTP_EXPIRED | 400 | — | auth.code_expired | 验证码框下红字 | S1 |
 | RATE_LIMITED | 429 | — | auth.rate_limited、prep.too_fast | 红字 + 倒计时按钮 | S27；prep 用 J8 |
 | QUOTA_EXCEEDED | 429 | kind | quota.exhausted | 按钮置灰 + hover 同句；已点击后才被拒（J25 确认、并发）时用 toast，旧预留保留 | S36、prep S36、J25（确认后已满） |

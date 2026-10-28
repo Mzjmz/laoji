@@ -109,6 +109,9 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     ['GONE', { reason: 'expired' }, 'ppt', 'common.expired'],
     ['GONE', { reason: 'other' }, 'organize', 'common.expired'],
     ['GONE', { reason: 'expired' }, 'export', 'export.link_expired'],
+    ['OTP_EXPIRED', { reason: 'invalidated' }, 'default', 'auth.code_invalidated'],
+    ['OTP_EXPIRED', {}, 'default', 'auth.code_expired'],
+    ['OTP_EXPIRED', { reason: 'expired' }, 'default', 'auth.code_expired'],
     ['EXPORT_EMPTY', {}, 'export', 'export.empty'],
     ['QUOTA_EXCEEDED', { kind: 'jobprep_daily' }, 'prep', 'quota.exhausted'],
     ['TASK_IN_PROGRESS', { phase: 'running' }, 'prep', 'prep.task_in_progress'],
@@ -473,6 +476,30 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(
       resolveError({ code: 'OTP_INVALID', message: '', details: { remaining_attempts: 3 } }).text,
     ).toBe('验证码错误，还可尝试 3 次');
+  });
+  it('AC-01-6 OTP_EXPIRED details.reason=invalidated → auth.code_invalidated', () => {
+    const r = resolveError({
+      code: 'OTP_EXPIRED',
+      message: '',
+      details: { reason: 'invalidated' },
+    });
+    expect(r.key).toBe('auth.code_invalidated');
+    expect(r.text).toBe('验证码已失效，请重新获取');
+    expect(COPY['auth.code_invalidated']).toBe('验证码已失效，请重新获取');
+  });
+  it('AC-01-5 OTP_EXPIRED 无 reason → auth.code_expired', () => {
+    const r = resolveError({ code: 'OTP_EXPIRED', message: '' });
+    expect(r.key).toBe('auth.code_expired');
+    expect(r.text).toBe('验证码已过期，请重新获取');
+  });
+  it('AC-01-5 OTP_EXPIRED 其它 reason → auth.code_expired', () => {
+    const r = resolveError({
+      code: 'OTP_EXPIRED',
+      message: '',
+      details: { reason: 'expired' },
+    });
+    expect(r.key).toBe('auth.code_expired');
+    expect(r.text).toBe('验证码已过期，请重新获取');
   });
   it(
     'AC-15-1: resolveError 把头像 413（field=file, reason=too_large）映射成 upload.too_large，不是 profile.avatar_too_large',

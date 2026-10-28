@@ -113,6 +113,48 @@ describe('FE-2 P01 登录页', () => {
       expect(screen.getByRole('alert').textContent).toBe('验证码错误，还可尝试 4 次'),
     );
   });
+  it('AC-01-6 连错作废：OTP_EXPIRED reason=invalidated 显示 auth.code_invalidated，重新获取会再次发码', async () => {
+    server.use(
+      http.post('*/auth/verify', () =>
+        HttpResponse.json(
+          {
+            code: 'OTP_EXPIRED',
+            message: 'x',
+            details: { reason: 'invalidated' },
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    renderWithProviders(<LoginScreen />);
+    fireEvent.click(screen.getByTestId('terms'));
+    fireEvent.click(screen.getByTestId('email-login'));
+    await configReady();
+    fireEvent.change(screen.getByTestId('email'), { target: { value: 'new@example.com' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send-code'));
+    });
+    await waitFor(() => expect(screen.getByTestId('send-code').textContent).toMatch(/s 后重发/));
+    fireEvent.change(screen.getByTestId('code'), { target: { value: MOCK_OTP } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('submit'));
+    });
+    await waitFor(() => {
+      const alert = screen.getByRole('alert');
+      expect(alert.getAttribute('data-copy-key')).toBe('auth.code_invalidated');
+      expect(alert.textContent).toBe('验证码已失效，请重新获取');
+    });
+    const otpCount = () => requests.filter((p) => p.endsWith('/auth/otp')).length;
+    const before = otpCount();
+    expect(before).toBeGreaterThan(0);
+    const send = screen.getByTestId('send-code') as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    expect(send.textContent).toBe('重新获取');
+    await act(async () => {
+      fireEvent.click(send);
+    });
+    await waitFor(() => expect(otpCount()).toBe(before + 1));
+  });
 });
 
 describe('FE-2 P03 引导页', () => {

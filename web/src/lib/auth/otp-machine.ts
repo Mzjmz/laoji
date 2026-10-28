@@ -6,9 +6,10 @@
  * - 发码成功：60 秒倒计时；关闭弹层不重置（cooldownUntil 存在弹层外）。
  * - 403 NOT_INVITED → S25 正文；403 ACCOUNT_DISABLED → S37 红字 + 按钮置灰；
  *   502 EMAIL_SEND_FAILED → S26 红字 + 「重新获取」；429 RATE_LIMITED → S27 auth.rate_limited（X 分钟，向上取整最少 1）。
- * - 400 OTP_INVALID → auth.code_wrong（n=remaining_attempts）；400 OTP_EXPIRED（含错 5 次作废）→ auth.code_expired（S3），需重新获取。
+ * - 400 OTP_INVALID → auth.code_wrong（n=remaining_attempts）；n=0 视同作废 → auth.code_invalidated。
+ *   OTP_EXPIRED 且 details.reason=invalidated → auth.code_invalidated；其余 OTP_EXPIRED → auth.code_expired（S3）。以上都需重新获取。
  */
-import type { ErrorCode } from '@/lib/errors';
+import { resolveError, type ErrorCode } from '@/lib/errors';
 import { isValidCode, isValidEmail } from './email';
 
 export const COOLDOWN_S = 60;
@@ -165,7 +166,13 @@ export function otpReducer(s: OtpState, e: OtpEvent): OtpState {
               ...base,
               needResend: true,
               code: '',
-              error: { field: 'code', key: 'auth.code_expired', code: 'OTP_EXPIRED', cell: 'S3' },
+              cooldownUntil: 0,
+              error: {
+                field: 'code',
+                key: 'auth.code_invalidated',
+                code: 'OTP_EXPIRED',
+                cell: 'S3',
+              },
             };
           return {
             ...base,
@@ -177,14 +184,16 @@ export function otpReducer(s: OtpState, e: OtpEvent): OtpState {
             },
           };
         }
-        case 'OTP_EXPIRED':
+        case 'OTP_EXPIRED': {
+          const key = resolveError({ code: e.code, message: '', details: d }).key;
           return {
             ...base,
             needResend: true,
             code: '',
             cooldownUntil: 0,
-            error: { field: 'code', key: 'auth.code_expired', code: e.code, cell: 'S3' },
+            error: { field: 'code', key, code: e.code, cell: 'S3' },
           };
+        }
         default:
           return {
             ...base,
