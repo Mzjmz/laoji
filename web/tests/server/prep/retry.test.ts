@@ -1,7 +1,4 @@
 /** AC-09-17a / AC-09-25 / AC-09-43 / AC-09-52：失败步重试。 */
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { POST } from '@/app/api/v1/job-cards/[jobCardId]/retry/route';
 import { resolveError, type ApiErrorBody } from '@/lib/errors';
@@ -12,7 +9,12 @@ import { MemoryRepo } from '@/server/kb/repo/memory';
 import type { GatewayResult } from '@/server/llm/gateway';
 import { setBreakdownCircuitReader } from '@/server/prep/breakdown';
 import { prepCardDb, setPrepCardDb } from '@/server/prep/cards';
-import { clearRetryLedger, retryReservation } from '@/server/prep/retry';
+import {
+  JOB_STEP_RETRY_USER_KEY,
+  clearRetryLedger,
+  jobStepRetryCardKey,
+  retryReservation,
+} from '@/server/prep/retry';
 import { memCtx, OTHER, UID } from '../kb/helpers';
 import { call, TOKEN } from '../kb/route-helpers';
 
@@ -20,7 +22,6 @@ const TOKEN_B = 'tok-other';
 
 const DAY = '2026-10-28';
 const DAY_END = Date.parse('2026-10-28T16:00:00.000Z');
-const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const JD = `负责离线数仓与指标口径。${'岗'.repeat(40)}`;
 const ZERO = { tokens_in: 0, tokens_cached: 0, tokens_out: 0 };
 const skills = [
@@ -143,7 +144,6 @@ describe('POST /job-cards/{id}/retry', () => {
     clearRetryLedger();
     setBreakdownCircuitReader(null);
   });
-
   it('AC-09-17a 步骤 2 重试成功只结算 1 次并自动跑步骤 3', async () => {
     const id = await seed('match');
     await repo.reserveQuota(UID, 'jobprep_daily', DAY);
@@ -270,20 +270,6 @@ describe('POST /job-cards/{id}/retry', () => {
     },
   );
 
-  it.fails(
-    'AC-09-17a DEFECT: 岗位解析预留不写 quota_reservation，重试无法调用 quota_retry_start',
-    () => {
-      // DEFECT: 0003 quota_retry_start 只更新 quota_reservation。generateBreakdown 走 quota_usage。
-      const breakdown = readFileSync(path.join(WEB, 'src/server/prep/breakdown.ts'), 'utf8');
-      const sql = readFileSync(
-        path.join(WEB, '../supabase/migrations/0003_quota_lifecycle.sql'),
-        'utf8',
-      );
-      expect(sql.includes('function quota_retry_start')).toBe(true);
-      expect(breakdown.includes('quota_reserve')).toBe(true);
-    },
-  );
-
   it('AC-09-1 别人的岗位卡重试此步返回 404，不调用模型也不改配额', async () => {
     const own = await seed('match');
     await repo.reserveQuota(UID, 'jobprep_daily', DAY);
@@ -345,5 +331,52 @@ describe('POST /job-cards/{id}/retry', () => {
       phase: 'done',
       step_status: { breakdown: 'ok', match: 'ok', plan: 'ok' },
     });
+  });
+
+  it('AC-09-25 AC-09-43 AC-09-52 清空进程账本后同一 repo 仍保持每卡、每用户次数和受理日', async () => {
+    state.mode = 'step3';
+    const planId = await seed('plan');
+    charge(1, 0);
+    for (let i = 0; i < 3; i += 1) expect((await post(planId)).status).toBe(202);
+    clearRetryLedger();
+    expect(retryReservation(planId)).toBeNull();
+    const cardDenied = await post(planId);
+    expect(cardDenied.status).toBe(429);
+    expect(scopeOf(cardDenied.body)).toBe('card');
+    expect(
+      repo.usage.get(`${UID}:${DAY}`)?.find((item) => item.key === jobStepRetryCardKey(planId))
+        ?.used,
+    ).toBe(3);
+    repo.publicConfig.job_step_retry_user_daily = 3;
+    const other = await seed('plan');
+    clearRetryLedger();
+    const userDenied = await post(other);
+    expect(userDenied.status).toBe(429);
+    expect(scopeOf(userDenied.body)).toBe('user');
+    expect(
+      repo.usage.get(`${UID}:${DAY}`)?.find((item) => item.key === JOB_STEP_RETRY_USER_KEY)?.used,
+    ).toBe(3);
+    expect(scenes).toHaveLength(3);
+
+    repo.publicConfig.job_step_retry_user_daily = 10;
+    state.mode = 'step2';
+    const matchId = await seed('match');
+    await repo.reserveQuota(UID, 'jobprep_daily', DAY);
+    expect((await post(matchId)).status).toBe(202);
+    const saved = await repo.getJobprepRetryReservation(UID, matchId);
+    expect(saved).toMatchObject({ quotaDate: DAY, status: 'reserved', phase: 'awaiting_retry' });
+    const stored = prepCardDb().repo.rows.get(matchId);
+    if (!stored) throw new Error('missing card');
+    stored.updated_at = '2026-10-29T01:00:00.000Z';
+    clearRetryLedger();
+    expect(retryReservation(matchId)).toBeNull();
+    state.now = DAY_END;
+    const before = scenes.length;
+    const expired = await post(matchId);
+    expect(expired.status).toBe(409);
+    expect(expired.body?.code).toBe('RETRY_EXPIRED');
+    expect(usage()).toEqual({ used: 1, reserved: 0 });
+    expect(retryReservation(matchId)?.releaseReason).toBe('retry_expired');
+    expect(scenes).toHaveLength(before);
   });
 });

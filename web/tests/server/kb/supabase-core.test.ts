@@ -7,7 +7,11 @@ vi.mock('@/server/profile/avatar', () => ({
 
 import { getDeps, registerDepsFactory, setDeps } from '@/server/kb/context';
 import { SupabaseCoreRepo, resetConfigCache } from '@/server/kb/repo/supabase';
-import { UniqueViolation, type OnboardingPlan } from '@/server/kb/repo/types';
+import {
+  UniqueViolation,
+  type JobprepRetryReservation,
+  type OnboardingPlan,
+} from '@/server/kb/repo/types';
 import { fake } from './supabase-fake';
 
 /** 0009 的业务码在 P0001 的 message 里。 */
@@ -207,6 +211,41 @@ describe('SupabaseCoreRepo', () => {
   });
   it('需要用户身份的方法没有用户客户端时报错', async () => {
     await expect(core(null).listSpaces('u1')).rejects.toThrow('user client required');
+  });
+  it('失败步重试账本读写 quota_reservation，不调用 quota_reserve', async () => {
+    const row: JobprepRetryReservation = {
+      id: '11111111-1111-4111-8111-111111111111',
+      userId: '22222222-2222-4222-8222-222222222222',
+      jobCardId: '33333333-3333-4333-8333-333333333333',
+      quotaDate: '2026-10-28',
+      status: 'reserved',
+      phase: 'awaiting_retry',
+      leaseToken: '44444444-4444-4444-8444-444444444444',
+      expiresAt: '2026-10-28T16:00:00.000Z',
+      step2FailedAt: '2026-10-28T02:00:00.000Z',
+      releaseReason: null,
+    };
+    const svc = fake({
+      quota_reservation: {
+        data: {
+          id: row.id,
+          user_id: row.userId,
+          job_card_id: row.jobCardId,
+          quota_date: row.quotaDate,
+          status: row.status,
+          phase: row.phase,
+          lease_token: row.leaseToken,
+          expires_at: row.expiresAt,
+          step2_failed_at: row.step2FailedAt,
+          release_reason: row.releaseReason,
+        },
+      },
+    });
+    const repo = core(null, svc);
+    await repo.saveJobprepRetryReservation(row);
+    expect(svc.log.some((line) => line.startsWith('quota_reservation.upsert('))).toBe(true);
+    expect(svc.log.join('\n')).not.toContain('quota_reserve');
+    expect(await repo.getJobprepRetryReservation(row.userId, row.jobCardId)).toEqual(row);
   });
 });
 

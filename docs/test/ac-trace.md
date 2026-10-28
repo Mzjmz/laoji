@@ -349,3 +349,9 @@ prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不�
 设置里保存昵称成功后，把 PATCH /me 的昵称写入 `qk.me`，再 invalidate 重新 GET /me。顶栏和账号页读这一份 profile，离开再回来仍是新昵称。没有新文案。
 
 用例：`web/tests/flows/flow-settings.test.tsx`：`修改昵称后顶栏同步新昵称`。附录 E 的 AC-15-4 仍指向超长昵称那条。
+
+## FIX-Q1210 retry ledger
+
+失败步重试的每卡、每用户计数写在已有 `quota_usage`（`job_step_retry_card:<id>` 与 `job_step_retry_user` 的 `used`）。账本写在已有 `quota_reservation`（`kind=jobprep_daily`，`task_id=retry-ledger`），直接 upsert，不调用 `quota_reserve`，避免再占一次岗位解析额度。进程内 Map 只缓存当次进程。`clearRetryLedger` 后同一 repo 仍保持每卡上限、每用户上限和受理日。
+
+用例：`web/tests/server/prep/retry.test.ts` 的 `AC-09-25 AC-09-43 AC-09-52 清空进程账本后同一 repo 仍保持每卡、每用户次数和受理日`。附录 E 的 AC-09-25、AC-09-43、AC-09-52、AC-16-8 证据行仍指向原来的用例。AC-16-8 的两条重试 `it.fails` 仍是路由用例没有把卡做成 partial，本任务不转正。
