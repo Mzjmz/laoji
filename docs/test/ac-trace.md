@@ -136,15 +136,15 @@
 | AC-12-12 | automated | web/tests/server/ppt/download.test.ts:AC-12-12 第 7 天末仍可签，第 8 天与第 31 天 entry_closed |
 | AC-13-1 | automated | web/tests/flows/flow-reading-save.test.tsx:AC-13-1 确认前没有该书分类，确认后读书空间显示书名分类且条目 source=reading |
 | AC-13-2 | automated | web/tests/flows/flow-reading-save.test.tsx:AC-13-2 再存显示 reading.kb_dup，只新增不覆盖 |
-| AC-14-1 | automated | web/tests/components/settings-export.test.tsx:AC-14-1 两个空间共 10 条，导出全部后出现下载链接 |
-| AC-14-2 | automated | web/tests/components/settings-export.test.tsx:AC-14-2 标题含「/」的条目所在空间可以导出 |
+| AC-14-1 | automated | web/tests/flows/flow-settings.test.tsx:AC-14-1 子导航进入数据导出，导出全部后出现下载链接 |
+| AC-14-2 | automated | web/tests/flows/flow-settings.test.tsx:AC-14-2 标题含「/」的条目所在空间可以开始导出 |
 | AC-14-3 | automated | web/tests/components/settings-export.test.tsx:AC-14-3 没有条目时按钮置灰，提示 export.empty |
 | AC-14-4 | automated | web/tests/server/export/ac-f14.test.ts:AC-14-4 超过 24 小时返回 GONE 与 export.link_expired |
 | AC-14-5 | automated | web/tests/components/settings-export.test.tsx:AC-14-5 当天第 6 次导出被拒绝 |
-| AC-15-1 | automated | web/tests/server/profile/avatar.test.ts:AC-15-1 超过 2MB 返回 413 PAYLOAD_TOO_LARGE，刚好 2MB 仍可上传 |
-| AC-15-2 | automated | web/tests/components/settings-account.test.tsx:AC-15-2 / AC-15-4 设置页账号 |
-| AC-15-3 | automated | web/tests/components/quota-card-load-states.test.tsx:AC-15-3 重试成功后六项额度显示剩余/上限 |
-| AC-15-4 | automated | web/tests/components/settings-account.test.tsx:AC-15-2 / AC-15-4 设置页账号 |
+| AC-15-1 | automated | web/tests/flows/flow-settings.test.tsx:AC-15-1 上传 3MB 头像提示 profile.avatar_too_large，且不上传 |
+| AC-15-2 | automated | web/tests/flows/flow-settings.test.tsx:AC-15-2 退出登录回到 P01，注销只有邮件说明 |
+| AC-15-3 | automated | web/tests/flows/flow-settings.test.tsx:AC-15-3 额度卡五项为剩余/上限，第六项导出可进入，跨过北京时间 0 点后已用归零 |
+| AC-15-4 | automated | web/tests/flows/flow-settings.test.tsx:AC-15-4 昵称 21 个字提示 profile.nickname_too_long，保存合法昵称后输入框仍是新昵称 |
 | AC-16-1 | automated | web/tests/server/testConfig/config-ttl.test.ts:AC-16-1: 不发版把 qa_daily 改为 5，刷新后上限显示 5 |
 | AC-16-2 | automated | web/tests/server/kb/svc-quota-override.test.ts:AC-16-2: 用户 A 的 qa_daily 覆盖为 100 时 GET /quota 仍返回默认上限 |
 | AC-16-3 | automated | web/tests/server/kb/svc-quota-day.test.ts:AC-16-3 上海 0 点前 1 秒（UTC 15:59:59）六项已用不归零 |
