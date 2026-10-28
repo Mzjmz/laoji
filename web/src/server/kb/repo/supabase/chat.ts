@@ -10,6 +10,7 @@ import type {
   ReservationReleaseReason,
   UploadTextRow,
 } from '../types';
+import { shouldLogWarn80 } from '@/lib/quota-warn';
 import { resolveQaDailyLimit } from '@/server/testConfig/resolve';
 import { SupabaseBase, check, must, q } from './base';
 
@@ -171,9 +172,8 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
           .eq('key', key),
       );
     }
-    const threshold = Math.max(1, Math.floor((limit * 8) / 10));
     let warn80 = false;
-    if (limit > 0 && used >= threshold) {
+    if (shouldLogWarn80(used, limit, false)) {
       const ins = await this.svc
         .from('quota_warn_log')
         .insert({ user_id: u, kind: key, quota_date: date });

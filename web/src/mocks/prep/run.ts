@@ -12,6 +12,7 @@ import {
   endOfShanghaiDay,
   failOf,
   iso,
+  noteJobprepSettle,
   openReservation,
   publish,
   pushEvent,
@@ -68,7 +69,7 @@ export function advance(rec: Rec) {
     fillMatch(rec);
     if (rec.reservation?.status === 'reserved') {
       if (rec.reservation.charged) {
-        st.used += 1;
+        noteJobprepSettle();
         st.reserved = Math.max(0, st.reserved - 1);
       }
       rec.reservation.status = 'settled';

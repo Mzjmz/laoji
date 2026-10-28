@@ -4,6 +4,8 @@
  * LLM 一律 mock：整理结果是按段落切分的假数据。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
+import { shouldLogWarn80 } from '@/lib/quota-warn';
+import { shanghaiQuotaDay } from '@/lib/shanghai-day';
 import { MOCK_BASE, err } from './handlers';
 import { API_MOCKING } from '@/lib/env';
 import type { Category, Entry, EntryInput, OrganizeResult, Space } from '@/lib/knowledge/api';
@@ -42,9 +44,20 @@ interface State {
   categories: Category[];
   entries: (Entry & { deleted?: boolean })[];
   organizeUsed: number;
+  /** organizeUsed 所属的上海日。空串表示还没对齐过，第一次不把测试注入的次数清掉。 */
+  organizeDay: string;
+  organizeWarnLogged: boolean;
   tasks: Map<string, OrganizeResult>;
 }
-const st: State = { spaces: [], categories: [], entries: [], organizeUsed: 0, tasks: new Map() };
+const st: State = {
+  spaces: [],
+  categories: [],
+  entries: [],
+  organizeUsed: 0,
+  organizeDay: '',
+  organizeWarnLogged: false,
+  tasks: new Map(),
+};
 /** 开发 mock 跨整页刷新共享的知识库。单测不打开 API_MOCKING，不写 localStorage。 */
 const KB_KEY = 'laoji:mock:kb';
 let mutePersist = false;
@@ -59,6 +72,8 @@ function persist() {
       categories: st.categories,
       entries: st.entries,
       organizeUsed: st.organizeUsed,
+      organizeDay: st.organizeDay,
+      organizeWarnLogged: st.organizeWarnLogged,
     }),
   );
 }
@@ -82,6 +97,8 @@ function loadPersisted(): boolean {
       categories?: Category[];
       entries?: State['entries'];
       organizeUsed?: number;
+      organizeDay?: string;
+      organizeWarnLogged?: boolean;
     };
     if (!Array.isArray(data.spaces) || !Array.isArray(data.categories) || !Array.isArray(data.entries))
       return false;
@@ -90,6 +107,8 @@ function loadPersisted(): boolean {
     st.categories = data.categories;
     st.entries = data.entries;
     st.organizeUsed = data.organizeUsed ?? 0;
+    st.organizeDay = data.organizeDay ?? '';
+    st.organizeWarnLogged = data.organizeWarnLogged === true;
     st.tasks = new Map();
     return true;
   } catch {
@@ -111,6 +130,8 @@ function seed() {
   st.categories = [];
   st.entries = [];
   st.organizeUsed = 0;
+  st.organizeDay = '';
+  st.organizeWarnLogged = false;
   st.tasks.clear();
   const sp: Space = {
     id: uuid(),
@@ -214,6 +235,26 @@ function provisionRoles(roles: { key: string; name: string; categories: string[]
   created.push(reading);
   persist();
   return created;
+}
+
+/** 跨过上海 0 点后整理次数与 warn 日志从当天重新计。第一次不把测试注入的次数清掉。 */
+export function bindOrganizeDay(now = new Date()) {
+  const day = shanghaiQuotaDay(now);
+  if (st.organizeDay === day) return;
+  if (st.organizeDay) {
+    st.organizeUsed = 0;
+    st.organizeWarnLogged = false;
+  }
+  st.organizeDay = day;
+}
+
+/** 成功结算才记一次 warn80。失败路径不要调用。 */
+export function settleOrganize(): { remaining: number; warn80: boolean } {
+  bindOrganizeDay();
+  st.organizeUsed += 1;
+  const warn80 = shouldLogWarn80(st.organizeUsed, ORGANIZE_DAILY, st.organizeWarnLogged);
+  if (warn80) st.organizeWarnLogged = true;
+  return { remaining: Math.max(0, ORGANIZE_DAILY - st.organizeUsed), warn80 };
 }
 
 export const mockKnowledge = {
@@ -444,6 +485,7 @@ export const knowledgeHandlers: HttpHandler[] = [
       allow_split?: boolean;
     }>(request, (x) => !!x?.source);
     if (!b) return;
+    bindOrganizeDay();
     if (st.organizeUsed >= ORGANIZE_DAILY)
       return err(429, 'QUOTA_EXCEEDED', { key: 'organize_daily' });
     const text =
@@ -475,15 +517,15 @@ export const knowledgeHandlers: HttpHandler[] = [
         )
         .map((e) => ({ item_index: i, entry_id: e.id, title: e.title })),
     );
-    st.organizeUsed += 1;
+    const settled = settleOrganize();
     persist();
     const r: OrganizeResult = {
       task_id: uuid(),
       original_text: text,
       items,
       duplicates,
-      quota_remaining: ORGANIZE_DAILY - st.organizeUsed,
-      warn80: st.organizeUsed === Math.ceil(ORGANIZE_DAILY * 0.8),
+      quota_remaining: settled.remaining,
+      warn80: settled.warn80,
     };
     st.tasks.set(r.task_id!, r);
     return HttpResponse.json(r);

@@ -2,6 +2,7 @@
  * 面试准备 mock 的内存状态。
  * 卡片、简历文件、配额和时钟都在这里，handler 与场景注入共用。
  */
+import { shouldLogWarn80, stickyWarn80 } from '@/lib/quota-warn';
 import { jdLengthIssue, prepProgress, SELF_MAX } from '@/lib/prep/progress';
 import type { PrepCard, PrepNotice, PrepReservation } from '@/lib/prep/types';
 import { newJobCard } from '../fixtures';
@@ -70,6 +71,8 @@ export const st = {
   limit: 10,
   used: 0,
   reserved: 0,
+  /** 已写过 quota_warn_log 的上海日。释放不删。 */
+  warnDays: [] as string[],
   userRetries: 0,
   cardRetryMax: 3,
   userRetryMax: 10,
@@ -150,6 +153,18 @@ export function release(rec: Rec, reason: string) {
   st.reserved = Math.max(0, st.reserved - 1);
   rec.history.push(r);
   rec.reservation = null;
+}
+
+/** 成功结算才记 warn80。同一上海日只一行。释放不写、也不删。 */
+export function noteJobprepSettle() {
+  st.used += 1;
+  const day = shanghaiDate(st.clock());
+  if (shouldLogWarn80(st.used, st.limit, st.warnDays.includes(day))) st.warnDays.push(day);
+}
+
+/** GET /quota 的 jobprep warn80。只看已结算 used 或当天日志，预留不计入。 */
+export function jobprepWarn80(now = st.clock()) {
+  return stickyWarn80(st.used, st.limit, st.warnDays.includes(shanghaiDate(now)));
 }
 
 export function openReservation(rec: Rec) {

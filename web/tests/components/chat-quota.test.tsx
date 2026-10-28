@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * P12 / P13 页内 qa_daily（上限 50）。额度页归 Q5-09，这里不测。
- * 提醒规则：used >= max(1, floor(limit * 0.8)) 且 remaining > 0，当天只提示一次。
- * 文案走附录 F：quota.warn80 / quota.exhausted，{功能} 用问答。
+ * 提醒规则：成功结算使 used >= max(1, floor(limit * 0.8)) 时当天提示一次。
+ * 与用尽同一次也提示。文案走附录 F：quota.warn80 / quota.exhausted，{功能} 用问答。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -184,7 +184,10 @@ describe('P12 / P13 qa_daily 页内额度', () => {
       const exhausted = document.querySelector('[data-copy-key="quota.exhausted"]');
       expect(exhausted?.textContent).toBe(t('quota.exhausted', { 功能: FEATURE }));
       expect(exhausted?.textContent).toBe('今天的问答次数用完了，明天 0 点（北京时间）恢复');
-      expect(document.querySelector('[data-copy-key="quota.warn80"]')).toBeNull();
+      const toast = await screen.findByText(t('quota.warn80', { 功能: FEATURE, n: 0 }));
+      expect(toast.getAttribute('data-copy-key')).toBe('quota.warn80');
+      expect(toast.textContent).toBe('今天的问答还剩 0 次，明天 0 点恢复');
+      expect(document.querySelectorAll('[data-copy-key="quota.warn80"]')).toHaveLength(1);
       await refuseAnotherSend();
     },
   );

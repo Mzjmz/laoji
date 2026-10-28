@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { stickyWarn80 } from '@/lib/quota-warn';
 import { resolveQaDailyLimit } from '@/server/testConfig/resolve';
 import type { Ctx } from '../context';
 import { shanghaiDate, shanghaiDayEnd } from '../clock';
@@ -51,16 +52,6 @@ const WARN_KEYS = new Set<string>([
   'export_daily',
 ]);
 
-/**
- * v2.7.7：只看已结算 used。第 n 次 n >= max(1, floor(limit * 0.8))。
- * 预留、挂起、释放、失败都不靠这条线。limit ≤ 0 不提醒。
- * 整数比较等价于 floor(limit * 4 / 5)。
- */
-function atWarnLine(used: number, limit: number): boolean {
-  if (limit <= 0) return false;
-  return used >= Math.max(1, Math.floor((limit * 4) / 5));
-}
-
 /** GET /quota：remaining = limit − (used + reserved)，与受理判定同口径。 */
 export async function getQuota(ctx: Ctx): Promise<QuotaResponse> {
   const date = shanghaiDate(ctx.clock.now());
@@ -79,7 +70,7 @@ export async function getQuota(ctx: Ctx): Promise<QuotaResponse> {
     const reserved = u?.reserved ?? 0;
     const limit = limits[key] ?? 0;
     const warn80 = WARN_KEYS.has(key)
-      ? warns.includes(key) || atWarnLine(used, limit)
+      ? stickyWarn80(used, limit, warns.includes(key))
       : undefined;
     return {
       key,

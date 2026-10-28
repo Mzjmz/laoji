@@ -1,4 +1,5 @@
 import { http, HttpResponse, delay, type HttpHandler } from 'msw';
+import { shouldLogWarn80, stickyWarn80 } from '@/lib/quota-warn';
 import { MOCK_BASE, err } from './utils';
 import { ERROR_STATUS, ROUTES } from './generated/routes';
 import { STUB, newJobCard, now, type JobCard } from './fixtures';
@@ -66,8 +67,11 @@ const pptLinkLimit = () =>
 type CardRun = { card: JobCard; scenario: Scenario; ticks: number; charged?: boolean };
 const cards = new Map<string, CardRun>();
 /** fixtures 里 jobprep_daily.used。本文件只在步骤 1、2 都 ok 后往上加。 */
-const JOBPREP_BASE = STUB.getQuota?.items?.find((row) => row.key === 'jobprep_daily')?.used ?? 0;
+const JOBPREP_ROW = STUB.getQuota?.items?.find((row) => row.key === 'jobprep_daily');
+const JOBPREP_BASE = JOBPREP_ROW?.used ?? 0;
+const JOBPREP_LIMIT = JOBPREP_ROW?.limit ?? 0;
 let jobprepUsed = JOBPREP_BASE;
+let jobprepWarnLogged = false;
 const resetHooks: (() => void)[] = [];
 /** 其他线的有状态 mock（如 FE-B 的 mockAuth）在 src/mocks/index.ts 里注册 reset。 */
 export const registerMockReset = (fn: () => void) => {
@@ -80,6 +84,7 @@ export const resetMockState = () => {
   eventsRetryAfter = 1;
   eventPosts.length = 0;
   jobprepUsed = JOBPREP_BASE;
+  jobprepWarnLogged = false;
   resetHooks.forEach((f) => f());
 };
 const ORDER = ['breakdown', 'match', 'plan'] as const;
@@ -129,6 +134,7 @@ function advance(st: CardRun) {
   if (k === 'match' && ss.breakdown === 'ok' && !st.charged) {
     st.charged = true;
     jobprepUsed += 1;
+    if (shouldLogWarn80(jobprepUsed, JOBPREP_LIMIT, jobprepWarnLogged)) jobprepWarnLogged = true;
   }
   c.progress = k === 'breakdown' ? 50 : k === 'plan' ? 100 : c.progress;
   if (k === 'plan') {
@@ -324,7 +330,7 @@ const special: HttpHandler[] = [
           ...row,
           used: jobprepUsed,
           remaining,
-          warn80: limit > 0 && (jobprepUsed + reserved) / limit >= 0.8,
+          warn80: stickyWarn80(jobprepUsed, limit, jobprepWarnLogged),
         };
       }),
     });
