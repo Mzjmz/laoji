@@ -341,3 +341,11 @@ prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不�
 主流程 G：岗位卡页看到该卡，点面试押题进入 prep-03，展开考察点，把一题标成已标记掌握，刷新后状态、考察点和条目 id 仍在。`questions_daily` 剩余 0 时再生成按钮 `data-cell="S36"`、文案 `quota.exhausted`，点击不 POST。不覆盖 #460 的 PATCH 路由矩阵。
 
 用例：`web/tests/flows/flow-prep-questions.test.tsx`。附录 E 的 AC-09-15、AC-09-10b 证据行仍指向原来的用例。
+
+## FIX-Q1902 顶栏昵称
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+设置里保存昵称成功后，把 PATCH /me 的昵称写入 `qk.me`，再 invalidate 重新 GET /me。顶栏和账号页读这一份 profile，离开再回来仍是新昵称。没有新文案。
+
+用例：`web/tests/flows/flow-settings.test.tsx`：`修改昵称后顶栏同步新昵称`。附录 E 的 AC-15-4 仍指向超长昵称那条。

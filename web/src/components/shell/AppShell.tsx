@@ -2,7 +2,10 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { NicknameForm } from '@/components/settings/NicknameForm';
+import { qk } from '@/lib/api/hooks';
+import { getMe } from '@/lib/auth/api';
 import { cn } from '@/lib/utils';
 import { XiaojiMini } from '@/components/ui/Xiaoji';
 
@@ -38,6 +41,8 @@ export function AppShell({
   showAccount = true,
 }: AppShellProps) {
   const path = usePathname() ?? '';
+  const me = useQuery({ queryKey: qk.me, queryFn: getMe, retry: false });
+  const nickname = me.data?.nickname?.trim() ?? '';
   return (
     <div className="flex min-h-screen min-w-0 flex-col">
       <header className="flex min-h-16 min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-card px-6 shadow-card">
@@ -45,7 +50,14 @@ export function AppShell({
           <XiaojiMini />
           老己
         </Link>
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-4">{topRight}</div>
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-4">
+          {nickname ? (
+            <span data-testid="topbar-nickname" className="min-w-0 truncate text-sm text-ink">
+              {nickname}
+            </span>
+          ) : null}
+          {topRight}
+        </div>
       </header>
       <div className="flex flex-1">
         <nav
