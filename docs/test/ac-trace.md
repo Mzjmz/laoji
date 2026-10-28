@@ -122,17 +122,17 @@
 | AC-11-1 | automated | web/tests/chat-api.test.ts:AC-11-1 读书会话书名为空或超过 50 字、作者超过 50 字时拒绝 |
 | AC-11-2 | automated | web/tests/components/reading-p13.test.tsx:AC-11-2 发送笔记后返回观点、金句、章节、感悟，并计 1 次 qa |
 | AC-11-3 | automated | web/tests/components/reading-narrow.test.tsx:AC-11-3 宽度 ${width}：读书抽屉打开可见列表，关闭后主区可点 |
-| AC-12-1 | automated | web/tests/server/ppt/scope-outline.test.ts:AC-12-1 读书会话创建项目，范围初值停在第 1 步 |
+| AC-12-1 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-1 点击制作 PPT 后面板停在第 1 步 |
 | AC-12-2 | automated | web/tests/server/ppt/scope-outline.test.ts:AC-12-2/3 大纲顺序可保存，回到范围后内容还在 |
 | AC-12-3 | automated | web/tests/components/ppt-outline-regenerate.test.tsx:AC-12-3 已改的大纲留到点下一步确认，重新生成失败也不清掉 |
 | AC-12-4 | automated | web/tests/server/ppt/projects-ac12.test.ts:AC-12-4: 页数 2 与 31 为 pages_range，3 与 30 可通过（范围与大纲） |
 | AC-12-5 | automated | web/tests/server/ppt/contract.test.ts:AC-12-5/8/9: POST generate 202 的 status、stale_flags、file_expires_at、download_url_expires_at 名称与 required 对齐 PptProject |
 | AC-12-6 | automated | web/tests/server/ppt/outline-fallback.test.ts:AC-12-6/AC-16-7: grok-4.7 超时后降级 grok-4.3 一次，成功只计 1 次，两次请求 reasoning_effort=low |
-| AC-12-7 | automated | web/tests/server/ppt/routes-generate.test.ts:AC-12-7: 同一上海日第 11 次重签 429（ppt.link_limit），次日重置，不计 ppt_daily |
-| AC-12-8 | automated | web/tests/server/ppt/projects-ac12.test.ts:AC-12-8: 已生成后回改第 1 步，第 2–4 步记入 stale_flags |
+| AC-12-7 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-7 今日剩余 0 次时生成按钮置灰并提示 quota.exhausted |
+| AC-12-8 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-8 已生成后改范围，第 2–4 步为 S22，文案是 ppt.stale |
 | AC-12-9 | automated | web/tests/server/ppt/download.test.ts:AC-12-9 现签 10 分钟，过期拒绝后再签，不计 ppt_daily |
 | AC-12-10 | automated | web/tests/server/ppt/render-fit.test.ts:AC-12-10: 三套模板共用标题与正文字号下限 |
-| AC-12-11 | automated | web/tests/server/ppt/projects-ac12.test.ts:AC-12-11: 模板候选恰好 3 套：糖果紫、水墨雅致、清爽蓝 |
+| AC-12-11 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-11 未选模板时保存 candy_purple |
 | AC-12-12 | automated | web/tests/server/ppt/download.test.ts:AC-12-12 第 7 天末仍可签，第 8 天与第 31 天 entry_closed |
 | AC-13-1 | automated | web/tests/components/reading-p13.test.tsx:AC-13-1 确认前不建读书分类；确认后新增以书名命名的分类，source=reading |
 | AC-13-2 | automated | web/tests/components/reading-p13.test.tsx:AC-13-2 同一本书再存时提示已有条数，只新增不覆盖 |
