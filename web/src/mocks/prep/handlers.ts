@@ -222,6 +222,27 @@ export const prepHandlers: HttpHandler[] = [
     if (!st.questions) return err(409, 'FEATURE_DISABLED');
     return HttpResponse.json({ questions_status: 'generating' }, { status: 202 });
   }),
+  http.patch(p('/job-cards/:jobCardId/questions/:questionId'), async ({ params, request }) => {
+    const rec = cards.get(String(params.jobCardId));
+    if (!rec) return err(404, 'NOT_FOUND');
+    const body = await readJson(request);
+    const status = body.status;
+    if (status !== 'unpracticed' && status !== 'viewed' && status !== 'mastered') {
+      return err(400, 'VALIDATION_ERROR', { field: 'status' });
+    }
+    const questions = rec.card.questions;
+    if (!Array.isArray(questions)) return err(404, 'NOT_FOUND');
+    const questionId = String(params.questionId);
+    let found = false;
+    rec.card.questions = questions.map((item) => {
+      if (item.id !== questionId) return item;
+      found = true;
+      return { ...item, status };
+    });
+    if (!found) return err(404, 'NOT_FOUND');
+    rec.card.updated_at = iso();
+    return new HttpResponse(null, { status: 204 });
+  }),
   http.patch(p('/job-cards/:jobCardId/checklist'), async ({ params, request }) => {
     const rec = cards.get(String(params.jobCardId));
     if (!rec) return err(404, 'NOT_FOUND');

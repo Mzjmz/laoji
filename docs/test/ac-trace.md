@@ -76,7 +76,7 @@
 | AC-09-12 | automated | web/tests/prep-states-assertions.test.tsx:③④⑤及②灰态标即将开放、不可点、无「二期」 |
 | AC-09-13 | automated | web/tests/track.test.ts:AC-09-13 只保留白名单键，丢弃正文类字段 |
 | AC-09-14 | automated | web/tests/components/analysis-truth-strategy.test.tsx:AC-09-14 岗位解析完成时真相局含优势、挑战和避雷建议 |
-| AC-09-15 | automated | web/tests/server/prep/questions-service.test.ts:AC-09-15 六类都有考察点，命中条目保留 entry_ids，PATCH 后刷新仍在 |
+| AC-09-15 | automated | web/tests/prep-questions-page.test.tsx:AC-09-15 开关打开后 prep-03 不重定向并按六类显示题数，关闭时重定向，命中条目保留 entry_ids，PATCH 后刷新仍在 |
 | AC-09-16 | automated | web/tests/components/jobcard-form-limits.test.tsx:AC-09-16 岗位卡简历上传 |
 | AC-09-17a | automated | web/tests/prep-mock.test.ts:AC-09-17a 步骤 2 失败保留预留，重试成功只结算 1 次 |
 | AC-09-17b | automated | web/tests/prep-mock.test.ts:AC-09-17b 步骤 3 失败与重试不再改配额 |

@@ -43,6 +43,7 @@ export function CardColumn({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const progress = liveProgress ?? current?.progress ?? 0;
   const hasCard = !!selected && selected !== '__new__';
+  const questionsOpen = cfg.data?.feature_questions_enabled === true;
   const openNew = () => {
     if (full) return;
     setCreating(true);
@@ -229,6 +230,23 @@ export function CardColumn({
                   <span className="ml-auto text-xs text-fg-3">已完成</span>
                 )}
               </li>
+            ) : i === 1 ? (
+              questionsOpen ? (
+                <li key={label} className="flex items-center gap-2">
+                  <Link href="/prep/questions" className="text-primary-deep" data-testid="step-2">
+                    2 {label}
+                  </Link>
+                </li>
+              ) : (
+                <li key={label} className="flex items-center gap-2 text-fg-3">
+                  <span data-coming-soon="true" data-testid="step-2" aria-disabled="true">
+                    2 {label}
+                    <span className="ml-2 text-xs" data-copy-key="prep.coming_soon">
+                      {t('prep.coming_soon')}
+                    </span>
+                  </span>
+                </li>
+              )
             ) : (
               <li key={label} className="flex items-center gap-2 text-fg-3">
                 <span data-coming-soon="true" data-testid={`step-${i + 1}`} aria-disabled="true">
