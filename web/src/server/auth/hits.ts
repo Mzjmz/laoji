@@ -1,5 +1,8 @@
-/** 进程内滑动窗口。otp_verify_attempt 没有 IP 列，且本任务不能加迁移。 */
-// TODO: 多实例共享计数等迁移编号（放到第一阶段之后）
+/**
+ * 进程内滑动窗口，只给内存店和它的测试用。
+ * Supabase 店的校验 IP 限流不走这里，改调已有的 0008 rate_limit_hit
+ * （key otp_verify_ip:<ip>，固定 3600 秒）。产品裁定用固定窗，不再做滑动窗。
+ */
 export class HitWindow {
   private byKey = new Map<string, number[]>();
 

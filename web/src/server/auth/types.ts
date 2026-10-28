@@ -51,8 +51,10 @@ export interface AuthStore {
   recordFailure(email: string, codeIssuedAt: string, at: string): Promise<Attempt>;
   markVerified(email: string, codeIssuedAt: string, at: string): Promise<void>;
   /**
-   * 校验接口按 IP 的滑动窗口。otp_verify_attempt 无 IP 列且本任务不能加迁移，
-   * 因此不落库（见 supabase 适配器）。
+   * 校验 IP 计数。内存店是进程内滑动窗口。
+   * Supabase 店在 verifyHits 里调用 0008 rate_limit_hit（key otp_verify_ip:<ip>，固定 3600 秒），
+   * 多实例共享。未超限时 count 为 0；超限时 count 达到上限，oldestMs 用来换算 Retry-After。
+   * otp_verify_attempt 没有 IP 列，不另加迁移。Supabase 店的 addVerifyHit 不再计数。
    */
   verifyHits(ipKey: string, sinceMs: number): Promise<{ count: number; oldestMs: number | null }>;
   addVerifyHit(ipKey: string, atMs: number): Promise<void>;

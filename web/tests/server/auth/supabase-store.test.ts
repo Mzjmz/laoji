@@ -30,6 +30,9 @@ function fakeDb(): { db: AuthDb; recs: Rec[] } {
     return { data: null };
   };
   const db: AuthDb = {
+    rpc() {
+      return Promise.resolve({ data: null, error: { message: 'unexpected rpc' } });
+    },
     from(table) {
       const rec: Rec = { op: 'select', table, filters: [] };
       const snap = () => {

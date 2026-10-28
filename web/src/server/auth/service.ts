@@ -112,7 +112,7 @@ export async function verifyOtp(
     throw new HttpError('TERMS_NOT_AGREED', MSG.terms);
   }
 
-  // TODO: 多实例共享计数等迁移编号（放到第一阶段之后）
+  // 内存店在 verifyHits 里数滑动窗口。Supabase 店同一次调用走 rate_limit_hit 固定 1 小时。
   const ipKey = raw.ip ?? 'unknown';
   const sinceMs = now.getTime() - IP_WINDOW_MS;
   const hits = await deps.store.verifyHits(ipKey, sinceMs);
