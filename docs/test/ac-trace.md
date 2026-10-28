@@ -119,7 +119,7 @@
 | AC-10-2 | automated | web/tests/chat-api.test.ts:AC-10-2 关闭引用知识库时回答不含 [n]；打开时带引用 |
 | AC-10-3 | automated | web/tests/chat-api.test.ts:AC-10-3 搜索只命中标题或正文相符的会话 |
 | AC-10-4 | automated | web/tests/components/chat-p12.test.tsx:AC-10-4 没有对话时显示 S20、wave 和 3 条示例；新建对话不发送 |
-| AC-11-1 | automated | web/tests/chat-api.test.ts:AC-11-1 读书会话书名为空或超过 50 字、作者超过 50 字时拒绝 |
+| AC-11-1 | automated | web/tests/components/reading-book-title.test.tsx:AC-11-1 AC-G-11 书名 51 个字显示附录 F 文案并带 data-copy-key，不创建会话 |
 | AC-11-2 | automated | web/tests/components/reading-p13.test.tsx:AC-11-2 发送笔记后返回观点、金句、章节、感悟，并计 1 次 qa |
 | AC-11-3 | automated | web/tests/components/reading-p13.test.tsx:AC-11-3 没有读书会话时显示 S32 |
 | AC-12-1 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-1 点击制作 PPT 后面板停在第 1 步 |
