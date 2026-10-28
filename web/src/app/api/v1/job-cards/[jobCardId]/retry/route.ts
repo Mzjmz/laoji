@@ -9,7 +9,11 @@ export const maxDuration = 60;
 
 /** POST /job-cards/{id}/retry。只重跑失败步，不另占 jobprep_daily。 */
 export const POST = handle(async (req: Request, { params }: P) => {
+  const startedAt = Date.now();
   const ctx = await requireUser(req, getDeps(req));
   const { jobCardId } = await params;
-  return json(await retryJobCard(ctx, jobCardId), 202);
+  return json(
+    await retryJobCard(ctx, jobCardId, { deadlineAt: startedAt + maxDuration * 1000 }),
+    202,
+  );
 });

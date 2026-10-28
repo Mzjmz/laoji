@@ -264,7 +264,11 @@ async function assertJobprepQuota(ctx: Ctx): Promise<void> {
 }
 
 /** POST /job-cards/{id}/breakdown 的步骤 1。模型失败也返回岗位卡（202），不走 502/504。 */
-export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<JobCard> {
+export async function generateBreakdown(
+  ctx: Ctx,
+  jobCardId: string,
+  opts?: { deadlineAt?: number },
+): Promise<JobCard> {
   // 熔断先于频控和预留。打开时 503，不写快照、不调模型、不占 jobprep_daily。
   await assertCircuitClosed();
   const repo = breakdownCards();
@@ -303,6 +307,7 @@ export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<Jo
       user_id: ctx.userId,
       job_card_id: jobCardId,
       counted: false,
+      deadlineAt: opts?.deadlineAt,
     });
     const accepted = assertBreakdownCore(acceptBreakdown(result.content, flags));
     const saved = await repo.applyBreakdown(ctx.userId, jobCardId, {
