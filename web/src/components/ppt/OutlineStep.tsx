@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Input } from '@/components/ui/Input';
@@ -20,13 +20,47 @@ export interface OutlineStepProps {
   outline: OutlinePage[];
   onChange: (outline: OutlinePage[]) => void;
   onNext: () => void;
+  /** 传入才显示「重新生成」。进行中置灰并挡住连点。失败用 ppt.failed。不改已填大纲。 */
+  onRegenerate?: () => Promise<void>;
 }
 
 const titleKey = (index: number) => `t:${index}`;
 const pointKey = (page: number, point: number) => `p:${page}:${point}`;
 
-export function OutlineStep({ outline, onChange, onNext }: OutlineStepProps) {
+export function OutlineStep({ outline, onChange, onNext, onRegenerate }: OutlineStepProps) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenerateFailed, setRegenerateFailed] = useState(false);
+  const lock = useRef(false);
+
+  const regenerate = () => {
+    if (!onRegenerate || lock.current) return;
+    lock.current = true;
+    setRegenerating(true);
+    setRegenerateFailed(false);
+    let pending: Promise<void>;
+    try {
+      pending = Promise.resolve(onRegenerate());
+    } catch {
+      lock.current = false;
+      setRegenerating(false);
+      setRegenerateFailed(true);
+      return;
+    }
+    void pending
+      .then(
+        () => {
+          setRegenerateFailed(false);
+        },
+        () => {
+          setRegenerateFailed(true);
+        },
+      )
+      .finally(() => {
+        lock.current = false;
+        setRegenerating(false);
+      });
+  };
   const shown = (key: string, stored: string) => (key in drafts ? drafts[key] : stored);
   const over = (key: string, stored: string, max: number) =>
     codePointLength(shown(key, stored)) > max;
@@ -175,14 +209,22 @@ export function OutlineStep({ outline, onChange, onNext }: OutlineStepProps) {
       </Button>
       <div className="flex flex-col gap-2" data-cell={inRange ? undefined : 'S21'}>
         {!inRange && <ErrorText copyKey="ppt.pages_range" />}
-        <Button
-          type="button"
-          data-testid="outline-next"
-          disabled={!canNext}
-          onClick={() => canNext && onNext()}
-        >
-          下一步：选模板
-        </Button>
+        {onRegenerate && regenerateFailed && <ErrorText copyKey="ppt.failed" />}
+        <div className="flex flex-wrap gap-2">
+          {onRegenerate && (
+            <Button type="button" variant="secondary" disabled={regenerating} onClick={regenerate}>
+              重新生成
+            </Button>
+          )}
+          <Button
+            type="button"
+            data-testid="outline-next"
+            disabled={!canNext}
+            onClick={() => canNext && onNext()}
+          >
+            下一步：选模板
+          </Button>
+        </div>
       </div>
     </section>
   );
