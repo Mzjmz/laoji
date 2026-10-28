@@ -634,6 +634,14 @@ Q30-01 把 `POST /breakdown` 接到 `runPrepPipeline` 之后，这条用例从 `
 同一组用例分别跑内存仓库和注入假 SupabaseClient 的 `SupabaseJobCardRepo`。开关未选中的那份仓库保持原步骤，跨仓库 id 是 404。
 
 用例：`web/tests/server/prep/retry-repo-parity.test.ts`。附录 E 的 AC-09-17a、AC-09-25、AC-09-43、AC-09-52 证据行仍指向原来的用例。
+## Q29-02 静态上线门禁
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+`web/tests/static/prod-gate.test.ts` 扫描 `web/src`，排除 mocks、generated 和测试注入模块。`files.local` 与 `.local/` 只允许 `ppt/download.ts`（Q27-02 #514 已合，废弃 HMAC 的 SIGN_URL 还在，删掉后必须删白名单）。`alg: 'none'` 只允许 `session.ts` 的 `mintAccess`，且同文件调用 `isProductionEnv`（Q29-01 #526 已合，强断言）。`127.0.0.1` / `localhost` 附近没有非生产判断时，只允许 `FALLBACK_URL`。往受检目录加占位域名会失败。白名单每项都有理由和任务号。没有新迁移，不改 `session.ts`。
+
+| check | result | evidence |
+|---|---|---|
+| prod release gate | automated | web/tests/static/prod-gate.test.ts:受检目录里的占位域名、alg none 和本机回落都在白名单里 |
 ## FIX-Q2703 PPT 项目路由先鉴权再读请求体
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
