@@ -497,3 +497,9 @@ PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答�
 | login_code_send | automated | web/tests/server/auth/otp-events.test.ts:AC-09-13 成功与冷却只记 result，不含邮箱和 email_domain |
 | qa_ask chat_send | automated | web/tests/server/kb/routes-messages-events.test.ts:AC-09-13 问答成功记 qa_ask，props 没有邮箱和正文 |
 | whitelist drop | automated | web/tests/server/kb/svc-events.test.ts:login_code_send、qa_ask、chat_send 丢掉邮箱和正文 |
+
+## Q25-04 上线 runbook
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+上线步骤、角色和只读核对在 `docs/ops/上线runbook.md`。AC-G-14、AC-OPS-1、AC-OPS-2 仍是原来的人工行。
