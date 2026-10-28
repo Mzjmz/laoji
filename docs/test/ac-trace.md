@@ -119,9 +119,9 @@
 | AC-10-2 | automated | web/tests/chat-api.test.ts:AC-10-2 关闭引用知识库时回答不含 [n]；打开时带引用 |
 | AC-10-3 | automated | web/tests/chat-api.test.ts:AC-10-3 搜索只命中标题或正文相符的会话 |
 | AC-10-4 | automated | web/tests/components/chat-p12.test.tsx:AC-10-4 没有对话时显示 S20、wave 和 3 条示例；新建对话不发送 |
-| AC-11-1 | automated | web/tests/components/reading-book-title.test.tsx:AC-11-1 AC-G-11 书名 51 个字显示附录 F 文案并带 data-copy-key，不创建会话 |
+| AC-11-1 | automated | web/tests/flows/flow-reading-save.test.tsx:AC-11-1 书名为空不能创建，超过 50 字提示 conversation.book_title_too_long |
 | AC-11-2 | automated | web/tests/components/reading-p13.test.tsx:AC-11-2 发送笔记后返回观点、金句、章节、感悟，并计 1 次 qa |
-| AC-11-3 | automated | web/tests/components/reading-p13.test.tsx:AC-11-3 没有读书会话时显示 S32 |
+| AC-11-3 | automated | web/tests/flows/flow-reading-save.test.tsx:AC-11-3 没有读书会话时显示 reading.empty |
 | AC-12-1 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-1 点击制作 PPT 后面板停在第 1 步 |
 | AC-12-2 | automated | web/tests/server/ppt/scope-outline.test.ts:AC-12-2/3 大纲顺序可保存，回到范围后内容还在 |
 | AC-12-3 | automated | web/tests/components/ppt-outline-regenerate.test.tsx:AC-12-3 已改的大纲留到点下一步确认，重新生成失败也不清掉 |
@@ -134,8 +134,8 @@
 | AC-12-10 | automated | web/tests/server/ppt/render-fit.test.ts:AC-12-10: 三套模板共用标题与正文字号下限 |
 | AC-12-11 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-11 未选模板时保存 candy_purple |
 | AC-12-12 | automated | web/tests/server/ppt/download.test.ts:AC-12-12 第 7 天末仍可签，第 8 天与第 31 天 entry_closed |
-| AC-13-1 | automated | web/tests/server/kb/reading-save-ac13.test.ts:AC-13-1 确认前读书空间没有该书分类；首次存入后分类以书名命名，条目 source=reading |
-| AC-13-2 | automated | web/tests/server/kb/reading-save-ac13.test.ts:AC-13-2 同一本书再存不新增分类，GET 返回已有条数，只追加且旧条目不变 |
+| AC-13-1 | automated | web/tests/flows/flow-reading-save.test.tsx:AC-13-1 确认前没有该书分类，确认后读书空间显示书名分类且条目 source=reading |
+| AC-13-2 | automated | web/tests/flows/flow-reading-save.test.tsx:AC-13-2 再存显示 reading.kb_dup，只新增不覆盖 |
 | AC-14-1 | automated | web/tests/components/settings-export.test.tsx:AC-14-1 两个空间共 10 条，导出全部后出现下载链接 |
 | AC-14-2 | automated | web/tests/components/settings-export.test.tsx:AC-14-2 标题含「/」的条目所在空间可以导出 |
 | AC-14-3 | automated | web/tests/components/settings-export.test.tsx:AC-14-3 没有条目时按钮置灰，提示 export.empty |
