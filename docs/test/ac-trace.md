@@ -355,3 +355,11 @@ prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不�
 失败步重试的每卡、每用户计数写在已有 `quota_usage`（`job_step_retry_card:<id>` 与 `job_step_retry_user` 的 `used`）。账本写在已有 `quota_reservation`（`kind=jobprep_daily`，`task_id=retry-ledger`），直接 upsert，不调用 `quota_reserve`，避免再占一次岗位解析额度。进程内 Map 只缓存当次进程。`clearRetryLedger` 后同一 repo 仍保持每卡上限、每用户上限和受理日。
 
 用例：`web/tests/server/prep/retry.test.ts` 的 `AC-09-25 AC-09-43 AC-09-52 清空进程账本后同一 repo 仍保持每卡、每用户次数和受理日`。附录 E 的 AC-09-25、AC-09-43、AC-09-52、AC-16-8 证据行仍指向原来的用例。AC-16-8 的两条重试 `it.fails` 仍是路由用例没有把卡做成 partial，本任务不转正。
+
+## Q23-04 生产启动必填环境变量
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+生产（`!isNonProdAppEnv`）启动时，Next.js `web/src/instrumentation.ts` 的 `register` 在 Node 运行时调用 `assertRequiredEnv`。`SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`、`CRON_SECRET`、`PPT_DOWNLOAD_SIGN_SECRET` 任一缺失或只含空白则抛错，错误只含变量名。`APP_ENV=dev`（含 vitest 的 `NODE_ENV=test`）和 `staging`，且 `VERCEL_ENV` 不是 `production` 时不拦截。
+
+用例：`web/tests/server/config/required-env.test.ts`。
