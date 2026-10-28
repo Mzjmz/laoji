@@ -90,6 +90,8 @@ const APPENDIX_F_KEYS = [
   'profile.avatar_too_large',
   'profile.nickname_too_long',
   'reading.kb_dup',
+  'common.loading',
+  'common.load_failed',
 ] as const;
 
 const BANNED = new Set(['category.name_exists', 'entry.limit']);

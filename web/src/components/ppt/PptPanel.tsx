@@ -82,6 +82,8 @@ export function PptPanel({
     staleTime: Infinity,
     retry: false,
   });
+  const templateLoadState =
+    templates.status === 'pending' ? 'loading' : templates.status === 'error' ? 'failed' : 'ready';
   const projectId = created.data?.id ?? '';
   const polled = useQuery({
     queryKey: ['ppt', 'poll', projectId],
@@ -158,6 +160,7 @@ export function PptPanel({
   };
 
   const enterGenerate = () => {
+    if (templateLoadState !== 'ready') return;
     const templateId =
       state.templateSelected && state.templateId ? state.templateId : PPT_TEMPLATE_DEFAULT_ID;
     void run(async () => {
@@ -190,6 +193,9 @@ export function PptPanel({
   const marks = pptStepMarks(state);
   const done = state.step === 'generate' && state.generated && state.status === 'succeeded';
   const apiError = created.error instanceof ApiError ? created.error : null;
+  const blockTemplateNext =
+    templateLoadState === 'failed' ||
+    (templateLoadState === 'loading' && state.step === 'template');
 
   return (
     <section
@@ -214,7 +220,8 @@ export function PptPanel({
           >
             <button
               type="button"
-              className="min-h-11 px-3 text-xs text-ink"
+              className="min-h-11 px-3 text-xs text-ink disabled:opacity-50"
+              disabled={mark.step === 'generate' && !state.generated && blockTemplateNext}
               aria-current={state.step === mark.step ? 'step' : undefined}
               onClick={() => pick(mark.step)}
             >
@@ -252,10 +259,13 @@ export function PptPanel({
       {state.step === 'template' ? (
         <TemplateStep
           templates={templates.data ?? []}
+          loadState={templateLoadState}
+          onRetry={() => void templates.refetch()}
           value={state.templateSelected ? state.templateId : null}
           onSelect={(templateId) =>
             dispatch({ type: 'sync', patch: { templateId, templateSelected: true } })
           }
+          onNext={enterGenerate}
         />
       ) : null}
       {state.step === 'generate' && !done ? (
