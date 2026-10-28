@@ -71,6 +71,7 @@ async function post(store: AuthStore, forwardedFor: string) {
     store,
     otp: createMockOtp(createMockMailer()),
     sessions: createSessionPort({ clock }),
+    events: null,
     clock,
   });
   return verify(

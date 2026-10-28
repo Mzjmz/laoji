@@ -7,6 +7,7 @@ import { setAuthDeps } from '@/server/auth/deps';
 import { createMemoryStore, createMockMailer, createMockOtp } from '@/server/auth/memory';
 import { createSessionPort } from '@/server/auth/session';
 import type { AuthDeps, ProfileRec } from '@/server/auth/types';
+import type { EventRow } from '@/server/kb/repo/types';
 
 // 生产判定默认安全（APP_ENV 未设即生产），走 mock 的 auth 测试显式声明 dev。只在 auth 测试局部设置，不动共享 tests/setup.ts。
 vi.stubEnv('APP_ENV', 'dev');
@@ -29,16 +30,25 @@ export function harness(init?: {
     termsVersion: TERMS,
     quotas: init?.quotas,
   });
+  const events: EventRow[] = [];
+  const eventSink = {
+    insertEvents: async (rows: EventRow[]) => {
+      events.push(...rows);
+    },
+  };
   const deps: AuthDeps = {
     store,
     otp: createMockOtp(mailer),
     sessions: createSessionPort({ clock }),
     clock,
+    events: eventSink,
   };
   setAuthDeps(deps);
   return {
     mailer,
     store,
+    events,
+    eventSink,
     setNow(next: Date) {
       now = next;
     },

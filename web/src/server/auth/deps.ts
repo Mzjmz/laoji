@@ -1,12 +1,24 @@
 import 'server-only';
-import type { Env } from '@/server/db/supabase';
+import { getServiceClient, type Env } from '@/server/db/supabase';
 import { HttpError } from '@/server/http/respond';
 import { systemClock } from '@/server/kb/clock';
+import type { EventSink } from '@/server/kb/services/events';
 import { createMemoryStore, createMockMailer, createMockOtp } from './memory';
 import { createSessionPort } from './session';
 import { supabaseAuthStore } from './supabase-store';
 import { supabaseOtp } from './supabase-otp';
 import type { AuthDeps } from './types';
+
+/** 发码埋点走 service_role 写 event。失败由 emitServerEvent 吞掉。 */
+function supabaseEventSink(env: Env): EventSink {
+  const svc = getServiceClient(env);
+  return {
+    async insertEvents(rows) {
+      const { error } = await svc.from('event').insert(rows);
+      if (error) throw new Error(`db error ${error.code ?? 'unknown'}`);
+    },
+  };
+}
 
 let current: AuthDeps | null = null;
 let cached: AuthDeps | null = null;
@@ -63,5 +75,11 @@ export function buildDefault(env: Env): AuthDeps {
   const hasDb = Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);
   const store = hasDb ? supabaseAuthStore(env) : createMemoryStore();
   const otp = kind === 'supabase' ? supabaseOtp(env) : createMockOtp(createMockMailer());
-  return { store, otp, sessions: createSessionPort({ clock, env }), clock };
+  return {
+    store,
+    otp,
+    sessions: createSessionPort({ clock, env }),
+    clock,
+    events: hasDb ? supabaseEventSink(env) : null,
+  };
 }
