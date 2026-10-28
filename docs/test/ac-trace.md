@@ -708,3 +708,11 @@ origin/main 上 Q29-03 的 `it.fails` 已改为 `it` 并通过。另有跨路由
 打开 `JobCardForm` 时请求 `GET /files?purpose=resume`，把返回的 id 和 filename 填进 `resumeLibrary`。本会话 `note` 过、响应里还没有的简历接在后面。J22 确认删除后 `forget`，后到的同一次列表响应不再加回。`resume_upload_enabled=false` 时不显示上传区，已列出的简历仍可选用（AC-09-48）。列表失败时简历字段下显示附录 F 的 `common.load_failed`，JD 输入不禁用。没有新迁移。
 
 用例：`web/tests/components/prep-resume-library-load.test.tsx`。附录 E 的 AC-09-48 证据行仍指向原来的建卡用例。
+
+## Q29-04 知识库问答导出跨路由
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+主链只调用路由处理函数。顺序是 POST /spaces、POST /spaces/{id}/categories、POST /entries 两条（注入的 MockEmbedder，响应 `embedding_status=done`）、POST /conversations（type=qa，use_kb）、POST /messages。命中的那一条 citation 属于当前用户，正文 `[1]` 对上 citations 下标。这次成功回答把 `qa_daily` 从 0 记到 1。POST /exports 与 GET /exports/{id} 走 `setExportPorts` 的内存端口，GET 返回下载链接。DELETE 空间后再发一条消息，系统提示里没有 `CITE_CANDIDATES`，也不再引用已删条目。用户 B 的 token 在每一步都读不到 A 的空间、分类、条目、会话和导出。没有新迁移。
+
+用例：`web/tests/server/kb/kb-qa-export-chain.test.ts` 的 `建两条条目后问答只引用本人一条且 [n] 对齐，qa_daily 扣 1 次，导出拿到链接，删空间后不再引用，用户 B 全程看不到`。附录 E 的证据行仍指向原来的用例。
