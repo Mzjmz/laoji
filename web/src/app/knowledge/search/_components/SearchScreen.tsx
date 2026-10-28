@@ -1,7 +1,11 @@
 'use client';
-/** P07 检索：高亮、命中总数、命中方式、降级提示（AC-07-5）、空结果 S9 +「去问 AI」（AC-07-3）、空间筛选（AC-07-4）。 */
+/**
+ * P07 检索。输入停顿 300ms 后 setParams（F07，每页 20，不计限额）；
+ * 回车与搜索按钮立即提交并取消等待。
+ * 高亮、命中总数、命中方式、降级（AC-07-5）、空结果 S9 +「去问 AI」（AC-07-3）、空间筛选（AC-07-4）。
+ */
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -25,6 +29,8 @@ import { SearchClear } from './SearchClear';
 
 type Mode = NonNullable<SearchBody['mode']>;
 const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-ink ${narrowSelect} sm:w-auto`;
+/** F07：连续输入停顿这么久才检索。回车和搜索按钮不走这段等待。 */
+const SEARCH_DEBOUNCE_MS = 300;
 
 function Marked({ s }: { s: string }) {
   return (
@@ -79,16 +85,55 @@ export function SearchScreen() {
     const init = sp?.get('q')?.trim();
     return init ? { query: init, mode: 'hybrid' } : null;
   });
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draft = useRef({ mode, spaceId, filters });
+  draft.current = { mode, spaceId, filters };
+  useEffect(() => {
+    const timer = pending;
+    return () => {
+      if (timer.current !== null) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+    };
+  }, []);
   const res = useSearch(params);
   const first = res.data?.pages[0];
   const hits = res.data?.pages.flatMap((p) => p.items) ?? [];
 
+  const clearPending = () => {
+    if (pending.current !== null) {
+      clearTimeout(pending.current);
+      pending.current = null;
+    }
+  };
+
+  const runSearch = (query: string) => {
+    const cur = draft.current;
+    setParams(
+      mergeSearchFilters(
+        { query, mode: cur.mode, space_ids: cur.spaceId ? [cur.spaceId] : undefined },
+        cur.filters,
+      ),
+    );
+  };
+
   const submit = () => {
+    clearPending();
     const query = q.trim();
     if (!query) return;
-    setParams(
-      mergeSearchFilters({ query, mode, space_ids: spaceId ? [spaceId] : undefined }, filters),
-    );
+    runSearch(query);
+  };
+
+  const onQueryChange = (value: string) => {
+    setQ(value);
+    clearPending();
+    const query = value.trim();
+    if (!query) return;
+    pending.current = setTimeout(() => {
+      pending.current = null;
+      runSearch(query);
+    }, SEARCH_DEBOUNCE_MS);
   };
 
   return (
@@ -113,10 +158,10 @@ export function SearchScreen() {
           className="min-w-0 basis-full sm:flex-1 sm:basis-auto"
           maxLength={200}
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => onQueryChange(e.target.value)}
           placeholder="搜索知识库"
         />
-        <SearchClear value={q} onChange={setQ} />
+        <SearchClear value={q} onChange={onQueryChange} />
         <select
           aria-label="检索模式"
           data-testid="search-mode"
