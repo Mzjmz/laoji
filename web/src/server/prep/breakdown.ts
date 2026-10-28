@@ -25,12 +25,15 @@ import {
 type JobCard = components['schemas']['JobCard'];
 const TRACKS = ['tech_expert', 'biz_expert', 'general'] as const;
 
+/** 受理时读到的开关。押题键缺省表示调用方没给，快照沿用卡上已有值。 */
+type AcceptFlags = PrepFeatureSnapshot & { feature_questions_enabled?: boolean };
+
 /**
  * 步骤 1 成功保持预留，失败（含 JSON 校验不通过）释放，不扣次。
  * 结算只在步骤 2 成功时由流水线做一次。本步不再 settle。
  */
 let cards: MemoryJobCardRepo | null = null;
-let readFlags: ((ctx: Ctx) => Promise<PrepFeatureSnapshot>) | null = null;
+let readFlags: ((ctx: Ctx) => Promise<AcceptFlags>) | null = null;
 const holds = new Map<string, { settle: () => Promise<unknown>; release: () => Promise<void> }>();
 
 /** 本卡这一轮的预留。步骤 2 成功时 settle；已结算后再调不会多扣。 */
@@ -56,9 +59,7 @@ export function setBreakdownCards(repo: MemoryJobCardRepo | null): void {
 export function breakdownCards(): MemoryJobCardRepo {
   return (cards ??= new MemoryJobCardRepo());
 }
-export function setBreakdownFlagReader(
-  fn: ((ctx: Ctx) => Promise<PrepFeatureSnapshot>) | null,
-): void {
+export function setBreakdownFlagReader(fn: ((ctx: Ctx) => Promise<AcceptFlags>) | null): void {
   readFlags = fn;
 }
 export function setBreakdownCircuitReader(
@@ -181,11 +182,37 @@ async function trackStep1Failure(
   );
 }
 
-async function flagsFor(ctx: Ctx): Promise<PrepFeatureSnapshot> {
+async function flagsFor(ctx: Ctx): Promise<AcceptFlags> {
   const live = readFlags ? await readFlags(ctx) : await readPrepFlags(ctx);
-  return {
+  const flags: AcceptFlags = {
     feature_p1_1b_enabled: live.feature_p1_1b_enabled === true,
     feature_p1_1d_enabled: live.feature_p1_1d_enabled === true,
+  };
+  if ('feature_questions_enabled' in live) {
+    flags.feature_questions_enabled = live.feature_questions_enabled === true;
+  }
+  return flags;
+}
+
+/**
+ * 受理时写入 0002 已有的 config_snapshot。本轮步骤 1–3 只读这份对象。
+ * 不新增列。注入的读函数可以不带押题开关，这时沿用卡上已有值。
+ */
+function acceptSnapshot(
+  prev: Record<string, unknown> | null,
+  live: AcceptFlags,
+  jobprepDaily: number,
+): Record<string, unknown> {
+  const questions =
+    live.feature_questions_enabled !== undefined
+      ? live.feature_questions_enabled === true
+      : prev?.feature_questions_enabled === true;
+  return {
+    ...(prev ?? {}),
+    feature_p1_1b_enabled: live.feature_p1_1b_enabled === true,
+    feature_p1_1d_enabled: live.feature_p1_1d_enabled === true,
+    feature_questions_enabled: questions,
+    jobprep_daily: jobprepDaily,
   };
 }
 
@@ -244,21 +271,20 @@ export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<Jo
   // 频控在预留之前。超限直接返回，不写快照、不调模型、不占 jobprep_daily。
   await assertJobprepRate(ctx.userId);
   const live = await flagsFor(ctx);
-  const snapshot: Record<string, unknown> = {
-    ...(row.config_snapshot ?? {}),
-    feature_p1_1b_enabled: live.feature_p1_1b_enabled,
-    feature_p1_1d_enabled: live.feature_p1_1d_enabled,
-  };
-  const flags = prepFeaturesFromSnapshot(snapshot);
+  const limits = await ctx.repo.getQuotaLimits(ctx.userId);
+  const snapshot = acceptSnapshot(row.config_snapshot, live, limits.jobprep_daily ?? 0);
   const hold = await holdQuota(ctx, 'jobprep_daily');
   const running: StepStatus = { ...row.step_status, breakdown: 'running' };
   const startedMs = ctx.clock.now().getTime();
   try {
-    await repo.applyBreakdown(ctx.userId, jobCardId, {
+    const acceptedRow = await repo.applyBreakdown(ctx.userId, jobCardId, {
       step_status: running,
       config_snapshot: snapshot,
       last_error: null,
     });
+    if (!acceptedRow) throw notFound();
+    // 步骤 1 的请求只读刚落库的快照，不读受理之后的实时开关。
+    const flags = prepFeaturesFromSnapshot(acceptedRow.config_snapshot);
     // 手机、邮箱、身份证按 redact.ts 换成占位符后再进 prompt。库里的 jd_text 仍是原文。
     const built = buildBreakdownRequest(maskPiiPlaceholders(row.jd_text ?? ''), flags);
     const result = await ctx.llm.chat({

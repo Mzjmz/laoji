@@ -171,7 +171,7 @@
 | AC-G-15 | automated | web/tests/server/ppt/generate-guards.test.ts:AC-G-15: 并发两次 POST generate 只预扣一次且不重复结算 |
 | AC-G-16 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-09-32 / AC-G-16 兜底仍命中：不把简历文本交给模型，按无简历计 1 次 |
 | AC-G-17 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-G-17 上传时已失败（无快照）同样按无简历计 1 次，模型看不到原文 |
-| AC-G-18 | not-implemented | whitelist |
+| AC-G-18 | automated | web/tests/server/prep/config-snapshot-ag18.test.ts:AC-G-18 受理后中途打开 1b/1d/questions 并下调 jobprep_daily：本轮只读快照，关闭项不生成，结算仍用旧限额 |
 | AC-OPS-1 | manual | 人工，staging |
 | AC-OPS-2 | manual | 人工，staging |
 | AC-G-19 | automated | web/tests/server/kb/routes-config-public.test.ts:AC-G-19 匿名 200，键是 public_config 白名单子集，不含预算熔断限额 |
@@ -181,9 +181,9 @@
 
 | result | rows |
 |---|---|
-| automated | 151 |
+| automated | 152 |
 | manual | 8 |
-| not-implemented | 5 |
+| not-implemented | 4 |
 | total | 164 |
 
 ## Q13-03 entry delete
