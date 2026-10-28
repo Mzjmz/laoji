@@ -360,7 +360,7 @@ prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不�
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
-生产（`!isNonProdAppEnv`）启动时，Next.js `web/src/instrumentation.ts` 的 `register` 在 Node 运行时调用 `assertRequiredEnv`。`SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`、`CRON_SECRET`、`PPT_DOWNLOAD_SIGN_SECRET` 任一缺失或只含空白则抛错，错误只含变量名。`APP_ENV=dev`（含 vitest 的 `NODE_ENV=test`）和 `staging`，且 `VERCEL_ENV` 不是 `production` 时不拦截。
+生产（`!isNonProdAppEnv`）启动时，Next.js `web/src/instrumentation.ts` 的 `register` 在 Node 运行时调用 `assertRequiredEnv`。`SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`、`CRON_SECRET`、`PPT_DOWNLOAD_SIGN_SECRET` 任一缺失或只含空白则抛错，错误只含变量名。生产还要求 `AUTH_USE_SUPABASE_OTP` 恰好为 `true`，`PREP_REPO` 与 `PPT_REPO` 恰好为 `supabase`，见 Q31-01。`APP_ENV=dev`（含 vitest 的 `NODE_ENV=test`）和 `staging`，且 `VERCEL_ENV` 不是 `production` 时不拦截。
 
 用例：`web/tests/server/config/required-env.test.ts`。
 
@@ -674,3 +674,13 @@ CI migrations 在 `supabase db reset` 之后跑 `pnpm vitest run tests/db`。`SU
 origin/main 上 Q29-03 的 `it.fails` 已改为 `it` 并通过。另有跨路由用例不调用 `setBreakdownCards`、`setPrepCardDb`、`setMatchCards`、`setQuestionCards`。
 
 用例：`web/tests/server/prep/breakdown-chain.test.ts`，以及 `web/tests/server/prep/main-chain-routes.test.ts`。附录 E 的 AC-09-2、AC-09-3、AC-09-17a、AC-09-50、AC-09-51 证据行仍指向原来的用例。
+
+## Q31-01 生产启动门禁：存储开关与登录变量
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+生产（`!isNonProdAppEnv`）启动时，`assertRequiredEnv` 在必填名单里包含 `SUPABASE_ANON_KEY`。未设置或只含空白则拒绝启动，避免 `session.ts` 退回本地 anon key。同时要求 `AUTH_USE_SUPABASE_OTP` 恰好为 `true`，`PREP_REPO` 与 `PPT_REPO` 恰好为 `supabase`。任一不满足就抛错。缺失名单只含变量名。必须等于的那一项只含变量名和期望值，不含实际值。`APP_ENV` 恰好为 `staging` 或 `dev`，且 `VERCEL_ENV` 不是 `production` 时不拦截。
+
+`PREP_REPO` / `PPT_REPO` 只能在 Q27-09、Q28-07、Q30-02 合入，且 staging 按 Q26-05（`docs/ops/岗位卡切Supabase.md`）验证通过之后，才在生产设为 `supabase`。没有新迁移。
+
+用例：`web/tests/server/config/required-env.test.ts`。

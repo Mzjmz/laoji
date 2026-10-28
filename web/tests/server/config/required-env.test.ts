@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { register } from '@/instrumentation';
-import { REQUIRED_ENV_NAMES, assertRequiredEnv } from '@/server/config/required-env';
+import {
+  REQUIRED_ENV_EQUALS,
+  REQUIRED_ENV_NAMES,
+  assertRequiredEnv,
+} from '@/server/config/required-env';
 
 const NAMES = [
   'SUPABASE_URL',
+  'SUPABASE_ANON_KEY',
   'SUPABASE_SERVICE_ROLE_KEY',
   'CRON_SECRET',
   'PPT_DOWNLOAD_SIGN_SECRET',
@@ -11,15 +16,22 @@ const NAMES = [
 
 const CANARY = {
   SUPABASE_URL: 'canary-url-9f3a',
+  SUPABASE_ANON_KEY: 'canary-anon-9f3a',
   SUPABASE_SERVICE_ROLE_KEY: 'canary-role-9f3a',
   CRON_SECRET: 'canary-cron-9f3a',
   PPT_DOWNLOAD_SIGN_SECRET: 'canary-ppt-9f3a',
 } as const;
 
+const EQUALS = {
+  AUTH_USE_SUPABASE_OTP: 'true',
+  PREP_REPO: 'supabase',
+  PPT_REPO: 'supabase',
+} as const;
+
 function present(
   extra: Record<string, string | undefined> = {},
 ): Record<string, string | undefined> {
-  return { ...CANARY, APP_ENV: 'production', ...extra };
+  return { ...CANARY, ...EQUALS, APP_ENV: 'production', ...extra };
 }
 
 function messageOf(run: () => void): string {
@@ -42,8 +54,13 @@ afterEach(() => {
 });
 
 describe('required env at production startup', () => {
-  it('lists exactly the four production variables', () => {
+  it('lists exactly the five production variables', () => {
     expect([...REQUIRED_ENV_NAMES]).toEqual([...NAMES]);
+    expect(REQUIRED_ENV_EQUALS.map(([name, expected]) => `${name}=${expected}`)).toEqual([
+      'AUTH_USE_SUPABASE_OTP=true',
+      'PREP_REPO=supabase',
+      'PPT_REPO=supabase',
+    ]);
   });
 
   it('one missing -> fails', () => {
@@ -71,13 +88,13 @@ describe('required env at production startup', () => {
   it('all present -> passes', () => {
     const envs = [
       present(),
-      { ...CANARY },
-      { ...CANARY, APP_ENV: 'production' },
-      { ...CANARY, APP_ENV: 'prod' },
-      { ...CANARY, APP_ENV: 'Staging' },
-      { ...CANARY, APP_ENV: '', VERCEL_ENV: 'preview' },
-      { ...CANARY, APP_ENV: 'dev', VERCEL_ENV: 'production' },
-      { ...CANARY, SUPABASE_URL: ' https://db.example ' },
+      { ...CANARY, ...EQUALS },
+      { ...CANARY, ...EQUALS, APP_ENV: 'production' },
+      { ...CANARY, ...EQUALS, APP_ENV: 'prod' },
+      { ...CANARY, ...EQUALS, APP_ENV: 'Staging' },
+      { ...CANARY, ...EQUALS, APP_ENV: '', VERCEL_ENV: 'preview' },
+      { ...CANARY, ...EQUALS, APP_ENV: 'dev', VERCEL_ENV: 'production' },
+      { ...CANARY, ...EQUALS, SUPABASE_URL: ' https://db.example ' },
     ];
     for (const env of envs) expect(() => assertRequiredEnv(env)).not.toThrow();
   });
@@ -103,16 +120,20 @@ describe('required env at production startup', () => {
     const env = {
       APP_ENV: 'production',
       SUPABASE_URL: '',
+      SUPABASE_ANON_KEY: 'anon-SECRET-value',
       SUPABASE_SERVICE_ROLE_KEY: 'svc-role-SECRET-value',
       CRON_SECRET: 'cron-SECRET-value',
       PPT_DOWNLOAD_SIGN_SECRET: ' \n\t ',
+      ...EQUALS,
     };
     const text = messageOf(() => assertRequiredEnv(env));
     expect(text).toContain(
       'Missing required environment variables: SUPABASE_URL, PPT_DOWNLOAD_SIGN_SECRET',
     );
+    expect(text).not.toContain('SUPABASE_ANON_KEY');
     expect(text).not.toContain('SUPABASE_SERVICE_ROLE_KEY');
     expect(text).not.toContain('CRON_SECRET');
+    expect(text).not.toContain('anon-SECRET-value');
     expect(text).not.toContain('svc-role-SECRET-value');
     expect(text).not.toContain('cron-SECRET-value');
     expect(text).not.toContain('SECRET-value');
@@ -142,5 +163,189 @@ describe('required env at production startup', () => {
     vi.stubEnv('VERCEL_ENV', '');
     for (const name of NAMES) vi.stubEnv(name, '');
     await expect(register()).resolves.toBeUndefined();
+  });
+});
+
+const PROD_SHAPES = [
+  { APP_ENV: 'production' },
+  { APP_ENV: undefined },
+  { APP_ENV: 'dev', VERCEL_ENV: 'production' },
+  { APP_ENV: 'staging', VERCEL_ENV: 'production' },
+] as const;
+
+function errorLine(run: () => void): string {
+  const line = messageOf(run).split('\n')[0];
+  if (!line) throw new Error('missing error line');
+  return line;
+}
+
+describe('Q31-01 production startup gate', () => {
+  it('missing SUPABASE_ANON_KEY refuses start', async () => {
+    for (const shape of PROD_SHAPES) {
+      for (const empty of [undefined, '', '   ', '\n\t'] as const) {
+        const env = present(shape);
+        env.SUPABASE_ANON_KEY = empty;
+        const text = messageOf(() => assertRequiredEnv(env));
+        expect(text.split('\n')[0]).toBe(
+          'Missing required environment variables: SUPABASE_ANON_KEY',
+        );
+        expectNoCanaries(text);
+        for (const other of NAMES) {
+          if (other !== 'SUPABASE_ANON_KEY') expect(text).not.toContain(other);
+        }
+      }
+    }
+
+    vi.stubEnv('NEXT_RUNTIME', 'nodejs');
+    vi.stubEnv('APP_ENV', 'production');
+    vi.stubEnv('VERCEL_ENV', 'production');
+    vi.stubEnv('NODE_ENV', 'test');
+    for (const name of NAMES) vi.stubEnv(name, CANARY[name]);
+    for (const [name, expected] of Object.entries(EQUALS)) vi.stubEnv(name, expected);
+    vi.stubEnv('SUPABASE_ANON_KEY', '');
+    await expect(register()).rejects.toThrow(
+      /Missing required environment variables: SUPABASE_ANON_KEY/,
+    );
+  });
+
+  it("AUTH_USE_SUPABASE_OTP not 'true' refuses", () => {
+    const wrong = [
+      undefined,
+      '',
+      '   ',
+      'false',
+      'TRUE',
+      'True',
+      ' true',
+      'true ',
+      '1',
+      'yes',
+    ] as const;
+    for (const shape of PROD_SHAPES) {
+      for (const value of wrong) {
+        const line = errorLine(() =>
+          assertRequiredEnv(present({ ...shape, AUTH_USE_SUPABASE_OTP: value })),
+        );
+        expect(line).toBe('Environment variables must equal: AUTH_USE_SUPABASE_OTP=true');
+        if (value && value.trim() !== '' && value.trim() !== '1') expect(line).not.toContain(value);
+      }
+    }
+  });
+
+  it("PREP_REPO not 'supabase' refuses", () => {
+    const wrong = [undefined, '', 'memory', 'Supabase', 'supabase ', ' supabase'] as const;
+    for (const shape of PROD_SHAPES) {
+      for (const value of wrong) {
+        const line = errorLine(() => assertRequiredEnv(present({ ...shape, PREP_REPO: value })));
+        expect(line).toBe('Environment variables must equal: PREP_REPO=supabase');
+        expect(line).not.toContain('AUTH_USE_SUPABASE_OTP');
+        expect(line).not.toContain('PPT_REPO');
+        if (value === 'memory' || value === 'Supabase') expect(line).not.toContain(value);
+      }
+    }
+  });
+
+  it("PPT_REPO not 'supabase' refuses", () => {
+    const wrong = [undefined, '', 'memory', 'Supabase', 'supabase ', ' supabase'] as const;
+    for (const shape of PROD_SHAPES) {
+      for (const value of wrong) {
+        const line = errorLine(() => assertRequiredEnv(present({ ...shape, PPT_REPO: value })));
+        expect(line).toBe('Environment variables must equal: PPT_REPO=supabase');
+        expect(line).not.toContain('AUTH_USE_SUPABASE_OTP');
+        expect(line).not.toContain('PREP_REPO');
+        if (value === 'memory' || value === 'Supabase') expect(line).not.toContain(value);
+      }
+    }
+  });
+
+  it('all satisfied passes', async () => {
+    const envs = [
+      present(),
+      { ...CANARY, ...EQUALS },
+      { ...CANARY, ...EQUALS, APP_ENV: 'prod' },
+      { ...CANARY, ...EQUALS, APP_ENV: 'Staging' },
+      { ...CANARY, ...EQUALS, SUPABASE_ANON_KEY: ' anon-key ' },
+      { ...CANARY, ...EQUALS, APP_ENV: 'dev', VERCEL_ENV: 'production' },
+    ];
+    for (const env of envs) expect(() => assertRequiredEnv(env)).not.toThrow();
+
+    vi.stubEnv('NEXT_RUNTIME', 'nodejs');
+    vi.stubEnv('APP_ENV', 'production');
+    vi.stubEnv('VERCEL_ENV', 'production');
+    vi.stubEnv('NODE_ENV', 'test');
+    for (const name of NAMES) vi.stubEnv(name, CANARY[name]);
+    for (const [name, expected] of Object.entries(EQUALS)) vi.stubEnv(name, expected);
+    await expect(register()).resolves.toBeUndefined();
+  });
+
+  it('staging not blocked', async () => {
+    const holes = [
+      {},
+      { SUPABASE_ANON_KEY: undefined },
+      { SUPABASE_ANON_KEY: '' },
+      { AUTH_USE_SUPABASE_OTP: 'false' },
+      { PREP_REPO: 'memory' },
+      { PPT_REPO: 'memory' },
+      { AUTH_USE_SUPABASE_OTP: undefined, PREP_REPO: undefined, PPT_REPO: undefined },
+    ];
+    const nonProd = [
+      { APP_ENV: 'staging' },
+      { APP_ENV: 'dev' },
+      { APP_ENV: 'staging', VERCEL_ENV: 'preview' },
+      { APP_ENV: 'dev', NODE_ENV: 'test' },
+      { APP_ENV: 'staging', VERCEL_ENV: 'development', NODE_ENV: 'test' },
+    ];
+    for (const shape of nonProd) {
+      for (const hole of holes) {
+        expect(() => assertRequiredEnv({ ...hole, ...shape })).not.toThrow();
+        expect(() => assertRequiredEnv({ ...CANARY, ...EQUALS, ...hole, ...shape })).not.toThrow();
+      }
+    }
+
+    vi.stubEnv('NEXT_RUNTIME', 'nodejs');
+    vi.stubEnv('APP_ENV', 'staging');
+    vi.stubEnv('VERCEL_ENV', '');
+    vi.stubEnv('NODE_ENV', 'test');
+    vi.stubEnv('SUPABASE_ANON_KEY', '');
+    vi.stubEnv('AUTH_USE_SUPABASE_OTP', 'false');
+    vi.stubEnv('PREP_REPO', 'memory');
+    vi.stubEnv('PPT_REPO', 'memory');
+    await expect(register()).resolves.toBeUndefined();
+  });
+
+  it('error message contains no env value', () => {
+    const secrets = {
+      SUPABASE_URL: 'url-sentinel-q3101',
+      SUPABASE_ANON_KEY: 'anon-sentinel-q3101',
+      SUPABASE_SERVICE_ROLE_KEY: 'role-sentinel-q3101',
+      CRON_SECRET: 'cron-sentinel-q3101',
+      PPT_DOWNLOAD_SIGN_SECRET: 'sign-sentinel-q3101',
+      AUTH_USE_SUPABASE_OTP: 'otp-sentinel-q3101',
+      PREP_REPO: 'prep-sentinel-q3101',
+      PPT_REPO: 'ppt-sentinel-q3101',
+    };
+    const text = messageOf(() => assertRequiredEnv({ APP_ENV: 'production', ...secrets }));
+    expect(text.split('\n')[0]).toBe(
+      'Environment variables must equal: AUTH_USE_SUPABASE_OTP=true, PREP_REPO=supabase, PPT_REPO=supabase',
+    );
+    for (const value of Object.values(secrets)) expect(text).not.toContain(value);
+
+    const mixed = messageOf(() =>
+      assertRequiredEnv({
+        APP_ENV: 'production',
+        SUPABASE_URL: secrets.SUPABASE_URL,
+        SUPABASE_ANON_KEY: '   ',
+        SUPABASE_SERVICE_ROLE_KEY: secrets.SUPABASE_SERVICE_ROLE_KEY,
+        CRON_SECRET: secrets.CRON_SECRET,
+        PPT_DOWNLOAD_SIGN_SECRET: secrets.PPT_DOWNLOAD_SIGN_SECRET,
+        AUTH_USE_SUPABASE_OTP: secrets.AUTH_USE_SUPABASE_OTP,
+        PREP_REPO: secrets.PREP_REPO,
+        PPT_REPO: secrets.PPT_REPO,
+      }),
+    );
+    expect(mixed.split('\n')[0]).toBe(
+      'Missing required environment variables: SUPABASE_ANON_KEY; Environment variables must equal: AUTH_USE_SUPABASE_OTP=true, PREP_REPO=supabase, PPT_REPO=supabase',
+    );
+    for (const value of Object.values(secrets)) expect(mixed).not.toContain(value);
   });
 });
