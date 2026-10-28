@@ -5,7 +5,6 @@ import { getTestConfigStore, handleDelete, handlePut } from '@/server/testConfig
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-// TODO(BE-3/BE-14)：接入 Supabase service_role 后换成 PgTestConfigStore（表 test_config_override，迁移 0008）。
 export function PUT(req: Request) {
   return handlePut(req, { store: getTestConfigStore() });
 }
