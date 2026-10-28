@@ -1,5 +1,6 @@
 import 'server-only';
 import type { components } from '@/api/generated/schema';
+import { shanghaiDate, shanghaiDayEnd } from '@/server/kb/clock';
 import type { Ctx } from '@/server/kb/context';
 import { HttpError, notFound } from '@/server/http/respond';
 import { PrepCardDb } from '@/server/prep/cards';
@@ -12,8 +13,216 @@ import {
 import { generateChecklist } from '@/server/prep/checklist';
 import { generateMatch, setMatchCards } from '@/server/prep/match-service';
 import type { MemoryJobCardRepo } from '@/server/prep/repo/memory';
+import type { JobCardRow } from '@/server/prep/repo/types';
 
 type JobCard = components['schemas']['JobCard'];
+
+/** 0002：active_uq (kind, job_card_id) where reserved，另有 idem_key 唯一。0003 没有这条索引。 */
+export type PrepQuotaKind = 'jobprep_daily' | 'questions_daily';
+export type ReservationPhase = 'running' | 'awaiting_retry';
+type ReservationStatus = 'reserved' | 'settled' | 'released';
+type ReleaseReason =
+  | 'step1_failed'
+  | 'expired'
+  | 'card_deleted'
+  | 'retry_exhausted'
+  | 'retry_expired'
+  | 'user_regenerate'
+  | 'failed';
+
+export interface PrepReservation {
+  id: string;
+  user_id: string;
+  job_card_id: string | null;
+  kind: PrepQuotaKind;
+  task_id: string;
+  idem_key: string;
+  status: ReservationStatus;
+  phase: ReservationPhase;
+  quota_date: string;
+  release_reason: ReleaseReason | null;
+}
+
+export class PrepIndexConflict extends Error {
+  readonly name = 'PrepIndexConflict';
+  readonly code = '23505' as const;
+  constructor(readonly index: 'quota_reservation_active_uq' | 'quota_reservation_idem_key_key') {
+    super(index);
+  }
+}
+
+export function prepIdemKey(kind: string, jobCardId: string | null, taskId: string): string {
+  return `${kind}:${jobCardId ?? '-'}:${taskId}`;
+}
+
+export class MemoryPrepReservationRepo {
+  readonly rows: PrepReservation[] = [];
+
+  tally(
+    userId: string,
+    quotaDate: string,
+    kind: PrepQuotaKind,
+  ): { used: number; reserved: number } {
+    let used = 0;
+    let reserved = 0;
+    for (const row of this.rows) {
+      if (row.user_id !== userId || row.quota_date !== quotaDate || row.kind !== kind) continue;
+      if (row.status === 'settled') used += 1;
+      else if (row.status === 'reserved') reserved += 1;
+    }
+    return { used, reserved };
+  }
+
+  findByIdem(idem: string): PrepReservation | null {
+    return this.rows.find((row) => row.idem_key === idem) ?? null;
+  }
+
+  findActive(kind: PrepQuotaKind, jobCardId: string): PrepReservation | null {
+    return (
+      this.rows.find(
+        (row) => row.status === 'reserved' && row.kind === kind && row.job_card_id === jobCardId,
+      ) ?? null
+    );
+  }
+
+  insert(row: PrepReservation): PrepReservation {
+    if (this.rows.some((item) => item.idem_key === row.idem_key)) {
+      throw new PrepIndexConflict('quota_reservation_idem_key_key');
+    }
+    if (
+      row.status === 'reserved' &&
+      row.job_card_id != null &&
+      this.findActive(row.kind, row.job_card_id)
+    ) {
+      throw new PrepIndexConflict('quota_reservation_active_uq');
+    }
+    const stored = { ...row };
+    this.rows.push(stored);
+    return stored;
+  }
+}
+
+export interface AdmitInput {
+  userId: string;
+  jobCardId: string;
+  kind: PrepQuotaKind;
+  taskId: string;
+  quotaDate: string;
+  limit: number;
+}
+
+export interface AdmitResult {
+  reservation: PrepReservation;
+  reused: boolean;
+  regenerated: boolean;
+  undo?: () => void;
+}
+
+let book: MemoryPrepReservationRepo | null = null;
+
+export function prepReservations(): MemoryPrepReservationRepo {
+  return (book ??= new MemoryPrepReservationRepo());
+}
+
+export function setPrepReservations(next: MemoryPrepReservationRepo | null): void {
+  book = next;
+}
+
+function reserveNew(
+  repo: MemoryPrepReservationRepo,
+  input: AdmitInput,
+  idem: string,
+): PrepReservation {
+  const tally = repo.tally(input.userId, input.quotaDate, input.kind);
+  if (tally.used + tally.reserved >= input.limit) {
+    throw new HttpError('QUOTA_EXCEEDED', '今天的次数用完了，明天 0 点（北京时间）恢复', {
+      key: input.kind,
+      limit: input.limit,
+      remaining: 0,
+      reset_at: shanghaiDayEnd(input.quotaDate),
+    });
+  }
+  return repo.insert({
+    id: crypto.randomUUID(),
+    user_id: input.userId,
+    job_card_id: input.jobCardId,
+    kind: input.kind,
+    task_id: input.taskId,
+    idem_key: idem,
+    status: 'reserved',
+    phase: 'running',
+    quota_date: input.quotaDate,
+    release_reason: null,
+  });
+}
+
+function quotaRegenerate(
+  repo: MemoryPrepReservationRepo,
+  old: PrepReservation,
+  input: AdmitInput,
+  idem: string,
+): AdmitResult {
+  if (old.status !== 'reserved' || old.phase !== 'awaiting_retry') {
+    throw new Error('not_awaiting_retry');
+  }
+  const snap: PrepReservation = { ...old };
+  old.status = 'released';
+  old.release_reason = 'user_regenerate';
+  try {
+    const created = reserveNew(repo, input, idem);
+    return {
+      reservation: created,
+      reused: false,
+      regenerated: true,
+      undo() {
+        const index = repo.rows.findIndex((row) => row.id === created.id);
+        if (index >= 0) repo.rows.splice(index, 1);
+        Object.assign(old, snap);
+      },
+    };
+  } catch (err) {
+    Object.assign(old, snap);
+    throw err;
+  }
+}
+
+export function admitPrepGenerate(repo: MemoryPrepReservationRepo, input: AdmitInput): AdmitResult {
+  const idem = prepIdemKey(input.kind, input.jobCardId, input.taskId);
+  const same = repo.findByIdem(idem);
+  if (same) return { reservation: same, reused: true, regenerated: false };
+  const active = repo.findActive(input.kind, input.jobCardId);
+  if (active?.phase === 'running') {
+    throw new HttpError(
+      'TASK_IN_PROGRESS',
+      '这张卡正在生成中，请等这次完成后再操作，本次不扣次数。',
+      { phase: 'running' },
+    );
+  }
+  if (active?.phase === 'awaiting_retry') return quotaRegenerate(repo, active, input, idem);
+  return { reservation: reserveNew(repo, input, idem), reused: false, regenerated: false };
+}
+
+function releaseReservation(id: string, reason: ReleaseReason): void {
+  const row = prepReservations().rows.find((item) => item.id === id);
+  if (!row || row.status !== 'reserved') return;
+  row.status = 'released';
+  row.release_reason = reason;
+}
+
+function syncReservation(id: string, row: JobCardRow | null): void {
+  const saved = prepReservations().rows.find((item) => item.id === id);
+  if (!saved || saved.status !== 'reserved') return;
+  if (!row || row.step_status.breakdown !== 'ok') {
+    saved.status = 'released';
+    saved.release_reason = 'step1_failed';
+    return;
+  }
+  if (row.step_status.match !== 'ok') {
+    saved.phase = 'awaiting_retry';
+    return;
+  }
+  saved.status = 'settled';
+}
 
 function cards(): MemoryJobCardRepo {
   const repo = breakdownCards();
@@ -59,17 +268,57 @@ async function runFromMatch(ctx: Ctx, repo: MemoryJobCardRepo, jobCardId: string
   return runPlan(ctx, repo, jobCardId);
 }
 
-/** 步骤 1→2→3。步骤 1 失败已释放预留，不再跑后面两步。 */
-export async function runPrepPipeline(ctx: Ctx, jobCardId: string) {
+/** 步骤 1→2→3。同卡同类 reserved 且 phase=running 时直接 409，不预留、不调模型。 */
+export async function runPrepPipeline(ctx: Ctx, jobCardId: string, taskId = crypto.randomUUID()) {
   const repo = cards();
-  const first = await generateBreakdown(ctx, jobCardId);
-  if (first.step_status?.breakdown !== 'ok') return first;
-  return runFromMatch(ctx, repo, jobCardId);
+  const quotaDate = shanghaiDate(ctx.clock.now());
+  const limits = await ctx.repo.getQuotaLimits(ctx.userId);
+  const admitted = admitPrepGenerate(prepReservations(), {
+    userId: ctx.userId,
+    jobCardId,
+    kind: 'jobprep_daily',
+    taskId,
+    quotaDate,
+    limit: limits.jobprep_daily ?? 0,
+  });
+  if (admitted.reused) {
+    const row = await repo.get(ctx.userId, jobCardId);
+    if (!row) throw notFound();
+    return toJobCard(row);
+  }
+  let releasedHold = false;
+  if (admitted.regenerated) {
+    const hold = breakdownHold(jobCardId);
+    if (hold) {
+      await hold.release();
+      releasedHold = true;
+    }
+  }
+  let started = false;
+  try {
+    const first = await generateBreakdown(ctx, jobCardId);
+    started = true;
+    if (first.step_status?.breakdown !== 'ok') {
+      releaseReservation(admitted.reservation.id, 'step1_failed');
+      return first;
+    }
+    const out = await runFromMatch(ctx, repo, jobCardId);
+    syncReservation(admitted.reservation.id, await repo.get(ctx.userId, jobCardId));
+    return out;
+  } catch (err) {
+    if (!started && admitted.undo) {
+      admitted.undo();
+      if (releasedHold) await ctx.repo.reserveQuota(ctx.userId, 'jobprep_daily', quotaDate);
+    } else if (!started) {
+      releaseReservation(admitted.reservation.id, 'failed');
+    }
+    throw err;
+  }
 }
 
 /**
  * 只重跑失败步。步骤 2 失败则重跑 2 和 3，成功时结算一次（若尚未结算）。
- * 步骤 3 失败只跑 3，不释放、不再扣。
+ * 步骤 3 失败只跑 3，不释放、不再扣。重试把预留 phase 改回 running。
  */
 export async function retryPrepPipeline(ctx: Ctx, jobCardId: string) {
   const repo = cards();
@@ -78,6 +327,12 @@ export async function retryPrepPipeline(ctx: Ctx, jobCardId: string) {
   if (row.analyze_status !== 'partial') {
     throw new HttpError('STATE_CONFLICT', '只有部分失败可以重试', { reason: 'not_partial' });
   }
-  if (row.step_status.match !== 'ok') return runFromMatch(ctx, repo, jobCardId);
-  return runPlan(ctx, repo, jobCardId);
+  const active = prepReservations().findActive('jobprep_daily', jobCardId);
+  if (active?.phase === 'awaiting_retry') active.phase = 'running';
+  const out =
+    row.step_status.match !== 'ok'
+      ? await runFromMatch(ctx, repo, jobCardId)
+      : await runPlan(ctx, repo, jobCardId);
+  if (active) syncReservation(active.id, await repo.get(ctx.userId, jobCardId));
+  return out;
 }
