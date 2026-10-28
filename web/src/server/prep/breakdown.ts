@@ -9,6 +9,7 @@ import { rateLimit } from '@/server/http/rate-limit';
 import { HttpError, notFound } from '@/server/http/respond';
 import { LLMError } from '@/server/llm/types';
 import { maskPiiPlaceholders } from '@/server/resume/redact';
+import { prepCardDb } from '@/server/prep/cards';
 import { clearPrepReservations, openPrepReservation } from '@/server/prep/reservation';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import { type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
@@ -61,7 +62,7 @@ export function setBreakdownCards(repo: MemoryJobCardRepo | null): void {
   }
 }
 export function breakdownCards(): MemoryJobCardRepo {
-  return (cards ??= new MemoryJobCardRepo());
+  return cards ?? prepCardDb().repo;
 }
 export function setBreakdownFlagReader(fn: ((ctx: Ctx) => Promise<AcceptFlags>) | null): void {
   readFlags = fn;
