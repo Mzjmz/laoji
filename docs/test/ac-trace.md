@@ -802,3 +802,12 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 ## Q32-02 OpenAI 适配器（未注册）
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。`OpenAIProvider`（`web/src/server/llm/providers/openai.ts`）用 fetch 调 `OPENAI_BASE_URL`（默认 `https://api.openai.com/v1`）的 `/chat/completions` 与 `/embeddings`。不注册，生产仍走 xAI，不改 `price_table`。grok-4.3 / grok-4.7 映射 `OPENAI_MODEL_STANDARD`（默认 gpt-4.1-mini）/ `OPENAI_MODEL_STRONG`（默认 gpt-4.1），显式参数优先。推理系列（o 系列、gpt-5 及以上）才发 `reasoning_effort`。向量为 `text-embedding-3-small`、`dimensions:1024`，按 `index` 排回。错误分类同 `XaiProvider`。密钥不进错误信息。`.env.example` 只追加 `OPENAI_*`，本分支会 rebase 到 Q32-05。用例：`web/tests/server/llm/openai-provider.test.ts`。
+## Q35-02 聊天问答点赞点踩 qa_feedback
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+聊天页点赞或点踩在 `PUT /messages/{id}/feedback` 成功之后调用 `track('qa_feedback', { value, answer_id, job_card_id })`。`value` 是 `up` 或 `down`。`answer_id` 是该回答的消息 id。聊天没有岗位卡上下文，`job_card_id` 恒为 null，不计入价值实现路径 B。再点同一按钮取消（feedback 为 null）不上报。PUT 失败不上报。props 只有这三个键。
+
+岗位卡下 `qa_feedback=up`（路径 B）在没有岗位卡问答入口之前保持 0。这是已知口径，不在本任务处理。
+
+用例：`web/tests/components/chat-feedback-track.test.tsx`。附录 E 的 AC-09-13 证据行仍指向原来的白名单用例。
