@@ -122,15 +122,15 @@
 | AC-11-1 | automated | web/tests/flows/flow-reading-save.test.tsx:AC-11-1 书名为空不能创建，超过 50 字提示 conversation.book_title_too_long |
 | AC-11-2 | automated | web/tests/components/reading-p13.test.tsx:AC-11-2 发送笔记后返回观点、金句、章节、感悟，并计 1 次 qa |
 | AC-11-3 | automated | web/tests/flows/flow-reading-save.test.tsx:AC-11-3 没有读书会话时显示 reading.empty |
-| AC-12-1 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-1 点击制作 PPT 后面板停在第 1 步 |
+| AC-12-1 | automated | web/tests/flows/flow-ppt-download.test.tsx:AC-12-1 读书页点制作 PPT 出现范围确认卡片，面板停在第 1 步 |
 | AC-12-2 | automated | web/tests/server/ppt/scope-outline.test.ts:AC-12-2/3 大纲顺序可保存，回到范围后内容还在 |
-| AC-12-3 | automated | web/tests/components/ppt-outline-regenerate.test.tsx:AC-12-3 已改的大纲留到点下一步确认，重新生成失败也不清掉 |
+| AC-12-3 | automated | web/tests/flows/flow-ppt-download.test.tsx:AC-12-3 四步走到生成后回到范围，章节和大纲都还在 |
 | AC-12-4 | automated | web/tests/server/ppt/projects-ac12.test.ts:AC-12-4: 页数 2 与 31 为 pages_range，3 与 30 可通过（范围与大纲） |
 | AC-12-5 | automated | web/tests/server/ppt/contract.test.ts:AC-12-5/8/9: POST generate 202 的 status、stale_flags、file_expires_at、download_url_expires_at 名称与 required 对齐 PptProject |
 | AC-12-6 | automated | web/tests/server/ppt/outline-fallback.test.ts:AC-12-6/AC-16-7: grok-4.7 超时后降级 grok-4.3 一次，成功只计 1 次，两次请求 reasoning_effort=low |
-| AC-12-7 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-7 今日剩余 0 次时生成按钮置灰并提示 quota.exhausted |
+| AC-12-7 | automated | web/tests/flows/flow-ppt-download.test.tsx:AC-12-7 今日已生成 3 次时生成按钮置灰并提示 quota.exhausted |
 | AC-12-8 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-8 已生成后改范围，第 2–4 步为 S22，文案是 ppt.stale |
-| AC-12-9 | automated | web/tests/server/ppt/download.test.ts:AC-12-9 现签 10 分钟，过期拒绝后再签，不计 ppt_daily |
+| AC-12-9 | automated | web/tests/flows/flow-ppt-download.test.tsx:AC-12-9 四步完成后下载返回 200 并打开签名 URL，不调用 GET /download |
 | AC-12-10 | automated | web/tests/server/ppt/render-fit.test.ts:AC-12-10: 三套模板共用标题与正文字号下限 |
 | AC-12-11 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-11 未选模板时保存 candy_purple |
 | AC-12-12 | automated | web/tests/server/ppt/download.test.ts:AC-12-12 第 7 天末仍可签，第 8 天与第 31 天 entry_closed |
