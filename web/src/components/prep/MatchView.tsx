@@ -32,6 +32,13 @@ export function MatchView({
     (card.match?.skills?.filter((s) => (s.evidence?.length ?? 0) > 0).length ?? 0) >= 3;
   const guide = card.analyze_status === 'ready' && basis === 'none';
   const noResume = basis === 'kb' || basis === 'self';
+  const hasMatchReport =
+    card.analyze_status !== 'failed' &&
+    !guide &&
+    (typeof score === 'number' ||
+      (card.match?.strengths?.length ?? 0) > 0 ||
+      (card.match?.improvements?.length ?? 0) > 0 ||
+      (card.match?.skills?.length ?? 0) > 0);
   const checklist = card.plan?.checklist ?? [];
   const done = checklist.filter((item) => item.done).length;
   return (
@@ -159,6 +166,11 @@ export function MatchView({
             ))}
           </ul>
         </section>
+      )}
+      {hasMatchReport && (
+        <p data-copy-key="ai.disclaimer" className="mt-3 text-xs text-fg-3">
+          {t('ai.disclaimer')}
+        </p>
       )}
     </div>
   );

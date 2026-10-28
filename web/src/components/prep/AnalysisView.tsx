@@ -62,6 +62,11 @@ export function AnalysisView({ card }: { card: PrepCard }) {
               </li>
             ))}
           </ol>
+          {card.analyze_status !== 'failed' && (
+            <p data-copy-key="ai.disclaimer" className="mt-3 text-xs text-fg-3">
+              {t('ai.disclaimer')}
+            </p>
+          )}
         </article>
       )}
     </div>
