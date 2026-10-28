@@ -28,11 +28,7 @@ const baseReq: GatewayRequest = {
   redacted_count: 2,
 };
 
-function harness(
-  provider: LLMProvider,
-  cfg: Record<string, unknown> = {},
-  streamLlm = new MockLlm(),
-) {
+function harness(provider: LLMProvider, cfg: Record<string, unknown> = {}) {
   const log = new InMemoryLogWriter();
   const events = new InMemoryEventWriter();
   const gw = new LLMGateway({
@@ -44,7 +40,7 @@ function harness(
     sleep: async () => {},
     timeoutMsOverride: 1_000,
   });
-  return { llm: new GatewayChatLlm(gw, streamLlm), log, events, streamLlm };
+  return { llm: new GatewayChatLlm(gw), log, events };
 }
 
 async function collect(src: AsyncIterable<LlmStreamChunk>): Promise<LlmStreamChunk[]> {
@@ -56,7 +52,7 @@ async function collect(src: AsyncIterable<LlmStreamChunk>): Promise<LlmStreamChu
 describe('GatewayChatLlm', () => {
   it('chat 原样把 scene、reasoning、messages 交给网关，日志不含原文', async () => {
     const provider = new MockProvider({ reply: () => '{"ok":true}' });
-    const { llm, log, streamLlm } = harness(provider);
+    const { llm, log } = harness(provider);
     const result = await llm.chat(baseReq);
     expect(result).toMatchObject({ content: '{"ok":true}', model: 'grok-4.3', attempts: 1 });
     expect(provider.calls).toHaveLength(1);
@@ -81,7 +77,6 @@ describe('GatewayChatLlm', () => {
       error: null,
     });
     expect(JSON.stringify(log.rows)).not.toContain('周一复盘');
-    expect(streamLlm.calls).toBe(0);
   });
 
   it('4.7 请求 high 仍发 low，首败降级 4.3 时保留请求的 reasoning', async () => {
@@ -132,41 +127,13 @@ describe('GatewayChatLlm', () => {
     expect(JSON.stringify(events.rows)).not.toContain('周一复盘');
   });
 
-  it('stream 仍走注入的 MockLlm，超时映射保持 AI_TIMEOUT', async () => {
-    const provider = new MockProvider({ reply: () => '网关不该被 stream 调用' });
-    const streamLlm = new MockLlm();
-    streamLlm.deltas = ['根据你的笔记，', '可以这样理解。'];
-    const { llm } = harness(provider, {}, streamLlm);
+  it('stream 把增量交给网关，不再走 MockLlm', async () => {
+    const provider = new MockProvider({ reply: () => '根据笔记' });
+    const { llm } = harness(provider);
     const chunks = await collect(llm.stream({ scene: 'qa', messages }));
-    expect(chunks).toEqual([
-      { type: 'delta', text: '根据你的笔记，' },
-      { type: 'delta', text: '可以这样理解。' },
-      {
-        type: 'done',
-        usage: { tokens_in: 0, tokens_cached: 0, tokens_out: 0 },
-        model: 'grok-4.3',
-        citations: [],
-      },
-    ]);
-    expect(provider.calls).toHaveLength(0);
-    expect(streamLlm.calls).toBe(1);
-    expect(streamLlm.lastReq?.scene).toBe('qa');
-
-    const failing = new MockLlm();
-    failing.fault = 'timeout';
-    const timed = harness(new MockProvider(), {}, failing);
-    let caught: unknown;
-    try {
-      await collect(timed.llm.stream({ scene: 'chat', messages }));
-    } catch (e) {
-      caught = e;
-    }
-    expect(caught).toBeInstanceOf(LLMError);
-    const http = toLlmHttpError(caught);
-    expect(http.code).toBe('AI_TIMEOUT');
-    expect(http.status).toBe(504);
-    expect(http.message).toBe('模型响应超时，请重试');
-    expect(timed.streamLlm.calls).toBe(1);
+    expect(chunks.at(-1)).toMatchObject({ type: 'done', model: 'grok-4.3', citations: [] });
+    expect(provider.calls).toHaveLength(1);
+    expect(provider.calls[0]?.scene).toBe('qa');
   });
 
   it('没有 XAI_API_KEY 时 chat 走 MockProvider，响应里没有密钥', async () => {

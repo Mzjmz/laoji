@@ -282,9 +282,13 @@ F14：`web/tests/server/export/cleanup.test.ts`。`expires_at < now` 且 `storag
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
-生产 `deps.ts` 的 chat 经 `GatewayChatLlm` 进入 `getLlmGateway()`。场景、reasoning、重试降级、调用日志和熔断仍由 `LLMGateway` 处理。`LLMError` 仍由 `toLlmHttpError` 映射。`stream` 仍委托 `MockLlm`。无 `XAI_API_KEY` 或 `LLM_MODE=mock` 时单例用 MockProvider。适配器用例在 `web/tests/server/llm/gateway-chat-adapter.test.ts`。
+生产 `deps.ts` 的 chat 经 `GatewayChatLlm` 进入 `getLlmGateway()`。场景、reasoning、重试降级、调用日志和熔断仍由 `LLMGateway` 处理。`LLMError` 仍由 `toLlmHttpError` 映射。当时 `stream` 仍委托 `MockLlm`，Q20-02 已改接 `gateway.stream`。无 `XAI_API_KEY` 或 `LLM_MODE=mock` 时单例用 MockProvider。适配器用例在 `web/tests/server/llm/gateway-chat-adapter.test.ts`。
 
 AC-06-1、AC-06-3、AC-09-2、AC-09-3、AC-12-3、AC-16-5 的自动化证据仍是上表那几行（整理、三步准备、PPT、熔断）。blocker L4 的真实请求由运维在本变更合并后的 staging 执行，不在本任务。
+
+## Q20-02 production Llm.stream
+
+生产 `Llm.stream` 经 `GatewayChatLlm` 进入 `getLlmGateway().stream`。增量按到达顺序透传。`[n]` 从 1 起对应本次传入模型的知识库顺序；条目须属于当前用户且确已传入，否则 `messages.ts` 整组 cite_invalid。无候选则引用为空，`no_kb_hit` 仍由 `use_kb && citations.length === 0` 决定。首字前失败按场景 `timeout_ms` 超时；第一个 delta 之后失败标 `interrupted`。无 `XAI_API_KEY` 或 `LLM_MODE=mock` 时仍用 MockProvider。用例 `web/tests/server/llm/gateway-stream-adapter.test.ts` 覆盖 AC-08-1、AC-08-6、AC-08-9、AC-10-1、AC-10-2、AC-11-2。AC-10-3、AC-10-4、AC-11-1、AC-11-3 证据行仍是页面用例。不新增 `| AC-` 行。
 
 ## Q21-01 internal cron
 
