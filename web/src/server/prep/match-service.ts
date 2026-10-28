@@ -17,7 +17,7 @@ import {
 } from '@/server/prep/match';
 import { commitPrepStep, logLatePrepResult } from '@/server/prep/reservation';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
-import type { JobCardRow, StepStatus } from '@/server/prep/repo/types';
+import type { JobCardRepo, JobCardRow, StepStatus } from '@/server/prep/repo/types';
 import { maskPiiPlaceholders, residual } from '@/server/resume/redact';
 import {
   scorePrepMatch,
@@ -41,25 +41,37 @@ const SYS =
 
 class MatchOutputError extends Error {}
 
-let cards: MemoryJobCardRepo | null = null;
+let cards: JobCardRepo | null = null;
 const redactOf = new Map<string, Exclude<RedactStatus, null>>();
 
-export function setMatchCards(repo: MemoryJobCardRepo | null): void {
+export function setMatchCards(repo: JobCardRepo | null): void {
   cards = repo;
   if (!repo) {
     redactOf.clear();
     clearPendingMatches();
   }
 }
-export function matchCards(): MemoryJobCardRepo {
+
+/** 开关打开时必须传入与解析、流水线相同的那份仓库。未打开仍是注入或懒创建。 */
+export function matchCards(routeRepo?: JobCardRepo): JobCardRepo {
+  if (process.env.PREP_REPO === 'supabase') {
+    if (!routeRepo) throw new Error('PREP_REPO=supabase requires the route repo');
+    return routeRepo;
+  }
   return (cards ??= new MemoryJobCardRepo());
 }
 
 /**
  * 测试注入的仓库优先。岗位卡路由写在 PrepCardDb，匹配必须读到同一行。
  * 不看 resume_upload_enabled：开关只拦新上传，已有 resume_snapshot 照常参与。
+ * 开关打开时不再回落，只用这一次传入的仓库。
  */
-async function repoHolding(userId: string, jobCardId: string): Promise<MemoryJobCardRepo> {
+async function repoHolding(
+  userId: string,
+  jobCardId: string,
+  routeRepo?: JobCardRepo,
+): Promise<JobCardRepo> {
+  if (process.env.PREP_REPO === 'supabase') return matchCards(routeRepo);
   const injected = matchCards();
   if (await injected.get(userId, jobCardId)) return injected;
   const shared = prepCardDb().repo;
@@ -227,6 +239,8 @@ export interface MatchRunOptions {
   leaseToken?: string | null;
   /** 与成功落库同一把锁里结算。不要再入队预留锁。 */
   settleHold?: () => Promise<void>;
+  /** 开关打开时与 breakdownCards、pipeline cards() 是同一个 getPrepDeps(req).repo。 */
+  repo?: JobCardRepo;
 }
 
 function sourceOf(
@@ -247,7 +261,7 @@ export async function generateMatch(
   jobCardId: string,
   opts: MatchRunOptions = {},
 ): Promise<JobCard> {
-  const repo = await repoHolding(ctx.userId, jobCardId);
+  const repo = await repoHolding(ctx.userId, jobCardId, opts.repo);
   const row = await repo.get(ctx.userId, jobCardId);
   if (!row) {
     if (opts.hold) await opts.hold.release();

@@ -25,7 +25,7 @@ import {
   takePrepDiscarded,
 } from '@/server/prep/reservation';
 import type { MemoryJobCardRepo } from '@/server/prep/repo/memory';
-import type { JobCardRow } from '@/server/prep/repo/types';
+import type { JobCardRepo, JobCardRow } from '@/server/prep/repo/types';
 
 type JobCard = components['schemas']['JobCard'];
 
@@ -251,15 +251,15 @@ function syncReservation(id: string, row: JobCardRow | null): void {
   saved.status = 'settled';
 }
 
-function cards(): MemoryJobCardRepo {
-  const repo = breakdownCards();
+function cards(routeRepo?: JobCardRepo): JobCardRepo {
+  const repo = breakdownCards(routeRepo);
   setMatchCards(repo);
   return repo;
 }
 
 /** 步骤 2 失败：步骤 3 标 skipped，不调用模型。预留保持 reserved，到期改为受理日 24:00。 */
 async function skipPlan(
-  repo: MemoryJobCardRepo,
+  repo: JobCardRepo,
   ctx: Ctx,
   id: string,
   token: string | null,
@@ -320,9 +320,10 @@ export async function releaseExpiredPrepReservations(now: Date): Promise<number>
   return released;
 }
 
-function runPlan(ctx: Ctx, repo: MemoryJobCardRepo, jobCardId: string) {
+function runPlan(ctx: Ctx, repo: JobCardRepo, jobCardId: string) {
   const lease = prepReservation(jobCardId);
-  return generateChecklist(ctx, new PrepCardDb(repo), jobCardId, {
+  // 步骤 3 只调用 get / applyPlan。构造器参数仍标成内存仓库，运行时就是这份 JobCardRepo。
+  return generateChecklist(ctx, new PrepCardDb(repo as MemoryJobCardRepo), jobCardId, {
     leaseToken: lease?.leaseToken ?? null,
   });
 }
@@ -331,7 +332,7 @@ function runPlan(ctx: Ctx, repo: MemoryJobCardRepo, jobCardId: string) {
  * 步骤 2 成功 → 结算一次再跑步骤 3。
  * 步骤 2 失败 → 步骤 3 skipped，不计次。步骤 3 失败不再动配额。
  */
-async function runFromMatch(ctx: Ctx, repo: MemoryJobCardRepo, jobCardId: string) {
+async function runFromMatch(ctx: Ctx, repo: JobCardRepo, jobCardId: string) {
   const lease = prepReservation(jobCardId);
   const token = lease?.status === 'reserved' ? lease.leaseToken : null;
   const now = ctx.clock.now().getTime();
@@ -339,6 +340,7 @@ async function runFromMatch(ctx: Ctx, repo: MemoryJobCardRepo, jobCardId: string
     charge: false,
     requireReady: false,
     leaseToken: token,
+    repo,
     settleHold: token
       ? async () => {
           const hold = breakdownHold(jobCardId);
@@ -359,8 +361,13 @@ async function runFromMatch(ctx: Ctx, repo: MemoryJobCardRepo, jobCardId: string
 }
 
 /** 步骤 1→2→3。同卡同类 reserved 且 phase=running 时直接 409，不预留、不调模型。 */
-export async function runPrepPipeline(ctx: Ctx, jobCardId: string, taskId = crypto.randomUUID()) {
-  const repo = cards();
+export async function runPrepPipeline(
+  ctx: Ctx,
+  jobCardId: string,
+  taskId = crypto.randomUUID(),
+  routeRepo?: JobCardRepo,
+) {
+  const repo = cards(routeRepo);
   const quotaDate = shanghaiDate(ctx.clock.now());
   const limits = await ctx.repo.getQuotaLimits(ctx.userId);
   const admitted = admitPrepGenerate(prepReservations(), {
@@ -386,7 +393,7 @@ export async function runPrepPipeline(ctx: Ctx, jobCardId: string, taskId = cryp
   }
   let started = false;
   try {
-    const first = await generateBreakdown(ctx, jobCardId);
+    const first = await generateBreakdown(ctx, jobCardId, { repo });
     started = true;
     if (first.step_status?.breakdown !== 'ok') {
       releaseReservation(admitted.reservation.id, 'step1_failed');
@@ -410,8 +417,8 @@ export async function runPrepPipeline(ctx: Ctx, jobCardId: string, taskId = cryp
  * 只重跑失败步。步骤 2 失败则重跑 2 和 3，成功时结算一次（若尚未结算）。
  * 步骤 3 失败只跑 3，不释放、不再扣。重试把预留 phase 改回 running。
  */
-export async function retryPrepPipeline(ctx: Ctx, jobCardId: string) {
-  const repo = cards();
+export async function retryPrepPipeline(ctx: Ctx, jobCardId: string, routeRepo?: JobCardRepo) {
+  const repo = cards(routeRepo);
   const row = await repo.get(ctx.userId, jobCardId);
   if (!row) throw notFound();
   if (row.analyze_status !== 'partial') {
