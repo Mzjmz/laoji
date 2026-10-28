@@ -59,8 +59,9 @@ export class PrepCardDb {
   meta = new Map<string, Meta>();
   /** 本卡尚未结束的 jobprep hold。删卡只 release 这一笔。 */
   jobprepHolds = new Map<string, JobprepHold>();
-  constructor() {
-    this.repo = new MemoryJobCardRepo(() => this.now());
+  /** 传入仓库时步骤 3 与步骤 1、2 写同一份卡。 */
+  constructor(repo?: MemoryJobCardRepo) {
+    this.repo = repo ?? new MemoryJobCardRepo(() => this.now());
   }
   now(): Date {
     this.tick += 1000;
