@@ -1,6 +1,7 @@
 'use client';
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { t } from '@/lib/i18n';
 
 function Prefill() {
   const q = useSearchParams();
@@ -18,7 +19,13 @@ function Prefill() {
 /** P06 尚未交付。备战清单「去补笔记」先落到这个预填页。 */
 export default function KnowledgeNewPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-sm text-fg-3">加载中…</p>}>
+    <Suspense
+      fallback={
+        <p className="p-6 text-sm text-fg-3" data-copy-key="common.loading">
+          {t('common.loading')}
+        </p>
+      }
+    >
       <Prefill />
     </Suspense>
   );
