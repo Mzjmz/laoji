@@ -1,6 +1,7 @@
 'use client';
 /** P05 编辑（P05-entry-edit-leave）：S10 离开未保存、S41 版本冲突、草稿恢复、AC-05-1 标题必填。 */
 import { useRef, useState } from 'react';
+import { EntryBody } from '@/components/knowledge/EntryBody';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -156,12 +157,7 @@ export function EntryEditor({ entryId }: { entryId: string }) {
           </button>
         </div>
         {preview ? (
-          <div
-            data-testid="preview"
-            className="whitespace-pre-wrap break-words rounded bg-card p-4 text-sm text-ink"
-          >
-            {f.content_md}
-          </div>
+          <EntryBody source={f.content_md} testId="preview" className="rounded bg-card p-4" />
         ) : (
           <Textarea
             data-testid="content"

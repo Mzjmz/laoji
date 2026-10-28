@@ -1,6 +1,7 @@
 'use client';
 /** P05 详情（P05-entry-detail）：面包屑、标题、问题、要点、详解；右侧所属 / 难度 / 标签 / 来源；S11 索引提示。 */
 import Link from 'next/link';
+import { EntryBody } from '@/components/knowledge/EntryBody';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -80,13 +81,7 @@ export function EntryDetail({ entryId }: { entryId: string }) {
         )}
         <section>
           <h2 className="text-xs text-fg-3">详解</h2>
-          {/* TODO(FE-A): Markdown 渲染组件；先按纯文本保留换行 */}
-          <div
-            data-testid="detail-content"
-            className="whitespace-pre-wrap break-words text-sm text-ink"
-          >
-            {e.content_md}
-          </div>
+          <EntryBody source={e.content_md} />
         </section>
       </div>
       <aside className="flex w-full min-w-0 flex-col gap-2 break-words rounded-card bg-card p-4 text-xs text-fg-2 shadow-card lg:w-64">
