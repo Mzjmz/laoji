@@ -26,6 +26,3 @@ export const hhmm = (ms: number) => {
   const d = new Date(ms);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
-/** S11：向量完成前 / 失败时的提示；done 返回 null */
-export const indexHint = (s?: Entry['embedding_status']) =>
-  s === 'pending' ? '索引中 · 约 1 分钟' : s === 'failed' ? '语义索引失败，可关键词检索' : null;
