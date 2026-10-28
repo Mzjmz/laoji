@@ -1,5 +1,7 @@
 import 'server-only';
 import { shanghaiDate, shanghaiDayEnd } from '@/server/kb/clock';
+import type { Repo } from '@/server/kb/repo/types';
+import { trackServerEvent } from '@/server/kb/services/events';
 
 const LEASE_MS = 15 * 60 * 1000;
 
@@ -18,13 +20,36 @@ export interface PrepReservation {
   acceptedAt: string;
   quotaDate: string;
   expiresAt: string;
+  /** 0002 quota_reservation.lease_token。每次（重）跑换新。 */
+  leaseToken: string;
   releaseReason?: string;
 }
 
 const byCard = new Map<string, PrepReservation>();
+const tails = new Map<string, Promise<void>>();
+const discarded = new Set<string>();
 
 export function clearPrepReservations(): void {
   byCard.clear();
+  tails.clear();
+  discarded.clear();
+}
+
+function enqueue<T>(jobCardId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = tails.get(jobCardId) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  tails.set(
+    jobCardId,
+    run.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return run;
+}
+
+function leaseOpen(row: PrepReservation, token: string, now: number): boolean {
+  return row.status === 'reserved' && row.leaseToken === token && Date.parse(row.expiresAt) > now;
 }
 
 export function prepReservation(jobCardId: string): PrepReservation | undefined {
@@ -44,16 +69,20 @@ export function openPrepReservation(input: {
   jobCardId: string;
   userId: string;
   acceptedAt: Date;
+  phase?: PrepReservationPhase;
+  expiresAt?: string;
+  leaseToken?: string;
 }): PrepReservation {
   const quotaDate = shanghaiDate(input.acceptedAt);
   const row: PrepReservation = {
     jobCardId: input.jobCardId,
     userId: input.userId,
     status: 'reserved',
-    phase: 'running',
+    phase: input.phase ?? 'running',
     acceptedAt: input.acceptedAt.toISOString(),
     quotaDate,
-    expiresAt: runningExpiresAt(input.acceptedAt, quotaDate),
+    expiresAt: input.expiresAt ?? runningExpiresAt(input.acceptedAt, quotaDate),
+    leaseToken: input.leaseToken ?? crypto.randomUUID(),
   };
   byCard.set(input.jobCardId, row);
   return { ...row };
@@ -63,12 +92,152 @@ export function openPrepReservation(input: {
  * 步骤 2 失败：保持 reserved，phase=awaiting_retry，expires_at=受理日上海 24:00。
  * 不改 used / reserved。受理日取 quotaDate，不用失败当时的日历日。
  */
+function applyStep2Failed(row: PrepReservation): void {
+  row.phase = 'awaiting_retry';
+  row.leaseToken = crypto.randomUUID();
+  row.expiresAt = shanghaiDayEnd(row.quotaDate);
+}
+
 export function markPrepStep2Failed(jobCardId: string): PrepReservation | null {
   const row = byCard.get(jobCardId);
   if (!row || row.status !== 'reserved') return null;
-  row.phase = 'awaiting_retry';
-  row.expiresAt = shanghaiDayEnd(row.quotaDate);
+  applyStep2Failed(row);
   return { ...row };
+}
+
+/** 步骤 2 失败围栏：令牌相符且未过期才换新令牌，并把到期改到受理日 24:00。 */
+export function notePrepStep2Failed(
+  jobCardId: string,
+  token: string,
+  now: number,
+): Promise<boolean> {
+  return enqueue(jobCardId, async () => {
+    const row = byCard.get(jobCardId);
+    if (!row || !leaseOpen(row, token, now)) return false;
+    applyStep2Failed(row);
+    return true;
+  });
+}
+
+/** 重试开始。对齐 quota_retry_start：awaiting_retry 且未过受理日才换新令牌。 */
+export function rotatePrepReservation(
+  jobCardId: string,
+  now: number,
+): Promise<PrepReservation | null> {
+  return enqueue(jobCardId, async () => {
+    const row = byCard.get(jobCardId);
+    if (!row || row.status !== 'reserved' || row.phase !== 'awaiting_retry') return null;
+    const end = Date.parse(shanghaiDayEnd(row.quotaDate));
+    if (now >= end || Date.parse(row.expiresAt) <= now) return null;
+    row.phase = 'running';
+    row.leaseToken = crypto.randomUUID();
+    row.expiresAt = new Date(Math.min(now + LEASE_MS, end)).toISOString();
+    return { ...row };
+  });
+}
+
+/**
+ * 结算。status=reserved 且 lease_token 相符且 expires_at>now 才入账。
+ * apply 在同一把锁里跑，清理不能插进来。
+ */
+export function settlePrepReservation(
+  jobCardId: string,
+  token: string,
+  now: number,
+  apply: () => Promise<void>,
+): Promise<boolean> {
+  return enqueue(jobCardId, async () => {
+    const row = byCard.get(jobCardId);
+    if (!row || !leaseOpen(row, token, now)) return false;
+    row.status = 'settled';
+    try {
+      await apply();
+    } catch (err) {
+      row.status = 'reserved';
+      throw err;
+    }
+    return true;
+  });
+}
+
+/** 只释放 reserved 且 expires_at<=now。未过期或已终态返回 false，不改额度。 */
+export function releaseExpiredPrepReservation(
+  jobCardId: string,
+  now: number,
+  apply: () => Promise<void>,
+): Promise<boolean> {
+  return enqueue(jobCardId, async () => {
+    const row = byCard.get(jobCardId);
+    if (!row || row.status !== 'reserved' || Date.parse(row.expiresAt) > now) return false;
+    const prevReason = row.releaseReason;
+    row.status = 'released';
+    row.releaseReason = 'expired';
+    try {
+      await apply();
+    } catch (err) {
+      row.status = 'reserved';
+      row.releaseReason = prevReason;
+      throw err;
+    }
+    return true;
+  });
+}
+
+/**
+ * 步骤落库。无令牌照常写。令牌不符、已释放或已过期则不写。
+ * 同一令牌在 settled 之后仍可写步骤 3。settle 与写入同一把锁。
+ */
+export function commitPrepStep<T>(input: {
+  jobCardId: string;
+  token: string | null;
+  now: number;
+  allowSettled?: boolean;
+  settle?: () => Promise<void>;
+  write: () => Promise<T>;
+}): Promise<{ ok: true; value: T } | { ok: false }> {
+  if (!input.token) {
+    return input.write().then(async (value) => {
+      if (input.settle) await input.settle();
+      return { ok: true as const, value };
+    });
+  }
+  return enqueue(input.jobCardId, async () => {
+    const row = byCard.get(input.jobCardId);
+    if (!row || row.leaseToken !== input.token) return { ok: false as const };
+    const open = leaseOpen(row, input.token, input.now);
+    const settledSame = input.allowSettled === true && row.status === 'settled';
+    if (input.settle) {
+      if (!open) return { ok: false as const };
+      const value = await input.write();
+      row.status = 'settled';
+      try {
+        await input.settle();
+      } catch (err) {
+        row.status = 'reserved';
+        throw err;
+      }
+      return { ok: true as const, value };
+    }
+    if (!open && !settledSame) return { ok: false as const };
+    return { ok: true as const, value: await input.write() };
+  });
+}
+
+export function takePrepDiscarded(jobCardId: string): boolean {
+  return discarded.delete(jobCardId);
+}
+
+export async function logLatePrepResult(
+  repo: Repo,
+  userId: string,
+  jobCardId: string,
+  step: string,
+): Promise<void> {
+  discarded.add(jobCardId);
+  await trackServerEvent(repo, userId, 'late_result_discarded', {
+    job_card_id: jobCardId,
+    step,
+  });
 }
 
 export function markPrepSettled(jobCardId: string): void {
