@@ -418,23 +418,31 @@ describe('岗位解析步骤 1', () => {
     expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
   });
 
-  it.fails('DEFECT: JD 中的手机号应在调用模型前换成占位符', async () => {
-    // DEFECT: openapi 要求 JD 命中手机、邮箱或身份证时替换为占位符，再进入频控。
-    // generateBreakdown 把原文交给模型。本任务不改这条。
-    const phone = '13800138000';
+  async function expectJdPlaceholder(raw: string, placeholder: string) {
+    const jd = `负责离线数仓。联系 ${raw}。${'岗'.repeat(40)}`;
     const { cards, provider } = install();
-    const card = await cards.create({
-      user_id: UID,
-      title: '数据开发',
-      jd_text: `负责离线数仓。联系 ${phone}。${'岗'.repeat(40)}`,
-    });
+    const card = await cards.create({ user_id: UID, title: '数据开发', jd_text: jd });
     const res = await post(card.id);
     expect(res.status).toBe(202);
     const sent = provider.calls
       .map((item) => item.messages.map((m) => m.content ?? '').join('\n'))
       .join('\n');
-    expect(sent).not.toContain(phone);
-    expect(sent).toContain('[手机]');
+    expect(sent).not.toContain(raw);
+    expect(sent).toContain(placeholder);
+    expect(res.body?.jd_text).toBe(jd);
+    expect((await cards.get(UID, card.id))?.jd_text).toBe(jd);
+  }
+
+  it('AC-09-26 JD 中的手机号应在调用模型前换成占位符', async () => {
+    await expectJdPlaceholder('13800138000', '[手机]');
+  });
+
+  it('JD 中的邮箱应在调用模型前换成占位符', async () => {
+    await expectJdPlaceholder('jd.contact@example.com', '[邮箱]');
+  });
+
+  it('JD 中的身份证号应在调用模型前换成占位符', async () => {
+    await expectJdPlaceholder('310115199506121234', '[证件号]');
   });
 
   it('AC-09-2 步骤 1 成功后保持预留，等步骤 2 ok 才结算 jobprep_daily', async () => {

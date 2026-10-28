@@ -7,6 +7,7 @@ import { holdQuota } from '@/server/kb/services/quota-hold';
 import { rateLimit } from '@/server/http/rate-limit';
 import { HttpError, notFound } from '@/server/http/respond';
 import { LLMError } from '@/server/llm/types';
+import { maskPiiPlaceholders } from '@/server/resume/redact';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import { type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
 import { readPrepFlags } from '@/server/prep/flags';
@@ -233,7 +234,8 @@ export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<Jo
       config_snapshot: snapshot,
       last_error: null,
     });
-    const built = buildBreakdownRequest(row.jd_text ?? '', flags);
+    // 手机、邮箱、身份证按 redact.ts 换成占位符后再进 prompt。库里的 jd_text 仍是原文。
+    const built = buildBreakdownRequest(maskPiiPlaceholders(row.jd_text ?? ''), flags);
     const result = await ctx.llm.chat({
       scene: built.scene,
       step: built.step,
