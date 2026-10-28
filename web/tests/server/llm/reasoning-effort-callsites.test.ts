@@ -178,7 +178,14 @@ async function drivePrep(scene: PrepScene): Promise<GatewayRequest> {
   } else if (scene === 'job_match') {
     await matchPrepSkills(ctx, { jd_text, evidence: '虚构证据：做过指标口径' });
   } else if (scene === 'job_plan') {
-    await planPrepChecklist(ctx, { jd_text, notes: '虚构缺口：指标治理' });
+    await planPrepChecklist(ctx, {
+      source: {
+        summary: '虚构拆解',
+        skills: [{ name: 'Hive', kind: 'hard' }],
+        gaps: [{ name: '指标治理', level: 'gap' }],
+      },
+      flags: { feature_p1_1b_enabled: false, feature_p1_1d_enabled: false },
+    });
   } else {
     await generatePrepQuestions(ctx, { jd_text, resume_text: '虚构简历：熟悉 Hive SQL' });
   }
