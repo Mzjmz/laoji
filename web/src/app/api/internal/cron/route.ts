@@ -1,5 +1,6 @@
-// POST /api/internal/cron?job=delete_originals|cleanup_parse_failed|reembed
+// POST /api/internal/cron?job=delete_originals|cleanup_parse_failed|reembed|purge_soft_deleted
 // delete_originals 同一次调用还跑 PPT 30 天与导出 24h 清扫，某一项失败不挡住另外两项。
+// purge_soft_deleted 按 entry、category、space 硬删软删超过 30 天的行，某一类失败不挡住另外两类。
 // daily.yml 带 Authorization: Bearer $CRON_SECRET。内部接口，不进 openapi。调度时刻不在这里改。
 // 未配置 CRON_SECRET → 503；缺失或不匹配 → 401。都不跑任务，也不记录请求头（开发规范 §8）。
 // 不看 TEST_HOOKS_ENABLED / TEST_HOOKS_SECRET。

@@ -417,3 +417,7 @@ openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 Job
 Supabase 店的 `verifyHits` 调用已有的 `rate_limit_hit`（0008），key 为 `otp_verify_ip:<ip>`，窗口 3600 秒，固定窗。两个店实例共用一个 RPC 时，实例 1 打满后实例 2 返回 429 `RATE_LIMITED`（文案键 `auth.rate_limited`）。RPC 失败返回 500，不退回内存。没有新迁移。
 
 用例：`web/tests/server/auth/verify-ip-rpc.test.ts`。
+
+## Q24-06 软删除满 30 天硬删
+
+不新增附录 E 行。`job=purge_soft_deleted` 用 service_role，按 entry、category、space 硬删 `deleted_at` 早于 30 天的行，每批最多 500，某一类失败不挡住另外两类。仍有子行的空间不删；`export_job.space_id` 先置空。`daily.yml` 在原有 job 之后调用它，调度不变。备份 `retention-days` 改为 7。用例：`web/tests/server/cron/purge-soft-deleted.test.ts`。
