@@ -116,17 +116,25 @@ select jobname, schedule
 
 定时 `0 19 * * *`（UTC），北京时间 03:00。定时运行没有 `inputs.env`，`environment` 是 staging，不会打到 prod。
 
-- `cleanup`（上限 10 分钟）：依次 `POST $APP_URL/api/internal/cron?job=` `delete_originals`、`cleanup_parse_failed`、`reembed`。头为 `Authorization: Bearer` 加上该环境的 `CRON_SECRET`。
+- `cleanup`（上限 10 分钟）：依次 `POST $APP_URL/api/internal/cron?job=` `delete_originals`、`cleanup_parse_failed`、`reembed`、`purge_soft_deleted`。头为 `Authorization: Bearer` 加上该环境的 `CRON_SECRET`。
 - `backup`（上限 20 分钟）：安装 postgresql-client 17，`pg_dump -Fc -n public`，用 `BACKUP_PASSPHRASE` 做 gpg 对称加密，上传工件 `db-backup`，保留 14 天。不含 Storage 文件。
 
 `delete_originals` 同一次调用还会清扫过期 PPT 与导出。某一项抛错时另外两项仍会跑，HTTP 仍是 500。
+
+`purge_soft_deleted` 由应用用 service_role 执行，按 entry、category、space 硬删 `deleted_at` 早于 30 天的行，每批最多 500 行。某一类抛错时另外两类仍会跑，HTTP 仍是 500。
 
 手动触发：
 
 1. GitHub → Actions → daily → Run workflow。负责：运维。
 2. 选择含这份 workflow 的分支。上线后用 main。负责：运维。
 3. 输入 `env`：`staging` 或 `prod`。留默认就是 staging。负责：运维。
-4. 两个 job 都成功。backup 成功后工件名是 `db-backup`。负责：运维。
+4. 两个 job 都成功。cleanup 按上面列出的顺序逐项调用。backup 成功后工件名是 `db-backup`。负责：运维。
+5. 只重跑 `purge_soft_deleted` 时，在该环境执行下面的命令。生产先由总控PM报老板批准。不要把 `CRON_SECRET` 写入值班记录。负责：运维。
+
+```bash
+curl -fsS --retry 3 -X POST "$APP_URL/api/internal/cron?job=purge_soft_deleted" \
+  -H "Authorization: Bearer $CRON_SECRET"
+```
 
 排障时不记录请求头、连接串和口令。
 

@@ -781,3 +781,14 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 `CategoryActions` 收到 409 `CONFLICT_NAME_EXISTS` 时渲染 `<ErrorText copyKey="category.name_exists" />`。`Err` 加上这个 key，`{ text }` 分支没有别的用处，已删掉。`NAME_EXISTS` 字面量和过时 TODO 已去掉。屏幕上仍是附录 F 的「分类名已存在」。附录 F 这一行仍标【待 UI 确认】，本任务不改附录 F、不改 error-map、不改文案。字面量扫描不再豁免 `CategoryActions`。
 
 用例：`web/tests/copy-hardcoded-f.test.ts` 的 `CategoryActions 重名使用 category.name_exists，字面量不在`；`web/tests/static/copy-literal-scan.test.ts` 的 `web/src 的命中只剩带原因的白名单` 与 `t()、注释和点名白名单放行，换一个文件仍失败`。`web/tests/components/knowledge-p06.test.tsx` 的 `分类新建、重命名、重名提示` 仍看到「分类名已存在」。`web/tests/components/category-context-menu.test.tsx` 的重命名和删除仍走 `CategoryActions`，显示文字不变。
+## T34-02 每日清理 runbook 与注册表对齐
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`docs/ops/上线runbook.md` 第 2 节 cleanup 列出 `delete_originals`、`cleanup_parse_failed`、`reembed`、`purge_soft_deleted`。`purge_soft_deleted` 由应用用 service_role 执行，按 entry、category、space 硬删 `deleted_at` 早于 30 天的行，每批最多 500 行。某一类失败不挡住另外两类，HTTP 仍是 500。手动整段走 daily 的 Run workflow。只重跑这一项时，用 `POST /api/internal/cron?job=purge_soft_deleted`，头为 `Authorization: Bearer` 加上该环境的 `CRON_SECRET`。不改 `cron/jobs.ts` 与 `daily.yml`。没有新迁移。
+
+`web/tests/static/cron-runbook-sync.test.ts` 只读三处任务名：`CRON_JOBS` 的键、`daily.yml` 的 `for job in`、runbook 清理段里用顿号连起来的那一串。三处集合必须相同。少一项或多一项会报 missing 与 extra。同一处写两次会报 duplicate。B-3 若在 `CRON_JOBS` 再注册任务，必须同时改 `daily.yml` 和这份 runbook。
+
+| check | result | evidence |
+|---|---|---|
+| cron runbook sync | automated | web/tests/static/cron-runbook-sync.test.ts:cron/jobs.ts、daily.yml 与上线 runbook 的清理任务名集合相同 |
