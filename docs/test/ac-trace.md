@@ -503,3 +503,11 @@ PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答�
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 上线步骤、角色和只读核对在 `docs/ops/上线runbook.md`。AC-G-14、AC-OPS-1、AC-OPS-2 仍是原来的人工行。
+
+## Q26-02 quota_warn / quota_hit / reading_session_create
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+附录 D 的三个服务端事件在 `holdQuota` 与 `createConversation` 写入，都走已有的 `trackServerEvent`。`QUOTA_EXCEEDED` 写 `quota_hit`，props 只有 `key`、`used`、`limit`（`used` 是已结算次数）。`settle` 返回 `warn80=true` 时写 `quota_warn`，同一组 props，与 `quota_warn_log` 按用户、键、上海日去重，每周期至多一次；同一笔预扣再次 `settle` 不另写。预留、释放、未到线的结算不写。`createConversation(type=reading)` 成功时写 `reading_session_create`，props 只有 `has_file`。创建接口不接收文件，`has_file` 仅当请求体给出布尔 true。书名不进埋点。埋点写入失败不改变 429、结算结果或会话创建。
+
+用例：`web/tests/server/kb/svc-quota-reading-events.test.ts`。附录 E 的 AC-16-6 证据行仍指向原来的用例。
