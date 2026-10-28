@@ -1,13 +1,15 @@
 'use client';
 /**
- * P13 对话部分。右侧 PPT 四步面板归 FE-A，这里只做会话、笔记、范围确认卡片和存入知识库。
+ * P13 读书会话。宽屏把 PPT 四步面板放进外壳右栏，窄屏放进 NarrowFold。
  */
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/shell/AppShell';
+import { PptPanel } from '@/components/ppt/PptPanel';
 import {
   NarrowFold,
+  SHELL_ASIDE_MIN,
   SHELL_SECONDARY_MIN,
   narrowPage,
   touchTarget,
@@ -112,8 +114,13 @@ export function ReadingScreen() {
   const messages = detail.data?.messages ?? [];
   const empty = list.isSuccess && (list.data.items?.length ?? 0) === 0 && !id;
   const dup = org?.hint?.match(/(\d+)/);
-  // TODO(FE-A): P13 右侧 PPT 四步面板不在本线。若面板放进 AppShell 右栏，窄屏需要和栏 2 一样的折叠入口。
   const inShell = useMinWidth(SHELL_SECONDARY_MIN);
+  const asideWide = useMinWidth(SHELL_ASIDE_MIN);
+  const [pptOpen, setPptOpen] = useState(false);
+  const pptPanel =
+    pptOpen && id ? (
+      <PptPanel key={id} conversationId={id} bookTitle={detail.data?.book_title ?? ''} />
+    ) : null;
   const conv = (
     <ConvList type="reading" createLabel="+ 新建读书会话" onCreate={() => setOpen(true)} />
   );
@@ -122,6 +129,7 @@ export function ReadingScreen() {
     <AppShell
       showAccount={false}
       secondary={inShell ? conv : undefined}
+      aside={asideWide ? (pptPanel ?? undefined) : undefined}
       topRight={<QuotaBadge quotaKey="qa_daily" />}
     >
       <div data-page="P13" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
@@ -130,6 +138,11 @@ export function ReadingScreen() {
             {conv}
           </NarrowFold>
         )}
+        {!asideWide && pptPanel ? (
+          <NarrowFold title="制作 PPT" testId="narrow-ppt" variant="drawer">
+            {pptPanel}
+          </NarrowFold>
+        ) : null}
         {empty ? (
           <div data-cell="S32">
             {/* 窄屏列表在抽屉里。收起后主区沿用列表上的新建文案，宽屏仍是「新建读书会话」。 */}
@@ -167,14 +180,15 @@ export function ReadingScreen() {
                   size="sm"
                   className={touchTarget}
                   disabled={!id}
-                  onClick={() =>
+                  onClick={() => {
                     setPpt({
                       book_title: detail.data?.book_title,
                       pages: 12,
                       purpose: '读书笔记',
                       confirmed: false,
-                    })
-                  }
+                    });
+                    setPptOpen(true);
+                  }}
                 >
                   制作 PPT
                 </Button>
