@@ -2,6 +2,7 @@
 /**
  * Q11-21：PrepApp 的 normal / partial / failed / full / no card / conflict。
  * 收集 data-copy-key，每一条都要在 error-map，并且在 PRD v2.7 附录 F 的 prep.* 里。
+ * 报告上的 ai.disclaimer 也是附录 F（§4 规则 7），允许这一条非 prep.* key。
  * category.name_exists 与 entry.limit 不得出现。
  * 附录 F 名单按 PRD 表写死，不从 error-map 反推（表外的 prep.* 不能混进来）。
  */
@@ -56,6 +57,8 @@ const APPENDIX_F_PREP = [
 ] as const;
 
 const APPENDIX_F_PREP_SET = new Set<string>(APPENDIX_F_PREP);
+/** 附录 F ai.disclaimer。报告页固定显示，不属于 prep.*。 */
+const APPENDIX_F_ALSO = new Set(['ai.disclaimer']);
 const BANNED = new Set(['category.name_exists', 'entry.limit']);
 
 vi.mock('next/navigation', () => ({
@@ -114,7 +117,9 @@ function report(state: string, keys: string[]): string {
 function assertPrepKeys(state: string, keys: string[]) {
   const unique = [...new Set(keys)];
   const missing = unique.filter((key) => !(key in COPY));
-  const outside = unique.filter((key) => !APPENDIX_F_PREP_SET.has(key));
+  const outside = unique.filter(
+    (key) => !APPENDIX_F_PREP_SET.has(key) && !APPENDIX_F_ALSO.has(key),
+  );
   const banned = unique.filter((key) => BANNED.has(key));
   expect(missing, report(state, missing)).toEqual([]);
   expect(outside, report(state, outside)).toEqual([]);
@@ -173,6 +178,10 @@ describe('附录 F prep.*：PrepApp 六态的 data-copy-key', () => {
       'prep.generating',
     ]);
     assertPrepKeys('normal', renderedKeys());
+    expect(document.querySelectorAll('[data-copy-key="ai.disclaimer"]')).toHaveLength(1);
+    expect(document.querySelector('[data-copy-key="ai.disclaimer"]')?.textContent).toBe(
+      t('ai.disclaimer'),
+    );
   });
 
   it('AC-09-17a 附录 F partial：data-copy-key 属于 error-map 与附录 F prep.*，且没有 category.name_exists 或 entry.limit', async () => {
@@ -191,6 +200,10 @@ describe('附录 F prep.*：PrepApp 六态的 data-copy-key', () => {
     );
     absent(['prep.failed', 'prep.no_card', 'prep.job_cards_full', 'prep.task_in_progress']);
     assertPrepKeys('partial', renderedKeys());
+    expect(document.querySelectorAll('[data-copy-key="ai.disclaimer"]')).toHaveLength(1);
+    expect(document.querySelector('[data-copy-key="ai.disclaimer"]')?.textContent).toBe(
+      t('ai.disclaimer'),
+    );
   });
 
   it('AC-09-9 附录 F failed：data-copy-key 属于 error-map 与附录 F prep.*，且没有 category.name_exists 或 entry.limit', async () => {
@@ -209,7 +222,13 @@ describe('附录 F prep.*：PrepApp 六态的 data-copy-key', () => {
     expect(document.querySelector('[data-copy-key="prep.failed"]')?.getAttribute('data-cell')).toBe(
       'J5',
     );
-    absent(['prep.step_failed', 'prep.no_card', 'prep.job_cards_full', 'prep.task_in_progress']);
+    absent([
+      'prep.step_failed',
+      'prep.no_card',
+      'prep.job_cards_full',
+      'prep.task_in_progress',
+      'ai.disclaimer',
+    ]);
     assertPrepKeys('failed', renderedKeys());
   });
 
@@ -224,7 +243,13 @@ describe('附录 F prep.*：PrepApp 六态的 data-copy-key', () => {
       document.querySelector('[data-copy-key="prep.job_cards_full"]')?.getAttribute('data-cell'),
     ).toBe('J15');
     expect((screen.getByTestId('new-card') as HTMLButtonElement).disabled).toBe(true);
-    absent(['prep.no_card', 'prep.failed', 'prep.step_failed', 'prep.task_in_progress']);
+    absent([
+      'prep.no_card',
+      'prep.failed',
+      'prep.step_failed',
+      'prep.task_in_progress',
+      'ai.disclaimer',
+    ]);
     assertPrepKeys('full', renderedKeys());
   });
 
@@ -234,7 +259,13 @@ describe('附录 F prep.*：PrepApp 六态的 data-copy-key', () => {
     await waitFor(() =>
       expect(document.querySelector('[data-copy-key="prep.no_card"]')).toBeTruthy(),
     );
-    absent(['prep.failed', 'prep.step_failed', 'prep.job_cards_full', 'prep.task_in_progress']);
+    absent([
+      'prep.failed',
+      'prep.step_failed',
+      'prep.job_cards_full',
+      'prep.task_in_progress',
+      'ai.disclaimer',
+    ]);
     assertPrepKeys('no card', renderedKeys());
   });
 
@@ -256,7 +287,13 @@ describe('附录 F prep.*：PrepApp 六态的 data-copy-key', () => {
       document.querySelector('[data-copy-key="prep.task_in_progress"]')?.getAttribute('data-cell'),
     ).toBe('J24');
     expect(document.querySelector('[data-copy-key="prep.generating"]')).toBeTruthy();
-    absent(['prep.failed', 'prep.step_failed', 'prep.no_card', 'prep.job_cards_full']);
+    absent([
+      'prep.failed',
+      'prep.step_failed',
+      'prep.no_card',
+      'prep.job_cards_full',
+      'ai.disclaimer',
+    ]);
     assertPrepKeys('conflict', renderedKeys());
   });
 });
