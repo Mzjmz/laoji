@@ -29,7 +29,7 @@ export interface AppShellProps {
   showAccount?: boolean;
   children: ReactNode;
 }
-/** 全局外壳（FE2-疑问裁定 A1）：顶栏 + 左主导航 + 栏 2 + 主区 + 右栏四个插槽。FE-B 只填插槽，不改外壳。 */
+/** 全局外壳（FE2-疑问裁定 A1）：顶栏 + 左主导航 + 栏 2 + 主区 + 右栏四个插槽。顶栏 min-w-0 可换行，长 QuotaBadge 不撑出横向滚动。 */
 export function AppShell({
   secondary,
   aside,
@@ -39,13 +39,13 @@ export function AppShell({
 }: AppShellProps) {
   const path = usePathname() ?? '';
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="flex h-16 items-center justify-between bg-card px-6 shadow-card">
-        <Link href="/knowledge" className="flex items-center gap-2 text-base text-ink">
+    <div className="flex min-h-screen min-w-0 flex-col">
+      <header className="flex min-h-16 min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-card px-6 shadow-card">
+        <Link href="/knowledge" className="flex shrink-0 items-center gap-2 text-base text-ink">
           <XiaojiMini />
           老己
         </Link>
-        <div className="flex items-center gap-4">{topRight}</div>
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-4">{topRight}</div>
       </header>
       <div className="flex flex-1">
         <nav

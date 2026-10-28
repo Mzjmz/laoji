@@ -16,14 +16,20 @@ export function ChatShell({ children }: { children: ReactNode }) {
     await qc.invalidateQueries({ queryKey: ['conversations', 'chat'] });
     router.push(`/chat?c=${c.id}`);
   };
-  // TODO(FE-A): AppShell 顶栏不换行。窄屏 QuotaBadge 若变长，需要外壳 min-w-0 并允许换行。
   const inShell = useMinWidth(SHELL_SECONDARY_MIN);
   const list = <ConvList type="chat" createLabel="+ 新建对话" onCreate={() => void create()} />;
   return (
     <AppShell
       showAccount={false}
       secondary={inShell ? list : undefined}
-      topRight={<QuotaBadge quotaKey="qa_daily" />}
+      topRight={
+        <div data-testid="chat-topbar" className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+          <QuotaBadge
+            quotaKey="qa_daily"
+            className="min-w-0 max-w-full flex-wrap whitespace-normal break-words"
+          />
+        </div>
+      }
     >
       <div className={`flex flex-col gap-4 ${narrowPage}`}>
         {!inShell && (
