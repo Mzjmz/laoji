@@ -109,11 +109,11 @@
 | AC-09-43 | automated | web/tests/prep-mock.test.ts:AC-09-43 用户当日重试达 10 次后返回 scope=user |
 | AC-09-44 | automated | web/tests/prep-flags-ui.test.tsx:AC-09-44 押题开关关闭 |
 | AC-09-47 | automated | web/tests/prep-mock.test.ts:AC-09-47 删卡保留共享简历，删简历清空正文但保留各卡快照 |
-| AC-09-48 | automated | web/tests/components/Button.test.tsx:AC-09-48 ErrorText 渲染 RESUME_UPLOAD_DISABLED 文案（J26） |
+| AC-09-48 | automated | web/tests/prep-mock-contract.test.ts:AC-09-48: 简历上传关闭时 POST /job-cards 仍返回 201，不返回 RESUME_UPLOAD_DISABLED |
 | AC-09-49 | not-implemented | whitelist |
 | AC-09-50 | not-implemented | whitelist |
 | AC-09-51 | automated | web/tests/mocks.test.ts:AC-09-51 409 TASK_IN_PROGRESS |
-| AC-09-52 | automated | web/tests/prep-mock.test.ts:AC-09-52 受理日过后重试此步过期并释放预留 |
+| AC-09-52 | automated | web/tests/prep-mock-contract.test.ts:AC-09-52: RETRY_EXPIRED 与 AC-09-48 RESUME_UPLOAD_DISABLED 的错误体封闭匹配 Error |
 | AC-09-53 | automated | web/tests/mocks.test.ts:AC-09-53 J25 确认后额度已满 429 quota.exhausted |
 | AC-10-1 | automated | web/tests/chat-api.test.ts:AC-10-1 首句生成标题并置顶；标题失败时截取前 30 字 |
 | AC-10-2 | automated | web/tests/chat-api.test.ts:AC-10-2 关闭引用知识库时回答不含 [n]；打开时带引用 |

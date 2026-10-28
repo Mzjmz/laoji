@@ -154,8 +154,7 @@ export const prepHandlers: HttpHandler[] = [
     return HttpResponse.json({ items, next_cursor: null });
   }),
   http.post(p('/job-cards'), async ({ request }) => {
-    const scenario = scenarioOf(request);
-    if (scenario === 'resume_upload_disabled') return err(403, 'RESUME_UPLOAD_DISABLED');
+    // RESUME_UPLOAD_DISABLED 只用于 POST /files。该场景下建卡仍是 201。
     if (cards.size >= st.cardsMax)
       return err(409, 'LIMIT_EXCEEDED', { key: 'job_cards', limit: st.cardsMax });
     const b = await readJson(request);
