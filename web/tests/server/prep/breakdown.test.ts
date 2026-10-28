@@ -18,7 +18,11 @@ import {
   MockProvider,
   StaticConfigSource,
 } from '@/server/llm';
-import { setBreakdownCards, setBreakdownFlagReader } from '@/server/prep/breakdown';
+import {
+  setBreakdownCards,
+  setBreakdownCircuitReader,
+  setBreakdownFlagReader,
+} from '@/server/prep/breakdown';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { PrepFeatureSnapshot } from '@/server/prep/truth-strategy';
 import { memCtx, OTHER, UID } from '../kb/helpers';
@@ -70,12 +74,13 @@ function install(
   const log = new InMemoryLogWriter();
   const env: Record<string, string> = { TEST_HOOKS_ENABLED: 'true', APP_ENV: 'dev' };
   if (opts.fault) env.MOCK_LLM_FAULT = opts.fault;
+  const config = new ConfigProvider(
+    new StaticConfigSource(opts.circuit ? { circuit_enabled: true, daily_budget_usd: 0 } : {}),
+    0,
+  );
   const gw = new LLMGateway({
     provider,
-    config: new ConfigProvider(
-      new StaticConfigSource(opts.circuit ? { circuit_enabled: true, daily_budget_usd: 0 } : {}),
-      0,
-    ),
+    config,
     log,
     env,
     sleep: async () => {},
@@ -101,6 +106,14 @@ function install(
   });
   setBreakdownCards(cards);
   setBreakdownFlagReader(async () => opts.flags ?? OFF);
+  setBreakdownCircuitReader(async () => {
+    const cfg = await config.get();
+    return {
+      circuit_enabled: cfg.circuit_enabled,
+      daily_budget_usd: cfg.daily_budget_usd,
+      spent_usd: await log.todaySpendUsd(),
+    };
+  });
   return {
     repo,
     cards,
@@ -134,6 +147,7 @@ describe('岗位解析步骤 1', () => {
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', '');
     setBreakdownCards(null);
     setBreakdownFlagReader(null);
+    setBreakdownCircuitReader(null);
     setDeps(null);
   });
   afterEach(() => {
@@ -142,6 +156,7 @@ describe('岗位解析步骤 1', () => {
     vi.unstubAllEnvs();
     setBreakdownCards(null);
     setBreakdownFlagReader(null);
+    setBreakdownCircuitReader(null);
     setDeps(null);
   });
 
@@ -386,9 +401,7 @@ describe('岗位解析步骤 1', () => {
     expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
   });
 
-  it.fails('DEFECT: 熔断应先于频控，不占每分钟名额也不预留', async () => {
-    // DEFECT: openapi 前置顺序是熔断 → 脱敏 → 频控 → 预留。
-    // 熔断只在网关调用前判断。步骤 1 已先预留再释放，并且占用每分钟 2 次。本任务不改这条。
+  it('AC-16-5 熔断打开时三次调用都返回 503，不占每分钟名额也不预留', async () => {
     const { repo, cards } = install({ circuit: true });
     const reserve = vi.spyOn(repo, 'reserveQuota');
     const card = await createCard(cards);
@@ -396,8 +409,11 @@ describe('岗位解析步骤 1', () => {
     expect(first.status).toBe(503);
     expect(first.body).toMatchObject({ code: 'AI_CIRCUIT_OPEN' });
     expect(reserve).not.toHaveBeenCalled();
-    await post(card.id);
+    const second = await post(card.id);
+    expect(second.status).toBe(503);
+    expect(second.body).toMatchObject({ code: 'AI_CIRCUIT_OPEN' });
     const third = await post(card.id);
+    expect(third.status).toBe(503);
     expect(third.body).toMatchObject({ code: 'AI_CIRCUIT_OPEN' });
     expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
   });

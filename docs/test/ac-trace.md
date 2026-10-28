@@ -148,7 +148,7 @@
 | AC-16-1 | automated | web/tests/server/testConfig/config-ttl.test.ts:AC-16-1: 不发版把 qa_daily 改为 5，刷新后上限显示 5 |
 | AC-16-2 | automated | web/tests/server/kb/svc-quota-override.test.ts:AC-16-2: 用户 A 的 qa_daily 覆盖为 100 时 GET /quota 仍返回默认上限 |
 | AC-16-3 | automated | web/tests/server/kb/svc-quota-day.test.ts:AC-16-3 上海 0 点前 1 秒（UTC 15:59:59）六项已用不归零 |
-| AC-16-5 | automated | web/tests/server/llm/config-log.test.ts:空 system_config 时 circuit_enabled 为 false，花费 1000 仍放行且无 AI_CIRCUIT_OPEN 与 llm_circuit_open |
+| AC-16-5 | automated | web/tests/server/prep/breakdown.test.ts:AC-16-5 熔断打开时三次调用都返回 503，不占每分钟名额也不预留 |
 | AC-16-6 | automated | web/tests/server/kb/svc-quota-warn80.test.ts:AC-16-6 六项默认上限的 80% 阈值 |
 | AC-16-7 | automated | web/tests/server/llm/reasoning-effort-callsites.test.ts:AC-16-7 源码里的网关调用点都必须有对应用例 |
 | AC-16-8 | automated | web/tests/server/kb/routes-quota-429.test.ts:AC-16-8: 日配额用尽应返回 429 QUOTA_EXCEEDED，details 让前端选 S36（quota.exhausted）。BASE 没有 POST /job-cards/{jobCardId}/breakdown |
