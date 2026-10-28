@@ -336,7 +336,7 @@ export function getJobCard(ctx: Ctx, db: PrepCardDb, id: string) {
   return view(own(db, ctx.userId, id), db);
 }
 
-/** PATCH。改 JD、简历或自述后 stale=true。已有快照不因开关关闭而丢。 */
+/** PATCH。改 JD、简历或自述后 stale=true。已有快照不因开关关闭而丢。重传只换快照，不预留、不跑匹配。 */
 export function updateJobCard(ctx: Ctx, db: PrepCardDb, id: string, body: unknown, gate: CardGate) {
   const row = own(db, ctx.userId, id);
   const b = asObject(body);

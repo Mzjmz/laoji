@@ -7,6 +7,7 @@ import type { EntryRow } from '@/server/kb/repo/types';
 import { toLlmHttpError } from '@/server/kb/llm';
 import { HttpError, notFound } from '@/server/http/respond';
 import { LLMError } from '@/server/llm/types';
+import { prepCardDb } from '@/server/prep/cards';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { JobCardRow, StepStatus } from '@/server/prep/repo/types';
 import { maskPiiPlaceholders, residual } from '@/server/resume/redact';
@@ -42,6 +43,19 @@ export function setMatchCards(repo: MemoryJobCardRepo | null): void {
 export function matchCards(): MemoryJobCardRepo {
   return (cards ??= new MemoryJobCardRepo());
 }
+
+/**
+ * 测试注入的仓库优先。岗位卡路由写在 PrepCardDb，匹配必须读到同一行。
+ * 不看 resume_upload_enabled：开关只拦新上传，已有 resume_snapshot 照常参与。
+ */
+async function repoHolding(userId: string, jobCardId: string): Promise<MemoryJobCardRepo> {
+  const injected = matchCards();
+  if (await injected.get(userId, jobCardId)) return injected;
+  const shared = prepCardDb().repo;
+  if (await shared.get(userId, jobCardId)) return shared;
+  return injected;
+}
+
 /** 0002 没有 redact_status。未设置时：有快照且无残留为 ok，残留为 failed。 */
 export function setMatchRedact(cardId: string, status: RedactStatus): void {
   if (status == null) redactOf.delete(cardId);
@@ -185,13 +199,13 @@ function sourceOf(
   return ev.type === 'entry' ? (entries.get(ev.ref_id ?? '') ?? null) : null;
 }
 
-/** 步骤 2。只把 resume_snapshot 发给模型；quote 不在来源里就丢；分数用 Q12-06。 */
+/** 步骤 2。只把 resume_snapshot 发给模型；quote 不在来源里就丢；分数用 Q12-06。上传开关关闭也不改这一步。 */
 export async function generateMatch(
   ctx: Ctx,
   jobCardId: string,
   opts: MatchRunOptions = {},
 ): Promise<JobCard> {
-  const repo = matchCards();
+  const repo = await repoHolding(ctx.userId, jobCardId);
   const row = await repo.get(ctx.userId, jobCardId);
   if (!row) throw notFound();
   if (opts.requireReady && row.analyze_status !== 'ready') {
