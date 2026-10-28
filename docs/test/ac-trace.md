@@ -527,3 +527,11 @@ staging 的 `PREP_REPO` 切换、四组路由合入前提、建卡到删卡、�
 | check | result | evidence |
 |---|---|---|
 | memory job card call cap | automated | web/tests/static/memory-job-card-repo.test.ts:web/src 的 new MemoryJobCardRepo( 与 prepCardDb() 不超过白名单上限 |
+
+## Q27-01 PPT 上传 Storage 与 ppt_generate
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+渲染成功后先写入私有桶 `ppt`，对象键是 `{user_id}/{project_id}.pptx`（0006 的目录规则）。put 成功才结算 `ppt_daily`。put 失败时 status 为 failed、退回次数、大纲保留。`APP_ENV` 为 dev 或 staging，且没有 Supabase 密钥时不上传，字节仍留在内存，`readPptx` 行为不变。成功和失败都写 `ppt_generate`，props 只有 `page_count`、`template_id`、`success`、`duration_ms`。
+
+用例：`web/tests/server/ppt/storage.test.ts`。附录 E 的 AC-12-5 证据行仍指向原来的生成用例。

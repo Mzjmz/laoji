@@ -2,12 +2,14 @@ import 'server-only';
 import type { GatewayRequest } from '@/server/llm/gateway';
 import { getDeps, requireUser, type Ctx } from '@/server/kb/context';
 import { toLlmHttpError } from '@/server/kb/llm';
+import { trackServerEvent } from '@/server/kb/services/events';
 import { holdQuota } from '@/server/kb/services/quota-hold';
 import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { asObject, int, oneOf, str, strArray, uuid, type Obj } from '@/server/http/validate';
 import { maskPiiPlaceholders } from '@/server/resume/redact';
 import { savePptDownloadRow } from './download';
 import { buildPptx } from './render';
+import { getPptStorage, PPTX_MIME, pptObjectKey } from './storage';
 import { savePptDownloadIfConfigured } from './supabase-adapter';
 import { PPT_TEMPLATE_IDS, templateById } from './templates';
 
@@ -311,16 +313,20 @@ export async function generatePpt(ctx: Ctx, db: PptDb, id: string, schedule: Ppt
     throw e;
   }
   schedule(async () => {
+    const started = ctx.clock.now().getTime();
+    let success = false;
     try {
       if (db.renderFault) throw new Error('ppt render failed');
       const bytes = buildPptx(pages, skin);
-      const now = ctx.clock.now().getTime();
+      const key = pptObjectKey(p.userId, p.id);
+      const storage = getPptStorage();
+      if (storage) await storage.put(key, bytes, PPTX_MIME);
       await hold.settle();
       const file = {
-        key: `${p.userId}/${p.id}.pptx`,
-        bytes,
-        fileExpiresAt: new Date(now + 30 * DAY_MS).toISOString(),
-        downloadExpiresAt: new Date(now + 7 * DAY_MS).toISOString(),
+        key,
+        ...(storage ? {} : { bytes }),
+        fileExpiresAt: new Date(started + 30 * DAY_MS).toISOString(),
+        downloadExpiresAt: new Date(started + 7 * DAY_MS).toISOString(),
       };
       p.file = file;
       p.status = 'succeeded';
@@ -340,10 +346,19 @@ export async function generatePpt(ctx: Ctx, db: PptDb, id: string, schedule: Ppt
       };
       savePptDownloadRow(record);
       await savePptDownloadIfConfigured(record);
+      success = true;
     } catch {
+      // 失败时退回 ppt_daily，大纲保留（PRD F12）。
       p.status = 'failed';
       p.error = 'ppt.failed';
       await hold.release();
+    } finally {
+      await trackServerEvent(ctx.repo, ctx.userId, 'ppt_generate', {
+        page_count: pages.length,
+        template_id: skin.id,
+        success,
+        duration_ms: Math.max(0, ctx.clock.now().getTime() - started),
+      });
     }
   });
   return view(p);
