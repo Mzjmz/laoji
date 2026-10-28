@@ -77,6 +77,13 @@ export function fillMatch(rec: Rec) {
           },
         ],
       };
+      if (st.citeEntry) {
+        c.match.skills?.push({
+          name: '建模',
+          level: 'partial',
+          evidence: [{ type: 'entry', ref_id: st.citeEntry.id, quote: st.citeEntry.quote }],
+        });
+      }
     }
   } else if (st.kbHit) {
     c.match = {

@@ -59,6 +59,8 @@ export const st = {
   stickyFail: null as FailStep,
   forceLowConf: false,
   kbHit: false,
+  /** 仅测试注入。有简历的成功匹配额外引用这一条本人条目；默认不引用。 */
+  citeEntry: null as { id: string; quote: string } | null,
   uploadEnabled: true,
   questions: false,
   p1b: false,

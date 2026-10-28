@@ -60,15 +60,15 @@
 | AC-08-7 | automated | web/tests/chat-api.test.ts:AC-08-7 用户内容包在分隔符里，回答不回显系统提示 |
 | AC-08-8 | automated | web/tests/flows/flow-kb-search-ask.test.tsx:AC-07-3 AC-08-1 AC-08-8 无结果显示去问 AI 与问老己，流式回答带 [n] 和免责声明 |
 | AC-08-9 | automated | web/tests/server/kb/routes-messages.test.ts:AC-08-9: cite_invalid 写入 repo.events（qa_answer.status=cite_invalid） |
-| AC-09-1 | automated | web/tests/prep-wire.test.tsx:AC-09-1 卡片列显示标题、公司和简历标记，列表响应没有 jd_text |
-| AC-09-2 | automated | web/tests/prep-ui.test.tsx:AC-09-2 生成核心解读、硬软技能和三条发展线，进度 100 |
-| AC-09-3 | automated | web/tests/server/prep/match.test.ts:AC-09-3 有简历快照且知识库条目属于本人时给出 0-100 整数分、三档和证据来源 |
+| AC-09-1 | automated | web/tests/flows/flow-prep-three-steps.test.tsx:AC-09-1 新建含简历的岗位卡：49 个码点拦截 prep.jd_too_short，列表不返回 jd_text，详情才返回 |
+| AC-09-2 | automated | web/tests/flows/flow-prep-three-steps.test.tsx:AC-09-2 AC-09-40 生成后三步按序 ok，进度 100，只计 1 次 jobprep，报告含 ai.disclaimer |
+| AC-09-3 | automated | web/tests/flows/flow-prep-three-steps.test.tsx:AC-09-3 AC-09-8 匹配 x/100，证据指向本人条目，清单勾选经 PATCH 保持，押题入口不可达 |
 | AC-09-4 | automated | web/tests/components/prep-match-empty-kb.test.tsx:AC-09-4 有简历且知识库为空的匹配 |
 | AC-09-5a | automated | web/tests/prep-ui.test.tsx:AC-09-5a 自述或知识库命中只显示未上传简历，不显示低置信度 |
 | AC-09-5b | automated | web/tests/prep-ui.test.tsx:AC-09-5b 无简历匹配卡显示上传简历，点击打开简历字段 |
 | AC-09-6 | automated | web/tests/prep-ui.test.tsx:AC-09-6 无简历无自述无知识库时显示匹配引导，押题格标通用题 |
 | AC-09-7 | manual | 人工，真实，Phase 1 |
-| AC-09-8 | automated | web/tests/prep-ui.test.tsx:AC-09-8 勾选刷新后仍在，去补笔记预填空间和分类 |
+| AC-09-8 | automated | web/tests/flows/flow-prep-three-steps.test.tsx:AC-09-3 AC-09-8 匹配 x/100，证据指向本人条目，清单勾选经 PATCH 保持，押题入口不可达 |
 | AC-09-9 | automated | web/tests/prep-ui.test.tsx:AC-09-9 步骤 1 失败提示失败且不扣次，可以重新生成 |
 | AC-09-10a | automated | web/tests/prep-states-assertions.test.tsx:AC-09-10a S36 生成岗位解析按钮置灰 |
 | AC-09-10b | automated | web/tests/server/prep/questions-service.test.ts:AC-09-10b questions_daily 已用 5 次再生成返回 quota.exhausted（S36），不调模型 |
@@ -103,7 +103,7 @@
 | AC-09-38a | not-implemented | whitelist |
 | AC-09-38b | not-implemented | whitelist |
 | AC-09-39 | automated | web/tests/prep-ui.test.tsx:AC-09-39 确认删除后 toast、切到下一张，次数不退，无卡进空态 |
-| AC-09-40 | automated | web/tests/components/prep-partial-ui.test.tsx:AC-09-40 步骤 2 失败时跳过的步骤 3 灰态且不可点，点击不发请求 |
+| AC-09-40 | automated | web/tests/flows/flow-prep-three-steps.test.tsx:AC-09-2 AC-09-40 生成后三步按序 ok，进度 100，只计 1 次 jobprep，报告含 ai.disclaimer |
 | AC-09-41 | automated | web/tests/components/prep-resume-reupload-toast.test.tsx:AC-09-41 用户重传成功后直接显示 prep.resume_updated，不自动重新生成、不扣次 |
 | AC-09-42 | automated | web/tests/prep-flags-1b1d.test.tsx:AC-09-42 岗位真相局与面试策略按开关裁剪 |
 | AC-09-43 | automated | web/tests/prep-mock.test.ts:AC-09-43 用户当日重试达 10 次后返回 scope=user |

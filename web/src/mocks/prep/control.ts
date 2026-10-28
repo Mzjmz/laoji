@@ -27,6 +27,7 @@ export const mockPrep = {
     st.stickyFail = null;
     st.forceLowConf = false;
     st.kbHit = false;
+    st.citeEntry = null;
     st.uploadEnabled = true;
     st.questions = false;
     st.p1b = false;
@@ -68,6 +69,9 @@ export const mockPrep = {
   },
   setKbHit(v: boolean) {
     st.kbHit = v;
+  },
+  setCiteEntry(entry: { id: string; quote: string } | null) {
+    st.citeEntry = entry;
   },
   setJobCardsMax(n: number) {
     st.cardsMax = n;
