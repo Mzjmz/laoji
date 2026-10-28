@@ -243,6 +243,8 @@
 
 ## Q19-10 appendix F prep copy
 
+## Q19-11 copy literal scan
+
 这些编号不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。附录 E 的 AC-G-13 仍指向 PPT 当天下载第 11 次，不改那一行。
 
 | AC | result | evidence |
@@ -252,3 +254,5 @@
 | appendix F prep.upload_resume_cta | automated | web/tests/copy-hardcoded-f.test.ts:appendix F prep.upload_resume_cta：状态板逐字等于附录 F 且带 data-copy-key |
 | appendix F prep.match_guide | automated | web/tests/copy-hardcoded-f.test.ts:appendix F prep.match_guide：状态板逐字等于附录 F 且带 data-copy-key |
 | appendix F prep.coming_soon | automated | web/tests/copy-hardcoded-f.test.ts:appendix F prep.coming_soon：登录页微信角标逐字等于附录 F 且带 data-copy-key |
+
+| appendix F hardcoded literal | automated | web/tests/static/copy-literal-scan.test.ts:web/src 的命中只剩带原因的白名单 |
