@@ -73,6 +73,8 @@ export interface EventRow {
   props: Record<string, unknown>;
   page: string | null;
   client_ts: string | null;
+  /** 缺省时由数据库 now() 填写。重试次数按这个时刻的上海日归桶。 */
+  created_at?: string;
 }
 
 export interface EmbeddingRow {
@@ -268,6 +270,16 @@ export interface Repo {
   getQuotaUsage(userId: string, date: string): Promise<QuotaUsageRow[]>;
   getQuotaWarnKinds(userId: string, date: string): Promise<string[]>;
   insertEvents(rows: EventRow[]): Promise<void>;
+  /**
+   * 数 event 表里 name=jd_analyze_step_retry、created_at 落在 [since, until) 的行。
+   * 用户按 user_id。jobCardId 给出时再按 props.job_card_id。
+   */
+  countJdAnalyzeStepRetries(
+    userId: string,
+    since: string,
+    until: string,
+    jobCardId?: string,
+  ): Promise<number>;
 
   /**
    * 首次引导原子落库：建空间 + 默认分类，置 profile.onboarded=true、target_roles。

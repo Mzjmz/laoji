@@ -27,19 +27,13 @@ import { TEST_CONFIG_KEYS } from '@/server/testConfig/keys';
 import { resolveConfig } from '@/server/testConfig/resolve';
 import { getTestConfigStore } from '@/server/testConfig/store';
 
-/** 每用户每天。quota_usage.key 没有枚举，GET /quota 只返回六项正式键。 */
-export const JOB_STEP_RETRY_USER_KEY = 'job_step_retry_user';
-/** 每卡每天。卡 id 放在 key 里，不新增列。 */
-export function jobStepRetryCardKey(jobCardId: string): string {
-  return `job_step_retry_card:${jobCardId}`;
-}
-
 /**
  * 对齐 0003 quota_retry_start / quota_step2_failed 的列。
  * 岗位解析预留记在 quota_usage，没有 quota_reserve 行，所以账本单独 upsert 到 quota_reservation，
  * 不调用 quota_reserve / quota_finish（那两个会再改 quota_usage）。
- * 计数用 quota_usage.used，经 settleQuota(limit=0) 加一，不触发 warn80。
- * 下面的 Map 只缓存当次进程。重启后从 repo 读。
+ * 每卡、每用户当日次数不写额度：数 event 表当天（上海 0 点起，含起点、不含次日 0 点）
+ * name=jd_analyze_step_retry 的行。用户按 user_id，卡按 props.job_card_id。
+ * 下面的 Map 只缓存账本。clearRetryLedger 不清事件行。
  */
 interface Reservation {
   id: string;
@@ -60,7 +54,7 @@ const reservations = new Map<string, Reservation>();
 /** 同卡重试在途互斥。has 与 add 之间不能有 await。 */
 const inflight = new Set<string>();
 
-/** 只清进程缓存。计数和账本在 repo 上。 */
+/** 只清进程内账本缓存和在途集合。当日次数在 event 行上。 */
 export function clearRetryLedger(): void {
   reservations.clear();
   inflight.clear();
@@ -132,15 +126,18 @@ async function limitOf(ctx: Ctx, key: 'job_step_retry_daily' | 'job_step_retry_u
   return typeof value === 'number' ? Math.floor(value) : TEST_CONFIG_KEYS[key].default;
 }
 
-async function retryCounts(ctx: Ctx, jobCardId: string, day: string) {
-  const rows = await ctx.repo.getQuotaUsage(ctx.userId, day);
-  const used = (key: string) => rows.find((item) => item.key === key)?.used ?? 0;
-  return { card: used(jobStepRetryCardKey(jobCardId)), user: used(JOB_STEP_RETRY_USER_KEY) };
+/** 上海日 [00:00, 次日 00:00)。until 与 quota_day_end 相同。 */
+function shanghaiWindow(day: string): { since: string; until: string } {
+  const until = shanghaiDayEnd(day);
+  const since = new Date(Date.parse(until) - 86400000).toISOString();
+  return { since, until };
 }
 
-/** limit=0：used+1，不写 quota_warn_log。 */
-async function bumpRetry(ctx: Ctx, day: string, key: string): Promise<void> {
-  await ctx.repo.settleQuota(ctx.userId, key, day, 0);
+async function retryCounts(ctx: Ctx, jobCardId: string, day: string) {
+  const { since, until } = shanghaiWindow(day);
+  const card = await ctx.repo.countJdAnalyzeStepRetries(ctx.userId, since, until, jobCardId);
+  const user = await ctx.repo.countJdAnalyzeStepRetries(ctx.userId, since, until);
+  return { card, user };
 }
 
 /** 步骤 2 失败后的预留。已有行沿用受理日，不跟卡的 updated_at 走。 */
@@ -367,16 +364,15 @@ export async function retryJobCard(ctx: Ctx, jobCardId: string) {
   }
   inflight.add(row.id);
   try {
-    await bumpRetry(ctx, day, jobStepRetryCardKey(row.id));
-    await bumpRetry(ctx, day, JOB_STEP_RETRY_USER_KEY);
-    if (hold) await quotaRetryStart(ctx, hold, nowMs);
     await trackPrepEvent(
       ctx.repo,
       ctx.userId,
       'jd_analyze_step_retry',
-      { step: step2 ? 'match' : 'plan' },
+      { step: step2 ? 'match' : 'plan', job_card_id: row.id },
       secrets,
+      new Date(nowMs).toISOString(),
     );
+    if (hold) await quotaRetryStart(ctx, hold, nowMs);
     if (hold) return await runStep2(ctx, db, row.id, hold);
     return await generateChecklist(ctx, db, row.id);
   } finally {

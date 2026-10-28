@@ -71,17 +71,26 @@ export async function trackServerEvent(
   userId: string | null,
   name: string,
   props: Record<string, unknown>,
+  createdAt?: string,
 ): Promise<void> {
   const kept = filterEventProps(name, props, 'server');
   if (kept)
     await repo.insertEvents([
-      { user_id: userId, anon_id: null, name, props: kept, page: null, client_ts: null },
+      {
+        user_id: userId,
+        anon_id: null,
+        name,
+        props: kept,
+        page: null,
+        client_ts: null,
+        ...(createdAt ? { created_at: createdAt } : {}),
+      },
     ]);
 }
 
 /**
  * 面试准备埋点。先丢掉调用方声明的 JD / 简历 / 自述原文，再走白名单。
- * 未知事件与 trackServerEvent 一样忽略。
+ * 未知事件与 trackServerEvent 一样忽略。createdAt 写入 event.created_at，供按上海日计数。
  */
 export async function trackPrepEvent(
   repo: Repo,
@@ -89,8 +98,9 @@ export async function trackPrepEvent(
   name: string,
   props: Record<string, unknown>,
   secrets: readonly string[] = [],
+  createdAt?: string,
 ): Promise<void> {
-  await trackServerEvent(repo, userId, name, omitPrepSecrets(props, secrets));
+  await trackServerEvent(repo, userId, name, omitPrepSecrets(props, secrets), createdAt);
 }
 
 /** /events 限流（openapi 2.3.0）：每 IP 120 次/分钟；登录时另按用户 60 次/分钟，两者都要过。 */

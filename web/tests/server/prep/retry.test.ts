@@ -12,12 +12,7 @@ import { MemoryRepo } from '@/server/kb/repo/memory';
 import type { GatewayResult } from '@/server/llm/gateway';
 import { setBreakdownCircuitReader } from '@/server/prep/breakdown';
 import { prepCardDb, setPrepCardDb } from '@/server/prep/cards';
-import {
-  JOB_STEP_RETRY_USER_KEY,
-  clearRetryLedger,
-  jobStepRetryCardKey,
-  retryReservation,
-} from '@/server/prep/retry';
+import { clearRetryLedger, retryReservation } from '@/server/prep/retry';
 import { memCtx, OTHER, UID } from '../kb/helpers';
 import { call, TOKEN } from '../kb/route-helpers';
 
@@ -203,18 +198,57 @@ describe('POST /job-cards/{id}/retry', () => {
     const id = await seed('plan');
     charge(1, 0);
     for (let i = 0; i < 3; i += 1) expect((await post(id)).status).toBe(202);
+    const stamped = repo.events.filter((ev) => ev.name === 'jd_analyze_step_retry');
+    expect(stamped.map((ev) => ev.props)).toEqual([
+      { step: 'plan', job_card_id: id },
+      { step: 'plan', job_card_id: id },
+      { step: 'plan', job_card_id: id },
+    ]);
+    expect(stamped.map((ev) => ev.created_at)).toEqual([
+      '2026-10-28T02:00:00.000Z',
+      '2026-10-28T02:00:00.000Z',
+      '2026-10-28T02:00:00.000Z',
+    ]);
+    expect(JSON.stringify(stamped)).not.toContain('离线数仓');
     const denied = await post(id);
     expect(denied.status).toBe(429);
     expect(denied.body?.code).toBe('RETRY_LIMIT');
     expect(scopeOf(denied.body)).toBe('card');
     expect(keyOf(denied.body)).toBe('prep.retry_limit_card');
     expect(scenes).toHaveLength(3);
-    state.now += 24 * 60 * 60 * 1000;
+    expect(repo.events.filter((ev) => ev.name === 'jd_analyze_step_retry')).toHaveLength(3);
+    state.now = DAY_END;
     state.mode = 'ok';
     const again = await post(id);
     expect(again.status).toBe(202);
     expect(again.body?.analyze_status).toBe('ready');
     expect(usage()).toEqual({ used: 1, reserved: 0 });
+    expect(
+      repo.events.filter(
+        (ev) => ev.name === 'jd_analyze_step_retry' && ev.created_at === '2026-10-28T16:00:00.000Z',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('AC-09-43 第 11 次每用户重试返回 429 且不调用模型，北京 0 点后归零', async () => {
+    state.mode = 'step3';
+    const cards = [await seed('plan'), await seed('plan'), await seed('plan'), await seed('plan')];
+    charge(1, 0);
+    for (const id of cards.slice(0, 3)) {
+      for (let i = 0; i < 3; i += 1) expect((await post(id)).status).toBe(202);
+    }
+    const fourth = cards[3];
+    if (!fourth) throw new Error('missing card');
+    expect((await post(fourth)).status).toBe(202);
+    const denied = await post(fourth);
+    expect(denied.status).toBe(429);
+    expect(denied.body?.code).toBe('RETRY_LIMIT');
+    expect(scopeOf(denied.body)).toBe('user');
+    expect(keyOf(denied.body)).toBe('prep.retry_limit_user');
+    expect(scenes).toHaveLength(10);
+    state.now = DAY_END;
+    expect((await post(fourth)).status).toBe(202);
+    expect(scenes).toHaveLength(11);
   });
 
   it('AC-09-43 用户跨卡达到 job_step_retry_user_daily 后 scope=user 且不调用模型', async () => {
@@ -350,22 +384,26 @@ describe('POST /job-cards/{id}/retry', () => {
     for (let i = 0; i < 3; i += 1) expect((await post(planId)).status).toBe(202);
     clearRetryLedger();
     expect(retryReservation(planId)).toBeNull();
+    expect(repo.events.filter((ev) => ev.name === 'jd_analyze_step_retry')).toHaveLength(3);
     const cardDenied = await post(planId);
     expect(cardDenied.status).toBe(429);
     expect(scopeOf(cardDenied.body)).toBe('card');
     expect(
-      repo.usage.get(`${UID}:${DAY}`)?.find((item) => item.key === jobStepRetryCardKey(planId))
-        ?.used,
-    ).toBe(3);
+      repo.events.filter(
+        (ev) => ev.name === 'jd_analyze_step_retry' && ev.props.job_card_id === planId,
+      ),
+    ).toHaveLength(3);
+    expect(
+      repo.usage.get(`${UID}:${DAY}`)?.some((item) => item.key.startsWith('job_step_retry')) ??
+        false,
+    ).toBe(false);
     repo.publicConfig.job_step_retry_user_daily = 3;
     const other = await seed('plan');
     clearRetryLedger();
     const userDenied = await post(other);
     expect(userDenied.status).toBe(429);
     expect(scopeOf(userDenied.body)).toBe('user');
-    expect(
-      repo.usage.get(`${UID}:${DAY}`)?.find((item) => item.key === JOB_STEP_RETRY_USER_KEY)?.used,
-    ).toBe(3);
+    expect(repo.events.filter((ev) => ev.name === 'jd_analyze_step_retry')).toHaveLength(3);
     expect(scenes).toHaveLength(3);
 
     repo.publicConfig.job_step_retry_user_daily = 10;
