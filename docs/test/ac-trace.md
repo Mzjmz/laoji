@@ -818,3 +818,10 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('search', { mode, result_count, latency_ms })`。`mode` 是请求里的模式（缺省 hybrid）。`result_count` 是首页的 `total`，没有 `total` 时用首页 `items.length`。`latency_ms` 是这次请求的耗时，四舍五入成整数。`offset>0` 的翻页、同一查询的缓存命中（不进 `queryFn`）、请求失败都不上报。props 只有这三个键，不含检索词。
 
 用例：`web/tests/components/search-track.test.tsx`。附录 E 的 AC-07-1、AC-09-13 证据行仍指向原来的用例。
+## Q35-03 export_md
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`runExport` 在任务写成 `succeeded` 之后、以及写成 `failed` 之后，各调用一次已有的 `trackServerEvent`，事件名是 `export_md`。props 只有附录 D 白名单里的 `scope`、`entry_count`、`success`。`entry_count` 是本次收集到的条目数；上传失败时仍是这个数，收集之前就失败则为 0。标题、正文和文件名不进 props。埋点写入失败不改变任务状态，也不改变配额结算或释放。`EXPORT_EMPTY`（422）不建任务、不预留、不写这个事件。白名单不改。没有新迁移。
+
+用例：`web/tests/server/export/service.test.ts`。附录 E 的 AC-14 证据行仍指向原来的用例。

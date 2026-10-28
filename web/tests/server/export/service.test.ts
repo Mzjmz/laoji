@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createExport, getExport } from '@/server/export/service';
 import type { Schedule } from '@/server/export/service';
 import { MemoryRepo } from '@/server/kb/repo/memory';
@@ -481,5 +481,150 @@ describe('createExport / getExport', () => {
     );
     expect(files.get('A_B/C_D(2)/X.md')?.toString('utf8')).toContain('乙');
     expect(files.get('A_B/C_D(2)/x(2).md')?.toString('utf8')).toContain('丙');
+  });
+});
+
+const BODY = 'ZSECRETZ正文';
+const TITLE = '机密文件名';
+
+function exportEvents(ctx: ReturnType<typeof memCtx>) {
+  return ctx.repo.events.filter((event) => event.name === 'export_md');
+}
+
+describe('export_md', () => {
+  it('成功写一条 success=true，entry_count 为导出条数，props 无正文和文件名', async () => {
+    const s = setup();
+    await seed(s.ctx.repo, UID, '笔记', TITLE, BODY);
+    await seed(s.ctx.repo, UID, '另一本', '第二条', '另一段正文');
+    const created = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
+    await s.flush();
+    expect((await s.jobs.get(UID, created.id))?.status).toBe('succeeded');
+    const rows = exportEvents(s.ctx);
+    expect(rows).toEqual([
+      expect.objectContaining({
+        user_id: UID,
+        name: 'export_md',
+        props: { scope: 'all', entry_count: 2, success: true },
+      }),
+    ]);
+    expect(Object.keys(rows[0]!.props).sort()).toEqual(['entry_count', 'scope', 'success']);
+    const blob = JSON.stringify(rows);
+    expect(blob).not.toContain(BODY);
+    expect(blob).not.toContain(TITLE);
+    expect(blob).not.toContain('另一段正文');
+    expect(blob).not.toContain('.md');
+    expect(blob).not.toContain('.zip');
+    expect(blob).not.toContain(created.id);
+
+    const space = await seed(s.ctx.repo, UID, '单空间', '仅此一条', BODY);
+    s.ctx.repo.events.length = 0;
+    const one = await createExport(
+      s.ctx,
+      { scope: 'space', space_id: space.space.id },
+      s.schedule,
+      s.ports,
+    );
+    await s.flush();
+    expect((await s.jobs.get(UID, one.id))?.status).toBe('succeeded');
+    expect(exportEvents(s.ctx).map((event) => event.props)).toEqual([
+      { scope: 'space', entry_count: 1, success: true },
+    ]);
+    expect(JSON.stringify(exportEvents(s.ctx))).not.toContain(BODY);
+  });
+
+  it('上传失败写一条 success=false', async () => {
+    const s = setup();
+    await seed(s.ctx.repo, UID, '笔记', TITLE, BODY);
+    s.storage.failUpload = true;
+    const failed = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
+    await s.flush();
+    expect(await s.jobs.get(UID, failed.id)).toMatchObject({
+      status: 'failed',
+      error: 'export_failed',
+    });
+    expect([...s.quota.rows.values()][0]?.status).toBe('released');
+    const rows = exportEvents(s.ctx);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.props).toEqual({ scope: 'all', entry_count: 1, success: false });
+    const blob = JSON.stringify(rows);
+    expect(blob).not.toContain(BODY);
+    expect(blob).not.toContain(TITLE);
+    expect(blob).not.toContain('.zip');
+  });
+
+  it('埋点写入抛错时任务仍 succeeded，配额仍结算', async () => {
+    const s = setup();
+    await seed(s.ctx.repo, UID, '笔记', TITLE, BODY);
+    const spy = vi
+      .spyOn(s.ctx.repo, 'insertEvents')
+      .mockRejectedValue(new Error(`event down ${BODY} ${TITLE}.md`));
+    try {
+      const created = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
+      await s.flush();
+      expect(await s.jobs.get(UID, created.id)).toMatchObject({
+        status: 'succeeded',
+        error: null,
+        storage_path: `${UID}/${created.id}.zip`,
+      });
+      expect([...s.quota.rows.values()][0]?.status).toBe('settled');
+      expect(s.storage.objects.has(`${UID}/${created.id}.zip`)).toBe(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+      const written = JSON.stringify(spy.mock.calls);
+      expect(written).not.toContain(BODY);
+      expect(written).not.toContain(TITLE);
+      expect(s.ctx.repo.events).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('上传失败且埋点抛错时任务仍 failed，配额仍释放', async () => {
+    const s = setup(1);
+    await seed(s.ctx.repo, UID, '笔记', TITLE, BODY);
+    s.storage.failUpload = true;
+    const spy = vi.spyOn(s.ctx.repo, 'insertEvents').mockRejectedValue(new Error('event down'));
+    try {
+      const failed = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
+      await s.flush();
+      expect(await s.jobs.get(UID, failed.id)).toMatchObject({
+        status: 'failed',
+        error: 'export_failed',
+      });
+      expect([...s.quota.rows.values()][0]?.status).toBe('released');
+      expect(spy).toHaveBeenCalledTimes(1);
+      const again = await createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports);
+      expect(again.id).not.toBe(failed.id);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('EXPORT_EMPTY 不建任务，也不写 export_md', async () => {
+    const s = setup();
+    await expect(createExport(s.ctx, { scope: 'all' }, s.schedule, s.ports)).rejects.toMatchObject({
+      status: 422,
+      code: 'EXPORT_EMPTY',
+    });
+    expect(s.jobs.rows.size).toBe(0);
+    expect(s.quota.rows.size).toBe(0);
+    expect(s.tasks).toHaveLength(0);
+    expect(exportEvents(s.ctx)).toEqual([]);
+
+    await seed(s.ctx.repo, UID, '有', '留下', BODY);
+    const empty = await s.ctx.repo.insertSpace({
+      user_id: UID,
+      name: '空',
+      type: 'custom',
+      role_key: null,
+      description: null,
+      icon: null,
+      sort: 1,
+      is_system: false,
+    });
+    await expect(
+      createExport(s.ctx, { scope: 'space', space_id: empty.id }, s.schedule, s.ports),
+    ).rejects.toMatchObject({ status: 422, code: 'EXPORT_EMPTY' });
+    expect(s.tasks).toHaveLength(0);
+    expect(exportEvents(s.ctx)).toEqual([]);
   });
 });
