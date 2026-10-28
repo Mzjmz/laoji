@@ -12,6 +12,12 @@ import {
 } from '@/server/prep/breakdown';
 import { generateChecklist } from '@/server/prep/checklist';
 import { generateMatch, setMatchCards } from '@/server/prep/match-service';
+import {
+  expiredPrepReservationIds,
+  markPrepReleased,
+  markPrepSettled,
+  markPrepStep2Failed,
+} from '@/server/prep/reservation';
 import type { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { JobCardRow } from '@/server/prep/repo/types';
 
@@ -230,7 +236,7 @@ function cards(): MemoryJobCardRepo {
   return repo;
 }
 
-/** 步骤 2 失败：步骤 3 标 skipped，不调用模型，预留继续留着。 */
+/** 步骤 2 失败：步骤 3 标 skipped，不调用模型。预留保持 reserved，到期改为受理日 24:00。 */
 async function skipPlan(repo: MemoryJobCardRepo, userId: string, id: string): Promise<JobCard> {
   const row = await repo.get(userId, id);
   if (!row) throw notFound();
@@ -242,6 +248,7 @@ async function skipPlan(repo: MemoryJobCardRepo, userId: string, id: string): Pr
   await repo.applyPlan(userId, id, { progress: 0 });
   const saved = await repo.get(userId, id);
   if (!saved) throw notFound();
+  markPrepStep2Failed(id);
   return toJobCard(saved);
 }
 
@@ -249,6 +256,21 @@ async function skipPlan(repo: MemoryJobCardRepo, userId: string, id: string): Pr
 async function settleStep2(jobCardId: string): Promise<void> {
   const hold = breakdownHold(jobCardId);
   if (hold) await hold.settle();
+  markPrepSettled(jobCardId);
+}
+
+/**
+ * 内存里的过期清理，对齐 quota_release_expired，不走 pg_cron。
+ * 只释放 expires_at <= now 的 reserved。partial 的到期是受理日 24:00，过 15 分钟仍留着。
+ */
+export async function releaseExpiredPrepReservations(now: Date): Promise<number> {
+  const ids = expiredPrepReservationIds(now);
+  for (const id of ids) {
+    const hold = breakdownHold(id);
+    if (hold) await hold.release();
+    markPrepReleased(id, 'expired');
+  }
+  return ids.length;
 }
 
 function runPlan(ctx: Ctx, repo: MemoryJobCardRepo, jobCardId: string) {

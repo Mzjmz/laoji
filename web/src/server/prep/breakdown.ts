@@ -9,6 +9,7 @@ import { rateLimit } from '@/server/http/rate-limit';
 import { HttpError, notFound } from '@/server/http/respond';
 import { LLMError } from '@/server/llm/types';
 import { maskPiiPlaceholders } from '@/server/resume/redact';
+import { clearPrepReservations, openPrepReservation } from '@/server/prep/reservation';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import { type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
 import { readPrepFlags } from '@/server/prep/flags';
@@ -54,7 +55,10 @@ let readCircuit: (() => Promise<BreakdownCircuitConfig | null>) | null = null;
 
 export function setBreakdownCards(repo: MemoryJobCardRepo | null): void {
   cards = repo;
-  if (!repo) holds.clear();
+  if (!repo) {
+    holds.clear();
+    clearPrepReservations();
+  }
 }
 export function breakdownCards(): MemoryJobCardRepo {
   return (cards ??= new MemoryJobCardRepo());
@@ -273,9 +277,10 @@ export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<Jo
   const live = await flagsFor(ctx);
   const limits = await ctx.repo.getQuotaLimits(ctx.userId);
   const snapshot = acceptSnapshot(row.config_snapshot, live, limits.jobprep_daily ?? 0);
+  const acceptedAt = ctx.clock.now();
   const hold = await holdQuota(ctx, 'jobprep_daily');
   const running: StepStatus = { ...row.step_status, breakdown: 'running' };
-  const startedMs = ctx.clock.now().getTime();
+  const startedMs = acceptedAt.getTime();
   try {
     const acceptedRow = await repo.applyBreakdown(ctx.userId, jobCardId, {
       step_status: running,
@@ -306,6 +311,7 @@ export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<Jo
     });
     if (!saved) throw notFound();
     holds.set(jobCardId, hold);
+    openPrepReservation({ jobCardId, userId: ctx.userId, acceptedAt });
     return toJobCard(saved);
   } catch (e) {
     await hold.release();
