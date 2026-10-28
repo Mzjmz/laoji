@@ -403,3 +403,9 @@ openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 Job
 失败步重试的每卡、每用户当日次数改为数 `event` 表里 `name=jd_analyze_step_retry` 的行。窗口是当天 00:00（Asia/Shanghai）到次日 00:00，按 `created_at`，含起点、不含终点。用户按 `user_id`，卡按 `props.job_card_id`。该事件 props 增加 `job_card_id`，不写正文。不写 `quota_usage` 的重试键，不改 `quota_reservation` 账本。`clearRetryLedger` 只清进程内账本缓存，次数仍在事件行上。第 4 次每卡、第 11 次每用户返回 429，不调用模型。北京日切后次数归零。
 
 用例：`web/tests/server/prep/retry.test.ts` 的 `AC-09-25 第 4 次达每卡上限，跨日后归零且步骤 3 仍不扣次`、`AC-09-43 第 11 次每用户重试返回 429 且不调用模型，北京 0 点后归零`、`AC-09-25 AC-09-43 AC-09-52 清空进程账本后同一 repo 仍保持每卡、每用户次数和受理日`。附录 E 的 AC-09-25、AC-09-43、AC-09-52 证据行仍指向原来的用例。
+
+## Q24-03 PPT project repo
+
+未接入路由。`PptProjectRepo` 的 get/list/create/update 都按 user_id 过滤。内存实现包住现有 `PptDb`。`repo-supabase.ts` 读写 `ppt_project` 的 outline、template_id、status、stale_flags、error、file_key、file_expires_at、download_url_expires_at。只存 file_key，不存字节。`templateSelected` 无列，由 template_id 非空推导；未选必须存 null。大纲不是 3–30 页（含数据库 23514）映射为 400 VALIDATION_ERROR。附录 E 的 AC-12-4 证据行仍指向页数用例。
+
+用例：`web/tests/server/ppt/repo-contract.test.ts`。
