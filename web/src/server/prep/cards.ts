@@ -5,7 +5,10 @@ import { trackPrepEvent } from '@/server/kb/services/events';
 import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { asObject, int, isUuid, str, uuid, type Obj } from '@/server/http/validate';
 import { residual } from '@/server/resume/redact';
+import { getPrepDeps } from './deps';
 import { MemoryJobCardRepo } from './repo/memory';
+import type { UploadFileCardSource } from './repo/supabase';
+import type { JobCardRepo } from './repo/types';
 import { JobCardConstraintError, JobCardLimitError, type JobCardRow } from './repo/types';
 import { prepFeaturesFromSnapshot, projectJobCard } from './truth-strategy';
 
@@ -54,6 +57,8 @@ export interface JobprepHold {
  */
 export class PrepCardDb {
   private tick = Date.parse('2026-10-28T00:00:00.000Z');
+  private clock: (() => Date) | null = null;
+  remote = false;
   readonly repo: MemoryJobCardRepo;
   files = new Map<string, PrepFile>();
   meta = new Map<string, Meta>();
@@ -64,8 +69,18 @@ export class PrepCardDb {
     this.repo = repo ?? new MemoryJobCardRepo(() => this.now());
   }
   now(): Date {
+    if (this.clock) return this.clock();
     this.tick += 1000;
     return new Date(this.tick);
+  }
+  bind(repo: JobCardRepo): PrepCardDb {
+    const db = new PrepCardDb(repo as unknown as MemoryJobCardRepo);
+    db.files = this.files;
+    db.meta = this.meta;
+    db.jobprepHolds = this.jobprepHolds;
+    db.clock = () => this.now();
+    db.remote = true;
+    return db;
   }
 }
 
@@ -88,9 +103,10 @@ export interface CardGate {
 export async function authed(req: Request): Promise<{ ctx: Ctx; db: PrepCardDb } & CardGate> {
   const ctx = await requireUser(req, getDeps(req));
   const cfg = await ctx.repo.getPublicConfig();
+  const db = prepCardDb();
   return {
     ctx,
-    db: prepCardDb(),
+    db: process.env.PREP_REPO === 'supabase' ? db.bind(getPrepDeps(req).repo) : db,
     cardsMax: readLimit(cfg.job_cards_max, 50),
     uploadEnabled: cfg.resume_upload_enabled !== false,
   };
@@ -116,8 +132,19 @@ function metaOf(db: PrepCardDb, id: string): Meta {
   return db.meta.get(id) ?? { redactStatus: null, redactFailReason: null };
 }
 
-function summary(row: JobCardRow, db: PrepCardDb) {
-  const meta = metaOf(db, row.id);
+async function metaFor(db: PrepCardDb, row: JobCardRow): Promise<Meta> {
+  if (!db.remote) return metaOf(db, row.id);
+  const file = row.resume_file_id ? await loadFile(db, row.user_id, row.resume_file_id) : undefined;
+  if (!file || file.purpose !== 'resume' || file.deleted)
+    return { redactStatus: null, redactFailReason: null };
+  return {
+    redactStatus: file.redactStatus,
+    redactFailReason: file.redactStatus === 'failed' ? file.redactFailReason : null,
+  };
+}
+
+async function summary(row: JobCardRow, db: PrepCardDb) {
+  const meta = await metaFor(db, row);
   return {
     id: row.id,
     phase: phaseOf(row),
@@ -135,15 +162,15 @@ function summary(row: JobCardRow, db: PrepCardDb) {
   };
 }
 
-function view(row: JobCardRow, db: PrepCardDb) {
-  const meta = metaOf(db, row.id);
+async function view(row: JobCardRow, db: PrepCardDb) {
+  const meta = await metaFor(db, row);
   const failed = meta.redactStatus === 'failed';
   const shown = projectJobCard(
     { breakdown: row.breakdown_json, plan: row.plan_json },
     prepFeaturesFromSnapshot(row.config_snapshot),
   );
   return {
-    ...summary(row, db),
+    ...(await summary(row, db)),
     jd_text: row.jd_text,
     jd_file_id: row.jd_file_id,
     resume_file_id: row.resume_file_id,
@@ -167,8 +194,33 @@ async function own(db: PrepCardDb, userId: string, id: string): Promise<JobCardR
   return row;
 }
 
-function fileOf(db: PrepCardDb, userId: string, id: string, purpose: 'jd' | 'resume'): PrepFile {
-  const f = db.files.get(id);
+async function loadFile(db: PrepCardDb, userId: string, id: string): Promise<PrepFile | undefined> {
+  if (!db.remote) return db.files.get(id);
+  const repo = db.repo as MemoryJobCardRepo & {
+    readUploadFile?: (userId: string, id: string) => Promise<UploadFileCardSource | null>;
+  };
+  const row = await repo.readUploadFile?.(userId, id);
+  if (!row || (row.purpose !== 'jd' && row.purpose !== 'resume')) return undefined;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    purpose: row.purpose,
+    parseStatus: row.parse_status,
+    redactStatus: row.redact_status,
+    redactFailReason: row.redact_fail_reason,
+    extractedText: row.extracted_text,
+    snapshot: row.resume_text_redacted,
+    deleted: row.resume_deleted_at != null || row.file_deleted_at != null,
+  };
+}
+
+async function fileOf(
+  db: PrepCardDb,
+  userId: string,
+  id: string,
+  purpose: 'jd' | 'resume',
+): Promise<PrepFile> {
+  const f = await loadFile(db, userId, id);
   const field = purpose === 'jd' ? 'jd_file_id' : 'resume_file_id';
   if (!f || f.userId !== userId || f.purpose !== purpose || f.deleted)
     throw invalid(field, 'not_found');
@@ -176,20 +228,20 @@ function fileOf(db: PrepCardDb, userId: string, id: string, purpose: 'jd' | 'res
 }
 
 /** 已经传过的共享简历。开关关闭后仍可选来建卡；新上传走 POST /files。 */
-function sharedResume(db: PrepCardDb, userId: string, id: string): boolean {
-  const f = db.files.get(id);
+async function sharedResume(db: PrepCardDb, userId: string, id: string): Promise<boolean> {
+  const f = await loadFile(db, userId, id);
   return f != null && f.userId === userId && f.purpose === 'resume' && !f.deleted;
 }
 
 /** 有 jd_file_id 时用文件抽出的文本（前端会同时带上 jd_text）。两边都没有才是缺 JD。 */
-function resolveJd(
+async function resolveJd(
   db: PrepCardDb,
   userId: string,
   b: Obj,
   prev: { text: string; fileId: string | null } | null,
-): { text: string; fileId: string | null } {
+): Promise<{ text: string; fileId: string | null }> {
   if (b.jd_file_id != null) {
-    const f = fileOf(db, userId, uuid(b.jd_file_id, 'jd_file_id'), 'jd');
+    const f = await fileOf(db, userId, uuid(b.jd_file_id, 'jd_file_id'), 'jd');
     if (f.parseStatus === 'scanned_pdf') throw new HttpError('SCANNED_PDF', '暂不支持扫描版 PDF');
     if (f.parseStatus !== 'done') throw invalid('jd_file_id', 'not_ready');
     return { text: str(f.extractedText ?? '', 'jd_text', { min: 50, max: 20_000 }), fileId: f.id };
@@ -200,20 +252,20 @@ function resolveJd(
   throw invalid('jd_text', 'required');
 }
 
-function resolveResume(
+async function resolveResume(
   db: PrepCardDb,
   userId: string,
   b: Obj,
   prev: ResumePick,
   uploadEnabled: boolean,
-): ResumePick {
+): Promise<ResumePick> {
   if (b.resume_file_id === undefined) return prev;
   if (b.resume_file_id === null) return EMPTY_RESUME;
   const id = uuid(b.resume_file_id, 'resume_file_id');
   // 开关只拦新上传。库里已有的共享简历关闭后仍可建卡；本卡已挂的同一份也不拦。
-  if (!uploadEnabled && id !== prev.fileId && !sharedResume(db, userId, id))
+  if (!uploadEnabled && id !== prev.fileId && !(await sharedResume(db, userId, id)))
     throw new HttpError('RESUME_UPLOAD_DISABLED', '简历上传暂时关闭了');
-  const f = fileOf(db, userId, id, 'resume');
+  const f = await fileOf(db, userId, id, 'resume');
   if (f.parseStatus === 'scanned_pdf') throw new HttpError('SCANNED_PDF', '暂不支持扫描版 PDF');
   if (f.redactStatus === 'pending' || f.parseStatus === 'pending')
     throw new HttpError('STATE_CONFLICT', '简历还在处理中', { reason: 'redacting' });
@@ -288,7 +340,7 @@ export async function listJobCards(ctx: Ctx, db: PrepCardDb, params: URLSearchPa
   }
   const page = rows.slice(start, start + limit);
   return {
-    items: page.map((r) => summary(r, db)),
+    items: await Promise.all(page.map((r) => summary(r, db))),
     next_cursor: rows.length > start + limit ? encodeCursor(page[page.length - 1]!) : null,
   };
 }
@@ -297,8 +349,8 @@ export async function listJobCards(ctx: Ctx, db: PrepCardDb, params: URLSearchPa
 export async function createJobCard(ctx: Ctx, db: PrepCardDb, body: unknown, gate: CardGate) {
   const b = asObject(body);
   const texts = applyTexts(b);
-  const jd = resolveJd(db, ctx.userId, b, null);
-  const resume = resolveResume(db, ctx.userId, b, EMPTY_RESUME, gate.uploadEnabled);
+  const jd = await resolveJd(db, ctx.userId, b, null);
+  const resume = await resolveResume(db, ctx.userId, b, EMPTY_RESUME, gate.uploadEnabled);
   let row: JobCardRow;
   try {
     row = await db.repo.create(
@@ -317,10 +369,11 @@ export async function createJobCard(ctx: Ctx, db: PrepCardDb, body: unknown, gat
   } catch (e) {
     raiseRepo(e);
   }
-  db.meta.set(row.id, {
-    redactStatus: resume.redactStatus,
-    redactFailReason: resume.redactFailReason,
-  });
+  if (!db.remote)
+    db.meta.set(row.id, {
+      redactStatus: resume.redactStatus,
+      redactFailReason: resume.redactFailReason,
+    });
   await trackPrepEvent(
     ctx.repo,
     ctx.userId,
@@ -353,14 +406,17 @@ export async function updateJobCard(
   const row = await own(db, ctx.userId, id);
   const b = asObject(body);
   const texts = applyTexts(b);
-  const jd = resolveJd(db, ctx.userId, b, { text: row.jd_text ?? '', fileId: row.jd_file_id });
+  const jd = await resolveJd(db, ctx.userId, b, {
+    text: row.jd_text ?? '',
+    fileId: row.jd_file_id,
+  });
   const prev = {
     ...EMPTY_RESUME,
     fileId: row.resume_file_id,
     snapshot: row.resume_snapshot,
     ...metaOf(db, row.id),
   };
-  const resume = resolveResume(db, ctx.userId, b, prev, gate.uploadEnabled);
+  const resume = await resolveResume(db, ctx.userId, b, prev, gate.uploadEnabled);
   const selfIntro = texts.selfIntro === undefined ? row.self_intro : texts.selfIntro;
   const changed =
     jd.text !== row.jd_text ||
@@ -368,7 +424,7 @@ export async function updateJobCard(
     resume.fileId !== row.resume_file_id ||
     resume.snapshot !== row.resume_snapshot ||
     selfIntro !== row.self_intro;
-  const saved = db.repo.writeEdit(ctx.userId, row.id, {
+  const saved = await db.repo.writeEdit(ctx.userId, row.id, {
     title: texts.title !== undefined ? texts.title : row.title,
     company: texts.company !== undefined ? texts.company : row.company,
     jd_text: jd.text,
@@ -380,10 +436,11 @@ export async function updateJobCard(
     updated_at: db.now().toISOString(),
   });
   if (!saved) throw notFound();
-  db.meta.set(saved.id, {
-    redactStatus: resume.redactStatus,
-    redactFailReason: resume.redactFailReason,
-  });
+  if (!db.remote)
+    db.meta.set(saved.id, {
+      redactStatus: resume.redactStatus,
+      redactFailReason: resume.redactFailReason,
+    });
   return view(saved, db);
 }
 
