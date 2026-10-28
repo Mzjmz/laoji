@@ -18,6 +18,7 @@ import { t } from '@/lib/i18n';
 import type { PrepCard } from '@/lib/prep/types';
 import { mockPrep } from '@/mocks/fe-a-prep';
 import { server } from '@/mocks/node';
+import { cards } from '@/mocks/prep/state';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/prep',
@@ -153,7 +154,8 @@ async function expectPendingBlocksGenerate() {
   const before = generateCalls.length;
   const button = await screen.findByTestId('generate');
   expect(button.textContent).toContain('生成');
-  if (!(button as HTMLButtonElement).disabled) fireEvent.click(button);
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(button);
   await waitFor(() => {
     expect({
       calls: generateCalls.slice(before),
@@ -170,6 +172,18 @@ async function expectPendingBlocksGenerate() {
       xiaoji: false,
     });
   });
+}
+
+async function expectGenerateEnabledWhenOk(id: string) {
+  const rec = cards.get(id);
+  if (!rec) throw new Error('missing card');
+  rec.card.redact_status = 'ok';
+  await waitFor(() => {
+    expect((screen.getByTestId('generate') as HTMLButtonElement).disabled).toBe(false);
+  });
+  expect(document.querySelector('[data-copy-key="prep.resume_pending"]')).toBeNull();
+  expect(generateCalls).toEqual([]);
+  expect(mockPrep.quota()).toMatchObject({ used: 0, reserved: 0 });
 }
 
 beforeEach(() => {
@@ -247,27 +261,21 @@ describe('AC-09-30 简历脱敏未完成时不能生成', () => {
     return card;
   }
 
-  it.fails(
-    'AC-09-30 岗位解析页 redact_status=pending 时点生成不调模型、不扣次，显示 prep.resume_pending',
-    async () => {
-      // DEFECT: AC-09-30 岗位卡 redact_status=pending 时点「生成」仍 POST /breakdown，jobprep used 变为 1，不显示 prep.resume_pending（简历字段下一行小字+加载指示，不放小己）。CardStage 只认 notice===pending 或 409 reason=redacting。
-      seedPending('解析待脱敏');
-      renderApp(<PrepApp pollMs={20} />);
-      await screen.findByRole('heading', { name: '岗位解析' });
-      await expectPendingBlocksGenerate();
-    },
-  );
+  it('AC-09-30 岗位解析页 redact_status=pending 时点生成不调模型、不扣次，显示 prep.resume_pending', async () => {
+    const card = seedPending('解析待脱敏');
+    renderApp(<PrepApp pollMs={20} />);
+    await screen.findByRole('heading', { name: '岗位解析' });
+    await expectPendingBlocksGenerate();
+    await expectGenerateEnabledWhenOk(card.id!);
+  });
 
-  it.fails(
-    'AC-09-30 匹配页 redact_status=pending 时点生成不调模型、不扣次，显示 prep.resume_pending',
-    async () => {
-      // DEFECT: AC-09-30 匹配页同样。redact_status=pending 时点「生成」仍 POST /breakdown 并扣次，不显示 prep.resume_pending。
-      seedPending('匹配待脱敏');
-      renderApp(<PrepApp view="match" pollMs={20} />);
-      await screen.findByTestId('match-panel');
-      await expectPendingBlocksGenerate();
-    },
-  );
+  it('AC-09-30 匹配页 redact_status=pending 时点生成不调模型、不扣次，显示 prep.resume_pending', async () => {
+    const card = seedPending('匹配待脱敏');
+    renderApp(<PrepApp view="match" pollMs={20} />);
+    await screen.findByTestId('match-panel');
+    await expectPendingBlocksGenerate();
+    await expectGenerateEnabledWhenOk(card.id!);
+  });
 });
 
 describe('AC-09-44 押题开关关闭', () => {

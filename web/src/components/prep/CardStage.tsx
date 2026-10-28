@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import { canRetryJobCard, qk, useJobCard, useJobCardAction, useQuota } from '@/lib/api/hooks';
+import { canRetryJobCard, POLL_MS, qk, useJobCard, useJobCardAction, useQuota } from '@/lib/api/hooks';
 import { patchChecklist } from '@/lib/api/prep';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { t, type CopyKey } from '@/lib/i18n';
@@ -69,13 +69,23 @@ export function CardStage({
   useEffect(() => {
     if (card) onProgress?.(card.progress ?? 0);
   }, [card, onProgress]);
+  // 脱敏未完成时继续拉卡片。状态变成 ok 后按钮恢复，不在这里自动发起解析。
+  useEffect(() => {
+    if (card?.redact_status !== 'pending') return;
+    const timer = window.setInterval(() => {
+      void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
+    }, pollMs ?? POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [card?.redact_status, id, pollMs, qc]);
   if (!card) return <p className="text-sm text-fg-3">加载岗位卡…</p>;
   const running = card.phase === 'running' || card.analyze_status === 'generating';
   const awaiting = canRetryJobCard(card);
   const exhausted = !!job && (job.remaining ?? 0) <= 0 && !awaiting;
-  const pending = card.notice === 'pending' || holdRedact;
+  const redactPending = card.redact_status === 'pending';
+  const pending = card.notice === 'pending' || holdRedact || redactPending;
   const checklist = card.plan?.checklist ?? [];
   async function runGenerate() {
+    if (card?.redact_status === 'pending') return;
     try {
       await gen.mutateAsync();
       setInline(null);
@@ -120,6 +130,24 @@ export function CardStage({
           1c 简历匹配度
         </Link>
       </div>
+      {redactPending && (
+        <div className="mb-3">
+          <div data-testid="resume-field" className="text-sm text-ink">
+            简历附件 · 可选
+          </div>
+          <p
+            data-cell="J17"
+            data-copy-key="prep.resume_pending"
+            className="mt-1 text-xs text-fg-2"
+          >
+            <span
+              aria-hidden
+              className="mr-2 inline-block h-2 w-2 animate-pulse rounded-pill bg-primary"
+            />
+            {t('prep.resume_pending')}
+          </p>
+        </div>
+      )}
       {notice && (
         <p data-cell={notice.cell} data-copy-key={notice.key} className="mb-3 text-sm text-fg-2">
           {notice.key === 'prep.resume_pending' && (
@@ -196,6 +224,7 @@ export function CardStage({
           data-testid="generate"
           disabled={exhausted || running || pending}
           onClick={() => {
+            if (exhausted || running || pending) return;
             if (awaiting) setRegen(true);
             else void runGenerate();
           }}
