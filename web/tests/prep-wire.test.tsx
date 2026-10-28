@@ -215,8 +215,7 @@ describe('prep 调用层', () => {
     expect(screen.queryByText(/JD：/)).toBeNull();
   });
 
-  it.fails('AC-09-17a DEFECT: 生产没有 POST /job-cards/{id}/retry', () => {
-    // DEFECT: openapi retryJobCardStep。重试此步已走调用层，当前 app 路由只有 breakdown。
+  it('AC-09-17a POST /job-cards/{id}/retry 已接到 app 路由', () => {
     expect(existsSync(join(ROOT, 'src/app/api/v1/job-cards/[jobCardId]/retry/route.ts'))).toBe(
       true,
     );
