@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 老己 API
-  version: 2.3.8
+  version: 2.3.9
   description: |
     「老己」一期（封闭测试）后端接口。实现：Next.js Route Handlers（Vercel），数据层 Supabase。
     鉴权：除 /auth/*、/config/public、/events（允许匿名）外，均需 `Authorization: Bearer <Supabase access_token>`。
@@ -16,6 +16,7 @@ info:
     2.3.6 2026-10-24: Conversation、Scope、Message 补齐 required，与封闭校验对齐。Conversation 必含 id、type、title、use_kb、space_scope、book_title、book_author、updated_at；Scope 必含 mode、space_id、category_ids（未用时仍返回该键，不按请求条件省略）；Message 必含 id、role、content、citations、no_kb_hit、card_type、card_payload、feedback、status、created_at。
     2.3.7 2026-10-28: POST /job-cards/{jobCardId}/questions 增加 403（feature_questions_enabled=false 时 FEATURE_DISABLED），响应仍用 components.responses.Error。
     2.3.8 2026-10-28: getQuota.warn80 改为成功结算使已结算 used 达到 max(1, floor(0.8*limit)) 时为 true。预留不触发，释放不写也不撤回，按 user+kind+上海 quota_date 去重。limit≤0 不提醒。ppt_daily=3 时第 2 次成功结算为 true。
+    2.3.9 2026-10-28: POST /job-cards/{jobCardId}/retry（retryJobCardStep）的 202 响应体是请求内跑完后的 JobCard，phase 为 done 或 awaiting_retry。
     一期口径：仅邮箱验证码登录（微信按钮为前端占位，无接口）；面试板块一期为「面试前准备」（/job-cards）；模拟面试、面试辅助、复盘为二期，原接口见 x-phase2。
     时间均为 ISO 8601（UTC 存储），日限额按 Asia/Shanghai 0 点重置。
   x-error-codes:
@@ -1187,13 +1188,13 @@ paths:
       tags: [jobprep]
       summary: 重试失败步（只跑 failed 步及其后续；不计 jobprep，不受 jobprep 上限限制）
       description: |
-        要求 analyze_status=partial（否则 409）。步骤 2 失败 → 重跑 2、3；步骤 3 失败 → 只跑 3。v2.2.0：重试复用本轮预留（quota_retry_start），不查配额、永不返回 429 QUOTA_EXCEEDED；phase=running、新 lease_token、expires=least(now+15min, 受理日24:00)。步骤 2 重试成功 → 只结算一次（used+1）；再失败 → 回到 awaiting_retry（expires=受理日24:00）；步骤 3 重试不改次数。已过受理日 → 409 RETRY_EXPIRED（预留释放，不调模型）。
+        要求 analyze_status=partial（否则 409）。步骤 2 失败 → 重跑 2、3；步骤 3 失败 → 只跑 3。v2.2.0：重试复用本轮预留（quota_retry_start），不查配额、永不返回 429 QUOTA_EXCEEDED。与 POST /breakdown 一样，模型调用在本请求内跑完后再返回 202。响应体是已结束的 JobCard，phase 为 done 或 awaiting_retry。预留在重试开始时换新 lease_token，expires=least(now+15min, 受理日24:00)。步骤 2 重试成功 → 只结算一次（used+1），phase=done；再失败 → phase=awaiting_retry（expires=受理日24:00）；步骤 3 重试不改次数。已过受理日 → 409 RETRY_EXPIRED（预留释放，不调模型）。
         仍受熔断（503 AI_CIRCUIT_OPEN）和频控（429 RATE_LIMITED，每分钟 2 次，与整卡生成合并计数）约束。
         防滥用：每卡每天最多 3 次失败步重试（system_config.job_step_retry_daily），超出返回 429 RETRY_LIMIT（details.scope=card|user；每用户每天 job_step_retry_user_daily=10），提示改用「重新生成」（计次）。
       operationId: retryJobCardStep
       responses:
         "202":
-          description: 已排队
+          description: 已结束的 JobCard，phase 为 done 或 awaiting_retry
           content:
             application/json:
               schema: { $ref: "#/components/schemas/JobCard" }

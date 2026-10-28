@@ -1,4 +1,7 @@
 /** AC-09-17a / AC-09-25 / AC-09-43 / AC-09-52：失败步重试。 */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { POST } from '@/app/api/v1/job-cards/[jobCardId]/retry/route';
 import { resolveError, type ApiErrorBody } from '@/lib/errors';
@@ -21,6 +24,7 @@ import { call, TOKEN } from '../kb/route-helpers';
 const TOKEN_B = 'tok-other';
 
 const DAY = '2026-10-28';
+const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const DAY_END = Date.parse('2026-10-28T16:00:00.000Z');
 const JD = `负责离线数仓与指标口径。${'岗'.repeat(40)}`;
 const ZERO = { tokens_in: 0, tokens_cached: 0, tokens_out: 0 };
@@ -260,15 +264,21 @@ describe('POST /job-cards/{id}/retry', () => {
     expect(scenes).toEqual([]);
   });
 
-  it.fails(
-    'AC-09-17a DEFECT: openapi 受理响应 phase=running，本路由与 breakdown 一样同步跑完',
-    async () => {
-      // DEFECT: retryJobCardStep 写受理时 phase=running。POST /breakdown 也在请求内跑完再 202。
-      const id = await seed('match');
-      await repo.reserveQuota(UID, 'jobprep_daily', DAY);
-      expect((await post(id)).body?.phase).toBe('running');
-    },
-  );
+  it('AC-09-17a POST /retry 202 返回跑完后的岗位卡，phase 为 done 或 awaiting_retry', async () => {
+    const yaml = readFileSync(path.join(WEB, '../api/openapi.yaml'), 'utf8');
+    const start = yaml.indexOf('operationId: retryJobCardStep');
+    const slice = yaml.slice(start, yaml.indexOf('\n  /job-cards/{jobCardId}/questions:', start));
+    expect(slice).toContain('phase 为 done 或 awaiting_retry');
+    const id = await seed('match');
+    await repo.reserveQuota(UID, 'jobprep_daily', DAY);
+    const ok = await post(id);
+    expect(ok.status).toBe(202);
+    expect(ok.body?.phase).toBe('done');
+    state.mode = 'step2';
+    const failed = await post(await seed('match'));
+    expect(failed.status).toBe(202);
+    expect(failed.body?.phase).toBe('awaiting_retry');
+  });
 
   it('AC-09-1 别人的岗位卡重试此步返回 404，不调用模型也不改配额', async () => {
     const own = await seed('match');

@@ -614,7 +614,7 @@ export interface paths {
         put?: never;
         /**
          * 重试失败步（只跑 failed 步及其后续；不计 jobprep，不受 jobprep 上限限制）
-         * @description 要求 analyze_status=partial（否则 409）。步骤 2 失败 → 重跑 2、3；步骤 3 失败 → 只跑 3。v2.2.0：重试复用本轮预留（quota_retry_start），不查配额、永不返回 429 QUOTA_EXCEEDED；phase=running、新 lease_token、expires=least(now+15min, 受理日24:00)。步骤 2 重试成功 → 只结算一次（used+1）；再失败 → 回到 awaiting_retry（expires=受理日24:00）；步骤 3 重试不改次数。已过受理日 → 409 RETRY_EXPIRED（预留释放，不调模型）。
+         * @description 要求 analyze_status=partial（否则 409）。步骤 2 失败 → 重跑 2、3；步骤 3 失败 → 只跑 3。v2.2.0：重试复用本轮预留（quota_retry_start），不查配额、永不返回 429 QUOTA_EXCEEDED。与 POST /breakdown 一样，模型调用在本请求内跑完后再返回 202。响应体是已结束的 JobCard，phase 为 done 或 awaiting_retry。预留在重试开始时换新 lease_token，expires=least(now+15min, 受理日24:00)。步骤 2 重试成功 → 只结算一次（used+1），phase=done；再失败 → phase=awaiting_retry（expires=受理日24:00）；步骤 3 重试不改次数。已过受理日 → 409 RETRY_EXPIRED（预留释放，不调模型）。
          *     仍受熔断（503 AI_CIRCUIT_OPEN）和频控（429 RATE_LIMITED，每分钟 2 次，与整卡生成合并计数）约束。
          *     防滥用：每卡每天最多 3 次失败步重试（system_config.job_step_retry_daily），超出返回 429 RETRY_LIMIT（details.scope=card|user；每用户每天 job_step_retry_user_daily=10），提示改用「重新生成」（计次）。
          */
@@ -2664,7 +2664,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 已排队 */
+            /** @description 已结束的 JobCard，phase 为 done 或 awaiting_retry */
             202: {
                 headers: {
                     [name: string]: unknown;
