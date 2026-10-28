@@ -7,7 +7,7 @@ import { writeEntryEmbedding } from '../embed';
 import { toLlmHttpError } from '../llm';
 import type { EntryRow, OrganizeDuplicate, OrganizeTaskType } from '../repo/types';
 import { parseEntryInput, toEntry } from './entries';
-import { runTracked } from './events';
+import { runTracked, trackServerEvent } from './events';
 import { ORGANIZE_RATE, assertRate, holdQuota, organizeRateKey } from './quota-hold';
 import { limitExceeded } from './spaces';
 
@@ -345,5 +345,13 @@ async function confirmOrganizeBody(
     throw new HttpError('STATE_CONFLICT', '这次整理已经入库', { reason: 'already_confirmed' });
   }
   props.confirmed_count = out.length;
+  // 附录 D：只有读书沉淀确认成功才写。entry_count 是本次确认条数。失败路径在上面已经抛出。
+  if (task.type === 'reading_to_entry') {
+    try {
+      await trackServerEvent(ctx.repo, ctx.userId, 'reading_to_kb', { entry_count: out.length });
+    } catch {
+      // 埋点失败不影响入库。
+    }
+  }
   return out.map((e) => toEntry(e));
 }
