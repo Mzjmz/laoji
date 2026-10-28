@@ -363,3 +363,11 @@ prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不�
 生产（`!isNonProdAppEnv`）启动时，Next.js `web/src/instrumentation.ts` 的 `register` 在 Node 运行时调用 `assertRequiredEnv`。`SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`、`CRON_SECRET`、`PPT_DOWNLOAD_SIGN_SECRET` 任一缺失或只含空白则抛错，错误只含变量名。`APP_ENV=dev`（含 vitest 的 `NODE_ENV=test`）和 `staging`，且 `VERCEL_ENV` 不是 `production` 时不拦截。
 
 用例：`web/tests/server/config/required-env.test.ts`。
+
+## FIX-Q1908 fg-3 contrast
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+PRD §5 要求文字对比度达到 WCAG AA。`--fg-3` 从 `#6e6489` 调到 `#6e6488`（蓝通道减 1，沿原色相往黑收一步）。它在 `--bg`（`#ede6fa`）上不低于 4.5:1，在 `--card`（`#ffffff`）上仍不低于 4.5:1。其它颜色 token 不改。
+
+用例：`web/tests/static/token-contrast.test.ts` 的 `AC-G-8 fg-3 on --bg is at least 4.5`。附录 E 的 AC-G-8 证据行仍指向确认框焦点那条，不改。C13b 的 `web/tests/visual/baseline/prep-states.png` 不重新生成。

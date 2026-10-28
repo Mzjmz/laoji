@@ -35,7 +35,7 @@ export const TOKEN_COLORS = {
   border: '#e6def6',
   ink: '#2a1b4d',
   'fg-2': '#5e537a',
-  'fg-3': '#6e6489',
+  'fg-3': '#6e6488',
   primary: '#5b2ec8',
   'primary-deep': '#3f1e96',
   'primary-soft': '#efe8fc',
