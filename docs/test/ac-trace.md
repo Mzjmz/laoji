@@ -283,3 +283,9 @@ AC-06-1、AC-06-3、AC-09-2、AC-09-3、AC-12-3、AC-16-5 的自动化证据仍�
 `delete_originals` 与 `cleanup_parse_failed` 调用已合并的 `runResumeDailyCleanup`（AC-09-31 / F05：满 24h 删脱敏成功或解析失败的原文件；删除再失败记 L11，只累加 `delete_attempts`）。`reembed` 调用已合并的 `selectForDailyReembed` 与 `writeEntryEmbedding`（AC-G-12 每日补跑）。未知 job 返回 400。成功体为 `{job, swept}`。
 
 用例：`web/tests/server/cron/route.test.ts`。附录 E 的 AC-09-31、AC-G-12 证据行仍指向原来的用例。
+
+## Q21-03 匹配证据 quote
+
+prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不截断（PRD 上限 120 字），不跳转，纯文本，不使用 innerHTML。
+
+用例：`web/tests/components/matchview-quote.test.tsx`。附录 E 的 AC-09-3、AC-09-18 证据行仍指向原来的用例。

@@ -17,6 +17,13 @@ function shown(value: string | undefined) {
   return text.length > 0 ? text : null;
 }
 
+/** 来源标签 + quote 全文。空 quote 只留标签。不截断（PRD 上限 120 字）、不跳转。 */
+function evidenceText(type: keyof typeof EVIDENCE | undefined, quote: string | undefined) {
+  const label = type ? EVIDENCE[type] : '';
+  const text = quote?.trim() ?? '';
+  return [label, text].filter((part) => part.length > 0).join(' ');
+}
+
 /** 缺字段不画空标题。开关关闭时接口不带回 strategy。 */
 function StrategyCards({ items }: { items: StrategyItem[] | undefined }) {
   const cards = (items ?? [])
@@ -176,8 +183,12 @@ export function MatchView({
               </span>
             )}
             {s.evidence?.map((ev, i) => (
-              <span key={i} className="ml-2 rounded-pill bg-muted px-2 text-xs text-fg-2">
-                {ev.type ? EVIDENCE[ev.type] : ''}
+              <span
+                key={i}
+                data-testid="evidence"
+                className="ml-2 break-words rounded-pill bg-muted px-2 text-xs text-fg-2"
+              >
+                {evidenceText(ev.type, ev.quote)}
               </span>
             ))}
           </li>
