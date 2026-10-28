@@ -220,11 +220,40 @@ describe('prep-03 押题页', () => {
     await waitFor(() => expect(questionPosts(spy).length).toBeGreaterThan(0));
   });
 
-  it.fails('AC-09-15 DEFECT: openapi 题目只有 points，没有单独的回答要点字段', () => {
-    // DEFECT: PRD prep-03 展开要同时见考察点与回答要点。
-    // openapi questions.items 只有 points。页面把 points 展开为考察点，不改契约。
-    const sample = { points: ['口径'] };
-    expect('answer_points' in sample).toBe(true);
+  it('AC-09-15 展开后同时看见考察点和回答要点', async () => {
+    const id = '00000000-0000-4000-8000-0000000000d1';
+    openQuestions([
+      question(id, 'technical', {
+        skill: 'Hive',
+        points: ['先写口径再举例'],
+        basis: 'entry',
+        entry_ids: [ENTRY_A],
+      }),
+    ]);
+    expect(await screen.findByTestId('questions-panel')).toBeTruthy();
+    expect(screen.queryByText('回答要点')).toBeNull();
+    expect(screen.queryByText('先写口径再举例')).toBeNull();
+    expect(screen.queryByTestId(`skill-focus-${id}`)).toBeNull();
+
+    fireEvent.click(screen.getByTestId(`expand-${id}`));
+    const skillBlock = screen.getByTestId(`skill-focus-${id}`);
+    const pointsBlock = screen.getByTestId(`points-focus-${id}`);
+    expect(skillBlock.textContent).toContain('考察点');
+    expect(skillBlock.textContent).toContain('Hive');
+    expect(skillBlock.textContent).not.toContain('先写口径再举例');
+    expect(pointsBlock.textContent).toContain('回答要点');
+    expect(pointsBlock.textContent).toContain('先写口径再举例');
+    expect(pointsBlock.textContent).not.toContain('考察点');
+    expect(
+      screen.getByTestId(`entry-ids-${id}`).querySelector(`[data-entry-id="${ENTRY_A}"]`),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId(`expand-${id}`));
+    expect(screen.getByTestId(`expand-${id}`).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('回答要点')).toBeNull();
+    expect(screen.queryByText('先写口径再举例')).toBeNull();
+    expect(screen.queryByTestId(`skill-focus-${id}`)).toBeNull();
+    expect(screen.queryByTestId(`entry-ids-${id}`)).toBeNull();
   });
 });
 
