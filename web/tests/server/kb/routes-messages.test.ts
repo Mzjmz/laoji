@@ -196,36 +196,33 @@ describe('POST /conversations/{id}/messages', () => {
     expect(quota()).toEqual({ used: 1, reserved: 0 });
   });
 
-  it.fails(
-    'AC-08-9: cite_invalid 未写入 repo.events（qa_answer.status=cite_invalid）',
-    async () => {
-      await seed('检索词');
-      const id = await create({ type: 'qa', use_kb: true });
-      st.llm.fault = 'cite_invalid';
-      const bad = await send(id, { content: '检索词' });
-      expect(bad.status).toBe(200);
-      const spec = EVENT_WHITELIST.qa_answer;
-      expect(spec?.source).not.toBe('client');
-      const allowed = new Set<string>([...(spec?.props ?? []), ...COMMON_PROPS]);
-      const tracked = st.repo.events.filter(
-        (e) => e.name === 'qa_answer' && e.props.status === 'cite_invalid',
-      );
-      expect(tracked).toHaveLength(1);
-      expect(tracked[0]).toMatchObject({
-        user_id: UID,
-        name: 'qa_answer',
-        props: {
-          status: 'cite_invalid',
-          no_kb_hit: true,
-          citation_count: 0,
-          scope: 'all',
-        },
-      });
-      for (const key of Object.keys(tracked[0]?.props ?? {})) {
-        expect(allowed.has(key)).toBe(true);
-      }
-    },
-  );
+  it('AC-08-9: cite_invalid 写入 repo.events（qa_answer.status=cite_invalid）', async () => {
+    await seed('检索词');
+    const id = await create({ type: 'qa', use_kb: true });
+    st.llm.fault = 'cite_invalid';
+    const bad = await send(id, { content: '检索词' });
+    expect(bad.status).toBe(200);
+    const spec = EVENT_WHITELIST.qa_answer;
+    expect(spec?.source).not.toBe('client');
+    const allowed = new Set<string>([...(spec?.props ?? []), ...COMMON_PROPS]);
+    const tracked = st.repo.events.filter(
+      (e) => e.name === 'qa_answer' && e.props.status === 'cite_invalid',
+    );
+    expect(tracked).toHaveLength(1);
+    expect(tracked[0]).toMatchObject({
+      user_id: UID,
+      name: 'qa_answer',
+      props: {
+        status: 'cite_invalid',
+        no_kb_hit: true,
+        citation_count: 0,
+        scope: 'all',
+      },
+    });
+    for (const key of Object.keys(tracked[0]?.props ?? {})) {
+      expect(allowed.has(key)).toBe(true);
+    }
+  });
 
   it('引用片段不在原文、或条目不在范围内，整组丢弃', async () => {
     const { entry } = await seed('范围内');

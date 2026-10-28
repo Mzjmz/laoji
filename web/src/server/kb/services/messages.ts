@@ -327,6 +327,13 @@ export async function sendMessage(
         entry_id: judged.entry_id,
         reason: judged.reason,
       });
+      // AC-08-9：对外 Message.status 仍是 ok。附录 D 另记一条 qa_answer。
+      await trackServerEvent(ctx.repo, ctx.userId, 'qa_answer', {
+        scope: scope.mode,
+        citation_count: citations.length,
+        no_kb_hit,
+        status: 'cite_invalid',
+      });
     }
     const events: { event: string; data: unknown }[] = deltas.map((text) => ({
       event: 'delta',
