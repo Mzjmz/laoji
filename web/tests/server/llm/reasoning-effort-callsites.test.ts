@@ -58,6 +58,7 @@ const SITES: { id: string; scenes: readonly CoveredScene[] }[] = [
     id: 'server/kb/llm-gateway.ts#chat#0',
     scenes: ['organize', 'ppt_outline', 'job_analyze', 'job_match', 'job_plan', 'job_questions'],
   },
+  { id: 'server/kb/llm-gateway-stream.ts#stream#0', scenes: ['qa', 'chat', 'reading'] },
 ];
 
 function walk(dir: string, out: string[]) {

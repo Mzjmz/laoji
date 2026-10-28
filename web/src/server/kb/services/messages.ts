@@ -218,6 +218,7 @@ export async function sendMessage(
   const history = contextHistory(await ctx.repo.listMessages(ctx.userId, conv.id));
   const sysLines = ['你是老己，用简洁中文回答。', '若引用知识库，只能使用下面候选条目的 id。'];
   if (hits.length) {
+    sysLines.push('引用时只写 [n]。n 从 1 起，按下面候选条目的顺序。不要写出条目 id。');
     sysLines.push('CITE_CANDIDATES:');
     for (const e of hits) {
       const title = maskPiiPlaceholders(e.title.replace(/\t/g, ' '));

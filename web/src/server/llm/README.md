@@ -17,7 +17,7 @@ const e = await gw.embed(['条款一', '条款二'], 'embedding', { user_id }); 
 ```
 失败统一抛 `LLMError`：`AI_UPSTREAM_ERROR` 502 / `AI_TIMEOUT` 504 / `AI_CIRCUIT_OPEN` 503。
 
-生产单例是 `instance.ts` 的 `getLlmGateway()`：`providerFromEnv()`，配置经 `TestOverlayConfigSource` 读 `system_config`，调用日志与熔断事件写 `llm_call_log` / `event`。业务 `Llm.chat` 由 `kb/llm-gateway.ts` 的 `GatewayChatLlm` 原样转发；`stream` 仍委托 `MockLlm`。业务向量由 `kb/embed-gateway.ts` 的 `GatewayEmbedder` 把 `embed(texts, 'embedding')` 交给同一单例，`model` 取 `embed_routes.embedding`（`xai:v1@1024`）。无 `XAI_API_KEY` 或 `LLM_MODE=mock` 时单例用 MockProvider。密钥不进代码、日志或测试。
+生产单例是 `instance.ts` 的 `getLlmGateway()`：`providerFromEnv()`，配置经 `TestOverlayConfigSource` 读 `system_config`，调用日志与熔断事件写 `llm_call_log` / `event`。业务 `Llm.chat` 与 `Llm.stream` 由 `kb/llm-gateway.ts` 的 `GatewayChatLlm` 转发到 `gateway.chat` / `gateway.stream`。回答里的 `[n]` 按本次传入模型的知识库条目顺序（从 1 起）收成引用，再交 `messages.ts` 校验。业务向量由 `kb/embed-gateway.ts` 的 `GatewayEmbedder` 把 `embed(texts, 'embedding')` 交给同一单例，`model` 取 `embed_routes.embedding`（`xai:v1@1024`）。无 `XAI_API_KEY` 或 `LLM_MODE=mock` 时单例用 MockProvider。密钥不进代码、日志或测试。
 
 ## 规则
 - 路由默认值见 `src/config.ts`，可用 `system_config.model_routes`（按 scene 部分覆盖）、`price_table`、`llm_max_retries`（≤2）、`circuit_enabled`、`daily_budget_usd` 覆盖。
