@@ -198,6 +198,35 @@ export interface QuotaSettle {
   warn80: boolean;
 }
 
+/** 0002 quota_reservation.release_reason。 */
+export type ReservationReleaseReason =
+  | 'step1_failed'
+  | 'expired'
+  | 'card_deleted'
+  | 'retry_exhausted'
+  | 'retry_expired'
+  | 'user_regenerate'
+  | 'failed';
+
+/**
+ * 失败步重试账本，落在已有 quota_reservation。
+ * 不走 quota_reserve：那次调用会再占 jobprep_daily。
+ * startedExpiresAt 没有对应列，只留在进程缓存。
+ */
+export interface JobprepRetryReservation {
+  id: string;
+  userId: string;
+  jobCardId: string;
+  quotaDate: string;
+  status: 'reserved' | 'settled' | 'released';
+  phase: 'running' | 'awaiting_retry';
+  leaseToken: string;
+  /** ISO-8601，对齐 expires_at。 */
+  expiresAt: string;
+  step2FailedAt: string | null;
+  releaseReason: ReservationReleaseReason | null;
+}
+
 export type EntrySort = 'updated_desc' | 'created_desc' | 'title_asc';
 export interface EntryQuery {
   space_id?: string;
@@ -323,6 +352,19 @@ export interface Repo {
   settleQuota(userId: string, key: string, date: string, limit: number): Promise<QuotaSettle>;
   /** 释放预留：reserved−1，used 不变。 */
   releaseQuota(userId: string, key: string, date: string): Promise<void>;
+  /**
+   * 本卡失败步重试账本。没有行返回 null。
+   * 按 user_id + job_card_id + 固定 idem_key 读 quota_reservation，不调 RPC。
+   */
+  getJobprepRetryReservation(
+    userId: string,
+    jobCardId: string,
+  ): Promise<JobprepRetryReservation | null>;
+  /**
+   * 写入或覆盖本卡账本（idem_key 唯一）。
+   * 直接 upsert 行，不调用 quota_reserve / quota_finish，避免再改 quota_usage。
+   */
+  saveJobprepRetryReservation(row: JobprepRetryReservation): Promise<void>;
 
   getUploadTexts(userId: string, ids: string[]): Promise<UploadTextRow[]>;
   insertOrganizeTask(row: {
