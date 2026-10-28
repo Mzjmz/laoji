@@ -172,7 +172,7 @@ export async function renameCategory(ctx: Ctx, id: string, body: unknown) {
  * 删除分类（F04 / AC-04-2，裁定 §8）：
  * - 空分类不传 mode 直接删；有条目未传 mode → 409 STATE_CONFLICT {reason: mode_required, entry_count}；
  * - mode=move 缺 target 或 target=自身 → 400；target 在别的空间 / 已删 / 非本人 → 404；
- * - 系统空间里的分类同样可删、可排序（TODO(pm-confirm) 裁定 §8 待产品确认）。
+ * - 系统空间里的分类同样可删、可排序（PRD F03，与普通空间一样）。
  */
 export async function deleteCategory(ctx: Ctx, id: string, body: unknown) {
   const c = await ownCategory(ctx, id);
