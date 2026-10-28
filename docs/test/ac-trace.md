@@ -588,3 +588,10 @@ P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 `PREP_REPO=supabase` 时，`POST /job-cards/{id}/breakdown` 与 `POST /job-cards/{id}/match` 把同一个 `getPrepDeps(req).repo` 传给 `breakdownCards`、`setMatchCards` 和流水线 `cards()`。未设置或 memory 时仍用注入仓库。不新增表、列或 RPC。建卡、解析、步骤 2 失败、再查卡在假 SupabaseClient 上为 partial，且不结算；另一张卡三步成功只结算一次。lease_token 围栏用例不改。用例：`web/tests/server/prep/analysis-repo-chain.test.ts`。附录 E 的 AC-09-40、AC-09-49 证据行仍指向原来的用例。
+## Q28-03 模块级可变状态
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。`web/tests/static/server-module-state.test.ts` 扫描 `web/src/server` 的模块级 `new Map`、`new Set` 和 `let`（含 `let x = []` 与 `let x: T = ...`）。函数、方法和类实例字段不算。白名单来自第 28 批第一节，每项有理由和任务号，条数等于上限，只许变短。新增模块级 Map 失败。
+
+| check | result | evidence |
+|---|---|---|
+| server module state | automated | web/tests/static/server-module-state.test.ts:src/server 的模块级 Map、Set 和 let 都在白名单里 |
