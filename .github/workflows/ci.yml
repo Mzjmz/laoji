@@ -21,6 +21,25 @@ jobs:
           supabase start -x studio,imgproxy,inbucket,edge-runtime,logflare,vector
           supabase db reset
           supabase db lint --level error
+      - name: 本地库上跑仓库与 RLS
+        run: |
+          set -euo pipefail
+          set -a
+          eval "$(supabase status -o env)"
+          set +a
+          test -n "$API_URL"
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          export SUPABASE_URL="$API_URL"
+          export SUPABASE_ANON_KEY="$ANON_KEY"
+          export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          export APP_ENV=dev
+          unset DB_URL JWT_SECRET ANON_KEY SERVICE_ROLE_KEY API_URL
+          corepack enable
+          corepack prepare pnpm@10.34.6 --activate
+          cd web
+          pnpm install --frozen-lockfile
+          pnpm vitest run tests/db
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 15

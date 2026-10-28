@@ -658,3 +658,8 @@ Q27-03 把项目路由接到 `PPT_REPO` 后，POST /ppt/projects 与 PATCH /ppt/
 `SupabasePrepReservationRepo` 不接 pipeline。同一组契约跑内存实现和假 client。同卡第二条 reserved 映射为 `quota_reservation_active_uq`。lease 不符、已过期或跨用户时 settle 返回 false，行仍是 reserved（AC-09-49）。跨用户 `readReserved` 得到 null。用 0002 已有的 `quota_reservation` 与唯一索引，没有新迁移。
 
 用例：`web/tests/server/prep/reservation-supabase.test.ts` 的 `AC-09-49 同卡第二次受理触发 active_uq，lease 不符 settle 为 false，跨用户读不到`。附录 E 的 AC-09-49 证据行仍指向原来的围栏用例。
+## Q29-05 本地 Supabase 仓库与 RLS
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+CI migrations 在 `supabase db reset` 之后跑 `pnpm vitest run tests/db`。`SUPABASE_URL` 与 anon、service 密钥来自 `supabase status -o env`。默认 `pnpm test` 排除 `tests/db`。没有本机 URL 时跳过，不连接远程库，不新增迁移。`SupabaseJobCardRepo`（#492）与 `SupabasePptProjectRepo`（#497）跑现有契约，`job_card_status_chk` 等写入不返回 23514。用户 B 的 JWT 不能读写用户 A 的 `job_card`、`ppt_project`、`upload_file`（AC-G-5）。`rate_limit_hit` 连续两次后 count 为 2。用例：`web/tests/db/local-supabase.test.ts`。附录 E 的 AC-G-5 证据行仍指向消息用例。

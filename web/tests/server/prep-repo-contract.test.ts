@@ -9,11 +9,11 @@ import {
   type StepStatus,
 } from '@/server/prep/repo/types';
 
-const USER = '11111111-1111-4111-8111-111111111111';
-const OTHER = '22222222-2222-4222-8222-222222222222';
-const CARD = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const GONE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-const FOREIGN = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+export const USER = '11111111-1111-4111-8111-111111111111';
+export const OTHER = '22222222-2222-4222-8222-222222222222';
+export const CARD = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+export const GONE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+export const FOREIGN = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const MISSING = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const AT = '2026-10-28T00:00:00.000Z';
 const PENDING: StepStatus = { breakdown: 'pending', match: 'pending', plan: 'pending' };
@@ -92,7 +92,7 @@ function errOf(e: unknown) {
   return { error: { name: err.name ?? null, field: err.field ?? null, reason: err.reason ?? null } };
 }
 
-async function script(repo: JobCardRepo) {
+export async function script(repo: JobCardRepo) {
   const out: Record<string, unknown> = {};
   const put = async (name: string, fn: () => Promise<unknown>) => {
     try {
