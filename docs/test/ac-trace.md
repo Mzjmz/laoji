@@ -547,3 +547,11 @@ PRD v2.7.11：服务端 `storage.from('ppt').createSignedUrl(fileKey, 600)`，`e
 `projects.ts` 不改。`ppt/project-service.ts` 在 `PptProjectRepo` 上做 create / get / update，范围、大纲、模板和 stale 规则从 `projects.ts` 抄成纯函数。未选模板库存 null，响应仍显示糖果紫。`PPT_REPO=supabase` 时两个项目路由用 `new SupabasePptProjectRepo(getUserClient(req))`，否则仍走 `authed` 和 `pptDb`。不新增表、列或 RPC。同一组创建、读取、更新在 `MemoryPptProjectRepo` 和假 Supabase 上结果一致。跨用户 404。大纲页数越界 400（`ppt.pages_range`）。开关未设时原有用例仍走 `pptDb`。
 
 用例：`web/tests/server/ppt/project-service.test.ts`。附录 E 的 AC-12-1、AC-12-4、AC-12-8 证据行仍指向原来的用例。
+
+## Q27-05 前端 ppt_step_enter
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_step_enter', {step})`。效果只在步骤变化时上报。同一步骤再次渲染不再上报。props 只有 `step`。
+
+用例：`web/tests/components/ppt-step-enter.test.tsx`。附录 E 的 AC-12-1、AC-12-3 证据行仍指向原来的用例。

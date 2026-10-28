@@ -11,6 +11,7 @@ import { ScopeStep } from '@/components/ppt/ScopeStep';
 import { PPT_TEMPLATE_DEFAULT_ID, TemplateStep } from '@/components/ppt/TemplateStep';
 import { ApiError } from '@/lib/errors';
 import { POLL_MS, QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
+import { track } from '@/lib/track';
 import {
   createProject,
   generate,
@@ -68,6 +69,8 @@ export function PptPanel({
   const kept = useRef(cached != null);
   const seeded = useRef(false);
   const lock = useRef(false);
+  /** 已为当前步上报过。同一步再渲染不改 step；严格模式重放同一 effect 时不再发。 */
+  const entered = useRef<PptStep | null>(null);
   const quota = useQuota();
   const pptQuota = quota.item('ppt_daily');
   const created = useQuery({
@@ -101,6 +104,12 @@ export function PptPanel({
   useEffect(() => {
     qc.setQueryData(snapKey(conversationId), state);
   }, [conversationId, qc, state]);
+
+  useEffect(() => {
+    if (entered.current === state.step) return;
+    entered.current = state.step;
+    track('ppt_step_enter', { step: state.step });
+  }, [state.step]);
 
   useEffect(() => {
     const project = created.data;
