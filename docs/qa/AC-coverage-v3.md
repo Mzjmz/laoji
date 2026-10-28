@@ -67,12 +67,12 @@ Batch 5-7 tasks still not done: `Q7-13-copy-key-usage` and `Q7-14-export-hidden`
 | AC-09-8 | tested on main | web/tests/prep-ui.test.tsx:AC-09-8 勾选刷新后仍在，去补笔记预填空间和分类 |
 | AC-09-9 | tested on main | web/tests/prep-ui.test.tsx:AC-09-9 步骤 1 失败提示失败且不扣次，可以重新生成 |
 | AC-09-10a | tested on main | web/tests/prep-ui.test.tsx:AC-09-10a 岗位解析次数用完后按钮置灰并提示额度用尽 |
-| AC-09-10b | in queue P1-22-question-predict | P1-22-question-predict |
+| AC-09-10b | tested on main | web/tests/server/prep/questions-service.test.ts:AC-09-10b questions_daily 已用 5 次再生成返回 quota.exhausted（S36），不调模型 |
 | AC-09-11 | tested on main | web/tests/prep-mock.test.ts:AC-09-11 一分钟内第 3 次生成提示太频繁且不计次 |
 | AC-09-12 | in queue C13a-prep-states-assertions | C13a-prep-states-assertions |
 | AC-09-13 | tested on main | web/tests/track.test.ts:AC-09-13 只保留白名单键，丢弃正文类字段 |
 | AC-09-14 | in queue P1-21-truth-strategy | P1-21-truth-strategy |
-| AC-09-15 | in queue P1-22-question-predict | P1-22-question-predict |
+| AC-09-15 | tested on main | web/tests/server/prep/questions-service.test.ts:AC-09-15 六类都有考察点，命中条目保留 entry_ids，PATCH 后刷新仍在 |
 | AC-09-16 | tested on main | web/tests/server/resume/upload.test.ts:AC-09 >10MB 413 PAYLOAD_TOO_LARGE |
 | AC-09-17a | tested on main | web/tests/prep-mock.test.ts:AC-09-17a 步骤 2 失败保留预留，重试成功只结算 1 次 |
 | AC-09-17b | tested on main | web/tests/prep-mock.test.ts:AC-09-17b 步骤 3 失败与重试不再改配额 |
