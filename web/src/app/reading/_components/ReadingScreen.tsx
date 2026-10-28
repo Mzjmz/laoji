@@ -3,10 +3,10 @@
  * P13 读书会话。宽屏把 PPT 四步面板放进外壳右栏，窄屏放进 NarrowFold。
  */
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/shell/AppShell';
-import { PptPanel } from '@/components/ppt/PptPanel';
 import {
   NarrowFold,
   SHELL_ASIDE_MIN,
@@ -44,6 +44,20 @@ import {
 } from '@/lib/chat/api';
 import { confirmOrganize, uploadFile, type OrganizeResult } from '@/lib/knowledge/api';
 import { runOrganize } from '@/lib/knowledge/organize';
+
+/** 首屏不打进 PPT 包。点「制作 PPT」后才加载，加载中用附录 F common.loading。 */
+function PptPanelLoading() {
+  return (
+    <p data-copy-key="common.loading" className="text-sm text-fg-3">
+      {t('common.loading')}
+    </p>
+  );
+}
+
+const PptPanel = dynamic<{ conversationId: string; bookTitle?: string }>(
+  () => import('@/components/ppt/PptPanel').then((mod) => mod.PptPanel),
+  { ssr: false, loading: PptPanelLoading },
+);
 
 export function ReadingScreen() {
   const router = useRouter();

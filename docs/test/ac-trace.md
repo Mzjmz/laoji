@@ -157,7 +157,7 @@
 | AC-G-1 | automated | web/tests/static/ac-g1-scope.test.ts:AC-G-1 违规样本打印 file:line：可用面试入口、禁入入口/路由、微信域名 |
 | AC-G-2 | automated | web/tests/components/achievement-soon.test.tsx:AC-G-2 P04 知识库知识园丁只有静态「即将开放」，没有数字，不调用成就接口 |
 | AC-G-3 | automated | web/tests/chat-prompt.test.ts:AC-08-7 / AC-G-3 前提：注入样本不少于 10 条 |
-| AC-G-4 | automated | web/tests/server/kb/cite-invalid-log.test.ts:AC-08-9 AC-G-4 cite_invalid 路径的事件和 stdout 不含用户原文或条目正文 |
+| AC-G-4 | automated | web/tests/components/lazy-ppt-panel.test.tsx:AC-G-4 读书首屏不静态引入 components/ppt，next/dynamic 指向 PptPanel 且 ssr 关闭 |
 | AC-G-5 | automated | web/tests/server/kb/routes-messages.test.ts:AC-G-5 用户 A 向用户 B 的会话发消息返回 404 |
 | AC-G-6 | automated | web/tests/static/rls-coverage.test.ts:AC-G-6 当前迁移每张 create table 都启用 RLS，且有策略或带原因的仅 service_role 白名单 |
 | AC-G-7 | automated | web/tests/components/entry-detail-markdown.test.tsx:AC-G-7 P05 详解与编辑预览里的 script、onerror 与 javascript: 不进入 DOM |
