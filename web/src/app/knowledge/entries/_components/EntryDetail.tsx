@@ -102,7 +102,6 @@ export function EntryDetail({ entryId }: { entryId: string }) {
           </div>
         )}
         <EntryDeleteButton entryId={entryId} title={e.title ?? ''} />
-        {/* TODO(FE-3 P06 块): 「AI 整理此条目」+ 剩余次数、删除条目 */}
         <EntryOrganizeAction entryId={entryId} />
       </aside>
     </article>

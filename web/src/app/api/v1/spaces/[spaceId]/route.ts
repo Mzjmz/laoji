@@ -1,5 +1,4 @@
 import '@/server/kb/deps';
-// TODO(0009): DELETE 依赖 space_soft_delete RPC（迁移 0009），0009 合并前本路由先别合。
 import { getDeps, requireUser } from '@/server/kb/context';
 import { handle, json, noContent, readJson } from '@/server/http/respond';
 import { deleteSpace, updateSpace } from '@/server/kb/services/spaces';
