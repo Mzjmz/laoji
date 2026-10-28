@@ -98,7 +98,12 @@ export function LoginScreen() {
             onClick={onWechat}
           >
             微信登录
-            <span className="rounded-pill bg-orange-soft px-2 text-xs text-ink">即将开放</span>
+            <span
+              className="rounded-pill bg-orange-soft px-2 text-xs text-ink"
+              data-copy-key="prep.coming_soon"
+            >
+              {t('prep.coming_soon')}
+            </span>
           </Button>
         </div>
         <TermsCheckbox

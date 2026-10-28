@@ -96,13 +96,18 @@ const CELLS: CellSpec[] = [
   { id: 'J18', keys: ['prep.delete_card_confirm'], pose: 'none', noMascot: true },
   { id: 'J19a', keys: ['prep.resume_updated'], pose: 'none', noMascot: false },
   { id: 'J19b', keys: ['prep.resume_updated_free'], pose: 'none', noMascot: false },
-  { id: 'J20', keys: ['prep.card_deleted'], pose: 'none', noMascot: false },
+  { id: 'J20', keys: ['prep.card_deleted', 'prep.card_deleted'], pose: 'none', noMascot: false },
   { id: 'J21', keys: ['prep.resume_parse_failed'], pose: 'none', noMascot: true },
   { id: 'J22', keys: ['prep.resume_delete_confirm'], pose: 'none', noMascot: true },
   { id: 'J23', keys: ['prep.retry_expired'], pose: 'none', noMascot: true },
   { id: 'J24', keys: ['prep.task_in_progress'], pose: 'none', noMascot: true },
   { id: 'J25', keys: ['prep.regenerate_confirm'], pose: 'none', noMascot: true },
-  { id: 'J26', keys: ['prep.resume_upload_disabled'], pose: 'none', noMascot: true },
+  {
+    id: 'J26',
+    keys: ['prep.resume_upload_disabled', 'prep.match_no_resume', 'prep.upload_resume_cta'],
+    pose: 'none',
+    noMascot: true,
+  },
 ];
 
 function board() {
