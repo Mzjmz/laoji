@@ -1,5 +1,4 @@
 /** AC-09-10b / AC-09-15：questions_daily 用尽置灰；六类考察点可改练习状态并在刷新后仍在。 */
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GET as getCard } from '@/app/api/v1/job-cards/[jobCardId]/route';
 import { PATCH as patchQuestion } from '@/app/api/v1/job-cards/[jobCardId]/questions/[questionId]/route';
@@ -126,16 +125,5 @@ describe('押题练习与额度', () => {
     expect(provider.calls).toHaveLength(0);
     expect(usage(repo)).toEqual({ used: 5, reserved: 0 });
     expect((await db.repo.get(UID, card.id))?.questions_json).toBeNull();
-  });
-
-  it.fails('AC-09-15 DEFECT: 开关打开后 prep-03 仍重定向，页面分组题数未做', () => {
-    // DEFECT: PRD §1.1 在 feature_questions_enabled=true 时 ② 可点、prep-03 可达。
-    // 现有 questions/page.tsx 无论开关都 redirect('/prep')，AC-09-12 把灰态锁在一期。
-    // 本任务只写押题服务和接口，不改这页，也不改契约。
-    const src = readFileSync(
-      new URL('../../../src/app/prep/questions/page.tsx', import.meta.url),
-      'utf8',
-    );
-    expect(src).not.toContain("redirect('/prep')");
   });
 });

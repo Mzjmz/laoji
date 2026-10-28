@@ -13,8 +13,9 @@ import { track } from '@/lib/track';
 import { AnalysisView } from './AnalysisView';
 import { FormBridge } from './FormBridge';
 import { MatchView } from './MatchView';
+import { QuestionsView } from './QuestionsView';
 
-type View = 'analysis' | 'match';
+type View = 'analysis' | 'match' | 'questions';
 
 const NOTICES: Partial<Record<NonNullable<PrepCard['notice']>, { cell: string; key: CopyKey }>> = {
   pending: { cell: 'J17', key: 'prep.resume_pending' },
@@ -143,14 +144,18 @@ export function CardStage({
       <header className="mb-3">
         <p className="text-xs text-fg-3">面试准备 · {card.title}</p>
         <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-base text-ink">{view === 'analysis' ? '岗位解析' : '简历匹配度'}</h1>
+          <h1 className="text-base text-ink">
+            {view === 'match' ? '简历匹配度' : view === 'questions' ? '面试押题' : '岗位解析'}
+          </h1>
           {job && (
             <span className="text-xs text-fg-3" data-testid="quota-left">
               岗位解析今日剩 {job.remaining}/{job.limit}
             </span>
           )}
         </div>
-        <p className="mt-1 text-xs text-fg-3">由 JD 生成 · 可重新生成（计次）</p>
+        <p className="mt-1 text-xs text-fg-3">
+          {view === 'questions' ? '六类考察点' : '由 JD 生成 · 可重新生成（计次）'}
+        </p>
       </header>
       <div className="mb-3 flex gap-3 text-sm">
         <Link
@@ -208,12 +213,14 @@ export function CardStage({
           {inline.text}
         </p>
       )}
-      {exhausted && (
+      {view !== 'questions' && exhausted && (
         <p data-cell="S36" data-copy-key="quota.exhausted" className="mb-2 text-sm text-pink-deep">
           {t('quota.exhausted', { 功能: '岗位解析' })}
         </p>
       )}
-      {view === 'analysis' ? (
+      {view === 'questions' ? (
+        <QuestionsView card={card} />
+      ) : view === 'analysis' ? (
         <AnalysisView card={card} />
       ) : (
         <MatchView

@@ -4,7 +4,7 @@
  * A6 check-scope flags PDF export only. These cases render the pages and watch the fetch mock.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { remember } from '@/components/prep/model';
 import { mockPrep } from '@/mocks/fe-a-prep';
@@ -28,12 +28,13 @@ const nav = vi.hoisted(() => ({
   search: '',
   params: {} as Record<string, string>,
 }));
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
 
 vi.mock('next/navigation', () => ({
   usePathname: () => nav.path,
   useSearchParams: () => new URLSearchParams(nav.search),
   useParams: () => nav.params,
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => router,
   redirect: (url: string) => {
     const err = new Error('NEXT_REDIRECT');
     (err as Error & { digest: string }).digest = `NEXT_REDIRECT;replace;${url};307;`;
@@ -111,6 +112,9 @@ beforeEach(() => {
   nav.path = '/knowledge';
   nav.search = '';
   nav.params = {};
+  router.push.mockClear();
+  router.replace.mockClear();
+  router.refresh.mockClear();
   server.use(http.get('*/api/v1/me', () => HttpResponse.json(ME)));
   localStorage.clear();
   sessionStorage.clear();
@@ -216,23 +220,12 @@ describe('Q7-14 F14 export hidden on knowledge and prep', () => {
     assertExportHidden();
   });
 
-  it('Q7-14 prep questions: no clickable export control and no /api/v1/exports call', () => {
+  it('Q7-14 prep questions: no clickable export control and no /api/v1/exports call', async () => {
     nav.path = '/prep/questions';
-    let thrown: unknown;
-    // redirect() ends the page before it returns elements, so the route is not a JSX component.
-    function QuestionsRoute() {
-      PrepQuestionsPage();
-      return <span data-testid="questions-rendered" />;
-    }
-    try {
-      renderWithProviders(<QuestionsRoute />);
-    } catch (e) {
-      thrown = e;
-    }
-    const digest = (thrown as { digest?: string } | undefined)?.digest ?? '';
-    expect(digest).toContain('/prep');
-    expect(digest).not.toMatch(EXPORT_WORD);
-    expect(screen.queryByTestId('questions-rendered')).toBeNull();
+    mockPrep.setQuestionsEnabled(false);
+    renderWithProviders(<PrepQuestionsPage />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/prep'));
+    expect(screen.queryByTestId('questions-panel')).toBeNull();
     assertExportHidden();
   });
 

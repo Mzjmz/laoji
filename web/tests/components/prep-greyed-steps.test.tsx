@@ -159,15 +159,11 @@ describe('AC-09-12 灰态步骤不可点且不发请求', () => {
     expect(screen.getByTestId('prep-steps').textContent ?? '').not.toMatch(PHASE2);
   });
 
-  it('AC-09-12 直接访问 /prep/questions 重定向到 /prep', () => {
-    let thrown: unknown;
-    try {
-      QuestionsPage();
-    } catch (e) {
-      thrown = e;
-    }
-    const digest = (thrown as { digest?: string } | undefined)?.digest ?? '';
-    expect(digest.split(';')[2]).toBe('/prep');
-    expect(digest.startsWith('NEXT_REDIRECT;replace;')).toBe(true);
+  it('AC-09-12 直接访问 /prep/questions 重定向到 /prep', async () => {
+    replace.mockClear();
+    renderWithProviders(<QuestionsPage />);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/prep'));
+    expect(screen.queryByTestId('questions-panel')).toBeNull();
+    expect(screen.queryByTestId('prep-app')).toBeNull();
   });
 });
