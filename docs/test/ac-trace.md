@@ -162,7 +162,7 @@
 | AC-G-6 | automated | web/tests/static/rls-coverage.test.ts:AC-G-6 当前迁移每张 create table 都启用 RLS，且有策略或带原因的仅 service_role 白名单 |
 | AC-G-7 | automated | web/tests/components/entry-detail-markdown.test.tsx:AC-G-7 P05 详解与编辑预览里的 script、onerror 与 javascript: 不进入 DOM |
 | AC-G-8 | automated | web/tests/components/a11y-dialogs.test.tsx:AC-G-8: delete-category confirm has no cancel button, focus is not on the safe button |
-| AC-G-9 | not-implemented | whitelist |
+| AC-G-9 | automated | web/tests/static/wide-1280.test.ts:AC-G-9 禁止 app 与 components 里大于 1280px 的 min-w-[Npx] 与 w-[Npx] |
 | AC-G-10 | automated | web/tests/server/auth/otp.test.ts:AC-G-10 同一 IP 1 小时内第 21 次（不同邮箱）RATE_LIMITED，不发信 |
 | AC-G-11 | automated | web/tests/server/export/ac-f14.test.ts:AC-G-11 重名标题生成「标题(2).md」 |
 | AC-G-12 | automated | web/tests/static/s11-copy-source.test.ts:AC-G-12 web/src 的 S11 文案只走 entry.embedding_* |
@@ -181,9 +181,9 @@
 
 | result | rows |
 |---|---|
-| automated | 150 |
+| automated | 151 |
 | manual | 8 |
-| not-implemented | 6 |
+| not-implemented | 5 |
 | total | 164 |
 
 ## Q13-03 entry delete
