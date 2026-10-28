@@ -13,8 +13,12 @@ import { PPT_TEMPLATE_IDS, templateById } from './templates';
 const STEPS = ['scope', 'outline', 'template', 'generate'] as const;
 type Step = (typeof STEPS)[number];
 type Status = 'draft' | 'generating' | 'succeeded' | 'failed';
+/** Model coerce matches openapi OutlinePage. PATCH save uses the PRD caps below. */
 const TITLE_MAX = 60;
 const POINT_MAX = 120;
+/** AC-G-11 / PRD F12. `str` counts code points, so one emoji is 1. */
+const PATCH_TITLE_MAX = 40;
+const PATCH_POINT_MAX = 80;
 export interface PptScope {
   book_title?: string;
   audience?: string;
@@ -108,9 +112,9 @@ function outlineOf(raw: unknown): Page[] {
     if (!Array.isArray(o.points) || o.points.length < 2 || o.points.length > 5)
       throw invalid(`outline[${i}].points`, 'count');
     return {
-      title: str(o.title, `outline[${i}].title`, { min: 1, max: TITLE_MAX, trim: true }),
+      title: str(o.title, `outline[${i}].title`, { min: 1, max: PATCH_TITLE_MAX, trim: true }),
       points: o.points.map((pt, j) =>
-        str(pt, `outline[${i}].points[${j}]`, { min: 1, max: POINT_MAX, trim: true }),
+        str(pt, `outline[${i}].points[${j}]`, { min: 1, max: PATCH_POINT_MAX, trim: true }),
       ),
     };
   });
