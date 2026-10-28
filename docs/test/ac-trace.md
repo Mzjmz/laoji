@@ -208,7 +208,7 @@
 
 F12：`web/tests/server/ppt/cleanup.test.ts`。`file_expires_at < now` 且 `file_key` 仍在才删 Storage，成功后把已有标记 `file_key` 置空、`filePresent` 设为 false。没有新列。删除失败只记 `PPT_FILE_DELETE_FAILED`，下一轮再删。入口期内 download-link 复用现有逻辑返回 410 `file_deleted`（`ppt.file_deleted`）；同一标记在第 31 天仍是 `entry_closed`。
 
-F14：`web/tests/server/export/cleanup.test.ts`。`expires_at < now` 且 `storage_path` 或 `file_key` 仍在才删。成功后这两列置空。GET 复用 `getExport`，410 的文案键仍是 `export.link_expired`。附录 E 的 AC-14-4 证据行不改，仍指向 24 小时链接那条。AC-12-10 仍是渲染字号，不改那一行。cron 不在本任务。
+F14：`web/tests/server/export/cleanup.test.ts`。`expires_at < now` 且 `storage_path` 或 `file_key` 仍在才删。成功后这两列置空。GET 复用 `getExport`，410 的文案键仍是 `export.link_expired`。附录 E 的 AC-14-4 证据行不改，仍指向 24 小时链接那条。AC-12-10 仍是渲染字号，不改那一行。每日 cron 接线在 Q22-01。
 
 ## Q18-08 prep card list
 
@@ -294,7 +294,7 @@ AC-06-1、AC-06-3、AC-09-2、AC-09-3、AC-12-3、AC-16-5 的自动化证据仍�
 
 `POST /api/internal/cron` 用 sha256 + 常量时间比较校验 `Authorization: Bearer CRON_SECRET`。未配置返回 503，缺失或错误返回 401，都不执行任务，也不记录请求头。不看 `TEST_HOOKS_ENABLED` / `TEST_HOOKS_SECRET`。
 
-`delete_originals` 与 `cleanup_parse_failed` 调用已合并的 `runResumeDailyCleanup`（AC-09-31 / F05：满 24h 删脱敏成功或解析失败的原文件；删除再失败记 L11，只累加 `delete_attempts`）。`reembed` 调用已合并的 `selectForDailyReembed` 与 `writeEntryEmbedding`（AC-G-12 每日补跑）。未知 job 返回 400。成功体为 `{job, swept}`。
+`delete_originals` 与 `cleanup_parse_failed` 调用已合并的 `runResumeDailyCleanup`（AC-09-31 / F05：满 24h 删脱敏成功或解析失败的原文件；删除再失败记 L11，只累加 `delete_attempts`）。`reembed` 调用已合并的 `selectForDailyReembed` 与 `writeEntryEmbedding`（AC-G-12 每日补跑）。未知 job 返回 400。`cleanup_parse_failed` 与 `reembed` 成功体为 `{job, swept}`。`delete_originals` 从 Q22-01 起同一次调用还跑 PPT 与导出清扫。
 
 用例：`web/tests/server/cron/route.test.ts`。附录 E 的 AC-09-31、AC-G-12 证据行仍指向原来的用例。
 
@@ -329,3 +329,7 @@ prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不�
 上线清单：生产必须设置 `XAI_API_KEY`（`docs/ops/环境配置.md`）。
 
 用例：`web/tests/server/llm/providers.test.ts`（生产无密钥抛错；生产有密钥为 XaiProvider；dev 无密钥为 MockProvider）。
+
+## Q22-01 cron 注册 PPT 与导出清扫
+
+`job=delete_originals` 用同一个 `now` 依次跑 `runResumeDailyCleanup`、`sweepExpiredPptFiles`、`sweepExpiredExports`。某一项抛错不挡住另外两项，记 `cron_failed`（job 名 + 错误名或短码，无密钥、请求头、路径）。成功体 `{job, swept, jobs}`，`swept` 仍是原文件数。任一项失败仍是 500 `{code, message, jobs}`。503、401、400 与另外两个 job 不变。`daily.yml` 未改。只用已有列：`ppt_project.file_key` 置空，`export_job.storage_path` 与 `file_key` 置空。附录 E 的 AC-12-10、AC-14-4、AC-09-31、AC-G-12 不改。用例：`web/tests/server/cron/route.test.ts`。

@@ -1,5 +1,6 @@
 // POST /api/internal/cron?job=delete_originals|cleanup_parse_failed|reembed
-// daily.yml 带 Authorization: Bearer $CRON_SECRET。内部接口，不进 openapi。
+// delete_originals 同一次调用还跑 PPT 30 天与导出 24h 清扫，某一项失败不挡住另外两项。
+// daily.yml 带 Authorization: Bearer $CRON_SECRET。内部接口，不进 openapi。调度时刻不在这里改。
 // 未配置 CRON_SECRET → 503；缺失或不匹配 → 401。都不跑任务，也不记录请求头（开发规范 §8）。
 // 不看 TEST_HOOKS_ENABLED / TEST_HOOKS_SECRET。
 import '@/server/kb/deps';
@@ -31,8 +32,11 @@ export async function POST(req: Request): Promise<Response> {
   const run = Object.hasOwn(CRON_JOBS, job) ? CRON_JOBS[job] : undefined;
   if (!run) return json(400, { code: 'VALIDATION_ERROR', message: 'unknown job' });
   try {
-    const { swept } = await run();
-    return json(200, { job, swept });
+    const { swept, jobs } = await run();
+    if (jobs?.some((item) => !item.ok)) {
+      return json(500, { code: 'INTERNAL_ERROR', message: 'cron failed', jobs });
+    }
+    return json(200, jobs ? { job, swept, jobs } : { job, swept });
   } catch {
     console.error(JSON.stringify({ event: 'cron_failed', job: job.slice(0, 64) }));
     return json(500, { code: 'INTERNAL_ERROR', message: 'cron failed' });
