@@ -134,13 +134,14 @@ export class SupabaseJobCardRepo implements JobCardRepo {
     ) as JobCardRow | null;
   }
 
-  /** jd_text/title 受 0002 check 不能写成空。软删只清副本和生成结果，触发器释放 reserved 配额。 */
+  /** 软删清空 JD 正文、副本和生成结果。title 仍保留。触发器释放 reserved 配额。 */
   async delete(userId: string, id: string): Promise<JobCardRow | null> {
     return check(
       await this.db
         .from('job_card')
         .update({
           deleted_at: new Date().toISOString(),
+          jd_text: null,
           resume_snapshot: null,
           self_intro: null,
           breakdown_json: null,

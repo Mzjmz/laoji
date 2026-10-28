@@ -342,7 +342,7 @@ export function updateJobCard(ctx: Ctx, db: PrepCardDb, id: string, body: unknow
   const row = own(db, ctx.userId, id);
   const b = asObject(body);
   const texts = applyTexts(b);
-  const jd = resolveJd(db, ctx.userId, b, { text: row.jd_text, fileId: row.jd_file_id });
+  const jd = resolveJd(db, ctx.userId, b, { text: row.jd_text ?? '', fileId: row.jd_file_id });
   const prev = {
     ...EMPTY_RESUME,
     fileId: row.resume_file_id,
@@ -380,7 +380,7 @@ export function attachJobprepHold(db: PrepCardDb, jobCardId: string, hold: Jobpr
 
 /**
  * DELETE /job-cards/{id}。软删。
- * 快照、自述和解析由 repo 清掉。jd_text 受 0002 check 不能写成空，行内保留。
+ * 快照、自述、解析和 jd_text 由 repo 清掉。title 仍保留。
  * 未结算预留走该卡的 quota-hold.release；已结算的 release 不退次数。共享简历和其他卡不动。
  */
 export async function deleteJobCard(ctx: Ctx, db: PrepCardDb, id: string): Promise<void> {

@@ -105,7 +105,7 @@ export function toJobCard(row: JobCardRow): JobCard {
     confidence: row.confidence,
     progress: row.progress,
     updated_at: row.updated_at,
-    jd_text: row.jd_text,
+    jd_text: row.jd_text ?? undefined,
     jd_file_id: row.jd_file_id,
     resume_file_id: row.resume_file_id,
     j14_free_regen_used: row.j14_free_regen_used,
@@ -136,7 +136,7 @@ async function trackStep1Failure(
   startedMs: number,
   e: unknown,
 ): Promise<void> {
-  const secrets = [row.jd_text, row.resume_snapshot ?? '', row.self_intro ?? ''];
+  const secrets = [row.jd_text ?? '', row.resume_snapshot ?? '', row.self_intro ?? ''];
   const duration_ms = Math.max(0, ctx.clock.now().getTime() - startedMs);
   await trackPrepEvent(
     ctx.repo,
@@ -206,7 +206,7 @@ export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<Jo
       config_snapshot: snapshot,
       last_error: null,
     });
-    const built = buildBreakdownRequest(row.jd_text, flags);
+    const built = buildBreakdownRequest(row.jd_text ?? '', flags);
     const result = await ctx.llm.chat({
       scene: built.scene,
       step: built.step,

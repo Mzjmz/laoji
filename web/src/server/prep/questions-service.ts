@@ -168,10 +168,10 @@ export async function generateJobQuestions(ctx: Ctx, jobCardId: string): Promise
     });
     const resume = resumeOf(row);
     const self = row.self_intro?.trim() ? maskPiiPlaceholders(row.self_intro) : '';
-    const hits = await kbHits(ctx, row.jd_text);
+    const hits = await kbHits(ctx, row.jd_text ?? '');
     const generic = resume == null && hits.size === 0 && self === '';
     const result = await generatePrepQuestions(ctx, {
-      jd_text: maskPiiPlaceholders(row.jd_text),
+      jd_text: maskPiiPlaceholders(row.jd_text ?? ''),
       resume_text: resume ? maskPiiPlaceholders(resume.text) : undefined,
       resume_id: resume?.id,
       self_intro: generic ? undefined : self || undefined,
@@ -195,7 +195,7 @@ export async function generateJobQuestions(ctx: Ctx, jobCardId: string): Promise
       last_error: null,
     });
     if (!saved) throw notFound();
-    const secrets = [row.jd_text, resume?.text ?? '', row.self_intro ?? ''];
+    const secrets = [row.jd_text ?? '', resume?.text ?? '', row.self_intro ?? ''];
     await trackPrepEvent(
       ctx.repo,
       ctx.userId,

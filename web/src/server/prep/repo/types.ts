@@ -57,7 +57,7 @@ export interface JobCardRow {
   user_id: string;
   title: string;
   company: string | null;
-  jd_text: string;
+  jd_text: string | null;
   jd_file_id: string | null;
   resume_file_id: string | null;
   self_intro: string | null;
@@ -153,6 +153,6 @@ export interface JobCardRepo {
   /** 该用户未软删的卡，updated_at 降序。 */
   list(userId: string): Promise<JobCardRow[]>;
   updateStepStatus(userId: string, id: string, stepStatus: StepStatus): Promise<JobCardRow | null>;
-  /** 软删。清空简历副本、自述和生成结果。不持有配额，不退已结算次数。 */
+  /** 软删。清空 JD 正文、简历副本、自述和生成结果。不持有配额，不退已结算次数。 */
   delete(userId: string, id: string): Promise<JobCardRow | null>;
 }

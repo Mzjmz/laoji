@@ -102,7 +102,7 @@ function toCard(row: JobCardRow, redact: RedactStatus): JobCard {
     confidence: row.confidence,
     progress: row.progress,
     updated_at: row.updated_at,
-    jd_text: row.jd_text,
+    jd_text: row.jd_text ?? undefined,
     resume_file_id: row.resume_file_id,
     j14_free_regen_used: row.j14_free_regen_used,
     redact_status: redact,
@@ -230,7 +230,7 @@ export async function generateMatch(
     const top = await ctx.repo.listEntries(ctx.userId, { sort: 'updated_desc', limit: 5 });
     const entries = new Map(top.map((e) => [e.id, entryText(e)]));
     const self = row.self_intro?.trim() ? row.self_intro : null;
-    const parts = [fence('jd', maskPiiPlaceholders(row.jd_text))];
+    const parts = [fence('jd', maskPiiPlaceholders(row.jd_text ?? ''))];
     if (resume) parts.push(fence('resume', resume.text, resume.id));
     if (self) parts.push(fence('self', maskPiiPlaceholders(self), row.id));
     for (const e of top) parts.push(fence('entry', entries.get(e.id) ?? '', e.id));

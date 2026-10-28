@@ -188,9 +188,7 @@ describe('DELETE /job-cards/{id}', () => {
     expect(await jobprep()).toEqual({ used: 0, reserved: 0 });
   });
 
-  // DEFECT: PRD AC-09-39 要求删卡时 JD 一并删除。0002 jd_text 非空且长度为 50–20000，
-  // 软删行不能写成空。DELETE 按 schema 保留 jd_text，GET 与列表不再返回这张卡。
-  it.fails('DEFECT: AC-09-39 DELETE 后行内 jd_text 应被清空', async () => {
+  it('AC-09-39 DELETE 后行内 jd_text 应被清空', async () => {
     const id = await make('留下 JD');
     expect((await del(id)).status).toBe(204);
     expect(row(id).jd_text).toBeNull();
