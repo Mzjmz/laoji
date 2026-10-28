@@ -134,8 +134,8 @@
 | AC-12-10 | automated | web/tests/server/ppt/render-fit.test.ts:AC-12-10: 三套模板共用标题与正文字号下限 |
 | AC-12-11 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-11 未选模板时保存 candy_purple |
 | AC-12-12 | automated | web/tests/server/ppt/download.test.ts:AC-12-12 第 7 天末仍可签，第 8 天与第 31 天 entry_closed |
-| AC-13-1 | automated | web/tests/components/reading-p13.test.tsx:AC-13-1 确认前不建读书分类；确认后新增以书名命名的分类，source=reading |
-| AC-13-2 | automated | web/tests/components/reading-p13.test.tsx:AC-13-2 同一本书再存时提示已有条数，只新增不覆盖 |
+| AC-13-1 | automated | web/tests/server/kb/reading-save-ac13.test.ts:AC-13-1 确认前读书空间没有该书分类；首次存入后分类以书名命名，条目 source=reading |
+| AC-13-2 | automated | web/tests/server/kb/reading-save-ac13.test.ts:AC-13-2 同一本书再存不新增分类，GET 返回已有条数，只追加且旧条目不变 |
 | AC-14-1 | automated | web/tests/components/settings-export.test.tsx:AC-14-1 两个空间共 10 条，导出全部后出现下载链接 |
 | AC-14-2 | automated | web/tests/components/settings-export.test.tsx:AC-14-2 标题含「/」的条目所在空间可以导出 |
 | AC-14-3 | automated | web/tests/components/settings-export.test.tsx:AC-14-3 没有条目时按钮置灰，提示 export.empty |
