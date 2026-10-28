@@ -32,13 +32,14 @@ const STEPS = ['breakdown', 'match', 'plan'] as const;
 type StepSnap = Record<(typeof STEPS)[number], string>;
 
 const nav = vi.hoisted(() => ({ search: '' }));
+const routerReplace = vi.hoisted(() => vi.fn());
 const snaps: StepSnap[] = [];
 const urls: string[] = [];
 let restoreFetch: (() => void) | null = null;
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/prep',
-  useRouter: () => ({ replace: () => {}, push: () => {}, refresh: () => {} }),
+  useRouter: () => ({ replace: routerReplace, push: () => {}, refresh: () => {} }),
   useSearchParams: () => new URLSearchParams(nav.search),
   redirect: (url: string) => {
     const err = new Error('NEXT_REDIRECT');
@@ -323,12 +324,10 @@ describe('岗位准备三步主流程', () => {
     const notes = document.querySelectorAll('[data-copy-key="ai.disclaimer"]');
     expect([...notes].some((node) => node.textContent === t('ai.disclaimer'))).toBe(true);
     expectQuestionsClosed();
-    let thrown: unknown;
-    try {
-      QuestionsPage();
-    } catch (err) {
-      thrown = err;
-    }
-    expect((thrown as { digest?: string } | undefined)?.digest?.split(';')[2]).toBe('/prep');
+    // 开关关闭：prep-03 回到 /prep（AC-09-15 修复后由页面内 replace 完成）。
+    cleanup();
+    routerReplace.mockClear();
+    renderApp(<QuestionsPage />);
+    await waitFor(() => expect(routerReplace).toHaveBeenCalledWith('/prep'));
   });
 });

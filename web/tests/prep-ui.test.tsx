@@ -24,10 +24,10 @@ const JD =
   );
 const RESUME = '熟悉 Hive SQL 与 Spark 离线开发，做过指标口径治理。';
 
-const nav = vi.hoisted(() => ({ search: '' }));
+const nav = vi.hoisted(() => ({ search: '', replace: vi.fn() }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/prep',
-  useRouter: () => ({ replace: () => {}, push: () => {}, refresh: () => {} }),
+  useRouter: () => ({ replace: nav.replace, push: () => {}, refresh: () => {} }),
   useSearchParams: () => new URLSearchParams(nav.search),
   redirect: (url: string) => {
     const err = new Error('NEXT_REDIRECT');
@@ -109,6 +109,7 @@ beforeEach(() => {
   sessionStorage.clear();
   _resetTrack();
   nav.search = '';
+  nav.replace.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -474,13 +475,11 @@ describe('面试准备页面', () => {
     spy.mockRestore();
   });
 
-  it('prep-03 押题路由重定向到岗位解析', () => {
-    try {
-      QuestionsPage();
-      throw new Error('should redirect');
-    } catch (e) {
-      expect((e as { digest?: string }).digest ?? '').toContain('/prep');
-    }
+  it('prep-03 押题开关关闭时路由重定向到岗位解析', async () => {
+    mockPrep.setQuestionsEnabled(false);
+    renderApp(<QuestionsPage />);
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith('/prep'));
+    expect(screen.queryByTestId('questions-panel')).toBeNull();
   });
 
   it('prep-states 30 格，失败和引导态不放小己', () => {

@@ -13,7 +13,7 @@ import { CardStage } from './CardStage';
 import { FormBridge } from './FormBridge';
 import { chooseCardId, remember, remembered } from './model';
 
-type View = 'analysis' | 'match';
+type View = 'analysis' | 'match' | 'questions';
 
 export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: number }) {
   const qc = useQueryClient();
