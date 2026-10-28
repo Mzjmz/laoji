@@ -204,6 +204,12 @@
 |---|---|---|
 | appendix F common.loading | automated | web/tests/copy-common-loading.test.ts:appendix F common.loading / AC-G-13：common.loading 等于附录 F |
 
+## Q21-02 PPT 与导出文件到期删除
+
+F12：`web/tests/server/ppt/cleanup.test.ts`。`file_expires_at < now` 且 `file_key` 仍在才删 Storage，成功后把已有标记 `file_key` 置空、`filePresent` 设为 false。没有新列。删除失败只记 `PPT_FILE_DELETE_FAILED`，下一轮再删。入口期内 download-link 复用现有逻辑返回 410 `file_deleted`（`ppt.file_deleted`）；同一标记在第 31 天仍是 `entry_closed`。
+
+F14：`web/tests/server/export/cleanup.test.ts`。`expires_at < now` 且 `storage_path` 或 `file_key` 仍在才删。成功后这两列置空。GET 复用 `getExport`，410 的文案键仍是 `export.link_expired`。附录 E 的 AC-14-4 证据行不改，仍指向 24 小时链接那条。AC-12-10 仍是渲染字号，不改那一行。cron 不在本任务。
+
 ## Q18-08 prep card list
 
 这些编号不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。
