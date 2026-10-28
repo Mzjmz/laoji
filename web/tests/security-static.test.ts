@@ -381,15 +381,15 @@ describe('security-static', () => {
   const tree = loadTree();
   const treeHits = scanSources(tree.files, tree.scope);
 
-  it('AC-SUPABASE: no *.supabase.co literal in client source', () => {
+  it('AC-G-6 AC-SUPABASE: no *.supabase.co literal in client source', () => {
     expect(formatFindings(treeHits.filter((h) => h.rule === 'supabase-host'))).toEqual([]);
   });
 
-  it('AC-FETCH: client fetch() calls only target relative /api/v1', () => {
+  it('AC-G-6 AC-FETCH: client fetch() calls only target relative /api/v1', () => {
     expect(formatFindings(treeHits.filter((h) => h.rule === 'fetch-target'))).toEqual([]);
   });
 
-  it('AC-SERVER-ONLY: use client files do not directly import a server-only module', () => {
+  it('AC-G-6 AC-SERVER-ONLY: use client files do not directly import a server-only module', () => {
     expect(formatFindings(treeHits.filter((h) => h.rule === 'client-imports-server-only'))).toEqual(
       [],
     );
