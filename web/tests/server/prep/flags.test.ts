@@ -235,7 +235,11 @@ describe('岗位解析开关与押题开关', () => {
       params: { jobCardId: card.id },
     });
     expect(res.status).toBe(202);
-    expect(provider.calls.map((item) => item.scene)).toEqual(['job_analyze']);
+    expect(provider.calls.map((item) => item.scene)).toEqual([
+      'job_analyze',
+      'job_match',
+      'job_plan',
+    ]);
     const stored = await cards.get(UID, card.id);
     expect(stored?.questions_json).toBeNull();
     expect(stored?.questions_status).toBe('none');

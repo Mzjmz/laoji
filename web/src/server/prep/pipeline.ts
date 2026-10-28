@@ -320,6 +320,20 @@ export async function releaseExpiredPrepReservations(now: Date): Promise<number>
   return released;
 }
 
+/** 截止时刻只补到还没带 deadlineAt 的网关调用。未传时原样返回。 */
+function withDeadline(ctx: Ctx, deadlineAt: number | undefined): Ctx {
+  if (deadlineAt == null || !Number.isFinite(deadlineAt)) return ctx;
+  const chat = ctx.llm.chat.bind(ctx.llm);
+  const stream = ctx.llm.stream.bind(ctx.llm);
+  return {
+    ...ctx,
+    llm: {
+      chat: (req) => chat(req.deadlineAt == null ? { ...req, deadlineAt } : req),
+      stream: (req) => stream(req.deadlineAt == null ? { ...req, deadlineAt } : req),
+    },
+  };
+}
+
 function runPlan(ctx: Ctx, repo: JobCardRepo, jobCardId: string) {
   const lease = prepReservation(jobCardId);
   // 步骤 3 只调用 get / applyPlan。构造器参数仍标成内存仓库，运行时就是这份 JobCardRepo。
@@ -366,7 +380,9 @@ export async function runPrepPipeline(
   jobCardId: string,
   taskId = crypto.randomUUID(),
   routeRepo?: JobCardRepo,
+  opts?: { deadlineAt?: number },
 ) {
+  const runCtx = withDeadline(ctx, opts?.deadlineAt);
   const repo = cards(routeRepo);
   const quotaDate = shanghaiDate(ctx.clock.now());
   const limits = await ctx.repo.getQuotaLimits(ctx.userId);
@@ -393,13 +409,16 @@ export async function runPrepPipeline(
   }
   let started = false;
   try {
-    const first = await generateBreakdown(ctx, jobCardId, { repo });
+    const first = await generateBreakdown(runCtx, jobCardId, {
+      deadlineAt: opts?.deadlineAt,
+      repo,
+    });
     started = true;
     if (first.step_status?.breakdown !== 'ok') {
       releaseReservation(admitted.reservation.id, 'step1_failed');
       return first;
     }
-    const out = await runFromMatch(ctx, repo, jobCardId);
+    const out = await runFromMatch(runCtx, repo, jobCardId);
     syncReservation(admitted.reservation.id, await repo.get(ctx.userId, jobCardId));
     return out;
   } catch (err) {

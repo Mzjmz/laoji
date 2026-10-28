@@ -160,7 +160,7 @@ describe('岗位解析请求时限', () => {
       step_status: { breakdown: 'failed' },
     });
     expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
-    expect(provider.calls).toBe(1);
+    expect(provider.calls).toBe(3);
     expect(log.rows.length).toBeGreaterThan(0);
     expect(log.rows.every((row) => row.error === 'timeout' && row.ok === false)).toBe(true);
   });

@@ -464,7 +464,7 @@ PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答�
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
-`POST /job-cards/{id}/breakdown` 与 `POST /job-cards/{id}/retry` 把请求开始时刻加上路由 `maxDuration`（60 秒）作为 `deadlineAt` 交给网关。单次尝试超时是 `min(路由超时, deadlineAt - now - 2s)`。余量不够则抛 `AI_TIMEOUT`，不发上游，`llm_call_log.error` 记 `timeout`。步骤 1 超时落 `failed` 并释放预留。步骤 2 超时仍是 `partial`，预留留在 `awaiting_retry`。余量够时仍用原来的路由超时。
+`POST /job-cards/{id}/breakdown` 把请求开始时刻加上路由 `maxDuration`（180 秒，三步各 60 秒）作为 `deadlineAt` 交给 `runPrepPipeline`。`POST /job-cards/{id}/retry` 仍用本路由的 `maxDuration`（60 秒）。单次尝试超时是 `min(路由超时, deadlineAt - now - 2s)`。余量不够则抛 `AI_TIMEOUT`，不发上游，`llm_call_log.error` 记 `timeout`。步骤 1 超时落 `failed` 并释放预留。步骤 2 超时仍是 `partial`，预留留在 `awaiting_retry`。余量够时仍用原来的场景超时。
 
 用例：`web/tests/server/llm/gateway.test.ts` 的 `单次超时取路由与截止前 2 秒的较小值`、`余量不足 2 秒不发上游并记 timeout`；`web/tests/server/prep/request-budget.test.ts` 的 `AC-09-9 慢模型在截止前失败并释放预留`、`AC-09-17a 慢模型重试步骤 2 仍停在 partial 且保留预留`。余量够时既有步骤 1 与重试用例仍通过。附录 E 的 AC-09-9、AC-09-17a 证据行仍指向原来的用例。
 
@@ -587,7 +587,7 @@ P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
-`PREP_REPO=supabase` 时，`POST /job-cards/{id}/breakdown` 与 `POST /job-cards/{id}/match` 把同一个 `getPrepDeps(req).repo` 传给 `breakdownCards`、`setMatchCards` 和流水线 `cards()`。未设置或 memory 时仍用注入仓库。不新增表、列或 RPC。建卡、解析、步骤 2 失败、再查卡在假 SupabaseClient 上为 partial，且不结算；另一张卡三步成功只结算一次。lease_token 围栏用例不改。用例：`web/tests/server/prep/analysis-repo-chain.test.ts`。附录 E 的 AC-09-40、AC-09-49 证据行仍指向原来的用例。
+`PREP_REPO=supabase` 时，`POST /job-cards/{id}/breakdown` 把同一个 `getPrepDeps(req).repo` 交给 `runPrepPipeline`，再进入 `breakdownCards`、`setMatchCards` 和流水线 `cards()`。`POST /job-cards/{id}/match` 仍直接传入该仓库。未设置或 memory 时仍用注入仓库。不新增表、列或 RPC。建卡、解析、步骤 2 失败、再查卡在假 SupabaseClient 上为 partial，且不结算；另一张卡三步成功只结算一次。路由上的第三次成功解析再结算一次，假仓库行数仍是 0。lease_token 围栏用例不改。用例：`web/tests/server/prep/analysis-repo-chain.test.ts`。附录 E 的 AC-09-40、AC-09-49 证据行仍指向原来的用例。
 ## Q28-03 模块级可变状态
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。`web/tests/static/server-module-state.test.ts` 扫描 `web/src/server` 的模块级 `new Map`、`new Set` 和 `let`（含 `let x = []` 与 `let x: T = ...`）。函数、方法和类实例字段不算。白名单来自第 28 批第一节，每项有理由和任务号，条数等于上限，只许变短。新增模块级 Map 失败。
@@ -608,11 +608,11 @@ P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
-主链只调用路由处理函数，不调用 `setBreakdownCards`、`setPrepCardDb`、`setMatchCards`、`setQuestionCards`。`PREP_REPO` 不设置。假 LLM 第一次 `job_match` 返回空对象。顺序是 POST /job-cards、POST /breakdown、GET 卡、POST /retry、GET 卡、PATCH /checklist、POST /questions、PATCH 押题状态、DELETE、GET。`jobprep_daily` 应只结算 1 次，每次 GET /quota 的 `remaining` 等于 `limit - (used + reserved)`。
+主链只调用路由处理函数，不调用 `setBreakdownCards`、`setPrepCardDb`、`setMatchCards`、`setQuestionCards`。`PREP_REPO` 不设置。假 LLM 第一次 `job_match` 返回空对象。顺序是 POST /job-cards、POST /breakdown、GET 卡、POST /retry、GET 卡、PATCH /checklist、POST /questions、PATCH 押题状态、DELETE、GET。`jobprep_daily` 只结算 1 次，每次 GET /quota 的 `remaining` 等于 `limit - (used + reserved)`。
 
-DEFECT: `POST /job-cards/{id}/breakdown` 只跑 `generateBreakdown`（`job_analyze`）。openapi 要求随后串行 `job_match` 和 `job_plan`。步骤 2 失败后 GET 应为 `analyze_status=partial`、`plan=skipped`。当前 GET 仍是 `generating`，`match=pending`，模型场景只有 `job_analyze`。卡不是 partial 时 POST /retry 是 409 `STATE_CONFLICT`（`reason=not_partial`）。勾选、押题、改状态和只扣 1 次都接在这条断链后面。没有改产品代码。建卡后直接删除时 GET /quota 前后相同，这条已通过。
+Q30-01 把 `POST /breakdown` 接到 `runPrepPipeline` 之后，这条用例从 `it.fails` 改为 `it`。步骤 2 失败时 GET 为 `analyze_status=partial`、`plan=skipped`。`POST /retry` 再跑到 `ready`。勾选、押题、改状态不再扣 `jobprep_daily`。建卡后直接删除时 GET /quota 前后相同。
 
-用例：`web/tests/server/prep/main-chain-routes.test.ts` 的 `不注入 set*Cards：建卡和删除不扣 jobprep_daily，GET /quota 前后一致`，以及 `DEFECT: POST /breakdown 不跑步骤 2，GET 不是 partial，主链到不了 ready 和只扣 1 次`。附录 E 的 AC-09-2、AC-09-40 证据行仍指向原来的用例。
+用例：`web/tests/server/prep/main-chain-routes.test.ts` 的 `不注入 set*Cards：建卡和删除不扣 jobprep_daily，GET /quota 前后一致`，以及 `POST /breakdown 步骤 2 失败为 partial，重试后 ready，jobprep 只结算 1 次`。附录 E 的 AC-09-2、AC-09-40 证据行仍指向原来的用例。
 ## Q28-02 staging 测试钩子配置
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
@@ -663,3 +663,14 @@ Q27-03 把项目路由接到 `PPT_REPO` 后，POST /ppt/projects 与 PATCH /ppt/
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 CI migrations 在 `supabase db reset` 之后跑 `pnpm vitest run tests/db`。`SUPABASE_URL` 与 anon、service 密钥来自 `supabase status -o env`。默认 `pnpm test` 排除 `tests/db`。没有本机 URL 时跳过，不连接远程库，不新增迁移。`SupabaseJobCardRepo`（#492）与 `SupabasePptProjectRepo`（#497）跑现有契约，`job_card_status_chk` 等写入不返回 23514。用户 B 的 JWT 不能读写用户 A 的 `job_card`、`ppt_project`、`upload_file`（AC-G-5）。`rate_limit_hit` 连续两次后 count 为 2。用例：`web/tests/db/local-supabase.test.ts`。附录 E 的 AC-G-5 证据行仍指向消息用例。
+## Q30-01 breakdown 串起 analyze → match → plan
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+部署平台是 Vercel。技术方案写明开启 Fluid compute 后函数最长 300 秒，问答路由已是 300 秒，PPT 生成已是 180 秒。仓库没有 `vercel.json` 把上限压到 180 秒以下，runbook 也没有更低的请求时长。因此 `POST /job-cards/{id}/breakdown` 的 `maxDuration` 改为 180。
+
+该路由改为调用 `runPrepPipeline`，不再只跑 `generateBreakdown`。`PREP_REPO=supabase` 时仍把 `analysisRepoFor(req)` 作为第 4 个参数传入，截止时刻是第 5 个参数 `opts.deadlineAt`（请求开始时刻加上 180 秒）。`deadlineAt` 传给 `generateBreakdown`，并补到 match、plan 每一次还没带截止时刻的网关调用上。三步都成功时 `analyze_status=ready`、`progress=100`，并结算一次 `jobprep_daily`。步骤 2 或 3 失败时为 `partial`，失败步可重试。步骤 1 失败时为 `failed`，不扣次。同卡已有 `reserved` 且 `phase=running` 时，第二次 POST 返回 409 `TASK_IN_PROGRESS`。`analyze_status` 没有 `done`。
+
+origin/main 上 Q29-03 的 `it.fails` 已改为 `it` 并通过。另有跨路由用例不调用 `setBreakdownCards`、`setPrepCardDb`、`setMatchCards`、`setQuestionCards`。
+
+用例：`web/tests/server/prep/breakdown-chain.test.ts`，以及 `web/tests/server/prep/main-chain-routes.test.ts`。附录 E 的 AC-09-2、AC-09-3、AC-09-17a、AC-09-50、AC-09-51 证据行仍指向原来的用例。
