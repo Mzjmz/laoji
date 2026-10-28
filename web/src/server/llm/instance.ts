@@ -4,6 +4,7 @@ import { TestOverlayConfigSource } from '@/server/testConfig/resolve';
 import { getTestConfigStore } from '@/server/testConfig/store';
 import { ConfigProvider, type ConfigSource } from './config.js';
 import { LLMGateway } from './gateway.js';
+import { scrubCallRow, scrubEvent } from './log.js';
 import type { EventWriter, LlmCallLogRow, LlmCallLogWriter } from './log.js';
 import { providerFromEnv } from './providers.js';
 
@@ -53,7 +54,8 @@ class GatewayConfigSource implements ConfigSource {
 
 /** 列与 PgLogWriter 相同。error 只接受网关传入的类别，不写原文。 */
 class ServiceLogWriter implements LlmCallLogWriter {
-  async write(row: LlmCallLogRow): Promise<void> {
+  async write(input: LlmCallLogRow): Promise<void> {
+    const row = scrubCallRow(input);
     const r = await getServiceClient().from('llm_call_log').insert({
       user_id: row.user_id,
       job_card_id: row.job_card_id,
@@ -101,7 +103,8 @@ class ServiceLogWriter implements LlmCallLogWriter {
 }
 
 class ServiceEventWriter implements EventWriter {
-  async write(name: string, props: Record<string, unknown>): Promise<void> {
+  async write(rawName: string, rawProps: Record<string, unknown>): Promise<void> {
+    const { name, props } = scrubEvent(rawName, rawProps);
     const r = await getServiceClient().from('event').insert({ user_id: null, name, props });
     if (r.error) throw dbError(r.error.code);
   }

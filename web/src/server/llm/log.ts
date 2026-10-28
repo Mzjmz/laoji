@@ -1,3 +1,4 @@
+import { isSensitiveLogValue, scrubLogRecord } from '../http/log-redact.js';
 import type { EmbeddingModelId, ModelId, Reasoning, Scene } from './types.js';
 export interface LlmCallLogRow {
   user_id: string | null;
@@ -23,11 +24,42 @@ export interface LlmCallLogWriter {
   /** 当日（Asia/Shanghai）总花费，熔断判断用 */
   todaySpendUsd(): Promise<number>;
 }
+function cleanNullable<T extends string>(value: T | null): T | null {
+  if (value == null || isSensitiveLogValue(value)) return null;
+  return value;
+}
+
+/** 只留表列。敏感字符串改成 null 或固定场景名。列集合不变。 */
+export function scrubCallRow(row: LlmCallLogRow): LlmCallLogRow {
+  return {
+    user_id: cleanNullable(row.user_id),
+    job_card_id: cleanNullable(row.job_card_id),
+    scene: isSensitiveLogValue(row.scene) ? 'qa' : row.scene,
+    step: row.step,
+    model: isSensitiveLogValue(row.model) ? 'grok-4.3' : row.model,
+    reasoning: cleanNullable(row.reasoning),
+    tokens_in: row.tokens_in,
+    tokens_cached: row.tokens_cached,
+    tokens_out: row.tokens_out,
+    cost_usd: row.cost_usd,
+    latency_ms: row.latency_ms,
+    ok: row.ok,
+    counted: row.counted,
+    redacted_count: row.redacted_count,
+    attempt: row.attempt,
+    error: cleanNullable(row.error),
+  };
+}
+
+export function scrubEvent(name: string, props: Record<string, unknown>) {
+  return { name: isSensitiveLogValue(name) ? 'dropped' : name, props: scrubLogRecord(props) };
+}
+
 export class InMemoryLogWriter implements LlmCallLogWriter {
   rows: LlmCallLogRow[] = [];
   extraSpend = 0;
   async write(row: LlmCallLogRow) {
-    this.rows.push(row);
+    this.rows.push(scrubCallRow(row));
   }
   async todaySpendUsd() {
     return this.extraSpend + this.rows.reduce((s, r) => s + r.cost_usd, 0);
@@ -43,7 +75,8 @@ export interface SqlExecutor {
  */
 export class PgLogWriter implements LlmCallLogWriter {
   constructor(private db: SqlExecutor) {}
-  async write(r: LlmCallLogRow) {
+  async write(row: LlmCallLogRow) {
+    const r = scrubCallRow(row);
     await this.db.query(
       `insert into llm_call_log (user_id, job_card_id, attempt, scene, model, reasoning, tokens_in, tokens_cached, tokens_out, cost_usd, latency_ms, ok, step, counted, redacted_count, error)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
@@ -84,15 +117,16 @@ export interface EventWriter {
 export class InMemoryEventWriter implements EventWriter {
   rows: { name: string; props: Record<string, unknown> }[] = [];
   async write(name: string, props: Record<string, unknown>) {
-    this.rows.push({ name, props });
+    this.rows.push(scrubEvent(name, props));
   }
 }
 export class PgEventWriter implements EventWriter {
   constructor(private db: SqlExecutor) {}
   async write(name: string, props: Record<string, unknown>) {
+    const event = scrubEvent(name, props);
     await this.db.query('insert into event (user_id, name, props) values (null, $1, $2::jsonb)', [
-      name,
-      JSON.stringify(props),
+      event.name,
+      JSON.stringify(event.props),
     ]);
   }
 }
