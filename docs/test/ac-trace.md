@@ -644,3 +644,10 @@ Q27-03 把项目路由接到 `PPT_REPO` 后，POST /ppt/projects 与 PATCH /ppt/
 本条替换作废的 Q28-08。`cron/daily.ts` 的 `markFileDeleted` 只把 `ppt_project.file_key` 置空。不再写 `pptDownloadDb().rows`。`PPT_REPO=supabase` 的 download-link 从 `ppt_project` 读行。清理成功后，入口期内 download-link 返回 410 `file_deleted`（`ppt.file_deleted`）。未到期的行不动。没有新列。
 
 用例：`web/tests/server/cron/ppt-download-cleanup.test.ts`。现有 `web/tests/server/cron/route.test.ts` 与下载用例仍覆盖原路径。附录 E 的证据行不改。
+## Q30-04 reading_to_kb
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`confirmOrganize` 在整理任务 `type=reading_to_entry` 且入库成功后，经已有的 `trackServerEvent` 再写一条 `reading_to_kb`。`entry_count` 是本次确认的条数。props 只有附录 D 白名单里的 `entry_count`。标题和正文不进 props。`organize` 与 `split` 不写这个事件。任务不存在、尚未完成、校验失败、超上限、标记已确认失败、再次确认，都不写。`entry_confirm` 仍按原来的成功和失败各写一条。埋点写入失败不改变入库结果。白名单不改。没有新迁移。
+
+用例：`web/tests/server/kb/svc-reading-to-kb.test.ts`。
