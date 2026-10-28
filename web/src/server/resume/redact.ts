@@ -96,6 +96,8 @@ const LABELS: Array<[RegExp, string]> = [
   [/出生年月|出生日期|出生|生日|年龄|birth|age/i, '[出生日期]'],
   [/微信|wechat|qq|个人主页|主页|博客|blog|linkedin|github|twitter|微博/i, '[联系方式]'],
   [/民族|政治面貌|婚育状况|婚育|婚姻状况|宗教|信仰|身高|体重|籍贯/i, '[已移除]'],
+  // 照片不写占位符（PRD：解析丢弃图片，不保留）。
+  [/照片|相片|头像|photo|avatar/i, 'PHOTO'],
 ];
 function cityOf(v: string): string {
   const m =
@@ -190,6 +192,22 @@ export function replaceName(
   return { s, n };
 }
 
+/** 照片、Markdown/HTML 图片和 data:image 都不进入发给模型的文本。 */
+function dropImages(input: string): { text: string; n: number } {
+  let n = 0;
+  const bump = () => {
+    n += 1;
+    return '';
+  };
+  return {
+    text: input
+      .replace(/!\[[^\]]*\]\([^)\n]*\)/g, bump)
+      .replace(/<img\b[^>]*>/gi, bump)
+      .replace(/data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi, bump),
+    n,
+  };
+}
+
 function labelPh(label: string, val: string): string | null {
   if (!val || !val.trim() || /^\[.*\]$/.test(val.trim())) return null;
   for (const [re, ph] of LABELS)
@@ -214,10 +232,15 @@ export function readSkipFromEnv(env: Record<string, string | undefined> = proces
     .filter((x): x is SkipKind => x === 'phone' || x === 'email' || x === 'idcard');
 }
 
+function visiblePh(ph: string): string {
+  return ph === 'PHOTO' ? '' : ph;
+}
+
 export function redact(input: string, opts: { skip?: SkipKind[] } = {}): RedactResult {
   const skip = new Set(opts.skip ?? []);
-  let count = 0;
-  const text = input.replace(
+  const images = dropImages(input);
+  let count = images.n;
+  const text = images.text.replace(
     /([\u4e00-\u9fa5]{2,6})[ \t]*\n(市[\u4e00-\u9fa5]{1,8}(?:区|县))/g,
     '$1$2',
   );
@@ -281,14 +304,14 @@ export function redact(input: string, opts: { skip?: SkipKind[] } = {}): RedactR
         const ph = labelPh(label, val);
         if (!ph || skipLabel(ph)) return all;
         count++;
-        return pre + label + sep + ph;
+        return pre + label + sep + visiblePh(ph);
       },
     );
     l = l.replace(SPACEPAIR, (all: string, label: string, sep: string, val: string) => {
       const ph = labelPh(label, val);
       if (!ph || skipLabel(ph)) return all;
       count++;
-      return label + sep + ph;
+      return label + sep + visiblePh(ph);
     });
     l = l.replace(FULLDATE, () => (count++, '[出生日期]'));
     l = l.replace(ADDR_FREE, (m: string, off: number, str: string) => {
@@ -308,7 +331,7 @@ export function redact(input: string, opts: { skip?: SkipKind[] } = {}): RedactR
         if (re.test(label) && label.replace(re, '').length <= 2) {
           if (skipLabel(ph)) return all;
           count++;
-          const repl = ph === 'ADDR' ? `${cityOf(val)}[详细地址]` : ph;
+          const repl = ph === 'PHOTO' ? '' : ph === 'ADDR' ? `${cityOf(val)}[详细地址]` : ph;
           return all.slice(0, all.length - val.length) + repl;
         }
       return all;

@@ -88,7 +88,7 @@
 | AC-09-23 | automated | web/tests/prep-states-assertions.test.tsx:AC-09-23 J10 文案 prep.step_failed、进度 0%、无小己 |
 | AC-09-24 | automated | web/tests/prep-states-assertions.test.tsx:AC-09-24 失败态与引导态不渲染小己 |
 | AC-09-25 | automated | web/tests/prep-mock.test.ts:AC-09-25 第 4 次重试此步达卡上限，重新生成仍计 1 次 |
-| AC-09-26 | automated | web/tests/server/prep/breakdown.test.ts:AC-09-26 JD 中的手机号应在调用模型前换成占位符 |
+| AC-09-26 | automated | web/tests/server/resume/payload-ac09-26.test.ts:AC-09-26 冒号标签样例经上传、兜底和 job_analyze 后，模型消息无十类原文且占位符齐全 |
 | AC-09-27 | automated | web/tests/server/resume/redact.test.ts:AC-09-27 MOCK_REDACT_SKIP 跳过后兜底命中 |
 | AC-09-28 | manual | 人工，真实，Phase 1 |
 | AC-09-29 | automated | web/tests/server/resume/redact.test.ts:AC-09-29 样本输出与 expected 完全一致 |
