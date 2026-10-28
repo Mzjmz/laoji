@@ -620,3 +620,8 @@ DEFECT: `POST /job-cards/{id}/breakdown` 只跑 `generateBreakdown`（`job_analy
 `TEST_HOOKS_ENABLED` 正好是 `true`，且配置了 `SUPABASE_URL` 与 `SUPABASE_SERVICE_ROLE_KEY` 时，`getTestConfigStore` 用 `PgTestConfigStore` 读写已有的 `test_config_override`（迁移 0008，service_role，按 key 与 scope_user_id，过期行不返回）。否则仍用进程内内存。`PUT` / `DELETE /api/internal/test/config` 在生产（`APP_ENV=production` 或 `VERCEL_ENV=production`）以及钩子关闭时仍是 404。
 
 用例：`web/tests/server/testConfig/pg-store.test.ts`。附录 E 的 AC-16-1 证据行仍指向 `config-ttl.test.ts`。
+## Q29-01 会话刷新走 GoTrue
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`selectOtpKind=supabase` 时，`refresh()` 用单独的 anon 客户端调用 `auth.refreshSession({ refresh_token })`，不走 `localAuthFetch`，也不读写进程内 refresh 表。返回的真实 session 经 `write()` 写入 cookie。失效、轮换和重放交给 Supabase。`logout` 调用 `signOut()`（默认 global，吊销 refresh token），再清 httpOnly cookie。`isProductionEnv` 为真时 `issue()` 与 `mintAccess()` 抛 `INTERNAL_ERROR`。mock 仍走进程内 refresh 表。没有新迁移。用例：`web/tests/server/auth/gotrue-refresh.test.ts`。附录 E 的 AC-01-8 证据行仍指向原来的用例。
