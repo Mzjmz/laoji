@@ -1,4 +1,5 @@
 import { isNonProdAppEnv } from '../testConfig/env.js';
+import { resolveProviders } from './registry.js';
 import { XaiProvider } from './providers/xai.js';
 import {
   UpstreamError,
@@ -103,9 +104,7 @@ export class MockProvider implements LLMProvider {
  * dev/test/CI 无 key，或显式 LLM_MODE=mock，走 Mock。旧变量 LLM=mock 已删除。
  * 密钥只放在 XaiProvider 请求头，不进日志、错误信息或测试。
  */
-export function providerFromEnv(
-  env: Record<string, string | undefined> = process.env,
-): LLMProvider {
+export function xaiFromEnv(env: Record<string, string | undefined> = process.env): LLMProvider {
   const raw = env['XAI_API_KEY'];
   const key = typeof raw === 'string' && raw.trim() !== '' ? raw : undefined;
   if (!isNonProdAppEnv(env) && !key) {
@@ -114,4 +113,10 @@ export function providerFromEnv(
   }
   if (!key || env['LLM_MODE'] === 'mock') return new MockProvider();
   return new XaiProvider(key, env['XAI_BASE_URL'] || undefined);
+}
+
+export function providerFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): LLMProvider {
+  return resolveProviders(env).chat;
 }

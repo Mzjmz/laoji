@@ -55,6 +55,8 @@ export interface EmbedGatewayResult {
 }
 export interface GatewayDeps {
   provider: LLMProvider;
+  /** 未传时 embed 用 provider。 */
+  embedProvider?: LLMProvider;
   config: ConfigProvider;
   log: LlmCallLogWriter;
   /** 熔断时写 event（llm_circuit_open），不写 llm_call_log；不传则不记 */
@@ -204,11 +206,11 @@ export class LLMGateway {
     });
   }
 
-  private provider(scene: Scene): LLMProvider {
+  private provider(scene: Scene, base: LLMProvider = this.d.provider): LLMProvider {
     const fault = faultFromEnv(scene, this.d.env ?? process.env);
-    if (!fault) return this.d.provider;
+    if (!fault) return base;
     // 测试钩子：包一层，每次调用都注入故障
-    const inner = this.d.provider;
+    const inner = base;
     const inject = async (signal: AbortSignal) => {
       if (fault === '5xx') throw new UpstreamError('5xx', 'hook 5xx');
       if (fault === 'timeout')
@@ -490,7 +492,7 @@ export class LLMGateway {
     if (texts.length > route.batch_max)
       throw new EmbedInputError('over_batch', `texts exceed batch limit ${route.batch_max}`);
     await this.assertCircuit(cfg);
-    const provider = this.provider(scene);
+    const provider = this.provider(scene, this.d.embedProvider ?? this.d.provider);
     const timeoutMs = this.d.timeoutMsOverride ?? route.timeout_ms;
     const total = cfg.max_retries + 1;
     let lastErr: unknown;

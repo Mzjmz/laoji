@@ -6,7 +6,7 @@ import { ConfigProvider, type ConfigSource } from './config.js';
 import { LLMGateway } from './gateway.js';
 import { scrubCallRow, scrubEvent } from './log.js';
 import type { EventWriter, LlmCallLogRow, LlmCallLogWriter } from './log.js';
-import { providerFromEnv } from './providers.js';
+import { resolveProviders } from './registry.js';
 
 const SHANGHAI_OFFSET_MS = 8 * 3600_000;
 const SPEND_PAGE = 1000;
@@ -113,14 +113,17 @@ class ServiceEventWriter implements EventWriter {
 let singleton: LLMGateway | undefined;
 
 /**
- * 进程内唯一 LLMGateway。providerFromEnv：生产缺 XAI_API_KEY 时在此抛错，不退回 Mock；
- * dev/test 无密钥，或 LLM_MODE=mock，用 MockProvider；有密钥且非 mock 用 XaiProvider。
+ * 进程内唯一 LLMGateway。resolveProviders 默认 xai：生产缺 XAI_API_KEY 时在此抛错，不退回 Mock；
+ * dev/test 无密钥，或 LLM_MODE=mock，用 MockProvider。embedProvider 走同一注册表。
  * 密钥只留在 provider 里，不进代码、日志或测试。
  * Q20-02 / Q20-03 复用本单例，不要再 new 一份。
  */
 export function getLlmGateway(): LLMGateway {
-  singleton ??= new LLMGateway({
-    provider: providerFromEnv(),
+  if (singleton) return singleton;
+  const { chat, embed } = resolveProviders();
+  singleton = new LLMGateway({
+    provider: chat,
+    embedProvider: embed,
     config: new ConfigProvider(new GatewayConfigSource()),
     log: new ServiceLogWriter(),
     events: new ServiceEventWriter(),
