@@ -724,3 +724,10 @@ origin/main 上 Q29-03 的 `it.fails` 已改为 `it` 并通过。另有跨路由
 代码默认仍是 memory。不改 `PREP_REPO` 的默认值，不加迁移。`web/tests/static/prep-repo-readiness.test.ts` 核对六组岗位卡路由：CRUD、checklist、breakdown chain、match、retry、questions。每一组的 route.ts 或服务层要读取 `PREP_REPO`，并使用 `getPrepDeps` 的 repo。注释里的同名文本不算。
 
 origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist（Q27-07）、breakdown chain 与 match（Q27-08）、retry（Q27-09）都已合入，六组用例都是 `it`。Q26-05 的 runbook 因此可以改默认值。本任务不改代码默认值。
+## Q30-02 PPT 生成路由 PPT_REPO
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`PPT_REPO` 未设置时，POST /ppt/projects/{id}/generate 仍走 `generatePpt` 和内存 `pptDb`。`PPT_REPO=supabase` 时，路由用 `generateRepoFor(req)` 新建 `SupabasePptProjectRepo(getUserClient(req))`，再调 `generatePptFromRepo`。仓库不放在模块级 let 或可变槽上，Q28-03 白名单不新增。校验仍是大纲 3–30 页、已选模板、大纲和模板都未过期；通过后把 status 写成 generating 并预扣 `ppt_daily`。渲染放在 `after()` 里，经 `ppt/storage.ts` 写入桶 `ppt`（键 `{user_id}/{project_id}.pptx`）。put 成功才结算一次，并写回 status、step、file_key、file_expires_at（生成时刻 +30 天）、download_url_expires_at（+7 天），清掉 `stale_flags.generate`，然后写 `ppt_generate`。put 失败则 status 为 failed、error 为 `ppt.failed`、退回预扣、大纲保留。两个实例共用一个客户端时，另一实例能读到 succeeded。生成后 download-link 能签出 10 分钟链接。不新增表、列或 RPC。
+
+用例：`web/tests/server/ppt/generate-repo.test.ts`、`web/tests/server/ppt/generate-route.test.ts`。附录 E 的 AC-12-5、AC-12-9、AC-12-10 证据行仍指向原来的用例。AC-12-10 仍是渲染字号；这里覆盖的是上传失败后退回次数并保留大纲。
