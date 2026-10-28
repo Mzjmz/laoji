@@ -4,6 +4,29 @@
  */
 
 export interface paths {
+    "/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 存活探活（匿名）
+         * @description 实现为 GET /api/health，不在 /api/v1 下。不读 Authorization。
+         *     200 只含 status 与 version。version 等于进程内 NEXT_PUBLIC_APP_VERSION，缺省为空串。
+         *     deep=1 时用 anon 对 public_config 做一次 HEAD（不取行、不返回配置）。查询失败为 503，响应只有 status=unavailable。
+         *     两种响应都不含配置、环境变量、密钥、上游错误文本。
+         */
+        get: operations["getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/config/public": {
         parameters: {
             query?: never;
@@ -1406,6 +1429,46 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getHealth: {
+        parameters: {
+            query?: {
+                /** @description 仅等于 1 时查库。其他值与缺省不访问数据库。 */
+                deep?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "ok";
+                        /** @description NEXT_PUBLIC_APP_VERSION。不返回其他环境变量。 */
+                        version: string;
+                    };
+                };
+            };
+            /** @description deep=1 时数据库不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "unavailable";
+                    };
+                };
+            };
+        };
+    };
     getPublicConfig: {
         parameters: {
             query?: never;

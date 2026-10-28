@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: 老己 API
-  version: 2.3.9
+  version: 2.3.10
   description: |
     「老己」一期（封闭测试）后端接口。实现：Next.js Route Handlers（Vercel），数据层 Supabase。
-    鉴权：除 /auth/*、/config/public、/events（允许匿名）外，均需 `Authorization: Bearer <Supabase access_token>`。
+    鉴权：除 /auth/*、/config/public、/events、/api/health（允许匿名，不校验 Bearer）外，均需 `Authorization: Bearer <Supabase access_token>`。
     统一错误体见 components.schemas.Error；错误码表见 x-error-codes。
     v2.1.0（2026-10-23，对齐 PRD v2.6 / 技术方案 v2.1 / schema v2.1）：配额改为预留制（剩余=上限−(已结算+预留中)）；新增 RETRY_LIMIT 错误码（details.scope=card|user）；UploadFile 增 parse_fail_reason/redact_fail_reason；JobCard 增 j14_free_regen_used；新增 DELETE /files/{fileId}（删简历不影响已建卡的 resume_snapshot）。
     v2.3.0（2026-10-23）：GONE(410) 错误码确认收录；JobCardSummary/JobCard 增必填 phase（running|awaiting_retry|done|failed，仅 awaiting_retry 允许重试）；POST /events 增可选 ctx（page/app_version/session_id）；/events 429 限流口径（IP 120/分钟、用户 60/分钟，登录时同时生效，Retry-After 秒）。
@@ -17,6 +17,7 @@ info:
     2.3.7 2026-10-28: POST /job-cards/{jobCardId}/questions 增加 403（feature_questions_enabled=false 时 FEATURE_DISABLED），响应仍用 components.responses.Error。
     2.3.8 2026-10-28: getQuota.warn80 改为成功结算使已结算 used 达到 max(1, floor(0.8*limit)) 时为 true。预留不触发，释放不写也不撤回，按 user+kind+上海 quota_date 去重。limit≤0 不提醒。ppt_daily=3 时第 2 次成功结算为 true。
     2.3.9 2026-10-28: POST /job-cards/{jobCardId}/retry（retryJobCardStep）的 202 响应体是请求内跑完后的 JobCard，phase 为 done 或 awaiting_retry。
+    2.3.10 2026-10-28: 新增 GET /api/health（本文件 path /health，server 为 /api，不在 /api/v1 下）。匿名，不鉴权。200 只返回 status=ok 与 version（NEXT_PUBLIC_APP_VERSION）。?deep=1 时对 public_config 做一次轻量查询，失败 503，响应只有 status=unavailable。不返回配置、环境变量或密钥。
     一期口径：仅邮箱验证码登录（微信按钮为前端占位，无接口）；面试板块一期为「面试前准备」（/job-cards）；模拟面试、面试辅助、复盘为二期，原接口见 x-phase2。
     时间均为 ISO 8601（UTC 存储），日限额按 Asia/Shanghai 0 点重置。
   x-error-codes:
@@ -70,8 +71,56 @@ tags:
   - { name: quota }
   - { name: events }
   - { name: config }
+  - { name: health, description: 存活探活（不鉴权） }
 
 paths:
+  /health:
+    servers:
+      - url: https://{env}.laoji.example/api
+        variables:
+          env: { default: app, enum: [app, staging, dev] }
+    get:
+      tags: [health]
+      summary: 存活探活（匿名）
+      operationId: getHealth
+      security: []
+      description: |
+        实现为 GET /api/health，不在 /api/v1 下。不读 Authorization。
+        200 只含 status 与 version。version 等于进程内 NEXT_PUBLIC_APP_VERSION，缺省为空串。
+        deep=1 时用 anon 对 public_config 做一次 HEAD（不取行、不返回配置）。查询失败为 503，响应只有 status=unavailable。
+        两种响应都不含配置、环境变量、密钥、上游错误文本。
+      parameters:
+        - name: deep
+          in: query
+          required: false
+          schema: { type: string }
+          description: 仅等于 1 时查库。其他值与缺省不访问数据库。
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, version]
+                properties:
+                  status: { type: string, enum: [ok] }
+                  version:
+                    {
+                      type: string,
+                      description: NEXT_PUBLIC_APP_VERSION。不返回其他环境变量。,
+                    }
+        "503":
+          description: deep=1 时数据库不可用
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { type: string, enum: [unavailable] }
   /config/public:
     get:
       tags: [config]
