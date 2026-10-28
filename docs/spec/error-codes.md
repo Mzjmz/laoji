@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、45 行映射、98 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、45 行映射、101 条文案。
 
 ## 文案
 
@@ -104,6 +104,9 @@
 | conversation.book_title_too_long | 书名最多 50 个字 |
 | entry.embedding_pending | 语义索引生成中，暂时只能被关键词搜到 |
 | entry.embedding_failed | 语义索引失败，可关键词检索 |
+| chat.example_1 | 项目经历怎么讲才不像流水账？ |
+| chat.example_2 | 帮我出 3 道 Hive 调优题 |
+| chat.example_3 | Flink 反压是怎么回事？ |
 
 ## 错误码
 

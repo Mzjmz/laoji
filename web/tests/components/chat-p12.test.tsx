@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 /** FE-4 P12 对话页。/chat?q= 只预填，不自动发送。 */
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { EXAMPLES } from '@/lib/chat/api';
-import { createConversation, updateConversation } from '@/lib/chat/api';
+import { EXAMPLES, createConversation, updateConversation } from '@/lib/chat/api';
+import { COPY } from '@/lib/generated/error-map';
+import { t } from '@/lib/i18n';
 import { mockChat } from '@/mocks/fe-b-chat';
 import { nav } from '../chat-nav';
 import { renderWithProviders } from './render-with-providers';
@@ -21,6 +24,19 @@ import { ChatShell } from '@/app/chat/_components/ChatShell';
 import { ChatThread } from '@/app/chat/_components/ChatThread';
 
 const assistants = () => [...document.querySelectorAll('article[data-role="assistant"]')];
+
+/** PRD v2.7.7 附录 F，逐字。 */
+const APPENDIX_F = {
+  'chat.example_1': '项目经历怎么讲才不像流水账？',
+  'chat.example_2': '帮我出 3 道 Hive 调优题',
+  'chat.example_3': 'Flink 反压是怎么回事？',
+} as const;
+
+const OLD_EXAMPLES = [
+  '怎么准备大数据面试的项目题',
+  '帮我梳理 Flink 学习路线',
+  '简历里的量化成果怎么写',
+];
 
 function renderChat() {
   return renderWithProviders(
@@ -52,7 +68,16 @@ describe('FE-4 P12 对话页', () => {
       '[data-cell="S20"]',
     ) as HTMLElement;
     expect(s20.querySelector('[data-pose="wave"]')).toBeTruthy();
-    for (const ex of EXAMPLES) expect(within(s20).getByRole('button', { name: ex })).toBeTruthy();
+    expect(
+      [...s20.querySelectorAll('[data-copy-key]')].map((el) => el.getAttribute('data-copy-key')),
+    ).toEqual([...EXAMPLES]);
+    for (const key of EXAMPLES) {
+      expect(COPY[key]).toBe(APPENDIX_F[key]);
+      expect(t(key)).toBe(APPENDIX_F[key]);
+      const btn = within(s20).getByRole('button', { name: APPENDIX_F[key] });
+      expect(btn.getAttribute('data-copy-key')).toBe(key);
+      expect(btn.textContent?.trim()).toBe(APPENDIX_F[key]);
+    }
     expect(screen.getByRole('textbox', { name: '继续说…' })).toBeTruthy();
     expect(screen.getByTestId('char-count').textContent).toBe('0/1000');
     fireEvent.change(screen.getByTestId('composer'), { target: { value: 'a'.repeat(1001) } });
@@ -65,13 +90,44 @@ describe('FE-4 P12 对话页', () => {
   });
 
   it('AC-10-4 示例提问作为第一句发送', async () => {
-    renderChat();
-    await screen.findByText('想聊点什么？');
-    fireEvent.click(screen.getByRole('button', { name: EXAMPLES[0] }));
-    await waitFor(() => expect(assistants().length).toBe(1));
-    expect(document.body.textContent).toContain(EXAMPLES[0]);
-    expect(assistants()[0]?.textContent).toContain('不引用知识库');
-    expect(mockChat.state.qaUsed).toBe(1);
+    for (const key of EXAMPLES) {
+      cleanup();
+      mockChat.reset();
+      nav.reset();
+      renderChat();
+      await screen.findByText('想聊点什么？');
+      const text = t(key);
+      fireEvent.click(screen.getByRole('button', { name: text }));
+      await waitFor(() => expect(assistants().length).toBe(1));
+      expect(document.body.textContent).toContain(text);
+      expect(mockChat.state.messages[0]?.role).toBe('user');
+      expect(mockChat.state.messages[0]?.content).toBe(text);
+      expect(mockChat.state.lastSend?.content).toBe(text);
+      expect(assistants()[0]?.textContent).toContain('不引用知识库');
+      expect(mockChat.state.qaUsed).toBe(1);
+    }
+  });
+
+  it('AC-10-4 旧示例三句不出现在 web/src', () => {
+    const srcRoot = path.resolve(__dirname, '../../src');
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (ent.name === 'node_modules' || ent.name === '.next') continue;
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) walk(full);
+        else if (ent.isFile() && /\.(?:ts|tsx|js|jsx|mjs|json|css|md)$/.test(ent.name)) {
+          const text = fs.readFileSync(full, 'utf8');
+          for (const sentence of OLD_EXAMPLES) {
+            if (text.includes(sentence)) {
+              hits.push(`${path.relative(srcRoot, full).replaceAll('\\', '/')} ${sentence}`);
+            }
+          }
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(hits).toEqual([]);
   });
 
   it('/chat?q= 预填输入框且不自动发送', async () => {
