@@ -31,7 +31,7 @@ async function getCard(id: string) {
   return (await res.json()) as JobCard;
 }
 
-/** handlers.ts 的 GET /quota 是 fixtures 静态桩。fe-a-prep 在计次后会改掉 used。 */
+/** 未结算时 GET /quota 与 fixtures 相同。步骤 1、2 ok 后 jobprep_daily.used 加本轮 1 次。 */
 async function jobprepUsed() {
   const res = await fetch(`${BASE}/quota`);
   expect(res.status).toBe(200);
@@ -90,9 +90,7 @@ describe('AC-09-40 handlers.ts 步骤链', () => {
     expect(last.card.step_status).toEqual({ breakdown: 'ok', match: 'ok', plan: 'failed' });
   });
 
-  // DEFECT: handlers.ts 的 GET /quota 固定 jobprep_daily.used=2，步骤 1、2 ok 后不结算 +1。
-  // 步骤 3 失败因此看不出「本轮已计的 1 次不退」，重试步骤 3 也看不出「不再增加」。
-  it.fails('AC-09-40(b): 步骤 1、2 ok 后已计 1 次，步骤 3 失败不退、重试不再增加', async () => {
+  it('AC-09-40(b): 步骤 1、2 ok 后已计 1 次，步骤 3 失败不退、重试不再增加', async () => {
     const before = await jobprepUsed();
     const id = await createOnHandlers();
     await post(`/job-cards/${id}/breakdown`, 'step3_fail');
@@ -135,8 +133,7 @@ describe('AC-09-40 handlers.ts 步骤链', () => {
     expect(done.card.step_status).toEqual({ breakdown: 'ok', match: 'ok', plan: 'ok' });
   });
 
-  // DEFECT: handlers.ts 重试步骤 2 成功并自动跑完步骤 3 时不把 jobprep_daily.used +1，无法观察「此时计 1 次且不重复计」。
-  it.fails('AC-09-40(c): 重试步骤 2 成功时计本轮 1 次，步骤 3 完成不重复计', async () => {
+  it('AC-09-40(c): 重试步骤 2 成功时计本轮 1 次，步骤 3 完成不重复计', async () => {
     const before = await jobprepUsed();
     const id = await createOnHandlers();
     await post(`/job-cards/${id}/breakdown`, 'step2_fail');
