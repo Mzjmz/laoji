@@ -140,8 +140,8 @@ describe('AC-G-8 design token contrast', () => {
     expectFloor(requireHex(vars, '--primary-fg'), requireHex(vars, '--primary'), 4.5);
   });
 
-  it('AC-G-8 fg-3 on --bg is at least 3', () => {
+  it('AC-G-8 fg-3 on --bg is at least 4.5', () => {
     const vars = loadColors();
-    expectFloor(requireHex(vars, '--fg-3'), requireHex(vars, '--bg'), 3);
+    expectFloor(requireHex(vars, '--fg-3'), requireHex(vars, '--bg'), 4.5);
   });
 });
