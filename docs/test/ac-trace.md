@@ -136,11 +136,11 @@
 | AC-12-12 | automated | web/tests/server/ppt/download.test.ts:AC-12-12 第 7 天末仍可签，第 8 天与第 31 天 entry_closed |
 | AC-13-1 | automated | web/tests/components/reading-p13.test.tsx:AC-13-1 确认前不建读书分类；确认后新增以书名命名的分类，source=reading |
 | AC-13-2 | automated | web/tests/components/reading-p13.test.tsx:AC-13-2 同一本书再存时提示已有条数，只新增不覆盖 |
-| AC-14-1 | automated | web/tests/server/export/ac-f14.test.ts:AC-14-1 两个空间共 10 条，zip 内为空间/分类/标题.md |
-| AC-14-2 | automated | web/tests/server/export/ac-f14.test.ts:AC-14-2 标题中的「/」在文件名里变成「_」 |
-| AC-14-3 | automated | web/tests/server/export/ac-f14.test.ts:AC-14-3 没有条目时拒绝导出并提示 export.empty |
+| AC-14-1 | automated | web/tests/components/settings-export.test.tsx:AC-14-1 两个空间共 10 条，导出全部后出现下载链接 |
+| AC-14-2 | automated | web/tests/components/settings-export.test.tsx:AC-14-2 标题含「/」的条目所在空间可以导出 |
+| AC-14-3 | automated | web/tests/components/settings-export.test.tsx:AC-14-3 没有条目时按钮置灰，提示 export.empty |
 | AC-14-4 | automated | web/tests/server/export/ac-f14.test.ts:AC-14-4 超过 24 小时返回 GONE 与 export.link_expired |
-| AC-14-5 | automated | web/tests/server/export/ac-f14.test.ts:AC-14-5 当天第 6 次导出被拒绝 |
+| AC-14-5 | automated | web/tests/components/settings-export.test.tsx:AC-14-5 当天第 6 次导出被拒绝 |
 | AC-15-1 | automated | web/tests/server/profile/avatar.test.ts:AC-15-1 超过 2MB 返回 413 PAYLOAD_TOO_LARGE，刚好 2MB 仍可上传 |
 | AC-15-2 | automated | web/tests/components/settings-account.test.tsx:AC-15-2 / AC-15-4 设置页账号 |
 | AC-15-3 | automated | web/tests/server/kb/routes-quota.test.ts:AC-15-3 GET /quota 六项均含 limit、used、reserved、remaining，reset_at 为北京时间 0 点 |
