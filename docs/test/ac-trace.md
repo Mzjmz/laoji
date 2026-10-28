@@ -429,3 +429,15 @@ Supabase 店的 `verifyHits` 调用已有的 `rate_limit_hit`（0008），key �
 PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答要点」显示 `points`，命中条目的 `entry_ids` 仍在。openapi 不加 `answer_points`。附录 F 没有这两句的 key，页面沿用页规格里的标题，不新增文案 key。
 
 用例：`web/tests/prep-questions-page.test.tsx` 的 `AC-09-15 展开后同时看见考察点和回答要点`。附录 E 的 AC-09-15 证据行仍指向原来的用例。
+
+## Q25-01 security response headers
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/next.config.ts` 对 `/:path*` 下发 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: strict-origin-when-cross-origin`、`Permissions-Policy: camera=(), microphone=(), geolocation=()`，以及不含 nonce 的 Content-Security-Policy。`Strict-Transport-Security: max-age=31536000` 只在 `VERCEL_ENV=production`。`script-src` 只在 `NODE_ENV=development` 追加 `'unsafe-eval'`。`img-src` 在 `'self' data: blob:` 之后加上 `SUPABASE_URL` 的 http(s) origin。
+
+浏览器接口默认同源 `/api/v1`，Supabase 只在服务端，字体在同源 `/fonts`。头像用签名 URL 的 `<img>`，已含在 `img-src`。下载链接是新开页，不是 `connect-src`。因此没有放宽 `connect-src`、`font-src`，也没有额外的 `unsafe-*`。
+
+`VERCEL_ENV=production` 且 `NEXT_PUBLIC_API_MOCKING=enabled` 时，加载 `next.config.ts` 抛 `生产环境禁止开启 NEXT_PUBLIC_API_MOCKING`，生产构建失败。
+
+用例：`web/tests/security-headers.test.ts`。
