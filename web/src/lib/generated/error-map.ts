@@ -155,6 +155,17 @@ export const ERROR_TABLE = [
   {
     "code": "VALIDATION_ERROR",
     "status": 400,
+    "details": "field=self_intro",
+    "cell": "J6",
+    "keys": [
+      "prep.self_intro_limit"
+    ],
+    "display": "输入框下红字",
+    "raw": "prep.self_intro_limit"
+  },
+  {
+    "code": "VALIDATION_ERROR",
+    "status": 400,
     "details": "field=company；reason=max_length*",
     "cell": "岗位卡 · 公司",
     "keys": [
@@ -339,6 +350,17 @@ export const ERROR_TABLE = [
     ],
     "display": "编辑区顶部红字 +「刷新」，本地草稿保留，不弹 toast",
     "raw": "entry.version_conflict"
+  },
+  {
+    "code": "STATE_CONFLICT",
+    "status": 409,
+    "details": "reason=redact_failed",
+    "cell": "J14",
+    "keys": [
+      "prep.resume_redact_failed"
+    ],
+    "display": "失败卡片 + 「重新上传」，无小己",
+    "raw": "prep.resume_redact_failed"
   },
   {
     "code": "PAYLOAD_TOO_LARGE",
