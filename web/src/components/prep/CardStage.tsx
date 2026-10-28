@@ -33,6 +33,44 @@ function isRedacting(e: unknown) {
   return e instanceof ApiError && e.code === 'STATE_CONFLICT' && e.details.reason === 'redacting';
 }
 
+/**
+ * 解析步骤 3（备战清单）。skipped 画成灰态且不可点，不标「即将开放」。
+ * ok 时是链接，点进去看匹配页上的清单。
+ */
+function PlanStep({
+  status,
+}: {
+  status: NonNullable<PrepCard['step_status']>['plan'] | undefined;
+}) {
+  if (status === 'skipped') {
+    return (
+      <span
+        data-step="plan"
+        data-testid="step-plan"
+        data-status="skipped"
+        aria-disabled="true"
+        className="cursor-not-allowed text-fg-3 line-through"
+      >
+        备战清单
+      </span>
+    );
+  }
+  if (status === 'ok') {
+    return (
+      <Link
+        href="/prep/match"
+        data-step="plan"
+        data-testid="step-plan"
+        data-status="ok"
+        className="text-primary-deep"
+      >
+        备战清单
+      </Link>
+    );
+  }
+  return null;
+}
+
 export function CardStage({
   id,
   view,
@@ -129,6 +167,7 @@ export function CardStage({
         >
           1c 简历匹配度
         </Link>
+        <PlanStep status={card.step_status?.plan} />
       </div>
       {redactPending && (
         <div className="mb-3">
