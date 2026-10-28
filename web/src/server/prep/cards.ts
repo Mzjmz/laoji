@@ -7,6 +7,7 @@ import { asObject, int, isUuid, str, uuid, type Obj } from '@/server/http/valida
 import { residual } from '@/server/resume/redact';
 import { MemoryJobCardRepo } from './repo/memory';
 import { JobCardConstraintError, JobCardLimitError, type JobCardRow } from './repo/types';
+import { prepFeaturesFromSnapshot, projectJobCard } from './truth-strategy';
 
 type RedactStatus = 'pending' | 'ok' | 'failed' | null;
 type RedactFailReason = 'timeout' | 'strong_rule_hit' | 'model_error';
@@ -124,6 +125,10 @@ function summary(row: JobCardRow, db: PrepCardDb) {
 function view(row: JobCardRow, db: PrepCardDb) {
   const meta = metaOf(db, row.id);
   const failed = meta.redactStatus === 'failed';
+  const shown = projectJobCard(
+    { breakdown: row.breakdown_json, plan: row.plan_json },
+    prepFeaturesFromSnapshot(row.config_snapshot),
+  );
   return {
     ...summary(row, db),
     jd_text: row.jd_text,
@@ -135,8 +140,8 @@ function view(row: JobCardRow, db: PrepCardDb) {
     self_intro: row.self_intro,
     stale: row.stale,
     last_error: row.last_error,
-    breakdown: row.breakdown_json,
-    plan: row.plan_json,
+    breakdown: shown.breakdown ?? null,
+    plan: shown.plan ?? null,
     match: row.match_json,
     generic_questions: row.generic_questions,
     questions: row.questions_json,
