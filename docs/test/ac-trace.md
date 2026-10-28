@@ -132,7 +132,7 @@
 | AC-12-8 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-8 已生成后改范围，第 2–4 步为 S22，文案是 ppt.stale |
 | AC-12-9 | automated | web/tests/flows/flow-ppt-download.test.tsx:AC-12-9 四步完成后下载返回 200 并打开签名 URL，不调用 GET /download |
 | AC-12-10 | automated | web/tests/server/ppt/render-fit.test.ts:AC-12-10: 三套模板共用标题与正文字号下限 |
-| AC-12-11 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-11 未选模板时保存 candy_purple |
+| AC-12-11 | automated | web/tests/components/ppt-template-load-states.test.tsx:AC-12-11 模板列表失败显示 common.load_failed 并可重试，下一步禁用 |
 | AC-12-12 | automated | web/tests/server/ppt/download.test.ts:AC-12-12 第 7 天末仍可签，第 8 天与第 31 天 entry_closed |
 | AC-13-1 | automated | web/tests/flows/flow-reading-save.test.tsx:AC-13-1 确认前没有该书分类，确认后读书空间显示书名分类且条目 source=reading |
 | AC-13-2 | automated | web/tests/flows/flow-reading-save.test.tsx:AC-13-2 再存显示 reading.kb_dup，只新增不覆盖 |
