@@ -307,3 +307,11 @@ prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不�
 生产 `deps.ts` 的 embedder 换成 `GatewayEmbedder`，与 chat 共用 `getLlmGateway()`。`model` 取 `embed_routes.embedding`（`xai:v1@1024`）。`embed(texts, 'embedding')` 交给 `gateway.embed`。维度仍由网关校验为 1024，不符抛错，不改表。网关错误原样抛出：写向量走 `writeEntryEmbedding` 的失败计数（AC-G-12，满 3 次 `failed`）；搜索走现有降级（AC-07-5，`degraded` 且 `mode_used=keyword`）。`search.degraded` 用例未改。
 
 用例：`web/tests/server/kb/embed-gateway-adapter.test.ts`。附录 E 的 AC-07-1、AC-07-4、AC-07-5、AC-G-12 证据行仍指向原来的用例。
+
+## FIX-Q1701 cleanup hook
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。
+
+每日清扫把超过 30 秒仍 pending 的简历写成 `redact_status=failed` 之后，按上传流水线同一条路通知每张引用该文件的岗位卡：先 `writeMatchRedact(jobCardId, 'failed')`，再 `onRedactStatusWritten(jobCardId, 'failed')` 一次。已留下的 jobprep 预留被释放，不跑匹配，used 不加。没有登记的 pending 匹配时，这次通知不占额度、不调模型。
+
+用例：`web/tests/server/resume/cleanup-redact-hook.test.ts`。附录 E 的 AC-09-30 证据行仍指向 `match.test.ts` 里上传成功后自动匹配那一条。
