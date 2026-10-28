@@ -160,7 +160,7 @@
 | AC-G-4 | automated | web/tests/server/kb/cite-invalid-log.test.ts:AC-08-9 AC-G-4 cite_invalid 路径的事件和 stdout 不含用户原文或条目正文 |
 | AC-G-5 | automated | web/tests/server/kb/routes-messages.test.ts:AC-G-5 用户 A 向用户 B 的会话发消息返回 404 |
 | AC-G-6 | not-implemented | whitelist |
-| AC-G-7 | automated | web/tests/server/resume/upload-security.test.ts:AC-G-7 扩展名是 .pdf 但文件头不是 PDF：415 UNSUPPORTED_FILE_TYPE 且不落库 |
+| AC-G-7 | automated | web/tests/components/entry-detail-markdown.test.tsx:AC-G-7 P05 详解与编辑预览里的 script、onerror 与 javascript: 不进入 DOM |
 | AC-G-8 | automated | web/tests/components/a11y-dialogs.test.tsx:AC-G-8: delete-category confirm has no cancel button, focus is not on the safe button |
 | AC-G-9 | not-implemented | whitelist |
 | AC-G-10 | automated | web/tests/server/auth/otp.test.ts:AC-G-10 同一 IP 1 小时内第 21 次（不同邮箱）RATE_LIMITED，不发信 |

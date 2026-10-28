@@ -105,10 +105,11 @@ describe('Q13-02 详情整理', () => {
   it('AC-06-1 详情整理请求带 entry_id，出现对比且确认前不入库', async () => {
     const beforeCount = alive().length;
     const version = row().version;
+    const raw = row().content_md;
     const before = await organizeToCompare();
 
     expect(organizePosts).toEqual([{ allow_split: true, source: { entry_id: entryId } }]);
-    expect(screen.getByTestId('original').textContent).toBe(before);
+    expect(screen.getByTestId('original').textContent).toBe(raw);
     expect(confirmPosts).toEqual([]);
     expect(entryPosts).toEqual([]);
     expect(alive()).toHaveLength(beforeCount);
@@ -125,7 +126,8 @@ describe('Q13-02 详情整理', () => {
   });
 
   it('AC-06-1 用户确认后才调用 confirm，确认前请求体尚未发出', async () => {
-    const before = await organizeToCompare();
+    const raw = row().content_md;
+    await organizeToCompare();
     expect(confirmPosts).toEqual([]);
     expect(entryPosts).toEqual([]);
 
@@ -135,7 +137,7 @@ describe('Q13-02 详情整理', () => {
     await waitFor(() => expect(confirmPosts).toHaveLength(1));
     expect(confirmPosts[0]!.items?.length).toBeGreaterThan(0);
     expect(entryPosts).toEqual([]);
-    expect(row().content_md).toBe(before);
+    expect(row().content_md).toBe(raw);
     expect(alive().length).toBeGreaterThan(1);
   });
 
@@ -148,6 +150,7 @@ describe('Q13-02 详情整理', () => {
       ),
     );
     const before = detailText();
+    const raw = row().content_md;
     const version = row().version;
     await clickOrganize();
     await waitFor(() =>
@@ -159,7 +162,7 @@ describe('Q13-02 详情整理', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByTestId('organize-items')).toBeNull();
     expect(detailText()).toBe(before);
-    expect(row().content_md).toBe(before);
+    expect(row().content_md).toBe(raw);
     expect(row().version).toBe(version);
     expect(st.organizeUsed).toBe(0);
     expect(confirmPosts).toEqual([]);
@@ -199,6 +202,7 @@ describe('Q13-02 详情整理', () => {
     await renderDetail();
     await waitFor(() => expect(organizeBtn().disabled).toBe(false));
     const before = detailText();
+    const raw = row().content_md;
     await clickOrganize();
     await waitFor(() =>
       expect(document.querySelector('[data-copy-key="ai.failed"]')).not.toBeNull(),
@@ -209,7 +213,7 @@ describe('Q13-02 详情整理', () => {
     expect(document.querySelector('[data-copy-key="organize.timeout"]')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(detailText()).toBe(before);
-    expect(row().content_md).toBe(before);
+    expect(row().content_md).toBe(raw);
     expect(confirmPosts).toEqual([]);
     expect(entryPosts).toEqual([]);
     expect(st.organizeUsed).toBe(0);
