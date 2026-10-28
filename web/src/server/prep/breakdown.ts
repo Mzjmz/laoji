@@ -69,7 +69,7 @@ export function setBreakdownCircuitReader(
 }
 
 /** openapi 前置：熔断 → 脱敏 → 频控 → 预留。打开时不占每分钟名额，也不预留。 */
-async function assertCircuitClosed(): Promise<void> {
+export async function assertCircuitClosed(): Promise<void> {
   const cfg = readCircuit ? await readCircuit() : null;
   if (!cfg?.circuit_enabled) return;
   if (cfg.spent_usd >= cfg.daily_budget_usd) {
