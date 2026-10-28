@@ -625,6 +625,15 @@ Q30-01 把 `POST /breakdown` 接到 `runPrepPipeline` 之后，这条用例从 `
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 `selectOtpKind=supabase` 时，`refresh()` 用单独的 anon 客户端调用 `auth.refreshSession({ refresh_token })`，不走 `localAuthFetch`，也不读写进程内 refresh 表。返回的真实 session 经 `write()` 写入 cookie。失效、轮换和重放交给 Supabase。`logout` 调用 `signOut()`（默认 global，吊销 refresh token），再清 httpOnly cookie。`isProductionEnv` 为真时 `issue()` 与 `mintAccess()` 抛 `INTERNAL_ERROR`。mock 仍走进程内 refresh 表。没有新迁移。用例：`web/tests/server/auth/gotrue-refresh.test.ts`。附录 E 的 AC-01-8 证据行仍指向原来的用例。
+## Q27-09 失败步重试 PREP_REPO
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`PREP_REPO` 未设置或不是 `supabase` 时，POST /job-cards/{id}/retry 仍读共享卡库。`PREP_REPO=supabase` 时，路由把 `getPrepDeps(req).repo` 绑进同一份卡库，步骤 2 的匹配和清单都写这份仓库。不新增表、列或 RPC。每卡、每用户次数仍数当日 `jd_analyze_step_retry` 事件（#486），清空进程账本不改事件条数和受理日。
+
+同一组用例分别跑内存仓库和注入假 SupabaseClient 的 `SupabaseJobCardRepo`。开关未选中的那份仓库保持原步骤，跨仓库 id 是 404。
+
+用例：`web/tests/server/prep/retry-repo-parity.test.ts`。附录 E 的 AC-09-17a、AC-09-25、AC-09-43、AC-09-52 证据行仍指向原来的用例。
 ## FIX-Q2703 PPT 项目路由先鉴权再读请求体
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。

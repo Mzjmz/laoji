@@ -5,6 +5,7 @@ import { trackPrepEvent } from '@/server/kb/services/events';
 import { HttpError, notFound } from '@/server/http/respond';
 import type { JobprepRetryReservation, ReservationReleaseReason } from '@/server/kb/repo/types';
 import { getJobCard, prepCardDb, type PrepCardDb } from '@/server/prep/cards';
+import { getPrepDeps } from '@/server/prep/deps';
 import {
   assertCircuitClosed,
   breakdownHold,
@@ -22,7 +23,7 @@ import {
   settlePrepReservation,
   takePrepDiscarded,
 } from '@/server/prep/reservation';
-import type { JobCardRow } from '@/server/prep/repo/types';
+import type { JobCardRepo, JobCardRow } from '@/server/prep/repo/types';
 import { TEST_CONFIG_KEYS } from '@/server/testConfig/keys';
 import { resolveConfig } from '@/server/testConfig/resolve';
 import { getTestConfigStore } from '@/server/testConfig/store';
@@ -291,6 +292,7 @@ async function runStep2(ctx: Ctx, db: PrepCardDb, id: string, rec: Reservation) 
       charge: false,
       requireReady: false,
       leaseToken: token,
+      repo: db.repo,
       settleHold: () => applyQuota(ctx, rec, true),
     });
     if (takePrepDiscarded(id)) return getJobCard(ctx, db, id);
@@ -345,10 +347,31 @@ function withDeadline(ctx: Ctx, deadlineAt: number | undefined): Ctx {
   };
 }
 
-/** 只重跑失败步。步骤 2 成功后自动跑步骤 3 并只结算一次；步骤 3 不改配额。不过 jobprep 上限。 */
-export async function retryJobCard(ctx: Ctx, jobCardId: string, opts?: { deadlineAt?: number }) {
-  await assertCircuitClosed();
+/** PREP_REPO=supabase 时返回请求上的仓库。其它取值不传，重试继续用共享卡库。 */
+export function retryRepoFor(req: Request): JobCardRepo | undefined {
+  if (process.env.PREP_REPO !== 'supabase') return undefined;
+  return getPrepDeps(req).repo;
+}
+
+/**
+ * 开关打开时把路由仓库绑进同一份卡库。
+ * 步骤 2 的匹配和清单都写这份仓库；未打开时仍是共享卡库。
+ */
+function prepCards(routeRepo?: JobCardRepo): PrepCardDb {
   const db = prepCardDb();
+  if (process.env.PREP_REPO !== 'supabase') return db;
+  if (!routeRepo) throw new Error('PREP_REPO=supabase requires the route repo');
+  return db.bind(routeRepo);
+}
+
+/** 只重跑失败步。步骤 2 成功后自动跑步骤 3 并只结算一次；步骤 3 不改配额。不过 jobprep 上限。 */
+export async function retryJobCard(
+  ctx: Ctx,
+  jobCardId: string,
+  opts?: { deadlineAt?: number; repo?: JobCardRepo },
+) {
+  await assertCircuitClosed();
+  const db = prepCards(opts?.repo);
   const row = await db.repo.get(ctx.userId, jobCardId);
   if (!row) throw notFound();
   if (row.analyze_status !== 'partial') {
