@@ -825,3 +825,10 @@ P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('searc
 `runExport` 在任务写成 `succeeded` 之后、以及写成 `failed` 之后，各调用一次已有的 `trackServerEvent`，事件名是 `export_md`。props 只有附录 D 白名单里的 `scope`、`entry_count`、`success`。`entry_count` 是本次收集到的条目数；上传失败时仍是这个数，收集之前就失败则为 0。标题、正文和文件名不进 props。埋点写入失败不改变任务状态，也不改变配额结算或释放。`EXPORT_EMPTY`（422）不建任务、不预留、不写这个事件。白名单不改。没有新迁移。
 
 用例：`web/tests/server/export/service.test.ts`。附录 E 的 AC-14 证据行仍指向原来的用例。
+## Q35-04 运维文档补模型提供方变量
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`docs/ops/环境配置.md` 写明 Q32-05 的模型提供方变量。`LLM_PROVIDER` 默认 `xai`，生产禁止 `bridge` 和 `mock`。`EMBEDDING_PROVIDER` 默认 `xai`，生产禁止 `mock`、`deepseek` 和 `bridge`，向量为 1024 维。`LLM_BRIDGE_URL` 在生产必须为空（未设置或空串；非空拒绝启动）。所选 `LLM_PROVIDER` 或 `EMBEDDING_PROVIDER` 为 `openai` 或 `deepseek` 时，对应的 `OPENAI_API_KEY` / `DEEPSEEK_API_KEY` 必填。模型名默认值只引用 `web/.env.example`，文档不写价格。不改 `docs/ops/上线runbook.md`。没有新迁移。
+
+`web/tests/static/required-env-docs.test.ts` 解析 `web/src/server/config/required-env.ts` 里出现的全大写环境变量名（字符串字面量，以及注释里的同形名字；本文件声明的常量名不算），断言每个名字都出现在 `docs/ops/` 的某个 markdown 里。从 `docs/ops/环境配置.md` 删掉 `LLM_PROVIDER` 后，该检查失败。这个名字目前只写在这一份文档里。
