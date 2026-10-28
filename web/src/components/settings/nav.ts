@@ -1,6 +1,10 @@
-/** P14 子导航。F14 未交付时不含「数据导出」（PRD §1.1）。C10a 账号页挂在 /settings。 */
+/**
+ * P14 子导航（附录 A）：账号与用量 / 数据导出 / 协议与隐私 / 关于老己。
+ * F14 的 /api/v1/exports 已在主线，数据导出不再隐藏（PM 10-28）。
+ */
 export const SETTINGS_NAV = [
   { href: '/settings', label: '账号与用量', exact: true },
+  { href: '/settings/export', label: '数据导出', exact: false },
   { href: '/settings/legal', label: '协议与隐私', exact: false },
   { href: '/settings/about', label: '关于老己', exact: false },
 ] as const;
