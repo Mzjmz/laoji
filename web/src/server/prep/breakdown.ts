@@ -1,5 +1,6 @@
 import 'server-only';
 import type { components } from '@/api/generated/schema';
+import { shanghaiDate, shanghaiDayEnd } from '@/server/kb/clock';
 import type { Ctx } from '@/server/kb/context';
 import { toLlmHttpError } from '@/server/kb/llm';
 import { trackPrepEvent } from '@/server/kb/services/events';
@@ -209,13 +210,37 @@ export async function assertJobprepRate(userId: string): Promise<void> {
   );
 }
 
+/**
+ * 卡不存在时，日配额用尽仍返回与 holdQuota 相同的 429（key / limit / remaining / reset_at）。
+ * 只读用量，不预留、不写快照、不调模型。有余量则由调用方继续 404。
+ */
+async function assertJobprepQuota(ctx: Ctx): Promise<void> {
+  const date = shanghaiDate(ctx.clock.now());
+  const limits = await ctx.repo.getQuotaLimits(ctx.userId);
+  const limit = limits.jobprep_daily ?? 0;
+  const rows = await ctx.repo.getQuotaUsage(ctx.userId, date);
+  const row = rows.find((item) => item.key === 'jobprep_daily');
+  const used = row?.used ?? 0;
+  const reserved = row?.reserved ?? 0;
+  if (used + reserved < limit) return;
+  throw new HttpError('QUOTA_EXCEEDED', '今天的次数用完了，明天 0 点（北京时间）恢复', {
+    key: 'jobprep_daily',
+    limit,
+    remaining: 0,
+    reset_at: shanghaiDayEnd(date),
+  });
+}
+
 /** POST /job-cards/{id}/breakdown 的步骤 1。模型失败也返回岗位卡（202），不走 502/504。 */
 export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<JobCard> {
   // 熔断先于频控和预留。打开时 503，不写快照、不调模型、不占 jobprep_daily。
   await assertCircuitClosed();
   const repo = breakdownCards();
   const row = await repo.get(ctx.userId, jobCardId);
-  if (!row) throw notFound();
+  if (!row) {
+    await assertJobprepQuota(ctx);
+    throw notFound();
+  }
   // 频控在预留之前。超限直接返回，不写快照、不调模型、不占 jobprep_daily。
   await assertJobprepRate(ctx.userId);
   const live = await flagsFor(ctx);
