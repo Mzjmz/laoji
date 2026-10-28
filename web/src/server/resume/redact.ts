@@ -111,8 +111,14 @@ const FULLDATE =
 const ADDR_FREE =
   /(?:[\u4e00-\u9fa5]{2,8}(?:省|自治区))?[\u4e00-\u9fa5]{2,6}市[\u4e00-\u9fa5]{1,8}(?:区|县)[\u4e00-\u9fa5A-Za-z0-9 ]{1,30}?(?:路|街|道|大道|弄|巷)[\u4e00-\u9fa5A-Za-z0-9 ]{0,30}?(?:号|室|栋|座|楼)(?:[\u4e00-\u9fa5A-Za-z0-9 ]{0,20}?(?:号|室|栋|座|楼))*/g;
 
+/** 无标签姓名不采用的行：简历/求职标题，以及职务后缀（含「产品经理」）。 */
 function isHeadingKw(t: string): boolean {
-  return BASIC_HEAD.test(t) || EXP_HEAD.test(t) || /简历|求职|resume|cv/i.test(t);
+  return (
+    BASIC_HEAD.test(t) ||
+    EXP_HEAD.test(t) ||
+    /简历|求职|resume|cv/i.test(t) ||
+    /(?:经理|工程师|设计师|专员|总监|主管|实习生)$/.test(t)
+  );
 }
 const CN_SUFFIX_OK =
   /^[负参主带独作担在于与和及的等同先女为是曾将已也还把被对从向通获完设开牵推搭实提编了说认表现目个团所、，。；：！？（）()\s]/;
@@ -122,6 +128,8 @@ export function nameVariants(fullName: string | null, enNames: string[] = []): s
   if (fullName) {
     v.add(fullName);
     if (/ /.test(fullName)) v.add(fullName.replace(/ /g, ''));
+    // 无空格 2–3 字中文名补「首字后单空格」（张伟 → 张 伟，欧阳娜 → 欧 阳娜）。不用复姓表。
+    if (/^[\u4e00-\u9fa5]{2,3}$/.test(fullName)) v.add(`${fullName[0]} ${fullName.slice(1)}`);
   }
   for (const e of enNames) {
     const parts = e.split(/\s+/);
@@ -138,6 +146,26 @@ export function nameVariants(fullName: string | null, enNames: string[] = []): s
   );
 }
 
+function isCjkVariant(v: string): boolean {
+  return /^[\u4e00-\u9fa5]+$/.test(v.replace(/ /g, ''));
+}
+
+/** 下一字是汉字且不在后缀白名单时视为更长的名字（「张伟」不命中「张伟明」）。 */
+function replaceCjkVariant(input: string, v: string): { s: string; n: number } {
+  let out = '';
+  let i = 0;
+  let n = 0;
+  let k: number;
+  while ((k = input.indexOf(v, i)) !== -1) {
+    const next = input.slice(k + v.length);
+    const longer = /[\u4e00-\u9fa5]/.test(next[0] ?? '') && !CN_SUFFIX_OK.test(next);
+    if (!longer) n++;
+    out += input.slice(i, k) + (longer ? v : '[姓名]');
+    i = k + v.length;
+  }
+  return { s: out + input.slice(i), n };
+}
+
 export function replaceName(
   input: string,
   fullName: string | null,
@@ -146,20 +174,16 @@ export function replaceName(
   let s = input;
   let n = 0;
   for (const v of nameVariants(fullName, enNames).sort((a, b) => b.length - a.length)) {
-    if (/^[\u4e00-\u9fa5]+$/.test(v)) {
-      let out = '';
-      let i = 0;
-      let k: number;
-      while ((k = s.indexOf(v, i)) !== -1) {
-        const next = s.slice(k + v.length);
-        const longer = /[\u4e00-\u9fa5]/.test(next[0] ?? '') && !CN_SUFFIX_OK.test(next);
-        if (!longer) n++;
-        out += s.slice(i, k) + (longer ? v : '[姓名]');
-        i = k + v.length;
-      }
-      s = out + s.slice(i);
+    if (isCjkVariant(v)) {
+      const hit = replaceCjkVariant(s, v);
+      s = hit.s;
+      n += hit.n;
     } else {
-      const re = new RegExp('(?<![A-Za-z])' + v.replace(/ /g, '\\s+') + '(?![A-Za-z])', 'gi');
+      // 连字符、下划线和数字算在同一个词里，避免改写夹具里的 zhangwei-dev。
+      const re = new RegExp(
+        '(?<![A-Za-z0-9_-])' + v.replace(/ /g, '\\s+') + '(?![A-Za-z0-9_-])',
+        'gi',
+      );
       s = s.replace(re, () => (n++, '[姓名]'));
     }
   }
@@ -296,8 +320,9 @@ export function redact(input: string, opts: { skip?: SkipKind[] } = {}): RedactR
   if (!skip.has('idcard'))
     s = s.replace(idcardRe(), (m) => (idChecksumOk(m) ? (count++, '[证件号]') : m));
   if (spaced) {
-    count += s.split(spaced).length - 1;
-    s = s.split(spaced).join('[姓名]');
+    const hit = replaceCjkVariant(s, spaced);
+    s = hit.s;
+    count += hit.n;
   }
   const r = replaceName(s, fullName, enNames);
   return { text: r.s, count: count + r.n, fullName };

@@ -97,7 +97,7 @@
 | AC-09-32 | automated | web/tests/prep-mock.test.ts:AC-09-32 脱敏失败的解析按无简历计 1 次，响应 redact_status=failed |
 | AC-09-33 | automated | web/tests/server/resume/cleanup-24h.test.ts:AC-09-33 解析失败原文件 24h 清理 |
 | AC-09-34 | automated | web/tests/server/resume/redact-untitled.test.ts:AC-09-34 短简历前 10 行大于前 15% 字符，第 10 行全字段替换，第 11 行只替换四类 |
-| AC-09-35 | not-implemented | whitelist |
+| AC-09-35 | automated | web/tests/server/resume/redact-name-variants.test.ts:AC-09-35 夹具姓名「张伟」无空格版替换为 [姓名]，共字词不替换 |
 | AC-09-36 | automated | web/tests/prep-states-assertions.test.tsx:AC-09-36 J15 新建岗位卡按钮置灰 |
 | AC-09-37 | automated | web/tests/server/resume/routes.test.ts:AC-09-37 开关关闭 403 RESUME_UPLOAD_DISABLED，带 request_id |
 | AC-09-38a | not-implemented | whitelist |
@@ -181,9 +181,9 @@
 
 | result | rows |
 |---|---|
-| automated | 142 |
+| automated | 143 |
 | manual | 9 |
-| not-implemented | 13 |
+| not-implemented | 12 |
 | total | 164 |
 
 ## Q13-03 entry delete
