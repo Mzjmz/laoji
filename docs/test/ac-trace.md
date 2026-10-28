@@ -185,3 +185,13 @@
 | manual | 9 |
 | not-implemented | 14 |
 | total | 164 |
+
+## Q13-03 entry delete
+
+这些编号不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。
+
+| AC | result | evidence |
+|---|---|---|
+| P05 page spec delete | automated | web/tests/components/entry-delete.test.tsx:P05 page spec delete：确认后 DELETE /entries/{id}，回到列表且条目消失 |
+| appendix F common.not_found | automated | web/tests/components/entry-delete.test.tsx:appendix F common.not_found：删除返回 404 显示 common.not_found |
+| appendix F common.error | automated | web/tests/components/entry-delete.test.tsx:appendix F common.error：删除失败显示 common.error |
