@@ -201,9 +201,8 @@ describe('PPT 完成页下载', () => {
     expect(deprecatedGets()).toEqual([]);
   });
 
-  // DEFECT: openapi 将 GET /ppt/projects/{projectId}/download 标为废弃，一期不实现、前端不调用。
-  // web/src/mocks/handlers.ts 的 special handler 仍返回 200 签名 URL。完成页不调用这条路径。
-  it.fails('DEFECT: 废弃的 GET /ppt/projects/{id}/download 不应被实现', async () => {
+  // openapi 将 GET /ppt/projects/{projectId}/download 标为废弃，一期不实现。mock 返回 404。
+  it('DEFECT: 废弃的 GET /ppt/projects/{id}/download 不应被实现', async () => {
     const res = await fetch(`/api/v1/ppt/projects/${ID}/download`);
     expect(res.status).toBe(404);
   });
