@@ -19,15 +19,17 @@ export const GET = handle(async (req: Request, { params }: P) => {
   return json(getPptProject(ctx, db, id));
 });
 
+/** 先鉴权再读请求体。未登录的非法 JSON 返回 401。 */
 export const PATCH = handle(async (req: Request, { params }: P) => {
   const id = (await params).projectId;
-  const body = await readJson(req);
   if (process.env.PPT_REPO === 'supabase') {
     const ctx = await requireUser(req, getDeps(req));
+    const body = await readJson(req);
     return json(
       await updatePptProjectOnRepo(ctx, new SupabasePptProjectRepo(getUserClient(req)), id, body),
     );
   }
   const { ctx, db } = await authed(req);
+  const body = await readJson(req);
   return json(updatePptProject(ctx, db, id, body));
 });

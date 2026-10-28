@@ -625,3 +625,10 @@ DEFECT: `POST /job-cards/{id}/breakdown` 只跑 `generateBreakdown`（`job_analy
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 `selectOtpKind=supabase` 时，`refresh()` 用单独的 anon 客户端调用 `auth.refreshSession({ refresh_token })`，不走 `localAuthFetch`，也不读写进程内 refresh 表。返回的真实 session 经 `write()` 写入 cookie。失效、轮换和重放交给 Supabase。`logout` 调用 `signOut()`（默认 global，吊销 refresh token），再清 httpOnly cookie。`isProductionEnv` 为真时 `issue()` 与 `mintAccess()` 抛 `INTERNAL_ERROR`。mock 仍走进程内 refresh 表。没有新迁移。用例：`web/tests/server/auth/gotrue-refresh.test.ts`。附录 E 的 AC-01-8 证据行仍指向原来的用例。
+## FIX-Q2703 PPT 项目路由先鉴权再读请求体
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+Q27-03 把项目路由接到 `PPT_REPO` 后，POST /ppt/projects 与 PATCH /ppt/projects/{id} 先 `readJson` 再鉴权。非法 JSON 因此在未登录时返回 400。两条路由改为先鉴权：`PPT_REPO=supabase` 先 `requireUser`，默认仓库先 `authed`，然后再读请求体。未登录的非法 JSON 返回 401。已登录的非法 JSON 仍是 400，`details.reason` 为 `invalid_json`。不新增表、列或 RPC。
+
+用例：`web/tests/server/ppt/projects-auth-body.test.ts`。附录 E 的 AC-12-1 证据行仍指向原来的用例。
