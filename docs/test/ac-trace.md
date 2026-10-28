@@ -124,7 +124,7 @@
 | AC-11-3 | automated | web/tests/components/reading-narrow.test.tsx:AC-11-3 宽度 ${width}：读书抽屉打开可见列表，关闭后主区可点 |
 | AC-12-1 | automated | web/tests/server/ppt/scope-outline.test.ts:AC-12-1 读书会话创建项目，范围初值停在第 1 步 |
 | AC-12-2 | automated | web/tests/server/ppt/scope-outline.test.ts:AC-12-2/3 大纲顺序可保存，回到范围后内容还在 |
-| AC-12-3 | automated | web/tests/server/ppt/projects-ac12.test.ts:AC-12-3: 回到范围后章节、用途、页数和大纲都还在 |
+| AC-12-3 | automated | web/tests/components/ppt-outline-regenerate.test.tsx:AC-12-3 已改的大纲留到点下一步确认，重新生成失败也不清掉 |
 | AC-12-4 | automated | web/tests/server/ppt/projects-ac12.test.ts:AC-12-4: 页数 2 与 31 为 pages_range，3 与 30 可通过（范围与大纲） |
 | AC-12-5 | automated | web/tests/server/ppt/contract.test.ts:AC-12-5/8/9: POST generate 202 的 status、stale_flags、file_expires_at、download_url_expires_at 名称与 required 对齐 PptProject |
 | AC-12-6 | automated | web/tests/server/ppt/outline-fallback.test.ts:AC-12-6/AC-16-7: grok-4.7 超时后降级 grok-4.3 一次，成功只计 1 次，两次请求 reasoning_effort=low |
