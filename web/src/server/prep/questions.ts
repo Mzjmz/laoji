@@ -1,17 +1,9 @@
 import type { GatewayRequest } from '@/server/llm/gateway';
 import type { Ctx } from '@/server/kb/context';
+import { QUESTION_CATEGORIES, type QuestionCategory } from '@/lib/prep/questions';
 
-/** 押题 6 类。顺序与 openapi questions.category 一致。 */
-export const QUESTION_CATEGORIES = [
-  'self_awareness',
-  'project',
-  'technical',
-  'behavioral',
-  'learning',
-  'pressure',
-] as const;
-
-export type QuestionCategory = (typeof QUESTION_CATEGORIES)[number];
+export type { QuestionCategory };
+export { QUESTION_CATEGORIES };
 
 export interface QuestionSource {
   id?: string;

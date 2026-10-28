@@ -4,7 +4,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import { canRetryJobCard, POLL_MS, qk, useJobCard, useJobCardAction, useQuota } from '@/lib/api/hooks';
+import {
+  canRetryJobCard,
+  POLL_MS,
+  qk,
+  useJobCard,
+  useJobCardAction,
+  useQuota,
+} from '@/lib/api/hooks';
 import { patchChecklist } from '@/lib/api/prep';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { t, type CopyKey } from '@/lib/i18n';
@@ -179,11 +186,7 @@ export function CardStage({
           <div data-testid="resume-field" className="text-sm text-ink">
             简历附件 · 可选
           </div>
-          <p
-            data-cell="J17"
-            data-copy-key="prep.resume_pending"
-            className="mt-1 text-xs text-fg-2"
-          >
+          <p data-cell="J17" data-copy-key="prep.resume_pending" className="mt-1 text-xs text-fg-2">
             <span
               aria-hidden
               className="mr-2 inline-block h-2 w-2 animate-pulse rounded-pill bg-primary"
@@ -239,46 +242,48 @@ export function CardStage({
           }}
         />
       )}
-      <div className="mt-4 flex flex-wrap gap-2">
-        {running && (
-          <p
-            data-cell="J24"
-            data-copy-key="prep.task_in_progress"
-            className="w-full text-sm text-fg-2"
-          >
-            {t('prep.task_in_progress')}
-          </p>
-        )}
-        {awaiting && (
+      {view !== 'questions' && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {running && (
+            <p
+              data-cell="J24"
+              data-copy-key="prep.task_in_progress"
+              className="w-full text-sm text-fg-2"
+            >
+              {t('prep.task_in_progress')}
+            </p>
+          )}
+          {awaiting && (
+            <Button
+              type="button"
+              data-testid="retry-step"
+              variant="secondary"
+              disabled={running}
+              onClick={() =>
+                void retry.mutateAsync().catch((e) => {
+                  report(e);
+                  void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
+                })
+              }
+            >
+              重试此步
+            </Button>
+          )}
           <Button
             type="button"
-            data-testid="retry-step"
-            variant="secondary"
-            disabled={running}
-            onClick={() =>
-              void retry.mutateAsync().catch((e) => {
-                report(e);
-                void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
-              })
-            }
+            data-testid="generate"
+            disabled={exhausted || running || pending}
+            onClick={() => {
+              if (exhausted || running || pending) return;
+              if (awaiting) setRegen(true);
+              else void runGenerate();
+            }}
           >
-            重试此步
+            {card.analyze_status === 'none' ? '生成' : '重新生成'}
           </Button>
-        )}
-        <Button
-          type="button"
-          data-testid="generate"
-          disabled={exhausted || running || pending}
-          onClick={() => {
-            if (exhausted || running || pending) return;
-            if (awaiting) setRegen(true);
-            else void runGenerate();
-          }}
-        >
-          {card.analyze_status === 'none' ? '生成' : '重新生成'}
-        </Button>
-      </div>
-      {regen && (
+        </div>
+      )}
+      {view !== 'questions' && regen && (
         <Dialog
           open
           onClose={() => setRegen(false)}
