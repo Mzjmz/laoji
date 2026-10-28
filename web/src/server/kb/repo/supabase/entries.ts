@@ -41,6 +41,7 @@ export const ENTRY_METHODS = [
   'searchEntries',
   'upsertEmbedding',
   'setEmbeddingStatus',
+  'getEmbeddingRetry',
 ] as const satisfies readonly (keyof Repo)[];
 export type EntryMethod = (typeof ENTRY_METHODS)[number];
 export type EntriesRepo = Pick<Repo, EntryMethod>;
@@ -197,6 +198,19 @@ export class SupabaseEntriesRepo extends SupabaseBase implements EntriesRepo {
         .select(ENTRY_COLS)
         .maybeSingle(),
     ) as EntryRow | null;
+  }
+  async getEmbeddingRetry(u: string, id: string) {
+    const cur = check(
+      await this.db
+        .from('entry')
+        .select('embedding_retry')
+        .eq('user_id', u)
+        .eq('id', id)
+        .is('deleted_at', null)
+        .maybeSingle(),
+    ) as { embedding_retry?: number } | null;
+    if (!cur) return null;
+    return cur.embedding_retry ?? 0;
   }
   /** 0011 签名。security invoker，RLS 限本人，函数不收 user id。tags/difficulty 由服务层再滤。 */
   async searchEntries(_u: string, q: SearchQuery) {
