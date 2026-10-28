@@ -207,7 +207,11 @@ export function SearchScreen() {
                   disabled={res.isFetchingNextPage}
                   onClick={() => void res.fetchNextPage()}
                 >
-                  {res.isFetchingNextPage ? '加载中…' : '加载更多'}
+                  {res.isFetchingNextPage ? (
+                    <span data-copy-key="common.loading">{t('common.loading')}</span>
+                  ) : (
+                    '加载更多'
+                  )}
                 </Button>
               )}
             </>

@@ -169,7 +169,11 @@ export function EntryList() {
               disabled={entries.isFetchingNextPage}
               onClick={() => void entries.fetchNextPage()}
             >
-              {entries.isFetchingNextPage ? '加载中…' : '加载更多'}
+              {entries.isFetchingNextPage ? (
+                <span data-copy-key="common.loading">{t('common.loading')}</span>
+              ) : (
+                '加载更多'
+              )}
             </Button>
           )}
         </>
