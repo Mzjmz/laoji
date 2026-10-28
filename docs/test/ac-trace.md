@@ -40,10 +40,10 @@
 | AC-05-3 | automated | web/tests/components/knowledge-p06.test.tsx:AC-05-3 扫描件 PDF：服务端 422 SCANNED_PDF → upload.scanned_pdf |
 | AC-05-4 | automated | web/tests/components/entry-p05.test.tsx:AC-05-4 自动保存只写 localStorage，不发 PATCH、不加 version |
 | AC-05-5 | automated | web/tests/components/knowledge-p06.test.tsx:AC-05-5 选 .docx：提示 upload.bad_type |
-| AC-06-1 | automated | web/tests/components/drawer-narrow.test.tsx:AC-06-1 宽度 ${width}：录入抽屉上下排列且无固定宽度 |
+| AC-06-1 | automated | web/tests/components/entry-organize-action.test.tsx:AC-06-1 详情整理请求带 entry_id，出现对比且确认前不入库 |
 | AC-06-2 | automated | web/tests/components/drawer-narrow.test.tsx:AC-06-2 宽度 ${width}：AI 对比左右栏改为上下堆叠 |
-| AC-06-3 | automated | web/tests/components/knowledge-organize.test.tsx:AC-06-3 重新整理超时：文案 organize.timeout，原文保留，可重试，额度不变 |
-| AC-06-4 | automated | web/tests/components/knowledge-organize.test.tsx:AC-06-4 次数用完整理按钮置灰（S36），直接保存仍可用并入库 |
+| AC-06-3 | automated | web/tests/components/entry-organize-action.test.tsx:AC-06-3 详情整理超时：文案 organize.timeout，原文保留，可重试，额度不变 |
+| AC-06-4 | automated | web/tests/components/entry-organize-action.test.tsx:AC-06-4 organize_daily 用尽：详情「AI 整理此条目」置灰（S36） |
 | AC-06-5 | automated | web/tests/components/entry-p05.test.tsx:显示全文、所属与来源；S11 向量完成前显示索引中（AC-06-5 前半） |
 | AC-06-6 | manual | 人工，真实，Phase 1 |
 | AC-07-1 | automated | web/tests/components/search-narrow.test.tsx:AC-07-1 宽度 ${width}：搜索框和筛选项无固定宽度，窄屏各自占满一行 |
