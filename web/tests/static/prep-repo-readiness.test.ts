@@ -4,8 +4,8 @@
  * 某一组的开关合进 origin/main 之后，它的 it.fails 会变红，提醒改成 it。
  * 六组都是 it 之后，Q26-05 的 runbook 才可以改默认值。
  *
- * origin/main b8951feb：questions（#506）、CRUD（Q27-06）、checklist（Q27-07）、
- * breakdown chain 与 match（Q27-08）已合入，用 it。retry（Q27-09）未合入，用 it.fails。
+ * origin/main c7e18616：questions（#506）、CRUD（Q27-06）、checklist（Q27-07）、
+ * breakdown chain 与 match（Q27-08）、retry（Q27-09）已合入，六组都用 it。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -70,7 +70,7 @@ export const PREP_ROUTE_GROUPS: readonly PrepRouteGroup[] = [
     id: 'retry',
     title: 'retry',
     task: 'Q27-09',
-    ready: false,
+    ready: true,
     files: ['src/app/api/v1/job-cards/[jobCardId]/retry/route.ts', 'src/server/prep/retry.ts'],
   },
   {
@@ -380,8 +380,8 @@ describe('Q30-05 PREP_REPO 就绪', () => {
         expect(prepSwitchReady(assessGroup(group))).toBe(true);
       });
     } else {
-      // Q27-09：retry 的 route.ts 与 retry.ts 仍只走 prepCardDb()。开关合入后这条 it.fails 变红，再改成 it。
-      it.fails(`${title}（Q27-09）`, () => {
+      // 未合入的组保持 it.fails，标题里写任务号。开关合入后这条变红，再把 ready 改成 true。
+      it.fails(`${title}（${group.task}）`, () => {
         expect(prepSwitchReady(assessGroup(group))).toBe(true);
       });
     }

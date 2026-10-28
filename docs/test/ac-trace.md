@@ -723,4 +723,4 @@ origin/main 上 Q29-03 的 `it.fails` 已改为 `it` 并通过。另有跨路由
 
 代码默认仍是 memory。不改 `PREP_REPO` 的默认值，不加迁移。`web/tests/static/prep-repo-readiness.test.ts` 核对六组岗位卡路由：CRUD、checklist、breakdown chain、match、retry、questions。每一组的 route.ts 或服务层要读取 `PREP_REPO`，并使用 `getPrepDeps` 的 repo。注释里的同名文本不算。
 
-origin/main `b8951feb` 上，questions（#506）、CRUD（Q27-06）、checklist（Q27-07）、breakdown chain 与 match（Q27-08）已经合入，用例是 `it`。retry（Q27-09）还没有，用例是 `it.fails`。Q27-09 合入后这条会变红，应改成 `it`。六组都是 `it` 之后，Q26-05 的 runbook 才可以改默认值。
+origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist（Q27-07）、breakdown chain 与 match（Q27-08）、retry（Q27-09）都已合入，六组用例都是 `it`。Q26-05 的 runbook 因此可以改默认值。本任务不改代码默认值。
