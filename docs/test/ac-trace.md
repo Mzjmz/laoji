@@ -792,3 +792,9 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 | check | result | evidence |
 |---|---|---|
 | cron runbook sync | automated | web/tests/static/cron-runbook-sync.test.ts:cron/jobs.ts、daily.yml 与上线 runbook 的清理任务名集合相同 |
+
+## Q32-01 提供方注册表
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。PRD v2.7.12 §4.7 没有新的 AC 编号。
+
+`resolveProviders` 读 `LLM_PROVIDER` 与 `EMBEDDING_PROVIDER`（缺省 xai）。本批只注册 xai 和 mock；其它名字抛 `provider_not_available`。`EMBEDDING_PROVIDER` 为 deepseek 或 bridge 时直接拒绝。错误只含变量名。未设新变量时与原来的 `providerFromEnv` 一致。`embedProvider` 可选，未传则 embed 用 `provider`。用例：`web/tests/server/llm/registry.test.ts`。
