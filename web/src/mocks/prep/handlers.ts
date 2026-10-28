@@ -262,6 +262,24 @@ export const prepHandlers: HttpHandler[] = [
     rec.card.updated_at = iso();
     return HttpResponse.json(publish(rec));
   }),
+  http.get(p('/files'), ({ request }) => {
+    const purpose = new URL(request.url).searchParams.get('purpose');
+    if (purpose !== 'resume') {
+      return err(400, 'VALIDATION_ERROR', { field: 'purpose', reason: 'enum' });
+    }
+    // 未删除且脱敏成功。入库顺序的反序即 created_at 倒序。不看上传开关，也不带正文。
+    const rows = [...files.values()].filter(
+      (f) => f.purpose === 'resume' && f.resume_deleted_at == null && f.redact_status === 'ok',
+    );
+    const items = rows
+      .map((f, index) => ({
+        id: f.id,
+        filename: f.filename,
+        created_at: new Date(Date.parse('2026-10-23T09:00:00.000Z') + index * 1000).toISOString(),
+      }))
+      .reverse();
+    return HttpResponse.json({ items });
+  }),
   http.post(p('/files'), ({ request }) => upload(request)),
   http.delete(p('/files/:fileId'), ({ params }) => {
     const f = files.get(String(params.fileId));

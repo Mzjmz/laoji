@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { components } from '@/api/generated/schema';
 import { Button } from '@/components/ui/Button';
@@ -19,6 +19,7 @@ import { resumeLibrary, type KnownResume } from '@/lib/prep/resumes';
 import type { PrepCard } from '@/lib/prep/types';
 
 type UploadFile = components['schemas']['UploadFile'];
+type SharedResume = components['schemas']['SharedResume'];
 
 /**
  * 已有解析的普通重传。
@@ -76,7 +77,29 @@ export function JobCardForm({
   const [localKey, setLocalKey] = useState<CopyKey | null>(null);
   const [capHit, setCapHit] = useState(false);
   const [askDeleteResume, setAskDeleteResume] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const atCap = capHit || known.length >= resumeFilesMax;
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const body = await request<{ items?: SharedResume[] }>('get', '/files', {
+          query: { purpose: 'resume' },
+        });
+        if (cancelled) return;
+        resumeLibrary.fill(Array.isArray(body?.items) ? body.items : []);
+        setKnown(resumeLibrary.list());
+        setLoadFailed(false);
+      } catch {
+        if (cancelled) return;
+        setLoadFailed(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function rememberFile(up: UploadFile) {
     resumeLibrary.note(up);
@@ -275,23 +298,25 @@ export function JobCardForm({
         {jdErr === 'short' && <ErrorText data-cell="J6" copyKey="prep.jd_too_short" />}
         {selfErr && <ErrorText data-cell="J6" copyKey="prep.self_intro_limit" />}
         <div className="mt-4" data-testid="resume-field">
+          {uploadEnabled && <p className="mb-2 text-ink">简历附件 · 可选</p>}
+          {(uploadEnabled || options.length > 0) && (
+            <select
+              ref={resumeFocusRef}
+              aria-label="已有简历"
+              className="mb-2 h-10 w-full rounded border border-border bg-card px-3 text-sm"
+              value={resumeId ?? ''}
+              onChange={(e) => setResumeId(e.target.value || null)}
+            >
+              <option value="">不选简历</option>
+              {options.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.filename}
+                </option>
+              ))}
+            </select>
+          )}
           {uploadEnabled ? (
             <>
-              <p className="mb-2 text-ink">简历附件 · 可选</p>
-              <select
-                ref={resumeFocusRef}
-                aria-label="已有简历"
-                className="mb-2 h-10 w-full rounded border border-border bg-card px-3 text-sm"
-                value={resumeId ?? ''}
-                onChange={(e) => setResumeId(e.target.value || null)}
-              >
-                <option value="">不选简历</option>
-                {options.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.filename}
-                  </option>
-                ))}
-              </select>
               <div data-cell="J11" data-copy-key="prep.upload_hint">
                 <UploadZone
                   hint="上传简历（pdf / md / txt）"
@@ -321,6 +346,11 @@ export function JobCardForm({
           ) : (
             <p data-cell="J26" data-copy-key="prep.resume_upload_disabled">
               {t('prep.resume_upload_disabled')}
+            </p>
+          )}
+          {loadFailed && (
+            <p data-copy-key="common.load_failed" className="mt-1 text-sm text-fg-2">
+              {t('common.load_failed')}
             </p>
           )}
         </div>

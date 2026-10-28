@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '@/app/api/v1/files/route';
+import { mockPrep } from '@/mocks/fe-a-prep';
 
 type Row = Record<string, unknown>;
 type Page = { data: Row[] | null; error: { message: string } | null };
@@ -207,19 +208,16 @@ describe('GET /files?purpose=resume', () => {
 
 describe('MSW GET /files', () => {
   it('AC-09-48 关闭上传仍返回三项字段，没有正文', async () => {
+    const text = '简历正文不应出现在列表里';
+    const file = mockPrep.seedFile({ filename: 'kept.pdf', text });
     const res = await fetch('http://localhost/api/v1/files?purpose=resume', {
       headers: { 'x-mock-scenario': 'resume_upload_disabled' },
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { items: Array<Record<string, unknown>> };
-    expect(body).toEqual({
-      items: [
-        {
-          id: '00000000-0000-4000-8000-0000000000a1',
-          filename: 'mock.pdf',
-          created_at: '2026-10-23T09:00:00.000Z',
-        },
-      ],
-    });
+    expect(body.items).toEqual([
+      { id: file.id, filename: 'kept.pdf', created_at: '2026-10-23T09:00:00.000Z' },
+    ]);
+    expect(JSON.stringify(body)).not.toContain(text);
   });
 });
