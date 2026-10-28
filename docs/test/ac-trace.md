@@ -29,13 +29,13 @@
 | AC-03-2 | automated | web/tests/flows/flow-login-onboarding.test.tsx:AC-03-2 跳过只留下读书空间，P04 显示空态，再次登录不再进入引导 |
 | AC-03-3 | automated | web/tests/auth-lib.test.ts:AC-03-3 卡面分类数由 categories.length 得出（8/7/7） |
 | AC-03-4 | automated | web/tests/components/login-screen.test.tsx:AC-03-4 未选：主按钮置灰并提示 onboarding.need_role（S28） |
-| AC-04-1 | automated | web/tests/server/kb/routes-spaces-ac04.test.ts:AC-04-1 同名 POST /spaces 的 409 响应体 code 为 CONFLICT_NAME_EXISTS |
+| AC-04-1 | automated | web/tests/flows/flow-kb-search-ask.test.tsx:AC-04-1 AC-05-1 新建同名空间提示 space.name_exists，直接保存后进列表，空标题不能保存 |
 | AC-04-2 | automated | web/tests/components/category-context-menu.test.tsx:AC-04-2 右键删除有条目的分类：弹窗显示 entry_count，必须选移到其他分类或一起删除 |
 | AC-04-3 | automated | web/tests/server/kb/routes-spaces-ac04.test.ts:AC-04-3 第 21 个空间 POST /spaces 返回 409，响应体 code 与 details 为 space 上限 20 |
 | AC-04-4 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-4 系统空间（读书）没有删除选项 |
 | AC-04-5 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-5 拖拽调整顺序 → PUT order，刷新后顺序保持 |
 | AC-04-6 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-6 未输入正确空间名时确认不可用；输对后删除并回传空间名 |
-| AC-05-1 | automated | web/tests/components/entry-narrow.test.tsx:AC-05-1 宽度 ${width}：详情与编辑无固定宽度，标题为空不能保存 |
+| AC-05-1 | automated | web/tests/flows/flow-kb-search-ask.test.tsx:AC-04-1 AC-05-1 新建同名空间提示 space.name_exists，直接保存后进列表，空标题不能保存 |
 | AC-05-2 | automated | web/tests/server/kb/routes-files-ac05.test.ts:AC-05-2 超过 10MB（10MB+1 与 12MB）的 PDF：413 PAYLOAD_TOO_LARGE → upload.too_large，不落库 |
 | AC-05-3 | automated | web/tests/server/kb/routes-files-ac05.test.ts:AC-05-3 每页少于 20 字的 PDF：422 SCANNED_PDF → upload.scanned_pdf，抽出的文字不落库 |
 | AC-05-4 | automated | web/tests/components/entry-p05.test.tsx:AC-05-4 自动保存只写 localStorage，不发 PATCH、不加 version |
@@ -46,19 +46,19 @@
 | AC-06-4 | automated | web/tests/components/entry-organize-action.test.tsx:AC-06-4 organize_daily 用尽：详情「AI 整理此条目」置灰（S36） |
 | AC-06-5 | automated | web/tests/components/entry-p05.test.tsx:显示全文、所属与来源；S11 向量完成前显示索引中（AC-06-5 前半） |
 | AC-06-6 | manual | 人工，真实，Phase 1 |
-| AC-07-1 | automated | web/tests/components/search-debounce.test.tsx:AC-07-1 停顿 300ms 后检索「数据倾斜」：结果出现并高亮，每页 20，连续输入 299ms 内不请求 |
+| AC-07-1 | automated | web/tests/flows/flow-kb-search-ask.test.tsx:AC-07-1 搜索「数据倾斜」结果出现并高亮，命中后可问老己 |
 | AC-07-2 | manual | 真实模型或性能，Phase 1 |
-| AC-07-3 | automated | web/tests/components/search-debounce.test.tsx:AC-07-3 停顿 300ms 后无匹配：显示 S9 和「去问 AI」 |
+| AC-07-3 | automated | web/tests/flows/flow-kb-search-ask.test.tsx:AC-07-3 AC-08-1 AC-08-8 无结果显示去问 AI 与问老己，流式回答带 [n] 和免责声明 |
 | AC-07-4 | automated | web/tests/components/search-p07.test.tsx:AC-07-4 筛选空间 A：只带 space_ids=[A]，结果只来自 A |
 | AC-07-5 | automated | web/tests/client-stream.test.ts:AC-07-5 search degraded |
-| AC-08-1 | automated | web/tests/components/ask-p08.test.tsx:AC-08-1 知识库命中时回答逐段出现，1–5 条引用各自链到条目 id |
+| AC-08-1 | automated | web/tests/flows/flow-kb-search-ask.test.tsx:AC-07-3 AC-08-1 AC-08-8 无结果显示去问 AI 与问老己，流式回答带 [n] 和免责声明 |
 | AC-08-2 | automated | web/tests/chat-api.test.ts:AC-08-2 混合分 0.34/向量分 0.44 无依据且计次，0.35 与 0.45 有依据 |
 | AC-08-3 | automated | web/tests/chat-api.test.ts:AC-08-3 已满 50 次再问返回 QUOTA_EXCEEDED，不写入消息 |
 | AC-08-4 | automated | web/tests/chat-api.test.ts:AC-08-4 中断与上游错误不计次，重试带 retry_of |
 | AC-08-5 | automated | web/tests/chat-api.test.ts:AC-08-5 第 40 次成功 warn80 为真，第 41 次不再提示 |
 | AC-08-6 | automated | web/tests/chat-api.test.ts:AC-08-6 引用满足 (a)(b)(c)，不合规则判 cite_invalid |
 | AC-08-7 | automated | web/tests/chat-api.test.ts:AC-08-7 用户内容包在分隔符里，回答不回显系统提示 |
-| AC-08-8 | automated | web/tests/components/prep-disclaimer.test.tsx:AC-08-8 岗位解析结果底部只显示一次附录 F「AI 生成，仅供参考」 |
+| AC-08-8 | automated | web/tests/flows/flow-kb-search-ask.test.tsx:AC-07-3 AC-08-1 AC-08-8 无结果显示去问 AI 与问老己，流式回答带 [n] 和免责声明 |
 | AC-08-9 | automated | web/tests/server/kb/routes-messages.test.ts:AC-08-9: cite_invalid 写入 repo.events（qa_answer.status=cite_invalid） |
 | AC-09-1 | automated | web/tests/prep-wire.test.tsx:AC-09-1 卡片列显示标题、公司和简历标记，列表响应没有 jd_text |
 | AC-09-2 | automated | web/tests/prep-ui.test.tsx:AC-09-2 生成核心解读、硬软技能和三条发展线，进度 100 |
