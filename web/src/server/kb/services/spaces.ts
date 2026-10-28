@@ -3,6 +3,7 @@ import type { Ctx } from '../context';
 import type { CategoryRow, SpaceRow } from '../repo/types';
 import { UniqueViolation } from '../repo/types';
 import { asObject, oneOf, optStr, str, uuid } from '@/server/http/validate';
+import { runTracked } from './events';
 
 export const MAX_SPACES = 20;
 export const MAX_CATEGORIES = 50;
@@ -79,7 +80,12 @@ function parseSpaceInput(body: unknown) {
 }
 
 export async function createSpace(ctx: Ctx, body: unknown) {
+  return runTracked(ctx, 'space_create', (props) => createSpaceBody(ctx, body, props));
+}
+
+async function createSpaceBody(ctx: Ctx, body: unknown, props: Record<string, unknown>) {
   const input = parseSpaceInput(body);
+  props.type = input.type ?? 'custom';
   const existing = await ctx.repo.listSpaces(ctx.userId);
   if (existing.length >= MAX_SPACES)
     throw limitExceeded('space', MAX_SPACES, `已达到 ${MAX_SPACES} 个空间上限`);
@@ -95,6 +101,7 @@ export async function createSpace(ctx: Ctx, body: unknown) {
       is_system: false,
     }),
   );
+  props.type = row.type;
   return toSpace(ctx, row);
 }
 
@@ -133,7 +140,20 @@ export async function listCategories(ctx: Ctx, spaceId: string) {
 }
 
 export async function createCategory(ctx: Ctx, spaceId: string, body: unknown) {
+  return runTracked(ctx, 'category_create', (props) =>
+    createCategoryBody(ctx, spaceId, body, props),
+  );
+}
+
+async function createCategoryBody(
+  ctx: Ctx,
+  spaceId: string,
+  body: unknown,
+  props: Record<string, unknown>,
+) {
   const s = await ownSpace(ctx, spaceId);
+  // 分类行没有 type。附录 D 的 type 记所在空间的 type（role / reading / custom）。
+  props.type = s.type;
   const name = str(asObject(body).name, 'name', { min: 1, max: 20, trim: true });
   const cats = await ctx.repo.listCategories(ctx.userId, s.id);
   if (cats.length >= MAX_CATEGORIES)

@@ -7,10 +7,18 @@ import { writeEntryEmbedding } from '../embed';
 import { toLlmHttpError } from '../llm';
 import type { EntryRow, OrganizeDuplicate, OrganizeTaskType } from '../repo/types';
 import { parseEntryInput, toEntry } from './entries';
+import { runTracked } from './events';
 import { ORGANIZE_RATE, assertRate, holdQuota, organizeRateKey } from './quota-hold';
 import { limitExceeded } from './spaces';
 
 const SOURCE_KEYS = ['text', 'file_ids', 'entry_id', 'conversation_id'] as const;
+/** 附录 D source_type。读书会话在读完原文后改成 reading。不放正文。 */
+const ORGANIZE_SOURCE: Record<(typeof SOURCE_KEYS)[number], string> = {
+  text: 'paste',
+  file_ids: 'file',
+  entry_id: 'manual',
+  conversation_id: 'paste',
+};
 const ORGANIZE_TYPES = new Set<OrganizeTaskType>(['organize', 'split', 'reading_to_entry']);
 
 function bool(v: unknown, field: string): boolean {
@@ -132,13 +140,22 @@ async function placement(ctx: Ctx, spaceId: string | undefined, categoryId: stri
 
 /** POST /organize。成功才扣 organize_daily。duplicates 只提示，不合并、不拦截。 */
 export async function createOrganize(ctx: Ctx, body: unknown) {
+  return runTracked(ctx, 'entry_ai_organize', (props) => createOrganizeBody(ctx, body, props));
+}
+
+async function createOrganizeBody(ctx: Ctx, body: unknown, props: Record<string, unknown>) {
   const b = asObject(body);
   if (b.source === undefined) throw invalid('source', 'required');
   const src = asObject(b.source, 'source');
   const keys = SOURCE_KEYS.filter((k) => src[k] !== undefined);
   if (keys.length !== 1) throw invalid('source', 'one_of');
+  const key = keys[0]!;
+  props.source_type = ORGANIZE_SOURCE[key];
+  props.split_count = 0;
+  props.confirmed_count = 0;
   const allow = b.allow_split === undefined ? true : bool(b.allow_split, 'allow_split');
-  const { text, reading } = await sourceText(ctx, src, keys[0]!);
+  const { text, reading } = await sourceText(ctx, src, key);
+  if (reading) props.source_type = 'reading';
   const limits = await ctx.repo.getQuotaLimits(ctx.userId);
   const maxChars = limits.max_input_chars ?? 20000;
   if (chars(text) > maxChars) {
@@ -177,6 +194,7 @@ export async function createOrganize(ctx: Ctx, body: unknown) {
     }
     let items = bag.items.slice(0, 20).map(cleanItem);
     if (!allow) items = items.slice(0, 1);
+    props.split_count = items.length;
     const all = await loadEntries(ctx);
     const duplicates: OrganizeDuplicate[] = [];
     items.forEach((it, item_index) => {
@@ -230,9 +248,21 @@ export async function createOrganize(ctx: Ctx, body: unknown) {
 
 /** POST /organize/{taskId}/confirm。重复提示不拦截。再次确认 409。 */
 export async function confirmOrganize(ctx: Ctx, taskId: string, body: unknown) {
+  return runTracked(ctx, 'entry_confirm', (props) => confirmOrganizeBody(ctx, taskId, body, props));
+}
+
+async function confirmOrganizeBody(
+  ctx: Ctx,
+  taskId: string,
+  body: unknown,
+  props: Record<string, unknown>,
+) {
   const id = uuid(taskId, 'taskId');
   const task = await ctx.repo.getOrganizeTask(ctx.userId, id);
   if (!task || !ORGANIZE_TYPES.has(task.type)) throw notFound();
+  props.source_type = task.type === 'reading_to_entry' ? 'reading' : 'ai';
+  props.split_count = task.output.items.length;
+  props.confirmed_count = 0;
   if (task.status !== 'succeeded') {
     throw new HttpError('STATE_CONFLICT', '整理尚未完成', { reason: 'task_not_ready' });
   }
@@ -314,5 +344,6 @@ export async function confirmOrganize(ctx: Ctx, taskId: string, body: unknown) {
   if (!(await ctx.repo.markOrganizeConfirmed(ctx.userId, task.id))) {
     throw new HttpError('STATE_CONFLICT', '这次整理已经入库', { reason: 'already_confirmed' });
   }
+  props.confirmed_count = out.length;
   return out.map((e) => toEntry(e));
 }
