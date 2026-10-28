@@ -637,3 +637,10 @@ Q27-03 把项目路由接到 `PPT_REPO` 后，POST /ppt/projects 与 PATCH /ppt/
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 `GET /files?purpose=resume` 返回当前用户 purpose=resume、resume_deleted_at 为空、redact_status=ok 的 `upload_file`，字段只有 id、filename、created_at，按 created_at 倒序。不含正文或快照，不读 `resume_upload_enabled`。已有列和 `upload_file_user_idx` 够用，没有新迁移。用例：`web/tests/server/resume/list.test.ts`。附录 E 的 AC-09-48 证据行仍指向原来的建卡用例。
+## Q30-03 每日清理不再同步内存下载账本
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+本条替换作废的 Q28-08。`cron/daily.ts` 的 `markFileDeleted` 只把 `ppt_project.file_key` 置空。不再写 `pptDownloadDb().rows`。`PPT_REPO=supabase` 的 download-link 从 `ppt_project` 读行。清理成功后，入口期内 download-link 返回 410 `file_deleted`（`ppt.file_deleted`）。未到期的行不动。没有新列。
+
+用例：`web/tests/server/cron/ppt-download-cleanup.test.ts`。现有 `web/tests/server/cron/route.test.ts` 与下载用例仍覆盖原路径。附录 E 的证据行不改。

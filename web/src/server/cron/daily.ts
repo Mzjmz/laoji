@@ -3,7 +3,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getServiceClient } from '@/server/db/supabase';
 import { sweepExpiredExports, type ExportCleanupDeps } from '@/server/export/cleanup';
 import { sweepExpiredPptFiles, type PptCleanupDeps } from '@/server/ppt/cleanup';
-import { pptDownloadDb } from '@/server/ppt/download';
 import { runResumeDailyCleanup } from '@/server/resume';
 
 export const DAILY_SWEEP_NAMES = [
@@ -100,8 +99,6 @@ export function pptCleanupDeps(db: SupabaseClient = getServiceClient()): PptClea
           .eq('id', row.id)
           .eq('user_id', row.userId);
         if (updated.error) throw new Error(`db error ${updated.error.code ?? 'unknown'}`);
-        const mem = pptDownloadDb().rows.get(row.id);
-        if (mem?.userId === row.userId) Object.assign(mem, { fileKey: null, filePresent: false });
       },
     },
     storage: objectStorage(db, PPT_BUCKET),
