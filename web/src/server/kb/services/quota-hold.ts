@@ -24,7 +24,7 @@ export async function assertRate(
   }
 }
 
-export type QuotaKey = 'qa_daily' | 'organize_daily' | 'ppt_daily';
+export type QuotaKey = 'qa_daily' | 'organize_daily' | 'ppt_daily' | 'jobprep_daily';
 
 /**
  * 成功才结算。熔断 / 超时 / 上游错误 / 流中断走 release，used 与 reserved 回到调用前。
