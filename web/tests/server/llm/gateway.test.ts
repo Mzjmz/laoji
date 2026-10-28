@@ -9,7 +9,9 @@ import {
   InMemoryLogWriter,
   InMemoryEventWriter,
   LLMError,
+  REQUEST_DEADLINE_MARGIN_MS,
   UpstreamError,
+  attemptTimeoutMs,
   type LLMProvider,
   type MockFault,
   type Usage,
@@ -522,5 +524,47 @@ describe('AC-08-4 失败与中断不计次', () => {
       [false, false],
       [true, true],
     ]);
+  });
+});
+
+describe('请求截止', () => {
+  const now = 1_700_000_000_000;
+
+  it('单次超时取路由与截止前 2 秒的较小值', () => {
+    expect(attemptTimeoutMs(60_000, undefined, now)).toBe(60_000);
+    expect(attemptTimeoutMs(60_000, now + REQUEST_DEADLINE_MARGIN_MS, now)).toBeNull();
+    expect(attemptTimeoutMs(60_000, now + REQUEST_DEADLINE_MARGIN_MS + 5_000, now)).toBe(5_000);
+    expect(attemptTimeoutMs(4_000, now + REQUEST_DEADLINE_MARGIN_MS + 9_000, now)).toBe(4_000);
+  });
+
+  it('余量不足 2 秒不发上游并记 timeout', async () => {
+    const provider = new MockProvider();
+    const log = new InMemoryLogWriter();
+    const gw = new LLMGateway({
+      provider,
+      config: new ConfigProvider(new StaticConfigSource({}), 0),
+      log,
+      env: {},
+      now: () => now,
+    });
+    const deadlineAt = now + REQUEST_DEADLINE_MARGIN_MS;
+    await expect(
+      gw.chat({ scene: 'job_analyze', messages: msgs, deadlineAt }),
+    ).rejects.toMatchObject({ code: 'AI_TIMEOUT', httpStatus: 504 });
+    expect(provider.calls).toHaveLength(0);
+    expect(log.rows).toEqual([
+      expect.objectContaining({
+        error: 'timeout',
+        ok: false,
+        counted: false,
+        scene: 'job_analyze',
+      }),
+    ]);
+    const stream = gw.stream({ scene: 'qa', messages: msgs, deadlineAt: now + 1_999 });
+    await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({
+      code: 'AI_TIMEOUT',
+    });
+    expect(provider.calls).toHaveLength(0);
+    expect(log.rows[1]).toMatchObject({ error: 'timeout', ok: false, scene: 'qa' });
   });
 });

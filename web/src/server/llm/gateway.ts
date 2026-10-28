@@ -5,7 +5,9 @@ import { faultFromEnv } from './testHooks.js';
 import {
   EmbedInputError,
   LLMError,
+  REQUEST_DEADLINE_MARGIN_MS,
   UpstreamError,
+  attemptTimeoutMs,
   type CallContext,
   type ChatMessage,
   type ChatScene,
@@ -28,6 +30,11 @@ export interface GatewayRequest extends CallContext {
   /** 结构化输出时校验内容是否合法 JSON，不合法按 malformed 处理（可重试/降级） */
   expect_json?: boolean;
   signal?: AbortSignal;
+  /**
+   * 绝对截止（epoch ms）。单次尝试超时见 attemptTimeoutMs。
+   * 余量不够则抛 AI_TIMEOUT，不发上游，llm_call_log.error 记 timeout。
+   */
+  deadlineAt?: number;
 }
 export interface GatewayResult {
   content: string;
@@ -282,17 +289,69 @@ export class LLMGateway {
     return new LLMError('AI_UPSTREAM_ERROR', 502, 'model upstream error');
   }
 
+  private async logTimeout(r: GatewayRequest, cfg: GatewayConfig, model: ModelId, n: number) {
+    await this.log(
+      r,
+      cfg,
+      model,
+      n,
+      { tokens_in: 0, tokens_cached: 0, tokens_out: 0 },
+      0,
+      false,
+      'timeout',
+    );
+  }
+
+  /** 没有截止时原样等待。余量已尽则返回 null，调用方不发上游。 */
+  private capWait(deadlineAt: number | undefined, waitMs: number): number | null {
+    if (deadlineAt == null || !Number.isFinite(deadlineAt)) return waitMs;
+    const room = deadlineAt - this.now() - REQUEST_DEADLINE_MARGIN_MS;
+    if (!(room > 0)) return null;
+    return Math.min(waitMs, room);
+  }
+
+  /**
+   * 退避不超过截止前的余量。余量不够写 timeout 并抛 AI_TIMEOUT，不调用上游。
+   * 够则返回这一次的超时：min(路由超时, deadlineAt - now - 2s)。
+   */
+  private async prepareAttempt(
+    r: GatewayRequest,
+    cfg: GatewayConfig,
+    model: ModelId,
+    n: number,
+    routeTimeoutMs: number,
+    waitMs: number | null,
+  ): Promise<number> {
+    if (waitMs != null) {
+      const capped = this.capWait(r.deadlineAt, waitMs);
+      if (capped == null) {
+        await this.logTimeout(r, cfg, model, n);
+        throw new LLMError('AI_TIMEOUT', 504, 'model timeout');
+      }
+      if (capped > 0) await this.sleep(capped);
+    }
+    const timeoutMs = attemptTimeoutMs(routeTimeoutMs, r.deadlineAt, this.now());
+    if (timeoutMs == null) {
+      await this.logTimeout(r, cfg, model, n);
+      throw new LLMError('AI_TIMEOUT', 504, 'model timeout');
+    }
+    return timeoutMs;
+  }
+
   async chat(r: GatewayRequest): Promise<GatewayResult> {
     const cfg = await this.preflight();
     const route = cfg.routes[r.scene];
     const plan = planAttempts(route.model, route.fallback, cfg.max_retries);
     const provider = this.provider(r.scene);
-    const timeoutMs = this.d.timeoutMsOverride ?? route.timeout_ms;
+    const routeTimeoutMs = this.d.timeoutMsOverride ?? route.timeout_ms;
     let lastErr: unknown;
     for (let i = 0; i < plan.length; i++) {
       const { model, n } = plan[i]!;
-      if (i > 0 && lastErr instanceof UpstreamError)
-        await this.sleep(this.backoff(i, lastErr, plan[i - 1]!.model, model));
+      const waitMs =
+        i > 0 && lastErr instanceof UpstreamError
+          ? this.backoff(i, lastErr, plan[i - 1]!.model, model)
+          : null;
+      const timeoutMs = await this.prepareAttempt(r, cfg, model, n, routeTimeoutMs, waitMs);
       const t0 = this.now();
       const tc = this.timeoutCtl(timeoutMs, r.signal);
       try {
@@ -331,19 +390,22 @@ export class LLMGateway {
 
   /**
    * 流式：首个 delta 发出前失败按同样的计划重试/降级；发出首个 delta 后出错不再重试，抛 LLMError（调用方标 interrupted）。
-   * 首字超时 = 路由 timeout_ms（问答类建议在 model_routes 配 15000）。
+   * 首字超时 = 路由 timeout_ms（问答类建议在 model_routes 配 15000）。有 deadlineAt 时再与截止前 2 秒取更小值。
    */
   async *stream(r: GatewayRequest): AsyncIterable<StreamChunk & { model?: ModelId }> {
     const cfg = await this.preflight();
     const route = cfg.routes[r.scene];
     const plan = planAttempts(route.model, route.fallback, cfg.max_retries);
     const provider = this.provider(r.scene);
-    const timeoutMs = this.d.timeoutMsOverride ?? route.timeout_ms;
+    const routeTimeoutMs = this.d.timeoutMsOverride ?? route.timeout_ms;
     let lastErr: unknown;
     for (let i = 0; i < plan.length; i++) {
       const { model, n } = plan[i]!;
-      if (i > 0 && lastErr instanceof UpstreamError)
-        await this.sleep(this.backoff(i, lastErr, plan[i - 1]!.model, model));
+      const waitMs =
+        i > 0 && lastErr instanceof UpstreamError
+          ? this.backoff(i, lastErr, plan[i - 1]!.model, model)
+          : null;
+      const timeoutMs = await this.prepareAttempt(r, cfg, model, n, routeTimeoutMs, waitMs);
       const t0 = this.now();
       const tc = this.timeoutCtl(timeoutMs, r.signal);
       let started = false;

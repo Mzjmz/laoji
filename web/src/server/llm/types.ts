@@ -90,6 +90,23 @@ export interface CallContext {
   counted?: boolean;
   redacted_count?: number;
 }
+/** 截止前留给收尾的余量。单次尝试超时 = min(路由超时, deadlineAt - now - 余量)。 */
+export const REQUEST_DEADLINE_MARGIN_MS = 2_000;
+
+/**
+ * 没有 deadlineAt 时返回路由超时。
+ * 剩余时间不大于余量时返回 null：调用方抛 AI_TIMEOUT，不发上游。
+ */
+export function attemptTimeoutMs(
+  routeTimeoutMs: number,
+  deadlineAt: number | undefined,
+  now: number,
+): number | null {
+  if (typeof deadlineAt !== 'number' || !Number.isFinite(deadlineAt)) return routeTimeoutMs;
+  const left = deadlineAt - now - REQUEST_DEADLINE_MARGIN_MS;
+  if (!(left > 0) || !Number.isFinite(left)) return null;
+  return Math.min(routeTimeoutMs, left);
+}
 /** embed 入参不合法（空数组 / 超过单批上限）。不打上游、不写 llm_call_log。 */
 export class EmbedInputError extends Error {
   constructor(

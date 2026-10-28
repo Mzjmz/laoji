@@ -459,3 +459,11 @@ PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答�
 `breakdownCards()` 在没有测试注入时回落到 `prepCardDb().repo`，与建卡写入的是同一份仓库。未注入时不再另建 `MemoryJobCardRepo`。`setBreakdownCards` 仍供现有用例注入。
 
 用例：`web/tests/server/prep/breakdown-shared-repo.test.ts` 的 `不注入 set*Cards：POST /job-cards 后 POST /breakdown 返回 202，GET 看到步骤已推进`。该用例不调用 `setBreakdownCards`、`setPrepCardDb`、`setMatchCards`、`setQuestionCards`。附录 E 的 AC-09-2 证据行仍指向三步流程用例。
+
+## Q24-07 岗位解析请求时限
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`POST /job-cards/{id}/breakdown` 与 `POST /job-cards/{id}/retry` 把请求开始时刻加上路由 `maxDuration`（60 秒）作为 `deadlineAt` 交给网关。单次尝试超时是 `min(路由超时, deadlineAt - now - 2s)`。余量不够则抛 `AI_TIMEOUT`，不发上游，`llm_call_log.error` 记 `timeout`。步骤 1 超时落 `failed` 并释放预留。步骤 2 超时仍是 `partial`，预留留在 `awaiting_retry`。余量够时仍用原来的路由超时。
+
+用例：`web/tests/server/llm/gateway.test.ts` 的 `单次超时取路由与截止前 2 秒的较小值`、`余量不足 2 秒不发上游并记 timeout`；`web/tests/server/prep/request-budget.test.ts` 的 `AC-09-9 慢模型在截止前失败并释放预留`、`AC-09-17a 慢模型重试步骤 2 仍停在 partial 且保留预留`。余量够时既有步骤 1 与重试用例仍通过。附录 E 的 AC-09-9、AC-09-17a 证据行仍指向原来的用例。

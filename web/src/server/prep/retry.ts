@@ -331,8 +331,22 @@ async function deny(
   throw new HttpError('RETRY_LIMIT', '今天不能再重试此步', { scope });
 }
 
+/** 只把截止时刻传给这一轮的模型调用，其余重试规则不变。 */
+function withDeadline(ctx: Ctx, deadlineAt: number | undefined): Ctx {
+  if (deadlineAt == null || !Number.isFinite(deadlineAt)) return ctx;
+  const chat = ctx.llm.chat.bind(ctx.llm);
+  const stream = ctx.llm.stream.bind(ctx.llm);
+  return {
+    ...ctx,
+    llm: {
+      chat: (req) => chat(req.deadlineAt == null ? { ...req, deadlineAt } : req),
+      stream: (req) => stream(req.deadlineAt == null ? { ...req, deadlineAt } : req),
+    },
+  };
+}
+
 /** 只重跑失败步。步骤 2 成功后自动跑步骤 3 并只结算一次；步骤 3 不改配额。不过 jobprep 上限。 */
-export async function retryJobCard(ctx: Ctx, jobCardId: string) {
+export async function retryJobCard(ctx: Ctx, jobCardId: string, opts?: { deadlineAt?: number }) {
   await assertCircuitClosed();
   const db = prepCardDb();
   const row = await db.repo.get(ctx.userId, jobCardId);
@@ -373,8 +387,9 @@ export async function retryJobCard(ctx: Ctx, jobCardId: string) {
       new Date(nowMs).toISOString(),
     );
     if (hold) await quotaRetryStart(ctx, hold, nowMs);
-    if (hold) return await runStep2(ctx, db, row.id, hold);
-    return await generateChecklist(ctx, db, row.id);
+    const runCtx = withDeadline(ctx, opts?.deadlineAt);
+    if (hold) return await runStep2(runCtx, db, row.id, hold);
+    return await generateChecklist(runCtx, db, row.id);
   } finally {
     inflight.delete(row.id);
   }
