@@ -43,6 +43,11 @@ const EMPTY_RESUME: ResumePick = {
   redactFailReason: null,
 };
 
+/** quota-hold 的 release。未结算退预留；已结算直接返回，不退当日次数。 */
+export interface JobprepHold {
+  release: () => Promise<void>;
+}
+
 /**
  * 岗位卡进程内存储。redact_status 不在 0002 列上，放 meta。
  * cross_border_consent* 已从 PRD v2.3 删除，openapi 无此字段，读请求时忽略，响应不回传。
@@ -52,6 +57,8 @@ export class PrepCardDb {
   readonly repo: MemoryJobCardRepo;
   files = new Map<string, PrepFile>();
   meta = new Map<string, Meta>();
+  /** 本卡尚未结束的 jobprep hold。删卡只 release 这一笔。 */
+  jobprepHolds = new Map<string, JobprepHold>();
   constructor() {
     this.repo = new MemoryJobCardRepo(() => this.now());
   }
@@ -351,4 +358,24 @@ export function updateJobCard(ctx: Ctx, db: PrepCardDb, id: string, body: unknow
     redactFailReason: resume.redactFailReason,
   });
   return view(row, db);
+}
+
+/** 流水线把本卡的 holdQuota 句柄挂上。换一轮时覆盖上一笔。 */
+export function attachJobprepHold(db: PrepCardDb, jobCardId: string, hold: JobprepHold): void {
+  db.jobprepHolds.set(jobCardId, hold);
+}
+
+/**
+ * DELETE /job-cards/{id}。软删。
+ * 快照、自述和解析由 repo 清掉。jd_text 受 0002 check 不能写成空，行内保留。
+ * 未结算预留走该卡的 quota-hold.release；已结算的 release 不退次数。共享简历和其他卡不动。
+ */
+export async function deleteJobCard(ctx: Ctx, db: PrepCardDb, id: string): Promise<void> {
+  const row = own(db, ctx.userId, id);
+  const deleted = await db.repo.delete(ctx.userId, row.id);
+  if (!deleted) throw notFound();
+  const hold = db.jobprepHolds.get(row.id);
+  db.jobprepHolds.delete(row.id);
+  db.meta.delete(row.id);
+  if (hold) await hold.release();
 }
