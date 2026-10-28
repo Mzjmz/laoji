@@ -33,14 +33,48 @@ function isHeading(line: string): string | null {
   return null;
 }
 
+function sectionLevel(line: string): number {
+  return (line.trim().match(/^(#+)\s/) ?? [, '##'])[1]?.length ?? 2;
+}
+
+/** 全文前 ceil(fraction) 个字符（含换行）末字符所在的 1-based 行号。 */
+function lineOfLeadingFraction(lines: string[], fraction: number): number {
+  const total = lines.reduce((n, line) => n + line.length, 0) + Math.max(lines.length - 1, 0);
+  if (total === 0) return 1;
+  const need = Math.ceil(total * fraction);
+  let seen = 0;
+  for (let i = 0; i < lines.length; i++) {
+    seen += lines[i].length;
+    if (seen >= need) return i + 1;
+    if (i < lines.length - 1) {
+      seen += 1;
+      if (seen >= need) return i + 1;
+    }
+  }
+  return lines.length;
+}
+
+function hasExperienceHeading(lines: string[]): boolean {
+  return lines.some((line) => {
+    const heading = isHeading(line);
+    return heading !== null && sectionLevel(line) <= 2 && EXP_HEAD.test(heading);
+  });
+}
+
 /** 每行是否属于基本信息区 */
 export function splitRegions(lines: string[]): boolean[] {
   const basic = new Array<boolean>(lines.length).fill(false);
+  // 无经历区标题：基本信息区 = max(10 行, 前 15% 字符所在行)（AC-09-34）。
+  if (!hasExperienceHeading(lines)) {
+    const limit = Math.max(10, lineOfLeadingFraction(lines, 0.15));
+    for (let i = 0; i < lines.length; i++) basic[i] = i < limit;
+    return basic;
+  }
   let seenExp = false;
   let inBasic = true;
   lines.forEach((l, i) => {
     const h = isHeading(l);
-    const level = (l.trim().match(/^(#+)\s/) ?? [, '##'])[1]?.length ?? 2;
+    const level = sectionLevel(l);
     if (h && level <= 2) {
       if (BASIC_HEAD.test(h)) inBasic = true;
       else if (EXP_HEAD.test(h)) {
