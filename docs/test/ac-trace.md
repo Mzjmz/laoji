@@ -203,3 +203,13 @@
 | AC | result | evidence |
 |---|---|---|
 | appendix F common.loading | automated | web/tests/copy-common-loading.test.ts:appendix F common.loading / AC-G-13：common.loading 等于附录 F |
+
+## Q18-08 prep card list
+
+这些编号不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。
+
+| AC | result | evidence |
+|---|---|---|
+| appendix F common.loading | automated | web/tests/components/prep-cardlist-load-states.test.tsx:appendix F common.loading：岗位卡列表加载中文案等于 COPY，不显示 S30 |
+| appendix F common.load_failed | automated | web/tests/components/prep-cardlist-load-states.test.tsx:appendix F common.load_failed：列表失败显示 common.load_failed，点一次重试只再请求 1 次 |
+| prep-01 S30 empty | automated | web/tests/components/prep-cardlist-load-states.test.tsx:prep-01 S30：0 张岗位卡仍显示 S30，不显示加载或失败 |

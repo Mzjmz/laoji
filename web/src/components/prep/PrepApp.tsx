@@ -30,12 +30,13 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
     setLiveProgress((prev) => (prev === n ? prev : n));
   }, []);
   useEffect(() => {
-    if (!list.isFetched) return;
-    const ids = (list.data?.items ?? []).map((c) => c.id).filter((id): id is string => !!id);
+    // S30 只在列表成功之后出现。加载中和失败不是「0 张卡」。
+    if (!list.isSuccess) return;
+    const ids = (list.data.items ?? []).map((c) => c.id).filter((id): id is string => !!id);
     const stored = remembered();
     setSelected((cur) => chooseCardId(ids, stored, cur));
     setReady(true);
-  }, [list.data, list.isFetched]);
+  }, [list.data, list.isSuccess]);
   const choose = (id: string | null) => {
     setSelected(id);
     setLiveProgress(null);
@@ -65,7 +66,9 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
           }}
         />
         <div data-testid="prep-stage" className="min-w-0 flex-1">
-          {ready && !selected && <EmptyCards onCreate={() => choose('__new__')} />}
+          {ready && list.isSuccess && !selected && (
+            <EmptyCards onCreate={() => choose('__new__')} />
+          )}
           {selected && selected !== '__new__' && (
             <CardStage id={selected} view={view} pollMs={pollMs} onProgress={onProgress} />
           )}
