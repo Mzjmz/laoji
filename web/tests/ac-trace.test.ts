@@ -175,14 +175,7 @@ const EXPECTED = [
 ];
 
 /** PRD asks for a mock, fixture, or staging check, and web/tests has no tag. */
-const NOT_IMPLEMENTED = [
-  'AC-09-38a',
-  'AC-09-38b',
-  'AC-09-49',
-  'AC-09-50',
-  'AC-G-9',
-  'AC-G-18',
-];
+const NOT_IMPLEMENTED = ['AC-09-38a', 'AC-09-38b', 'AC-09-49', 'AC-09-50', 'AC-G-18'];
 
 const MANUAL = [
   'AC-06-6',
