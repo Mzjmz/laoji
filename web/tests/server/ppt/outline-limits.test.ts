@@ -17,10 +17,6 @@ import { call, installMemDeps } from '../kb/route-helpers';
  * outline title or point; a rejection is VALIDATION_ERROR
  * `max_length_40` / `max_length_80`.
  *
- * DEFECT: title 41 and point 81 are accepted. `outlineOf` uses TITLE_MAX=60 and
- * POINT_MAX=120, matching api/openapi.yaml OutlinePage, not PRD 40/80.
- * POST /ppt/projects/{id}/outline `coerce` cuts at those same 60/120 caps, so a
- * model title of 41 or a point of 81 is stored. Product code is unchanged.
  * This file does not recreate scope-outline.test.ts.
  */
 const st = installMemDeps();
@@ -76,9 +72,7 @@ describe('PPT outline limits', () => {
     expect(res.body?.outline).toEqual(outline);
   });
 
-  // DEFECT: PRD F12 / AC-G-11 大纲标题 ≤40 码点。41 应拒绝。
-  // outlineOf TITLE_MAX=60（openapi OutlinePage.title maxLength 60）接受了这一条。
-  it.fails('AC-G-11: 大纲标题 41 个码点（含 emoji）提交被拒绝', async () => {
+  it('AC-G-11: 大纲标题 41 个码点（含 emoji）提交被拒绝', async () => {
     const id = await project();
     const title = cps(41);
     expect(codePointLength(title)).toBe(41);
@@ -106,9 +100,7 @@ describe('PPT outline limits', () => {
     expect(res.body?.outline).toEqual(outline);
   });
 
-  // DEFECT: PRD F12 / AC-G-11 大纲要点 ≤80 码点。81 应拒绝。
-  // outlineOf POINT_MAX=120（openapi OutlinePage.points maxLength 120）接受了这一条。
-  it.fails('AC-G-11: 大纲要点 81 个码点（含 emoji）提交被拒绝', async () => {
+  it('AC-G-11: 大纲要点 81 个码点（含 emoji）提交被拒绝', async () => {
     const id = await project();
     const point = cps(81);
     expect(codePointLength(point)).toBe(81);
