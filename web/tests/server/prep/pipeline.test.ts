@@ -15,9 +15,17 @@ import {
 import type { ProviderRequest } from '@/server/llm/types';
 import { breakdownHold, setBreakdownCards, setBreakdownFlagReader } from '@/server/prep/breakdown';
 import { setMatchCards } from '@/server/prep/match-service';
-import { retryPrepPipeline, runPrepPipeline } from '@/server/prep/pipeline';
+import {
+  admitPrepGenerate,
+  MemoryPrepReservationRepo,
+  prepIdemKey,
+  retryPrepPipeline,
+  runPrepPipeline,
+  setPrepReservations,
+  type PrepReservation,
+} from '@/server/prep/pipeline';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
-import { memCtx, UID } from '../kb/helpers';
+import { err, memCtx, UID } from '../kb/helpers';
 
 const DAY = '2026-10-28';
 const JD = `负责离线数仓与指标口径。${'岗'.repeat(40)}`;
@@ -127,6 +135,7 @@ describe('岗位解析流水线', () => {
     setMatchCards(null);
     setBreakdownFlagReader(null);
     setDeps(null);
+    setPrepReservations(null);
   });
   afterEach(() => {
     clearRateLimitMemory();
@@ -134,6 +143,7 @@ describe('岗位解析流水线', () => {
     setMatchCards(null);
     setBreakdownFlagReader(null);
     setDeps(null);
+    setPrepReservations(null);
   });
 
   it('AC-09-2 AC-09-40 三步成功只结算一次 jobprep_daily，②未开放时进度 100', async () => {
@@ -241,5 +251,119 @@ describe('岗位解析流水线', () => {
       analyze_status: 'failed',
       step_status: { breakdown: 'failed', match: 'pending', plan: 'pending' },
     });
+  });
+
+  it('AC-09-51 已有 reserved 且 phase=running 时再次生成 409，不加次、不调模型', async () => {
+    const { repo, jobCards, provider, ctx } = install();
+    const book = new MemoryPrepReservationRepo();
+    setPrepReservations(book);
+    const card = await createCard(jobCards);
+    await repo.reserveQuota(UID, 'jobprep_daily', DAY);
+    book.insert({
+      id: 'r-running',
+      user_id: UID,
+      job_card_id: card.id,
+      kind: 'jobprep_daily',
+      task_id: 't1',
+      idem_key: prepIdemKey('jobprep_daily', card.id, 't1'),
+      status: 'reserved',
+      phase: 'running',
+      quota_date: DAY,
+      release_reason: null,
+    });
+    const hit = await err(runPrepPipeline(ctx, card.id, 't2'));
+    expect(hit).toEqual({
+      code: 'TASK_IN_PROGRESS',
+      status: 409,
+      details: { phase: 'running' },
+    });
+    expect(scenes(provider)).toEqual([]);
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    expect(book.tally(UID, DAY, 'jobprep_daily')).toEqual({ used: 0, reserved: 1 });
+    expect(book.rows.map((row) => row.task_id)).toEqual(['t1']);
+  });
+
+  it('AC-09-53(a) awaiting_retry 走 quota_regenerate，不是 409，used 不变且 reserved 净变化 0', async () => {
+    const { repo, jobCards, provider, ctx, setMode } = install();
+    const book = new MemoryPrepReservationRepo();
+    setPrepReservations(book);
+    setMode('step2');
+    const card = await createCard(jobCards);
+    await runPrepPipeline(ctx, card.id, 't1');
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    expect(book.findActive('jobprep_daily', card.id)).toMatchObject({
+      phase: 'awaiting_retry',
+      task_id: 't1',
+    });
+
+    await runPrepPipeline(ctx, card.id, 't2');
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    expect(book.tally(UID, DAY, 'jobprep_daily')).toEqual({ used: 0, reserved: 1 });
+    expect(book.rows.find((row) => row.task_id === 't1')).toMatchObject({
+      status: 'released',
+      release_reason: 'user_regenerate',
+    });
+    const created = book.rows.find((row) => row.task_id === 't2');
+    expect(created).toMatchObject({ status: 'reserved', task_id: 't2' });
+    expect(created?.id).not.toBe(book.rows.find((row) => row.task_id === 't1')?.id);
+    expect(scenes(provider).filter((scene) => scene === 'job_analyze')).toHaveLength(2);
+  });
+
+  it('AC-09-51 相同 idem_key 返回同一条预留，不加次', () => {
+    const book = new MemoryPrepReservationRepo();
+    const input = {
+      userId: UID,
+      jobCardId: 'card-1',
+      kind: 'jobprep_daily' as const,
+      taskId: 'same',
+      quotaDate: DAY,
+      limit: 10,
+    };
+    const first = admitPrepGenerate(book, input);
+    const second = admitPrepGenerate(book, input);
+    expect(second.reused).toBe(true);
+    expect(second.reservation.id).toBe(first.reservation.id);
+    expect(book.rows).toHaveLength(1);
+    expect(book.tally(UID, DAY, 'jobprep_daily')).toEqual({ used: 0, reserved: 1 });
+  });
+
+  it('AC-09-51 同卡 questions_daily 不挡住 jobprep；第二条 reserved 撞上 0002 部分唯一索引', () => {
+    const book = new MemoryPrepReservationRepo();
+    const card = 'card-1';
+    book.insert({
+      id: 'q1',
+      user_id: UID,
+      job_card_id: card,
+      kind: 'questions_daily',
+      task_id: 'q',
+      idem_key: prepIdemKey('questions_daily', card, 'q'),
+      status: 'reserved',
+      phase: 'running',
+      quota_date: DAY,
+      release_reason: null,
+    });
+    const job = admitPrepGenerate(book, {
+      userId: UID,
+      jobCardId: card,
+      kind: 'jobprep_daily',
+      taskId: 'j1',
+      quotaDate: DAY,
+      limit: 10,
+    });
+    expect(book.findActive('questions_daily', card)?.id).toBe('q1');
+    expect(book.findActive('jobprep_daily', card)?.id).toBe(job.reservation.id);
+    const duplicate: PrepReservation = {
+      ...job.reservation,
+      id: 'j2',
+      task_id: 'j2',
+      idem_key: prepIdemKey('jobprep_daily', card, 'j2'),
+    };
+    expect(() => book.insert(duplicate)).toThrow('quota_reservation_active_uq');
+    expect(() => book.insert({ ...job.reservation, id: 'copy' })).toThrow(
+      'quota_reservation_idem_key_key',
+    );
+    book.insert({ ...duplicate, id: 's1', task_id: 's1', status: 'settled', idem_key: 's1' });
+    book.insert({ ...duplicate, id: 's2', task_id: 's2', status: 'settled', idem_key: 's2' });
+    expect(book.tally(UID, DAY, 'jobprep_daily')).toEqual({ used: 2, reserved: 1 });
   });
 });
