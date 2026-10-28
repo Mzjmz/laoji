@@ -67,9 +67,9 @@ export async function emitRedactEvent(
 
 /**
  * 简历 redact 终态已经写入之后。每张引用该文件的岗位卡先落状态，再通知一次。
- * 顺序与 setMatchRedact 相同：ok 用留下的那一笔预留跑匹配；failed 只释放，不跑。
+ * 上传流水线和每日清扫共用。顺序与 setMatchRedact 相同：ok 用留下的那一笔预留跑匹配；failed 只释放，不跑。
  */
-async function notifyRedactWritten(
+export async function notifyRedactWritten(
   userId: string,
   fileId: string,
   status: 'ok' | 'failed',

@@ -1,7 +1,7 @@
 // BE-6 每日清理：pending 超过 30 秒的简历 ⇒ failed/timeout，清原文、删原文件、补终态埋点（裁定第 4 条）
 // 解析失败 / 扫描件原文件满 24h 删除（AC-09-33）；未满保留。
 // 脱敏已成功但原文件仍在（删除失败）满 24h 走同一清扫（AC-09-31）。删除失败走 removeOriginal（L11）。
-import { emitRedactEvent, removeOriginal } from './upload-pipeline';
+import { emitRedactEvent, notifyRedactWritten, removeOriginal } from './upload-pipeline';
 import type { FileRepo, FileStorage } from './ports';
 import { REDACT_TIMEOUT_MS } from './timeout';
 import type { Logger } from './safe-log';
@@ -28,6 +28,8 @@ export async function sweepStaleRedactPending(
       fail_reason: 'timeout',
       redacted_count: null,
     });
+    // 与上传失败同一条通知。有 pending 匹配就释放那一笔预留，不跑匹配、不计新的 jobprep。
+    await notifyRedactWritten(row.user_id, row.id, 'failed');
   }
   deps.log('resume_pending_sweep', { task: 'BE-6', redacted_count: rows.length });
   return rows.length;
