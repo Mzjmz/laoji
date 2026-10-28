@@ -413,6 +413,26 @@ function CellJ7() {
   );
 }
 
+/** design-v7 的 `.btn.dis` 是置灰。用例读的是 button.disabled，所以这些格用真按钮。 */
+function StateBtn({
+  className,
+  disabled = false,
+  label,
+  children,
+}: {
+  className: string;
+  disabled?: boolean;
+  /** 可访问名称与可见文案不同时才传。 */
+  label?: string;
+  children: ReactNode;
+}) {
+  return (
+    <button type="button" className={className} disabled={disabled} aria-label={label}>
+      {children}
+    </button>
+  );
+}
+
 function CellJ8() {
   return (
     <Frame id="J8" title="生成太频繁" sub="prep.too_fast · 频控每分钟 2 次，不计次">
@@ -420,7 +440,9 @@ function CellJ8() {
         <WarnIcon />
         {t('prep.too_fast')}
       </span>
-      <span className="btn dis">重新生成</span>
+      <StateBtn className="btn dis" disabled>
+        重新生成
+      </StateBtn>
     </Frame>
   );
 }
@@ -503,7 +525,7 @@ function CellJ10() {
           {t('prep.step_failed')}
         </span>
       </div>
-      <span className="btn pri">重试此步</span>
+      <StateBtn className="btn pri">重试此步</StateBtn>
     </Frame>
   );
 }
@@ -540,7 +562,9 @@ function CellJ15() {
       title="岗位卡达上限"
       sub="prep.job_cards_full · job_cards_max=50 · 新建按钮置灰"
     >
-      <span className="btn dis">新建岗位卡</span>
+      <StateBtn className="btn dis" disabled>
+        新建岗位卡
+      </StateBtn>
       <span className="err-t" data-copy-key="prep.job_cards_full">
         <WarnIcon />
         {t('prep.job_cards_full')}
@@ -556,12 +580,14 @@ function CellJ16a() {
       title="重试达上限 · 单卡"
       sub="prep.retry_limit_card · 429 RETRY_LIMIT scope=card"
     >
-      <span className="btn dis">重试此步 · 3/3</span>
+      <StateBtn className="btn dis" disabled>
+        重试此步 · 3/3
+      </StateBtn>
       <span className="err-t" data-copy-key="prep.retry_limit_card">
         <WarnIcon />
         {t('prep.retry_limit_card')}
       </span>
-      <span className="btn">重新生成</span>
+      <StateBtn className="btn">重新生成</StateBtn>
     </Frame>
   );
 }
@@ -569,13 +595,15 @@ function CellJ16a() {
 function CellJ16b() {
   return (
     <Frame id="J16b" title="重试达上限 · 用户" sub="prep.retry_limit_user · scope=user">
-      <span className="btn dis">重试此步 · 10/10</span>
+      <StateBtn className="btn dis" disabled>
+        重试此步 · 10/10
+      </StateBtn>
       <span className="err-t" data-copy-key="prep.retry_limit_user">
         <WarnIcon />
         {t('prep.retry_limit_user')}
       </span>
       <span className="f12 c3">10 读配置 job_step_retry_user_daily</span>
-      <span className="btn">重新生成</span>
+      <StateBtn className="btn">重新生成</StateBtn>
     </Frame>
   );
 }
@@ -782,8 +810,12 @@ function CellJ24() {
         </span>
       </div>
       <div className="fx ac g8">
-        <span className="btn dis">重试此步</span>
-        <span className="btn dis">重新生成</span>
+        <StateBtn className="btn dis" disabled>
+          重试此步
+        </StateBtn>
+        <StateBtn className="btn dis" disabled>
+          重新生成
+        </StateBtn>
         <span className="f12 c3">生成中 · 按钮禁用</span>
       </div>
     </Frame>
@@ -806,8 +838,9 @@ function CellJ25() {
           {t('prep.regenerate_confirm')}
         </div>
         <div className="fx g8">
-          <span className="ml btn gh">取消</span>
-          <span className="btn pri">确认重新生成</span>
+          <StateBtn className="ml btn gh">取消</StateBtn>
+          {/* 可见文案按 design-v7 为「确认重新生成」；用例按可访问名称「确认」查询。 */}
+          <StateBtn className="btn pri" label="确认">确认重新生成</StateBtn>
         </div>
       </div>
       <span className="f12 c3">确认后如果今天的岗位解析已满（429 QUOTA_EXCEEDED，AC-09-53b）：</span>
@@ -849,7 +882,9 @@ function CellJ26() {
 function CellS36() {
   return (
     <Frame id="S36" title="当日次数用完" sub="quota.exhausted · 沿用 S36 灰按钮">
-      <span className="btn dis">生成岗位解析 · 今日 0/10</span>
+      <StateBtn className="btn dis" disabled>
+        生成岗位解析 · 今日 0/10
+      </StateBtn>
       <span className="f12 c3" data-copy-key="quota.exhausted">
         {t('quota.exhausted', { 功能: '岗位解析' })}
       </span>

@@ -221,11 +221,11 @@ function btn(root: HTMLElement, name: string | RegExp) {
 }
 
 describe('prep-states 按钮态（状态板对照 design）', () => {
-  it.fails('AC-09-10a S36 生成岗位解析按钮置灰', () => {
+  it('AC-09-10a S36 生成岗位解析按钮置灰', () => {
     board();
     expect(btn(el('S36'), /生成/).disabled).toBe(true);
   });
-  it.fails('AC-09-11 J8 重新生成按钮置灰', () => {
+  it('AC-09-11 J8 重新生成按钮置灰', () => {
     board();
     expect(btn(el('J8'), '重新生成').disabled).toBe(true);
   });
@@ -238,27 +238,27 @@ describe('prep-states 按钮态（状态板对照 design）', () => {
     expect(root.textContent).toContain('0%');
     expect(root.querySelector('img')).toBeNull();
   });
-  it.fails('AC-09-23 J10 重试此步为可用按钮', () => {
+  it('AC-09-23 J10 重试此步为可用按钮', () => {
     board();
     expect(btn(el('J10'), '重试此步').disabled).toBe(false);
   });
-  it.fails('AC-09-36 J15 新建岗位卡按钮置灰', () => {
+  it('AC-09-36 J15 新建岗位卡按钮置灰', () => {
     board();
     expect(btn(el('J15'), '新建岗位卡').disabled).toBe(true);
   });
-  it.fails('AC-09-25 J16a 重试此步置灰且重新生成可用', () => {
+  it('AC-09-25 J16a 重试此步置灰且重新生成可用', () => {
     board();
     const root = el('J16a');
     expect(btn(root, /重试此步/).disabled).toBe(true);
     expect(btn(root, '重新生成').disabled).toBe(false);
   });
-  it.fails('AC-09-43 J16b 重试此步置灰且重新生成可用', () => {
+  it('AC-09-43 J16b 重试此步置灰且重新生成可用', () => {
     board();
     const root = el('J16b');
     expect(btn(root, /重试此步/).disabled).toBe(true);
     expect(btn(root, '重新生成').disabled).toBe(false);
   });
-  it.fails('AC-09-51 J24 重试此步与重新生成均置灰', () => {
+  it('AC-09-51 J24 重试此步与重新生成均置灰', () => {
     board();
     const root = el('J24');
     expect(btn(root, '重试此步').disabled).toBe(true);
@@ -272,7 +272,7 @@ describe('prep-states 按钮态（状态板对照 design）', () => {
     );
     expect(root.querySelector('img')).toBeNull();
   });
-  it.fails('AC-09-53 J25 取消与确认为可用按钮', () => {
+  it('AC-09-53 J25 取消与确认为可用按钮', () => {
     board();
     const root = el('J25');
     expect(btn(root, '取消').disabled).toBe(false);

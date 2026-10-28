@@ -130,6 +130,27 @@ body:has(.prep-states) {
   white-space: nowrap;
   box-shadow: var(--emboss-raised);
 }
+/* 真按钮去掉 UA 边框和系统字体，像素与 span.btn 对齐。不设 margin-left，留给 .ml。 */
+.prep-states button.btn {
+  margin-top: 0;
+  margin-right: 0;
+  margin-bottom: 0;
+  border: 0;
+  appearance: none;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
+  background-image: none;
+  cursor: default;
+}
+.prep-states button.btn.dis:disabled {
+  opacity: 1;
+  background: var(--muted);
+  color: var(--fg-3);
+  box-shadow: none;
+}
 .prep-states .btn.pri {
   background: var(--primary);
   color: var(--primary-fg);
