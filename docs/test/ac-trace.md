@@ -225,3 +225,18 @@
 | P06 drawer shift tab | automated | web/tests/components/a11y-drawer.test.tsx:Shift+Tab 从第一项回到最后一项 |
 | P06 drawer esc restore | automated | web/tests/components/a11y-drawer.test.tsx:Esc 关闭抽屉，焦点还给触发按钮 |
 | P06 drawer empty trap | automated | web/tests/components/a11y-drawer.test.tsx:没有可聚焦子元素时焦点留在抽屉上，Tab 被拦住 |
+
+## Q19-07 accessible names
+
+这些编号不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。§5 可访问性的 AC-G-8 仍是对比度、错误文字、确认框焦点和小己 alt，不改那一行。
+
+| 页面 | result | evidence |
+|---|---|---|
+| P01 login names | automated | web/tests/a11y/accessible-names.test.tsx:P01 登录首屏的按钮、链接、输入框和复选框都有可访问名称 |
+| P03 onboarding names | automated | web/tests/a11y/accessible-names.test.tsx:P03 引导首屏的按钮、链接、输入框和复选框都有可访问名称 |
+| P04 knowledge names | automated | web/tests/a11y/accessible-names.test.tsx:P04 知识库首屏的按钮、链接、输入框和复选框都有可访问名称 |
+| P07 search names | automated | web/tests/a11y/accessible-names.test.tsx:P07 搜索首屏的按钮、链接、输入框和复选框都有可访问名称 |
+| P12 chat names | automated | web/tests/a11y/accessible-names.test.tsx:P12 对话首屏的按钮、链接、输入框和复选框都有可访问名称 |
+| P13 reading names | automated | web/tests/a11y/accessible-names.test.tsx:P13 读书首屏的按钮、链接、输入框和复选框都有可访问名称 |
+| P14 settings names | automated | web/tests/a11y/accessible-names.test.tsx:P14 设置首屏的按钮、链接、输入框和复选框都有可访问名称 |
+| prep-01 analysis names | automated | web/tests/a11y/accessible-names.test.tsx:prep-01 岗位解析首屏的按钮、链接、输入框和复选框都有可访问名称 |
