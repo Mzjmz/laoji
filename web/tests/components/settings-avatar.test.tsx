@@ -188,14 +188,16 @@ describe('AC-15-1 设置页头像', () => {
     }
   });
 
-  it.fails('AC-15-1 超过 10MB 的头像仍应提示 profile.avatar_too_large', async () => {
-    // DEFECT: UploadZone 把大于 10MB 的文件拦成 upload.too_large，且不调用 onFile。
-    // 本任务只能复用 UploadZone，不能改它的 10MB 门槛。2MB–10MB 仍是 profile.avatar_too_large，且不发请求。
+  it('AC-15-1 超过 10MB 的头像仍应提示 profile.avatar_too_large', async () => {
     renderPage();
-    await ready();
+    const img = await ready();
     pick(imageFile(10 * 1024 * 1024 + 1, 'big.png'));
     const alert = await screen.findByRole('alert');
     expect(alert.getAttribute('data-copy-key')).toBe(KEY);
     expect(alert.textContent).toBe(TEXT);
+    expect(posts).toBe(0);
+    expect(patches).toBe(0);
+    expect(img.getAttribute('src')).toBe(OLD);
+    expect(document.querySelector('[data-copy-key="upload.too_large"]')).toBeNull();
   });
 });

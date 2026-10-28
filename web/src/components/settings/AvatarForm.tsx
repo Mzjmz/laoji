@@ -101,7 +101,13 @@ export function AvatarForm({ avatarUrl, fallbackText, onUploaded }: AvatarFormPr
           {initial}
         </span>
       )}
-      <UploadZone accept={ACCEPT} hint="jpg / png，不超过 2MB" disabled={pending} onFile={onFile} />
+      <UploadZone
+        accept={ACCEPT}
+        hint="jpg / png，不超过 2MB"
+        disabled={pending}
+        onFile={onFile}
+        tooLargeKey="profile.avatar_too_large"
+      />
       {localKey ? <ErrorText copyKey={localKey} /> : null}
       {apiError ? <ErrorText error={apiError} /> : null}
     </section>
