@@ -460,7 +460,7 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(COPY['config.load_failed']).toBe('登录配置加载失败，请重试');
   });
   it('加载、空态、分类重名、草稿覆盖文案', () => {
-    expect(COPY['common.loading']).toBe('加载中…');
+    expect(COPY['common.loading']).toBe('\u6b63\u5728\u52a0\u8f7d\u2026');
     expect(COPY['common.load_failed']).toBe('没加载出来，点一下重试');
     expect(COPY['space.empty']).toBe('还没有空间，先建一个吧');
     expect(t('category.empty', { 分类名: 'OLAP（ClickHouse）' })).toBe(

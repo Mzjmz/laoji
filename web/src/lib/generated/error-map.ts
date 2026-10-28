@@ -85,7 +85,7 @@ export const COPY = {
   "common.error": "出了点问题，请稍后再试",
   "common.too_long": "内容过长，请缩短后再试",
   "common.expired": "已失效，请重新获取",
-  "common.loading": "加载中…",
+  "common.loading": "正在加载…",
   "common.load_failed": "没加载出来，点一下重试",
   "config.load_failed": "登录配置加载失败，请重试",
   "prep.task_in_progress": "这张卡正在生成中，请等这次完成后再操作，本次不扣次数。",
