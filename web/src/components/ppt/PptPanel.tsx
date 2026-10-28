@@ -1,0 +1,317 @@
+'use client';
+
+/** P13 四步面板。大纲重新生成留给 Q13-07，这里不接。 */
+import { useEffect, useReducer, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { GenerateStep } from '@/components/ppt/GenerateStep';
+import { OutlineStep } from '@/components/ppt/OutlineStep';
+import { PptDonePage } from '@/components/ppt/PptDonePage';
+import { ScopeStep } from '@/components/ppt/ScopeStep';
+import { PPT_TEMPLATE_DEFAULT_ID, TemplateStep } from '@/components/ppt/TemplateStep';
+import { ApiError } from '@/lib/errors';
+import { POLL_MS, QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
+import {
+  createProject,
+  generate,
+  generateOutline,
+  getProject,
+  listTemplates,
+  saveOutline,
+} from '@/lib/ppt/api';
+import {
+  pptStepMarks,
+  pptStepsReducer,
+  pptStepsState,
+  type PptScope,
+  type PptStep,
+  type PptStepsAction,
+  type PptStepsState,
+} from '@/lib/ppt/steps';
+
+const LABEL: Record<PptStep, string> = {
+  scope: '范围',
+  outline: '大纲',
+  template: '模板',
+  generate: '生成',
+};
+
+type PanelAction = PptStepsAction | { type: 'sync'; patch: Partial<PptStepsState> };
+
+function panelReducer(state: PptStepsState, action: PanelAction): PptStepsState {
+  if (action.type === 'sync') return pptStepsState({ ...state, ...action.patch });
+  return pptStepsReducer(state, action);
+}
+
+function fresh(bookTitle: string): PptStepsState {
+  return pptStepsState({
+    scope: { book_title: bookTitle, audience: '团队分享', pages: 12, focus_chapters: [] },
+  });
+}
+
+const snapKey = (conversationId: string) => ['ppt', 'panel', conversationId] as const;
+
+export function PptPanel({
+  conversationId,
+  bookTitle = '',
+  pollMs,
+}: {
+  conversationId: string;
+  bookTitle?: string;
+  /** 测试可缩短轮询。默认与岗位卡相同。 */
+  pollMs?: number;
+}) {
+  const qc = useQueryClient();
+  const cached = qc.getQueryData<PptStepsState>(snapKey(conversationId));
+  const [state, dispatch] = useReducer(panelReducer, cached ?? fresh(bookTitle));
+  const [err, setErr] = useState<ApiError | null>(null);
+  const kept = useRef(cached != null);
+  const seeded = useRef(false);
+  const lock = useRef(false);
+  const quota = useQuota();
+  const pptQuota = quota.item('ppt_daily');
+  const created = useQuery({
+    queryKey: ['ppt', 'create', conversationId],
+    queryFn: () => createProject(conversationId),
+    staleTime: Infinity,
+    retry: false,
+  });
+  const templates = useQuery({
+    queryKey: ['ppt', 'templates'],
+    queryFn: listTemplates,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const projectId = created.data?.id ?? '';
+  const polled = useQuery({
+    queryKey: ['ppt', 'poll', projectId],
+    queryFn: () => getProject(projectId),
+    enabled: !!projectId && state.status === 'generating',
+    staleTime: 0,
+    retry: false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (status && status !== 'generating') return false;
+      return pollMs ?? POLL_MS;
+    },
+  });
+
+  useEffect(() => {
+    qc.setQueryData(snapKey(conversationId), state);
+  }, [conversationId, qc, state]);
+
+  useEffect(() => {
+    const project = created.data;
+    if (!project || kept.current || seeded.current) return;
+    seeded.current = true;
+    dispatch({
+      type: 'sync',
+      patch: {
+        scope: project.scope,
+        templateId: project.template_id ?? PPT_TEMPLATE_DEFAULT_ID,
+        status: project.status,
+      },
+    });
+  }, [created.data]);
+
+  useEffect(() => {
+    if (state.status !== 'generating') return;
+    const status = polled.data?.status;
+    if (status === 'succeeded') dispatch({ type: 'generated' });
+    else if (status === 'failed') dispatch({ type: 'sync', patch: { status: 'failed' } });
+  }, [polled.data, state.status]);
+
+  useEffect(() => {
+    if (state.status !== 'generating') return;
+    const timer = window.setTimeout(() => {
+      dispatch({ type: 'sync', patch: { status: 'failed' } });
+    }, 180_000);
+    return () => window.clearTimeout(timer);
+  }, [state.status]);
+
+  const run = async (task: () => Promise<void>) => {
+    if (!projectId || lock.current) return;
+    lock.current = true;
+    setErr(null);
+    try {
+      await task();
+    } catch (e) {
+      if (e instanceof ApiError) setErr(e);
+    } finally {
+      lock.current = false;
+    }
+  };
+
+  const makeOutline = () => {
+    if (state.outline) {
+      dispatch({ type: 'goto', step: 'outline' });
+      return;
+    }
+    const scope = state.scope;
+    void run(async () => {
+      await saveOutline(projectId, { scope, step: 'scope' });
+      const updated = await generateOutline(projectId);
+      if (!updated.outline) return;
+      dispatch({ type: 'sync', patch: { outline: updated.outline } });
+      dispatch({ type: 'goto', step: 'outline' });
+    });
+  };
+
+  const enterGenerate = () => {
+    const templateId =
+      state.templateSelected && state.templateId ? state.templateId : PPT_TEMPLATE_DEFAULT_ID;
+    void run(async () => {
+      await saveOutline(projectId, { template_id: templateId, step: 'template' });
+      dispatch({
+        type: 'sync',
+        patch: { templateId, templateSelected: true, step: 'generate', status: 'draft' },
+      });
+    });
+  };
+
+  const runGenerate = () => {
+    void run(async () => {
+      const res = await generate(projectId);
+      dispatch({
+        type: 'sync',
+        patch: { status: res.status, generated: false, step: 'generate' },
+      });
+    });
+  };
+
+  const pick = (step: PptStep) => {
+    if (step === 'generate' && !state.generated) {
+      if (state.step === 'template' || state.templateSelected) enterGenerate();
+      return;
+    }
+    dispatch({ type: 'goto', step });
+  };
+
+  const marks = pptStepMarks(state);
+  const done = state.step === 'generate' && state.generated && state.status === 'succeeded';
+  const apiError = created.error instanceof ApiError ? created.error : null;
+
+  return (
+    <section
+      data-testid="ppt-panel"
+      data-step={marks.find((mark) => mark.step === state.step)?.n ?? 1}
+      data-project={projectId || undefined}
+      aria-label="制作 PPT"
+      className="flex min-w-0 flex-col gap-3 p-4"
+    >
+      {pptQuota ? (
+        <p data-quota="ppt_daily" className="text-xs text-fg-2">
+          {QUOTA_LABEL.ppt_daily} 今日剩余 {pptQuota.remaining}/{pptQuota.limit}
+        </p>
+      ) : null}
+      <ol data-testid="ppt-step-bar" aria-label="PPT 步骤" className="flex flex-wrap gap-2">
+        {marks.map((mark) => (
+          <li
+            key={mark.step}
+            data-step={mark.n}
+            data-cell={mark.cell ?? undefined}
+            data-copy-key={mark.copyKey ?? undefined}
+          >
+            <button
+              type="button"
+              className="min-h-11 px-3 text-xs text-ink"
+              aria-current={state.step === mark.step ? 'step' : undefined}
+              onClick={() => pick(mark.step)}
+            >
+              {mark.n} {LABEL[mark.step]}
+            </button>
+          </li>
+        ))}
+      </ol>
+      {marks.some((mark) => mark.copyKey) ? <ErrorText copyKey="ppt.stale" /> : null}
+      {apiError ? <ErrorText error={apiError} ctx="ppt" /> : null}
+      {err ? <ErrorText error={err} ctx="ppt" /> : null}
+      {state.step === 'scope' ? (
+        <ScopeFields
+          scope={state.scope}
+          locked={state.scopeConfirmed}
+          onEdit={(next) => dispatch({ type: 'editScope', scope: next })}
+          onConfirm={(next) => dispatch({ type: 'confirmScope', scope: next })}
+          onNext={makeOutline}
+        />
+      ) : null}
+      {state.step === 'outline' && state.outline ? (
+        <OutlineStep
+          outline={state.outline}
+          onChange={(outline) => dispatch({ type: 'sync', patch: { outline } })}
+          onNext={() => {
+            const outline = state.outline;
+            if (!outline) return;
+            void run(async () => {
+              await saveOutline(projectId, { outline, step: 'outline' });
+              dispatch({ type: 'goto', step: 'template' });
+            });
+          }}
+        />
+      ) : null}
+      {state.step === 'template' ? (
+        <TemplateStep
+          templates={templates.data ?? []}
+          value={state.templateSelected ? state.templateId : null}
+          onSelect={(templateId) =>
+            dispatch({ type: 'sync', patch: { templateId, templateSelected: true } })
+          }
+        />
+      ) : null}
+      {state.step === 'generate' && !done ? (
+        <GenerateStep
+          status={state.status}
+          remaining={pptQuota?.remaining ?? 1}
+          onGenerate={runGenerate}
+        />
+      ) : null}
+      {done ? (
+        <PptDonePage
+          projectId={projectId}
+          pages={state.outline?.length}
+          downloadUrlExpiresAt={polled.data?.download_url_expires_at}
+          onRegenerate={runGenerate}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+/** 确认前只改草稿。已确认后再改范围走 editScope，生成后由此标上 S22。 */
+function ScopeFields({
+  scope,
+  locked,
+  onEdit,
+  onConfirm,
+  onNext,
+}: {
+  scope: PptScope;
+  locked: boolean;
+  onEdit: (scope: PptScope) => void;
+  onConfirm: (scope: PptScope) => void;
+  onNext: () => void;
+}) {
+  const [draft, setDraft] = useState(scope);
+  const [confirmed, setConfirmed] = useState(locked);
+  const dirty = useRef(false);
+  useEffect(() => {
+    if (!dirty.current) setDraft(scope);
+  }, [scope]);
+  return (
+    <ScopeStep
+      scope={draft}
+      confirmed={confirmed}
+      onChange={(next) => {
+        dirty.current = true;
+        setDraft(next);
+        if (confirmed || locked) onEdit(next);
+      }}
+      onConfirm={() => {
+        onConfirm(draft);
+        setConfirmed(true);
+      }}
+      onEdit={() => setConfirmed(false)}
+      onNext={onNext}
+    />
+  );
+}
