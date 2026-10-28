@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getDeps, registerDepsFactory, setDeps } from '@/server/kb/context';
-import { MockEmbedder } from '@/server/kb/embed';
+import { GatewayEmbedder } from '@/server/kb/embed-gateway';
 import { GatewayChatLlm } from '@/server/kb/llm-gateway';
 import { MockLlm, toLlmHttpError, type LlmStreamChunk } from '@/server/kb/llm';
 import { HttpError } from '@/server/http/respond';
@@ -201,7 +201,7 @@ describe('GatewayChatLlm', () => {
     try {
       const deps = getDeps();
       expect(deps.llm).toBeInstanceOf(GatewayChatLlm);
-      expect(deps.embedder).toBeInstanceOf(MockEmbedder);
+      expect(deps.embedder).toBeInstanceOf(GatewayEmbedder);
       expect(deps.llm).not.toBeInstanceOf(MockLlm);
     } finally {
       process.env = env;
