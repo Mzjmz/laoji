@@ -153,6 +153,61 @@ export interface JobCardRepo {
   /** 该用户未软删的卡，updated_at 降序。 */
   list(userId: string): Promise<JobCardRow[]>;
   updateStepStatus(userId: string, id: string, stepStatus: StepStatus): Promise<JobCardRow | null>;
+  /**
+   * 步骤 1 落库。只改本步状态、拆解 JSON、受理快照和 last_error。
+   * analyze_status 仍由 deriveAnalyzeStatus 回写，满足 job_card_status_chk。
+   */
+  applyBreakdown(
+    userId: string,
+    id: string,
+    patch: {
+      step_status: StepStatus;
+      breakdown_json?: Record<string, unknown> | null;
+      last_error?: string | null;
+      config_snapshot?: Record<string, unknown> | null;
+    },
+  ): Promise<JobCardRow | null>;
+  /** 步骤 2 落库。分数、依据、置信与 match_json 一起写，满足 0002 的 check。 */
+  applyMatch(
+    userId: string,
+    id: string,
+    patch: {
+      step_status: StepStatus;
+      match_json?: JobCardRow['match_json'];
+      match_score?: JobCardRow['match_score'];
+      match_basis?: JobCardRow['match_basis'];
+      confidence?: JobCardRow['confidence'];
+      last_error?: JobCardRow['last_error'];
+    },
+  ): Promise<JobCardRow | null>;
+  /**
+   * 步骤 3 落库。传 plan_json 整份替换；传 checklist 只改清单，保留 strategy。
+   * 不改 step_status 时 analyze_status 也不动（勾选不计次、不改步骤）。
+   */
+  applyPlan(
+    userId: string,
+    id: string,
+    patch: {
+      step_status?: StepStatus;
+      plan_json?: Record<string, unknown> | null;
+      checklist?: unknown[];
+      last_error?: string | null;
+      progress?: 0 | 50 | 100;
+    },
+  ): Promise<JobCardRow | null>;
+  /** 押题落库。不传的列保持原值，便于失败时只把状态改回去。 */
+  applyQuestions(
+    userId: string,
+    id: string,
+    patch: {
+      questions_status?: JobCardRow['questions_status'];
+      questions_json?: JobCardRow['questions_json'];
+      generic_questions?: boolean;
+      progress?: JobCardRow['progress'];
+      last_error?: string | null;
+      config_snapshot?: Record<string, unknown> | null;
+    },
+  ): Promise<JobCardRow | null>;
   /** 软删。清空 JD 正文、简历副本、自述和生成结果。不持有配额，不退已结算次数。 */
   delete(userId: string, id: string): Promise<JobCardRow | null>;
 }

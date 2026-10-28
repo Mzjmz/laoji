@@ -57,6 +57,20 @@ function assertInsert(input: JobCardInsert): void {
   if (input.self_intro != null) checkLen('self_intro', input.self_intro, 0, 500);
 }
 
+function cloneJson<T>(value: T | null | undefined): T | null {
+  return value ? structuredClone(value) : null;
+}
+
+/** checklist 不是列。并进 plan_json，保留 strategy。对齐内存仓库。 */
+function planWithChecklist(
+  prev: JobCardRow['plan_json'],
+  checklist: unknown[] | undefined,
+): Record<string, unknown> {
+  const base =
+    prev && typeof prev === 'object' && !Array.isArray(prev) ? structuredClone(prev) : {};
+  return { ...base, checklist: structuredClone(checklist ?? []) };
+}
+
 /** 用户客户端与 service_role 都显式带 user_id，并排除已软删行。张数先计后插，不加迁移。 */
 export class SupabaseJobCardRepo implements JobCardRepo {
   constructor(private readonly db: SupabaseClient) {}
@@ -132,6 +146,108 @@ export class SupabaseJobCardRepo implements JobCardRepo {
         .select(JOB_CARD_COLS)
         .maybeSingle(),
     ) as JobCardRow | null;
+  }
+
+  /**
+   * 先读可见行。跨用户、不存在、已软删返回 null，不发 update。
+   * 空补丁写入当前 updated_at，0002 的 set_updated_at 再覆盖为 now()。
+   */
+  private async writeOwned(
+    userId: string,
+    id: string,
+    current: JobCardRow,
+    update: Record<string, unknown>,
+  ): Promise<JobCardRow | null> {
+    const payload = Object.keys(update).length > 0 ? update : { updated_at: current.updated_at };
+    return check(
+      await this.db
+        .from('job_card')
+        .update(payload)
+        .eq('user_id', userId)
+        .eq('id', id)
+        .is('deleted_at', null)
+        .select(JOB_CARD_COLS)
+        .maybeSingle(),
+    ) as JobCardRow | null;
+  }
+
+  async applyBreakdown(
+    userId: string,
+    id: string,
+    patch: Parameters<JobCardRepo['applyBreakdown']>[2],
+  ): Promise<JobCardRow | null> {
+    const current = await this.get(userId, id);
+    if (!current) return null;
+    assertStepStatus(patch.step_status);
+    const update: Record<string, unknown> = {
+      step_status: { ...patch.step_status },
+      analyze_status: deriveAnalyzeStatus(patch.step_status),
+    };
+    if ('breakdown_json' in patch) update.breakdown_json = cloneJson(patch.breakdown_json);
+    if ('last_error' in patch) update.last_error = patch.last_error ?? null;
+    if ('config_snapshot' in patch) update.config_snapshot = cloneJson(patch.config_snapshot);
+    return this.writeOwned(userId, id, current, update);
+  }
+
+  async applyMatch(
+    userId: string,
+    id: string,
+    patch: Parameters<JobCardRepo['applyMatch']>[2],
+  ): Promise<JobCardRow | null> {
+    const current = await this.get(userId, id);
+    if (!current) return null;
+    assertStepStatus(patch.step_status);
+    const update: Record<string, unknown> = {
+      step_status: { ...patch.step_status },
+      analyze_status: deriveAnalyzeStatus(patch.step_status),
+    };
+    if ('match_json' in patch) update.match_json = cloneJson(patch.match_json);
+    if ('match_score' in patch) update.match_score = patch.match_score ?? null;
+    if ('match_basis' in patch) update.match_basis = patch.match_basis ?? null;
+    if ('confidence' in patch) update.confidence = patch.confidence ?? null;
+    if ('last_error' in patch) update.last_error = patch.last_error ?? null;
+    return this.writeOwned(userId, id, current, update);
+  }
+
+  async applyPlan(
+    userId: string,
+    id: string,
+    patch: Parameters<JobCardRepo['applyPlan']>[2],
+  ): Promise<JobCardRow | null> {
+    const current = await this.get(userId, id);
+    if (!current) return null;
+    const update: Record<string, unknown> = {};
+    if (patch.step_status) {
+      assertStepStatus(patch.step_status);
+      update.step_status = { ...patch.step_status };
+      update.analyze_status = deriveAnalyzeStatus(patch.step_status);
+    }
+    let plan: JobCardRow['plan_json'] | undefined;
+    if ('plan_json' in patch) plan = cloneJson(patch.plan_json);
+    if ('checklist' in patch) {
+      plan = planWithChecklist(plan !== undefined ? plan : current.plan_json, patch.checklist);
+    }
+    if (plan !== undefined) update.plan_json = plan;
+    if ('last_error' in patch) update.last_error = patch.last_error ?? null;
+    if (patch.progress !== undefined) update.progress = patch.progress;
+    return this.writeOwned(userId, id, current, update);
+  }
+
+  async applyQuestions(
+    userId: string,
+    id: string,
+    patch: Parameters<JobCardRepo['applyQuestions']>[2],
+  ): Promise<JobCardRow | null> {
+    const current = await this.get(userId, id);
+    if (!current) return null;
+    const update: Record<string, unknown> = {};
+    if (patch.questions_status) update.questions_status = patch.questions_status;
+    if ('questions_json' in patch) update.questions_json = cloneJson(patch.questions_json);
+    if (patch.generic_questions !== undefined) update.generic_questions = patch.generic_questions;
+    if (patch.progress !== undefined) update.progress = patch.progress;
+    if ('last_error' in patch) update.last_error = patch.last_error ?? null;
+    if ('config_snapshot' in patch) update.config_snapshot = cloneJson(patch.config_snapshot);
+    return this.writeOwned(userId, id, current, update);
   }
 
   /** 软删清空 JD 正文、副本和生成结果。title 仍保留。触发器释放 reserved 配额。 */
