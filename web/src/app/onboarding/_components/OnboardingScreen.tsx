@@ -1,6 +1,9 @@
 'use client';
-/** P03 首次引导（P03-onboarding / P03-onboarding-none；S28）。只放 mini，不放 wave 大图（PRD §2.5）。 */
-import { useState } from 'react';
+/**
+ * P03 首次引导（P03-onboarding / P03-onboarding-none；S28）。只放 mini，不放 wave 大图（PRD §2.5）。
+ * 岗位模板是 role-templates.json 常量，没有模板请求。提交失败走 common.load_failed，主按钮保持不可用。
+ */
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
@@ -15,6 +18,7 @@ import {
   toggleRole,
 } from '@/lib/auth/onboarding';
 import { ROUTES } from '@/lib/auth/routes';
+import { t } from '@/lib/i18n';
 import { track } from '@/lib/track';
 
 /** RoleArt 资产是 role-dev，岗位 key 是 data_dev。 */
@@ -24,34 +28,51 @@ const ROLE_ART = {
   dw: 'dw',
 } as const satisfies Record<RoleKey, 'bigdata' | 'dev' | 'dw'>;
 
+/** 5xx 或断网才算提交数据没加载出来。401 / 409 仍走原来的会话和已完成分支。 */
+function isSubmitLoadFailure(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return true;
+  return e.status >= 500;
+}
+
 export function OnboardingScreen() {
   const router = useRouter();
   const toast = useToast();
   const [sel, setSel] = useState<RoleKey[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const attemptRef = useRef<RoleKey[]>([]);
 
   const submit = async (roles: RoleKey[]) => {
-    setBusy(true);
+    attemptRef.current = roles;
+    setPhase('loading');
     try {
       await completeOnboarding(roles);
       track('onboarding_complete', { roles, skipped: roles.length === 0 });
+      setPhase('idle');
       router.replace(ROUTES.knowledge);
     } catch (e) {
       // 409 STATE_CONFLICT = 已完成引导（如重复提交 / 另一端已完成）→ 直接进知识库
       if (e instanceof ApiError && e.code === 'STATE_CONFLICT') {
+        setPhase('idle');
         router.replace(ROUTES.knowledge);
         return;
       }
       // 401：client refresh 失败已 notifySessionExpired，全局 toast 并回登录
-      if (e instanceof ApiError && (e.status === 401 || e.code === 'UNAUTHORIZED')) return;
+      if (e instanceof ApiError && (e.status === 401 || e.code === 'UNAUTHORIZED')) {
+        setPhase('idle');
+        return;
+      }
+      if (isSubmitLoadFailure(e)) {
+        setPhase('failed');
+        return;
+      }
+      setPhase('idle');
       const r = handleApiError(e);
       toast(r.text, r.key);
-    } finally {
-      setBusy(false);
     }
   };
 
   const ok = canConfirm(sel);
+  const pending = phase !== 'idle';
   return (
     <main
       data-page="P03"
@@ -92,11 +113,42 @@ export function OnboardingScreen() {
           })}
         </ul>
         <div className="mt-6 flex flex-col items-center gap-2">
+          {phase === 'loading' ? (
+            <p
+              data-copy-key="common.loading"
+              data-cell="S29"
+              data-testid="onboarding-loading"
+              aria-busy="true"
+              className="text-sm text-fg-3"
+            >
+              {t('common.loading')}
+            </p>
+          ) : null}
+          {phase === 'failed' ? (
+            <div
+              role="alert"
+              data-cell="S29"
+              data-testid="onboarding-load-failed"
+              className="flex items-center gap-2"
+            >
+              <span data-copy-key="common.load_failed" className="text-sm text-fg-2">
+                {t('common.load_failed')}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => void submit(attemptRef.current)}
+              >
+                重试
+              </Button>
+            </div>
+          ) : null}
           <Button
             data-testid="onboarding-confirm"
             size="lg"
             className="w-full max-w-full"
-            disabled={!ok || busy}
+            disabled={!ok || pending}
             onClick={() => void submit(sel)}
           >
             {confirmLabel(sel)}
@@ -115,7 +167,7 @@ export function OnboardingScreen() {
             data-testid="onboarding-skip"
             variant="ghost"
             className="min-h-11"
-            disabled={busy}
+            disabled={phase === 'loading'}
             onClick={() => void submit([])}
           >
             跳过
