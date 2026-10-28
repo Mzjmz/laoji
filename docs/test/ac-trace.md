@@ -267,3 +267,11 @@
 | L4 organize | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 DEFECT organize：材料里的手机、邮箱、身份证原文进入 provider messages |
 | L4 jobprep | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 jobprep：一条含手机、邮箱、身份证的 JD，provider messages 与 llm_call_log 不含原文 |
 | L4 ppt | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 DEFECT ppt：笔记里的手机、邮箱、身份证原文进入 provider messages |
+
+## Q20-01 production Llm.chat
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+生产 `deps.ts` 的 chat 经 `GatewayChatLlm` 进入 `getLlmGateway()`。场景、reasoning、重试降级、调用日志和熔断仍由 `LLMGateway` 处理。`LLMError` 仍由 `toLlmHttpError` 映射。`stream` 仍委托 `MockLlm`。无 `XAI_API_KEY` 或 `LLM_MODE=mock` 时单例用 MockProvider。适配器用例在 `web/tests/server/llm/gateway-chat-adapter.test.ts`。
+
+AC-06-1、AC-06-3、AC-09-2、AC-09-3、AC-12-3、AC-16-5 的自动化证据仍是上表那几行（整理、三步准备、PPT、熔断）。blocker L4 的真实请求由运维在本变更合并后的 staging 执行，不在本任务。

@@ -24,7 +24,7 @@ export interface Deps {
   rateLimit: RateLimitFn;
   /** 文本向量化（L1 合入前由 deps 注入 MockEmbedder）。 */
   embedder: Embedder;
-  /** 对话 / 整理模型。默认 MockLlm；路由不直接 new。 */
+  /** 对话 / 整理模型。生产默认 GatewayChatLlm；路由不直接 new。 */
   llm: Llm;
 }
 export interface Ctx {

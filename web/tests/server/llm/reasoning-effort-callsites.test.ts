@@ -54,6 +54,10 @@ const SITES: { id: string; scenes: readonly CoveredScene[] }[] = [
   { id: 'server/prep/plan.ts#chat#0', scenes: ['job_plan'] },
   { id: 'server/prep/questions.ts#chat#0', scenes: ['job_questions'] },
   { id: 'server/prep/resume.ts#chat#0', scenes: ['job_analyze'] },
+  {
+    id: 'server/kb/llm-gateway.ts#chat#0',
+    scenes: ['organize', 'ppt_outline', 'job_analyze', 'job_match', 'job_plan', 'job_questions'],
+  },
 ];
 
 function walk(dir: string, out: string[]) {
