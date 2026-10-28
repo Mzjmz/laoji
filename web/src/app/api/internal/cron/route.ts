@@ -5,6 +5,7 @@
 // 未配置 CRON_SECRET → 503；缺失或不匹配 → 401。都不跑任务，也不记录请求头（开发规范 §8）。
 // 不看 TEST_HOOKS_ENABLED / TEST_HOOKS_SECRET。
 import '@/server/kb/deps';
+import { purgeBridgeJobs } from '@/server/bridge/repo';
 import { CRON_JOBS } from '@/server/cron/jobs';
 import { secretMatches } from '@/server/testConfig/env';
 
@@ -33,6 +34,7 @@ export async function POST(req: Request): Promise<Response> {
   const run = Object.hasOwn(CRON_JOBS, job) ? CRON_JOBS[job] : undefined;
   if (!run) return json(400, { code: 'VALIDATION_ERROR', message: 'unknown job' });
   try {
+    await purgeBridgeJobs(); // 0019 正文满 24h 清空。生产与无密钥时直接返回。
     const { swept, jobs } = await run();
     if (jobs?.some((item) => !item.ok)) {
       return json(500, { code: 'INTERNAL_ERROR', message: 'cron failed', jobs });
