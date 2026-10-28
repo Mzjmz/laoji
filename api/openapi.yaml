@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 老己 API
-  version: 2.3.6
+  version: 2.3.7
   description: |
     「老己」一期（封闭测试）后端接口。实现：Next.js Route Handlers（Vercel），数据层 Supabase。
     鉴权：除 /auth/*、/config/public、/events（允许匿名）外，均需 `Authorization: Bearer <Supabase access_token>`。
@@ -14,6 +14,7 @@ info:
     2.3.4 2026-10-24: POST /exports 在范围内没有未删除条目时返回 422 EXPORT_EMPTY（不预留配额、不创建任务、不上传）。scope=space 只计该空间。
     2.3.5 2026-10-24: PATCH /conversations/{conversationId} 的 title 增加 minLength 1。服务端先 trim，再按码位计长度；trim 后为空或超过 50 返回 400 VALIDATION_ERROR（details.field=title），成功写入 trim 后的值。
     2.3.6 2026-10-24: Conversation、Scope、Message 补齐 required，与封闭校验对齐。Conversation 必含 id、type、title、use_kb、space_scope、book_title、book_author、updated_at；Scope 必含 mode、space_id、category_ids（未用时仍返回该键，不按请求条件省略）；Message 必含 id、role、content、citations、no_kb_hit、card_type、card_payload、feedback、status、created_at。
+    2.3.7 2026-10-28: POST /job-cards/{jobCardId}/questions 增加 403（feature_questions_enabled=false 时 FEATURE_DISABLED），响应仍用 components.responses.Error。
     一期口径：仅邮箱验证码登录（微信按钮为前端占位，无接口）；面试板块一期为「面试前准备」（/job-cards）；模拟面试、面试辅助、复盘为二期，原接口见 x-phase2。
     时间均为 ISO 8601（UTC 存储），日限额按 Asia/Shanghai 0 点重置。
   x-error-codes:
@@ -1217,6 +1218,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/JobCard" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }

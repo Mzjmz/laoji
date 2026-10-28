@@ -242,9 +242,7 @@ describe('岗位解析开关与押题开关', () => {
     expect(usage(repo, 'questions_daily')).toEqual({ used: 1, reserved: 0 });
   });
 
-  it.fails('AC-09-44 DEFECT: openapi POST /job-cards/{jobCardId}/questions 未声明 403', () => {
-    // DEFECT: x-error-codes 定义 FEATURE_DISABLED=403（feature_* 开关）。
-    // 该 operation 的 responses 没有 403。直调仍返回这个码，不改契约。
+  it('AC-09-44 openapi POST /job-cards/{jobCardId}/questions 声明 403', () => {
     const yaml = readFileSync(new URL('../../../../api/openapi.yaml', import.meta.url), 'utf8');
     const start = yaml.indexOf('  /job-cards/{jobCardId}/questions:');
     const end = yaml.indexOf('  /job-cards/{jobCardId}/questions/{questionId}:');
