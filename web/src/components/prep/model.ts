@@ -19,3 +19,18 @@ export function remembered() {
   if (typeof sessionStorage === 'undefined') return null;
   return sessionStorage.getItem(CARD_KEY);
 }
+
+/**
+ * 选中哪张卡只看接口列表里的 id。
+ * __new__ 是新建弹窗，不写入 session，列表刷新时保留。
+ */
+export function chooseCardId(
+  ids: readonly string[],
+  stored: string | null,
+  current: string | null,
+) {
+  if (current === '__new__') return '__new__';
+  if (current && ids.includes(current)) return current;
+  if (stored && ids.includes(stored)) return stored;
+  return ids[0] ?? null;
+}

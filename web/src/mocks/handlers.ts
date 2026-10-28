@@ -204,6 +204,33 @@ const sse = (events: [string, unknown][], cutAfter?: number) =>
     },
   });
 
+/** openapi JobCardSummary。列表不带 jd_text 等详情字段。 */
+function jobCardSummary(c: JobCard) {
+  return {
+    id: c.id,
+    phase: c.phase,
+    title: c.title,
+    company: c.company,
+    has_resume: c.has_resume,
+    analyze_status: c.analyze_status,
+    step_status: c.step_status,
+    questions_status: c.questions_status,
+    match_score: c.match_score,
+    match_basis: c.match_basis,
+    confidence: c.confidence,
+    progress: c.progress,
+    updated_at: c.updated_at,
+  };
+}
+async function readBody(request: Request): Promise<Record<string, unknown>> {
+  try {
+    const body = await request.json();
+    return body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 const special: HttpHandler[] = [
   // SSE：mock=sse_interrupt 发两段 delta 后断开；mock=sse_error 推 error 事件；
   // mock=sse_circuit_open 推 AI_CIRCUIT_OPEN（不 done、不计次）；mock=sse_no_kb 无 citations
@@ -242,6 +269,13 @@ const special: HttpHandler[] = [
       degraded,
       mode_used: degraded ? 'keyword' : 'hybrid',
     });
+  }),
+  // 岗位卡测试桩：路径与 openapi 一致。生产调用走 lib/api/prep.ts，不进这里。
+  http.get(toMsw('/job-cards'), () => {
+    const items = [...cards.values()]
+      .map((st) => jobCardSummary(st.card))
+      .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+    return HttpResponse.json({ items, next_cursor: null });
   }),
   http.post(toMsw('/job-cards'), async ({ request }) => {
     const s = scenarioOf(request);
@@ -289,6 +323,40 @@ const special: HttpHandler[] = [
     if (!st || st.card.phase !== 'awaiting_retry') return err(409, 'STATE_CONFLICT');
     const from = st.card.step_status!.match === 'failed' ? 'match' : 'plan';
     return HttpResponse.json(startRun(st.card.id!, s, from), { status: 202 });
+  }),
+  http.patch(toMsw('/job-cards/:jobCardId'), async ({ params, request }) => {
+    const st = cards.get(String(params.jobCardId));
+    if (!st) return err(404, 'NOT_FOUND');
+    const body = await readBody(request);
+    for (const key of [
+      'title',
+      'company',
+      'jd_text',
+      'jd_file_id',
+      'resume_file_id',
+      'self_intro',
+    ] as const) {
+      if (key in body) st.card[key] = body[key] as never;
+    }
+    st.card.updated_at = now();
+    return HttpResponse.json(st.card);
+  }),
+  http.delete(toMsw('/job-cards/:jobCardId'), ({ params }) => {
+    const id = String(params.jobCardId);
+    if (!cards.delete(id)) return err(404, 'NOT_FOUND');
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.patch(toMsw('/job-cards/:jobCardId/checklist'), async ({ params, request }) => {
+    const st = cards.get(String(params.jobCardId));
+    if (!st) return err(404, 'NOT_FOUND');
+    const body = await readBody(request);
+    if (!Array.isArray(body.items)) return err(400, 'VALIDATION_ERROR', { field: 'items' });
+    st.card.plan = {
+      ...st.card.plan,
+      checklist: body.items as NonNullable<JobCard['plan']>['checklist'],
+    };
+    st.card.updated_at = now();
+    return HttpResponse.json(st.card);
   }),
   http.post(toMsw('/events'), async ({ request }) => {
     let body: unknown = null;

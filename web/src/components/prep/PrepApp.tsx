@@ -4,15 +4,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
 import { Button } from '@/components/ui/Button';
 import { QuotaBadge } from '@/components/ui/QuotaBadge';
-import { request } from '@/lib/api/client';
 import { qk } from '@/lib/api/hooks';
+import { listJobCards } from '@/lib/api/prep';
 import { useToast } from '@/components/ui/Toast';
 import { t } from '@/lib/i18n';
-import type { PrepCard } from '@/lib/prep/types';
 import { CardColumn } from './CardColumn';
 import { CardStage } from './CardStage';
 import { FormBridge } from './FormBridge';
-import { remember, remembered } from './model';
+import { chooseCardId, remember, remembered } from './model';
 
 type View = 'analysis' | 'match';
 
@@ -21,7 +20,7 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
   const toast = useToast();
   const list = useQuery({
     queryKey: qk.jobCards,
-    queryFn: () => request<{ items?: PrepCard[] }>('get', '/job-cards'),
+    queryFn: () => listJobCards(),
   });
   const items = list.data?.items ?? [];
   const [selected, setSelected] = useState<string | null>(null);
@@ -34,11 +33,7 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
     if (!list.isFetched) return;
     const ids = (list.data?.items ?? []).map((c) => c.id).filter((id): id is string => !!id);
     const stored = remembered();
-    const next = stored && ids.includes(stored) ? stored : (ids[0] ?? null);
-    setSelected((cur) => {
-      if (cur === '__new__') return cur;
-      return cur && ids.includes(cur) ? cur : next;
-    });
+    setSelected((cur) => chooseCardId(ids, stored, cur));
     setReady(true);
   }, [list.data, list.isFetched]);
   const choose = (id: string | null) => {
