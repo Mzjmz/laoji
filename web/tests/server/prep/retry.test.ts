@@ -13,8 +13,10 @@ import type { GatewayResult } from '@/server/llm/gateway';
 import { setBreakdownCircuitReader } from '@/server/prep/breakdown';
 import { prepCardDb, setPrepCardDb } from '@/server/prep/cards';
 import { clearRetryLedger, retryReservation } from '@/server/prep/retry';
-import { memCtx, UID } from '../kb/helpers';
+import { memCtx, OTHER, UID } from '../kb/helpers';
 import { call, TOKEN } from '../kb/route-helpers';
+
+const TOKEN_B = 'tok-other';
 
 const DAY = '2026-10-28';
 const DAY_END = Date.parse('2026-10-28T16:00:00.000Z');
@@ -67,22 +69,26 @@ const scopeOf = (body: Record<string, unknown> | null) => {
     ? (details as Record<string, unknown>).scope
     : undefined;
 };
-const post = (id: string) =>
-  call(POST, 'POST', { params: { jobCardId: id }, path: `/job-cards/${id}/retry` });
+const post = (id: string, token?: string) =>
+  call(POST, 'POST', {
+    params: { jobCardId: id },
+    path: `/job-cards/${id}/retry`,
+    ...(token ? { token } : {}),
+  });
 const charge = (used: number, reserved: number) => {
   repo.usage.set(`${UID}:${DAY}`, [{ key: 'jobprep_daily', used, reserved }]);
 };
 
-async function seed(kind: Kind) {
+async function seed(kind: Kind, userId = UID) {
   const db = prepCardDb();
-  const row = await db.repo.create({ user_id: UID, title: '数据开发', jd_text: JD });
+  const row = await db.repo.create({ user_id: userId, title: '数据开发', jd_text: JD });
   if (kind === 'none') return row.id;
-  await db.repo.applyBreakdown(UID, row.id, {
+  await db.repo.applyBreakdown(userId, row.id, {
     step_status: { breakdown: 'ok', match: 'pending', plan: 'pending' },
     breakdown_json: { summary: '这个岗位要做离线数仓和指标口径。', skills },
   });
   const failed = kind === 'match';
-  await db.repo.applyMatch(UID, row.id, {
+  await db.repo.applyMatch(userId, row.id, {
     step_status: {
       breakdown: 'ok',
       match: failed ? 'failed' : 'ok',
@@ -97,7 +103,7 @@ async function seed(kind: Kind) {
     last_error: failed ? 'prep.failed' : null,
   });
   if (failed) return row.id;
-  await db.repo.applyPlan(UID, row.id, {
+  await db.repo.applyPlan(userId, row.id, {
     step_status: { breakdown: 'ok', match: 'ok', plan: 'failed' },
     plan_json: null,
     progress: 0,
@@ -113,10 +119,17 @@ describe('POST /job-cards/{id}/retry', () => {
     state.limited = false;
     scenes.length = 0;
     repo = new MemoryRepo();
+    memCtx(repo, OTHER);
     setDeps({
       ...memCtx(repo, UID, new MockEmbedder(), llm),
       clock: { now: () => new Date(state.now) },
-      tokens: { verify: async (token) => (token === TOKEN ? UID : null) },
+      tokens: {
+        verify: async (token) => {
+          if (token === TOKEN) return UID;
+          if (token === TOKEN_B) return OTHER;
+          return null;
+        },
+      },
       rateLimit: async () =>
         state.limited ? { ok: false, retryAfterSec: 9 } : { ok: true, retryAfterSec: 0 },
     });
@@ -270,4 +283,67 @@ describe('POST /job-cards/{id}/retry', () => {
       expect(breakdown.includes('quota_reserve')).toBe(true);
     },
   );
+
+  it('AC-09-1 别人的岗位卡重试此步返回 404，不调用模型也不改配额', async () => {
+    const own = await seed('match');
+    await repo.reserveQuota(UID, 'jobprep_daily', DAY);
+    const denied = await post(own, TOKEN_B);
+    expect(denied.status).toBe(404);
+    expect(denied.body?.code).toBe('NOT_FOUND');
+    expect(scenes).toEqual([]);
+    expect(usage()).toEqual({ used: 0, reserved: 1 });
+    expect(await prepCardDb().repo.get(UID, own)).toMatchObject({
+      step_status: { match: 'failed' },
+    });
+    expect(repo.usage.get(`${OTHER}:${DAY}`)).toBeUndefined();
+
+    const foreign = await seed('match', OTHER);
+    const swapped = await post(foreign);
+    expect(swapped.status).toBe(404);
+    expect(swapped.body?.code).toBe('NOT_FOUND');
+    expect(await prepCardDb().repo.get(OTHER, foreign)).toMatchObject({
+      step_status: { match: 'failed' },
+    });
+    expect(scenes).toEqual([]);
+    expect(usage()).toEqual({ used: 0, reserved: 1 });
+  });
+
+  it('AC-09-17a jobprep 已用到上限减 1 时重试结算到上限，已在上限且没有预留时不另扣', async () => {
+    const limit = 2;
+    repo.quotaOverrides.set(UID, { jobprep_daily: limit });
+    const below = await seed('match');
+    charge(limit - 1, 0);
+    expect(await repo.reserveQuota(UID, 'jobprep_daily', DAY)).toBe(true);
+    expect(usage()).toEqual({ used: limit - 1, reserved: 1 });
+    const settled = await post(below);
+    expect(settled.status).toBe(202);
+    expect(settled.body?.phase).toBe('done');
+    expect(usage()).toEqual({ used: limit, reserved: 0 });
+
+    const atLimit = await seed('match');
+    const again = await post(atLimit);
+    expect(again.status).toBe(202);
+    expect(again.body?.phase).toBe('done');
+    expect(again.body?.code).toBeUndefined();
+    expect(usage()).toEqual({ used: limit, reserved: 0 });
+    expect(scenes).toEqual(['job_match', 'job_plan', 'job_match', 'job_plan']);
+  });
+
+  it('AC-09-17a 同一张卡并发重试只结算 1 次 jobprep', async () => {
+    const id = await seed('match');
+    await repo.reserveQuota(UID, 'jobprep_daily', DAY);
+    const [left, right] = await Promise.all([post(id), post(id)]);
+    const statuses = [left.status, right.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([202, 409]);
+    const denied = left.status === 409 ? left : right;
+    expect(denied.body?.code).toBe('TASK_IN_PROGRESS');
+    expect(usage()).toEqual({ used: 1, reserved: 0 });
+    expect(scenes).toEqual(['job_match', 'job_plan']);
+    expect(retryReservation(id)?.status).toBe('settled');
+    const winner = left.status === 202 ? left : right;
+    expect(winner.body).toMatchObject({
+      phase: 'done',
+      step_status: { breakdown: 'ok', match: 'ok', plan: 'ok' },
+    });
+  });
 });
