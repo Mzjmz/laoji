@@ -12,7 +12,7 @@
 
 1. 打开 `docs/ops/环境配置.md`，做完「各环境设置」「核对」和「上线清单」。负责：运维。
 2. 生产库 `system_config.app_env` 为 `production`。staging 为 `staging`，本地为 `dev`。值是 jsonb 字符串。服务端 `APP_ENV` 与库内一致。未设或未知值按生产处理。`NODE_ENV` 不参与。负责：运维。
-3. 生产登录设置 `AUTH_USE_SUPABASE_OTP=true`，并在 Supabase 配好邮件发送。部署后打开登录页请求一次验证码，响应不是 500。负责：运维。
+3. 生产登录设置 `AUTH_USE_SUPABASE_OTP=true`（启动检查要求该值恰好是 `true`），并在 Supabase 配好邮件发送。部署后打开登录页请求一次验证码，响应不是 500。负责：运维。
 4. Storage 里桶 `avatars` 存在，且 `public` 为 false。负责：运维。
 
 ### 1.2 TEST_HOOKS 与 API_MOCKING 为空
@@ -33,15 +33,23 @@
 生产进程启动必填。缺一个，或只含空白，进程拒绝启动，报错里只有变量名：
 
 - `SUPABASE_URL`
+- `SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `CRON_SECRET`
 - `PPT_DOWNLOAD_SIGN_SECRET`
 
+生产进程启动时，下列变量必须恰好等于期望值，否则拒绝启动。报错只列变量名和期望值，不打印实际值。`APP_ENV` 恰好为 `staging` 或 `dev`，且 `VERCEL_ENV` 不是 `production` 时不拦截。
+
+- `AUTH_USE_SUPABASE_OTP` 必须为 `true`
+- `PREP_REPO` 必须为 `supabase`
+- `PPT_REPO` 必须为 `supabase`
+
+`PREP_REPO` 和 `PPT_REPO` 只能在 Q27-09、Q28-07、Q30-02 都已合入，并且 staging 已按 Q26-05 runbook（`docs/ops/岗位卡切Supabase.md`）验证通过之后，才在生产设为 `supabase`。未到这一步时不要在生产打开这两项。Q26-05 成文时写的是生产不要设 `PREP_REPO`；本清单的启动检查要求生产为 `supabase`，设置时机以上面三项合入且 staging 验证通过为准。
+
 同时核对：
 
 - `XAI_API_KEY`：生产必须设置。未设置、空串或空白时，网关在加载时失败，不退回 MockProvider。dev / test 不设密钥仍走 MockProvider。
-- `SUPABASE_ANON_KEY`：服务端会话客户端使用。`SUPABASE_SERVICE_ROLE_KEY` 不得加 `NEXT_PUBLIC_` 前缀。
-- `AUTH_USE_SUPABASE_OTP`：生产为 `true`。
+- `SUPABASE_SERVICE_ROLE_KEY` 不得加 `NEXT_PUBLIC_` 前缀。`SUPABASE_ANON_KEY` 是上面的启动必填项，给服务端会话客户端使用。
 - `APP_ENV`：生产不设成 `staging` 或 `dev`。
 - `RESEND_API_KEY`：开发规范 §8 的发信密钥。登录验证码走 Supabase OTP。只有发信路径确实用 Resend 时才设置。
 
