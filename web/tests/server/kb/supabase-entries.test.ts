@@ -199,5 +199,9 @@ describe('search_entries_with_total / embedding', () => {
     const done = fake({ entry: { data: { id: 'e1' } } });
     await repoOf(done).setEmbeddingStatus('u1', 'e1', 'done');
     expect(done.log.some((l) => l.includes('embedding_retry'))).toBe(false);
+    const retry = fake({ entry: { data: { embedding_retry: 2 } } });
+    expect(await repoOf(retry).getEmbeddingRetry('u1', 'e1')).toBe(2);
+    const miss = fake({ entry: { data: null } });
+    expect(await repoOf(miss).getEmbeddingRetry('u1', 'gone')).toBeNull();
   });
 });

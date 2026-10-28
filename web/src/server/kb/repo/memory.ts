@@ -358,6 +358,11 @@ export class MemoryRepo implements Repo {
     if (retryDelta) this.embeddingRetry.set(id, (this.embeddingRetry.get(id) ?? 0) + retryDelta);
     return e;
   }
+  async getEmbeddingRetry(u: string, id: string) {
+    const e = await this.getEntry(u, id);
+    if (!e) return null;
+    return this.embeddingRetry.get(id) ?? 0;
+  }
 
   /** 只检 active、未删除。语义分与 0005 一样按 0.4/0.6 混合；分页前算 total。 */
   async searchEntries(u: string, q: SearchQuery) {

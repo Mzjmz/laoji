@@ -58,7 +58,22 @@ function entryEmbedText(e: Pick<EntryRow, 'title' | 'question' | 'content_md'>):
   return [e.title, e.question ?? '', e.content_md ?? ''].filter((p) => p !== '').join('\n');
 }
 
-/** 写 entry_embedding（model 取 embedder.model）。成功 done；失败 failed 且 retry+1，不抛出。 */
+/** 连续失败达到此次数才置 failed（AC-G-12）。未满则保持 pending。 */
+export const EMBED_FAIL_LIMIT = 3;
+
+/** 每日补跑入选：未删除，且仍是 pending 或 failed。done 与已删除不选。 */
+export function selectForDailyReembed(entries: readonly EntryRow[]): EntryRow[] {
+  return entries.filter(
+    (e) =>
+      e.deleted_at == null &&
+      (e.embedding_status === 'pending' || e.embedding_status === 'failed'),
+  );
+}
+
+/**
+ * 写 entry_embedding（model 取 embedder.model）。成功 done。
+ * 失败：embedding_retry +1，未满 3 次保持 pending，第 3 次起 failed。不抛出。
+ */
 export async function writeEntryEmbedding(ctx: Ctx, entry: EntryRow): Promise<EntryRow> {
   const chunk_text = entryEmbedText(entry);
   try {
@@ -75,9 +90,15 @@ export async function writeEntryEmbedding(ctx: Ctx, entry: EntryRow): Promise<En
     });
     return (await ctx.repo.setEmbeddingStatus(ctx.userId, entry.id, 'done')) ?? entry;
   } catch {
-    const failed = await ctx.repo
-      .setEmbeddingStatus(ctx.userId, entry.id, 'failed', 1)
-      .catch(() => null);
-    return failed ?? { ...entry, embedding_status: 'failed' };
+    return markEmbeddingFailure(ctx, entry);
   }
+}
+
+async function markEmbeddingFailure(ctx: Ctx, entry: EntryRow): Promise<EntryRow> {
+  const prev = (await ctx.repo.getEmbeddingRetry(ctx.userId, entry.id).catch(() => 0)) ?? 0;
+  const status = prev + 1 >= EMBED_FAIL_LIMIT ? 'failed' : 'pending';
+  const saved = await ctx.repo
+    .setEmbeddingStatus(ctx.userId, entry.id, status, 1)
+    .catch(() => null);
+  return saved ?? { ...entry, embedding_status: status };
 }

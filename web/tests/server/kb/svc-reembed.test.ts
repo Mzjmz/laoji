@@ -13,7 +13,7 @@ async function setup(embedder = new MockEmbedder()) {
 }
 
 describe('重新向量化', () => {
-  it('成功写入向量并置 done；上游失败则 failed、retry+1，创建仍成功', async () => {
+  it('成功写入向量并置 done；上游失败一次则 pending、retry+1，创建仍成功', async () => {
     const ok = await setup();
     const e = await createEntry(ok.ctx, {
       title: '标题',
@@ -34,7 +34,7 @@ describe('重新向量化', () => {
     expect(ok.ctx.repo.embeddings[0].embedding).toHaveLength(1024);
     const bad = await setup(new MockEmbedder({ fail: true }));
     const f = await createEntry(bad.ctx, { title: '标题', category_id: bad.cat.id });
-    expect(f.embedding_status).toBe('failed');
+    expect(f.embedding_status).toBe('pending');
     expect(bad.ctx.repo.embeddings).toHaveLength(0);
     expect(bad.ctx.repo.embeddingRetry.get(f.id)).toBe(1);
   });
@@ -46,7 +46,7 @@ describe('重新向量化', () => {
     expect(embedder.calls).toBe(1);
     embedder.fail = true;
     const failed = await updateEntry(ctx, e.id, { version: 2, title: '新' });
-    expect(failed.embedding_status).toBe('failed');
+    expect(failed.embedding_status).toBe('pending');
     expect(failed.version).toBe(3);
     expect(ctx.repo.embeddingRetry.get(e.id)).toBe(1);
     embedder.fail = false;

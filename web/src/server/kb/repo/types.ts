@@ -308,6 +308,8 @@ export interface Repo {
     status: EntryRow['embedding_status'],
     retryDelta?: number,
   ): Promise<EntryRow | null>;
+  /** 读 embedding_retry。不进 Entry 响应。无此条目返回 null。 */
+  getEmbeddingRetry(userId: string, entryId: string): Promise<number | null>;
 
   /**
    * 预留 1 次。used+reserved ≥ limit 时返回 false，不改额度。

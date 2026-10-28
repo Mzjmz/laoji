@@ -165,7 +165,7 @@
 | AC-G-9 | not-implemented | whitelist |
 | AC-G-10 | automated | web/tests/server/auth/otp.test.ts:AC-G-10 同一 IP 1 小时内第 21 次（不同邮箱）RATE_LIMITED，不发信 |
 | AC-G-11 | automated | web/tests/server/export/ac-f14.test.ts:AC-G-11 重名标题生成「标题(2).md」 |
-| AC-G-12 | not-implemented | whitelist |
+| AC-G-12 | automated | web/tests/server/kb/embed-fail-3x.test.ts:AC-G-12 第 3 次失败后 embedding_status=failed 且 retry=3 |
 | AC-G-13 | automated | web/tests/server/ppt/download.test.ts:AC-G-13 当天第 11 次 429，上海日界重置，不计 ppt_daily |
 | AC-G-14 | manual | 人工 |
 | AC-G-15 | automated | web/tests/server/ppt/generate-guards.test.ts:AC-G-15: 并发两次 POST generate 只预扣一次且不重复结算 |
@@ -181,9 +181,9 @@
 
 | result | rows |
 |---|---|
-| automated | 143 |
+| automated | 144 |
 | manual | 9 |
-| not-implemented | 12 |
+| not-implemented | 11 |
 | total | 164 |
 
 ## Q13-03 entry delete
