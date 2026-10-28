@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * 设置主流程：改昵称、3MB 头像、额度与北京时间 0 点、子导航导出、协议与关于、退出回 P01。
- * 文案只用附录 F 已有 key。顶栏不同步昵称时用 it.fails 锁住，不改产品代码。
+ * 文案只用附录 F 已有 key。保存昵称后顶栏与账号页读同一份 profile。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent, type ReactNode } from 'react';
@@ -249,8 +249,7 @@ describe('设置主流程', () => {
     expect(document.querySelector(`[data-copy-key="${NICK_KEY}"]`)).toBeNull();
   });
 
-  it.fails('修改昵称后顶栏同步新昵称', async () => {
-    // DEFECT: 保存后离开再回到账号页，输入框回到 GET /me 的旧昵称；顶栏 header 也不展示新昵称。
+  it('修改昵称后顶栏同步新昵称', async () => {
     renderFlow();
     const input = await accountReady();
     fireEvent.change(input, { target: { value: SAVED } });
