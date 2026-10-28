@@ -1,10 +1,11 @@
 'use client';
+import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import { usePublicConfig } from '@/lib/api/hooks';
-import { deleteJobCard, getJobCard } from '@/lib/api/prep';
+import { qk, usePublicConfig } from '@/lib/api/hooks';
+import { deleteJobCard, getJobCard, listJobCards } from '@/lib/api/prep';
 import { handleApiError } from '@/lib/errors';
 import { t } from '@/lib/i18n';
 import { limitsFrom } from '@/lib/prep/limits';
@@ -26,6 +27,11 @@ export function CardColumn({
   onDeleted: (id: string) => void;
 }) {
   const cfg = usePublicConfig();
+  // 与 PrepApp 共用 qk.jobCards。加载和失败画在左栏列表上，成功的 0 张仍走右侧 S30。
+  const list = useQuery({
+    queryKey: qk.jobCards,
+    queryFn: () => listJobCards(),
+  });
   const max = limitsFrom(cfg.data).jobCardsMax;
   const full = items.length >= max;
   const current = items.find((c) => c.id === selected);
@@ -55,7 +61,9 @@ export function CardColumn({
         <span className="min-w-0 flex-1 truncate text-sm text-ink">
           {current
             ? `${current.title}${current.company ? ` · ${current.company}` : ''}`
-            : '还没有岗位卡'}
+            : list.isSuccess
+              ? '还没有岗位卡'
+              : ''}
         </span>
         <span aria-hidden>{openSwitcher ? '▴' : '▾'}</span>
       </button>
@@ -85,8 +93,36 @@ export function CardColumn({
         </div>
       )}
       <div>
-        <p className="mb-2 text-sm text-ink">我的岗位卡 {items.length} 张</p>
-        <ul data-testid="card-list" className="flex flex-col gap-2">
+        {list.isPending ? (
+          <p
+            data-testid="card-list-loading"
+            data-copy-key="common.loading"
+            className="mb-2 text-sm text-fg-3"
+          >
+            {t('common.loading')}
+          </p>
+        ) : list.isError ? (
+          <div
+            role="alert"
+            data-testid="card-list-failed"
+            className="mb-2 flex items-center gap-2"
+          >
+            <span data-copy-key="common.load_failed" className="text-sm text-fg-2">
+              {t('common.load_failed')}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => void list.refetch()}
+            >
+              重试
+            </Button>
+          </div>
+        ) : (
+          <>
+            <p className="mb-2 text-sm text-ink">我的岗位卡 {items.length} 张</p>
+            <ul data-testid="card-list" className="flex flex-col gap-2">
           {items.map((c) => (
             <li
               key={c.id}
@@ -144,7 +180,9 @@ export function CardColumn({
               )}
             </li>
           ))}
-        </ul>
+            </ul>
+          </>
+        )}
         <Button
           type="button"
           className="mt-3 w-full"
