@@ -672,9 +672,12 @@ Q27-03 把项目路由接到 `PPT_REPO` 后，POST /ppt/projects 与 PATCH /ppt/
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
-`SupabasePrepReservationRepo` 不接 pipeline。同一组契约跑内存实现和假 client。同卡第二条 reserved 映射为 `quota_reservation_active_uq`。lease 不符、已过期或跨用户时 settle 返回 false，行仍是 reserved（AC-09-49）。跨用户 `readReserved` 得到 null。用 0002 已有的 `quota_reservation` 与唯一索引，没有新迁移。
+`SupabasePrepReservationRepo` 的契约不依赖 pipeline。同一组契约跑内存实现和假 client。同卡第二条 reserved 映射为 `quota_reservation_active_uq`。lease 不符、已过期或跨用户时 settle 返回 false，行仍是 reserved（AC-09-49）。跨用户 `readReserved` 得到 null。用 0002 已有的 `quota_reservation` 与唯一索引，没有新迁移。Q28-07 在 `PREP_REPO=supabase` 时把这份仓储接到受理、围栏和删卡。
 
 用例：`web/tests/server/prep/reservation-supabase.test.ts` 的 `AC-09-49 同卡第二次受理触发 active_uq，lease 不符 settle 为 false，跨用户读不到`。附录 E 的 AC-09-49 证据行仍指向原来的围栏用例。
+## Q28-07 jobprep 预留、互斥和围栏接线
+
+这些说明不新增附录 E 行。`PREP_REPO=supabase` 时受理、围栏、重试在途和删卡走 `SupabasePrepReservationRepo`（测试注入优先）。同卡并发受理恰好一边 409 `TASK_IN_PROGRESS`（`quota_reservation_active_uq`）。结算与过期清理只有一边成功（AC-09-49，#474 / #475）。`awaiting_retry` 再生成不是 409（FU-Q1212）。另一实例删卡释放未结算行，GET /quota 的 jobprep remaining 恢复。未设置 `PREP_REPO` 时仍走内存账本。没有新迁移。用例：`web/tests/server/prep/reservation-supabase.test.ts`。附录 E 的 AC-09-49、AC-09-51 证据行仍指向原来的用例。
 ## Q29-05 本地 Supabase 仓库与 RLS
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。

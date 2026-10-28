@@ -10,6 +10,7 @@ import { MemoryJobCardRepo } from './repo/memory';
 import type { UploadFileCardSource } from './repo/supabase';
 import type { JobCardRepo } from './repo/types';
 import { JobCardConstraintError, JobCardLimitError, type JobCardRow } from './repo/types';
+import { boundReservationRepo } from './reservation-supabase';
 import { prepFeaturesFromSnapshot, projectJobCard } from './truth-strategy';
 
 type RedactStatus = 'pending' | 'ok' | 'failed' | null;
@@ -462,4 +463,13 @@ export async function deleteJobCard(ctx: Ctx, db: PrepCardDb, id: string): Promi
   db.jobprepHolds.delete(row.id);
   db.meta.delete(row.id);
   if (hold) await hold.release();
+  const repo = boundReservationRepo();
+  if (!repo) return;
+  const active = await repo.readReserved(ctx.userId, 'jobprep_daily', row.id);
+  if (!active) return;
+  const released = await repo.patchReserved(active.id, {
+    status: 'released',
+    release_reason: 'card_deleted',
+  });
+  if (released && !hold) await ctx.repo.releaseQuota(ctx.userId, 'jobprep_daily', active.quota_date);
 }

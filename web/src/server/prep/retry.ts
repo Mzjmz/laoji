@@ -27,6 +27,7 @@ import type { JobCardRepo, JobCardRow } from '@/server/prep/repo/types';
 import { TEST_CONFIG_KEYS } from '@/server/testConfig/keys';
 import { resolveConfig } from '@/server/testConfig/resolve';
 import { getTestConfigStore } from '@/server/testConfig/store';
+import { boundReservationRepo } from '@/server/prep/reservation-supabase';
 
 /**
  * 对齐 0003 quota_retry_start / quota_step2_failed 的列。
@@ -396,10 +397,17 @@ export async function retryJobCard(
     await deny(ctx, row, 'user', secrets);
   }
   await assertRate(ctx);
-  if (inflight.has(row.id)) {
+  const shared = boundReservationRepo();
+  if (shared) {
+    const active = await shared.findActive('jobprep_daily', row.id);
+    const until = (active as { expires_at?: string } | null)?.expires_at;
+    if (active?.phase === 'running' && until && Date.parse(until) > nowMs) {
+      throw new HttpError('TASK_IN_PROGRESS', '这一步正在重试', { phase: 'running' });
+    }
+  } else if (inflight.has(row.id)) {
     throw new HttpError('TASK_IN_PROGRESS', '这一步正在重试', { phase: 'running' });
   }
-  inflight.add(row.id);
+  if (!shared) inflight.add(row.id);
   try {
     await trackPrepEvent(
       ctx.repo,
@@ -410,10 +418,16 @@ export async function retryJobCard(
       new Date(nowMs).toISOString(),
     );
     if (hold) await quotaRetryStart(ctx, hold, nowMs);
+    if (shared && hold && hold.phase !== 'running') {
+      const again = await shared.findActive('jobprep_daily', row.id);
+      if (again?.phase === 'running') {
+        throw new HttpError('TASK_IN_PROGRESS', '这一步正在重试', { phase: 'running' });
+      }
+    }
     const runCtx = withDeadline(ctx, opts?.deadlineAt);
     if (hold) return await runStep2(runCtx, db, row.id, hold);
     return await generateChecklist(runCtx, db, row.id);
   } finally {
-    inflight.delete(row.id);
+    if (!shared) inflight.delete(row.id);
   }
 }

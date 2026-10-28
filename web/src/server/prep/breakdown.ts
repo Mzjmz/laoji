@@ -11,7 +11,7 @@ import { LLMError } from '@/server/llm/types';
 import { maskPiiPlaceholders } from '@/server/resume/redact';
 import { prepCardDb } from '@/server/prep/cards';
 import { getPrepDeps } from '@/server/prep/deps';
-import { clearPrepReservations, openPrepReservation } from '@/server/prep/reservation';
+import { clearPrepReservations, openPrepReservation, publishPrepLease } from '@/server/prep/reservation';
 import { type JobCardRepo, type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
 import { readPrepFlags } from '@/server/prep/flags';
 import {
@@ -332,6 +332,7 @@ export async function generateBreakdown(
     if (!saved) throw notFound();
     holds.set(jobCardId, hold);
     openPrepReservation({ jobCardId, userId: ctx.userId, acceptedAt });
+    await publishPrepLease(jobCardId);
     return toJobCard(saved);
   } catch (e) {
     await hold.release();

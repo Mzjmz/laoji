@@ -2,6 +2,7 @@ import 'server-only';
 import { shanghaiDate, shanghaiDayEnd } from '@/server/kb/clock';
 import type { Repo } from '@/server/kb/repo/types';
 import { trackServerEvent } from '@/server/kb/services/events';
+import { boundReservationRepo, type SupabasePrepReservationRepo } from '@/server/prep/reservation-supabase';
 
 const LEASE_MS = 15 * 60 * 1000;
 
@@ -50,6 +51,27 @@ function enqueue<T>(jobCardId: string, fn: () => Promise<T>): Promise<T> {
 
 function leaseOpen(row: PrepReservation, token: string, now: number): boolean {
   return row.status === 'reserved' && row.leaseToken === token && Date.parse(row.expiresAt) > now;
+}
+
+type DbRow = { id: string; user_id: string; quota_date: string; phase: PrepReservationPhase; lease_token?: string; expires_at?: string };
+
+async function activeRow(jobCardId: string): Promise<{ repo: SupabasePrepReservationRepo; row: DbRow } | null> {
+  const repo = boundReservationRepo();
+  if (!repo) return null;
+  const row = (await repo.findActive('jobprep_daily', jobCardId)) as DbRow | null;
+  return row ? { repo, row } : null;
+}
+
+function paint(jobCardId: string, patch: Partial<PrepReservation>) {
+  const local = byCard.get(jobCardId);
+  if (local) Object.assign(local, patch);
+  return local;
+}
+
+export async function publishPrepLease(jobCardId: string): Promise<void> {
+  const repo = boundReservationRepo();
+  const row = byCard.get(jobCardId);
+  if (repo && row) await repo.attachLease(jobCardId, row.leaseToken, row.expiresAt);
 }
 
 export function prepReservation(jobCardId: string): PrepReservation | undefined {
@@ -111,6 +133,19 @@ export function notePrepStep2Failed(
   token: string,
   now: number,
 ): Promise<boolean> {
+  if (boundReservationRepo()) {
+    return (async () => {
+      const hit = await activeRow(jobCardId);
+      const fresh = hit && hit.row.lease_token === token && Date.parse(hit.row.expires_at ?? '') > now;
+      if (!hit || !fresh) return false;
+      const next = crypto.randomUUID();
+      const end = shanghaiDayEnd(hit.row.quota_date);
+      const nowIso = new Date(now).toISOString();
+      if (!(await hit.repo.noteStep2Failed(hit.row.id, token, nowIso, next, end))) return false;
+      paint(jobCardId, { phase: 'awaiting_retry', leaseToken: next, expiresAt: end });
+      return true;
+    })();
+  }
   return enqueue(jobCardId, async () => {
     const row = byCard.get(jobCardId);
     if (!row || !leaseOpen(row, token, now)) return false;
@@ -124,6 +159,22 @@ export function rotatePrepReservation(
   jobCardId: string,
   now: number,
 ): Promise<PrepReservation | null> {
+  if (boundReservationRepo()) {
+    return (async () => {
+      const hit = await activeRow(jobCardId);
+      const end = hit ? Date.parse(shanghaiDayEnd(hit.row.quota_date)) : 0;
+      const retry = !!hit && hit.row.phase === 'awaiting_retry' && now < end;
+      if (!hit || !retry || Date.parse(hit.row.expires_at ?? '') <= now) return null;
+      const leaseToken = crypto.randomUUID();
+      const expiresAt = new Date(Math.min(now + LEASE_MS, end)).toISOString();
+      if (!(await hit.repo.claimRetry(hit.row.id, leaseToken, expiresAt))) return null;
+      paint(jobCardId, { phase: 'running', leaseToken, expiresAt });
+      return {
+        jobCardId, userId: hit.row.user_id, status: 'reserved', phase: 'running',
+        acceptedAt: new Date(now).toISOString(), quotaDate: hit.row.quota_date, expiresAt, leaseToken,
+      };
+    })();
+  }
   return enqueue(jobCardId, async () => {
     const row = byCard.get(jobCardId);
     if (!row || row.status !== 'reserved' || row.phase !== 'awaiting_retry') return null;
@@ -146,6 +197,17 @@ export function settlePrepReservation(
   now: number,
   apply: () => Promise<void>,
 ): Promise<boolean> {
+  if (boundReservationRepo()) {
+    return (async () => {
+      const hit = await activeRow(jobCardId);
+      if (!hit || hit.row.lease_token !== token) return false;
+      const nowIso = new Date(now).toISOString();
+      if (!(await hit.repo.settle(hit.row.user_id, hit.row.id, token, nowIso))) return false;
+      const local = paint(jobCardId, { status: 'settled' });
+      try { await apply(); } catch (err) { if (local) local.status = 'reserved'; throw err; }
+      return true;
+    })();
+  }
   return enqueue(jobCardId, async () => {
     const row = byCard.get(jobCardId);
     if (!row || !leaseOpen(row, token, now)) return false;
@@ -166,6 +228,18 @@ export function releaseExpiredPrepReservation(
   now: number,
   apply: () => Promise<void>,
 ): Promise<boolean> {
+  if (boundReservationRepo()) {
+    return (async () => {
+      const hit = await activeRow(jobCardId);
+      if (!hit || Date.parse(hit.row.expires_at ?? '') > now) return false;
+      if (!(await hit.repo.releaseExpired(hit.row.id, new Date(now).toISOString()))) return false;
+      const local = byCard.get(jobCardId);
+      const prev = local?.releaseReason;
+      if (local && local.status === 'reserved') Object.assign(local, { status: 'released', releaseReason: 'expired' });
+      try { await apply(); } catch (err) { if (local) Object.assign(local, { status: 'reserved', releaseReason: prev }); throw err; }
+      return true;
+    })();
+  }
   return enqueue(jobCardId, async () => {
     const row = byCard.get(jobCardId);
     if (!row || row.status !== 'reserved' || Date.parse(row.expiresAt) > now) return false;
