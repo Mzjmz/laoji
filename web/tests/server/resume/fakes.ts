@@ -62,6 +62,16 @@ export function makeFakes(opts: { enabled?: boolean } = {}) {
             (r.parse_status === 'failed' || r.parse_status === 'scanned_pdf'),
         )
         .slice(0, limit),
+    findRedactOkOriginals: async (cutoff, limit) =>
+      [...rows.values()]
+        .filter(
+          (r) =>
+            r.purpose === 'resume' &&
+            r.redact_status === 'ok' &&
+            !r.file_deleted_at &&
+            r.created_at <= cutoff,
+        )
+        .slice(0, limit),
     insertEvent: async (e) => void events.push({ user_id: e.user_id, props: e.props }),
   };
   const storage: FileStorage = {
