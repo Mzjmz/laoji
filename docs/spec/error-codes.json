@@ -95,6 +95,7 @@
     "profile.nickname_too_long": "昵称最多 20 个字",
     "profile.delete_by_email": "请发邮件至 mzpppplz@163.com 申请注销，我们核实后在 7 个工作日内处理，数据将被永久删除。",
     "reading.kb_dup": "这本书已经有 {n} 条笔记",
+    "reading.empty": "还没有读书会话，新建一个开始读书吧",
     "conversation.book_title_too_long": "书名最多 50 个字",
     "entry.embedding_pending": "语义索引生成中，暂时只能被关键词搜到",
     "entry.embedding_failed": "语义索引失败，可关键词检索",
