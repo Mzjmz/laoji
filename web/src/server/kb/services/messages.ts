@@ -3,10 +3,18 @@ import type { GatewayRequest } from '@/server/llm/gateway';
 import type { ChatMessage } from '@/server/llm/types';
 import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { asObject, oneOf, str, uuid } from '@/server/http/validate';
+import { maskPiiPlaceholders } from '@/server/resume/redact';
 import type { Ctx } from '../context';
 import type { LlmStreamChunk } from '../llm';
 import { toLlmHttpError } from '../llm';
-import type { CitationRow, ConversationRow, EntryRow, MessageRow, ScopeRow, SearchHitRow } from '../repo/types';
+import type {
+  CitationRow,
+  ConversationRow,
+  EntryRow,
+  MessageRow,
+  ScopeRow,
+  SearchHitRow,
+} from '../repo/types';
 import { trackServerEvent } from './events';
 import { QA_RATE, assertRate, holdQuota, qaRateKey } from './quota-hold';
 
@@ -211,12 +219,19 @@ export async function sendMessage(
   const sysLines = ['你是老己，用简洁中文回答。', '若引用知识库，只能使用下面候选条目的 id。'];
   if (hits.length) {
     sysLines.push('CITE_CANDIDATES:');
-    for (const e of hits) sysLines.push(`${e.id}\t${e.title.replace(/\t/g, ' ')}`);
+    for (const e of hits) {
+      const title = maskPiiPlaceholders(e.title.replace(/\t/g, ' '));
+      sysLines.push(`${e.id}\t${title}`);
+    }
   }
+  // 手机、邮箱、身份证按 redact.ts 换成占位符后再进 prompt。库里的 content 仍是原文。
   const messages: ChatMessage[] = [
     { role: 'system', content: sysLines.join('\n') },
-    ...history.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
-    { role: 'user', content: wrapUser(promptContent) },
+    ...history.map((m) => ({
+      role: m.role as 'user' | 'assistant',
+      content: m.role === 'user' ? maskPiiPlaceholders(m.content) : m.content,
+    })),
+    { role: 'user', content: wrapUser(maskPiiPlaceholders(promptContent)) },
   ];
   const req: GatewayRequest = { scene: conv.type, user_id: ctx.userId, messages, signal };
   async function saveUser() {

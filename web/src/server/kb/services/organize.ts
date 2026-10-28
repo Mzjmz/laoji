@@ -1,6 +1,7 @@
 import type { GatewayRequest } from '@/server/llm/gateway';
 import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { asObject, str, uuid, type Obj } from '@/server/http/validate';
+import { maskPiiPlaceholders } from '@/server/resume/redact';
 import type { Ctx } from '../context';
 import { writeEntryEmbedding } from '../embed';
 import { toLlmHttpError } from '../llm';
@@ -156,7 +157,11 @@ export async function createOrganize(ctx: Ctx, body: unknown) {
           content:
             '把用户内容整理成 JSON：{"items":[{"title","content_md","question","key_points","tags"}]}。allow_split 为 false 时只输出 1 条。',
         },
-        { role: 'user', content: `allow_split: ${allow ? 'true' : 'false'}\n${text}` },
+        // 手机、邮箱、身份证按 redact.ts 换成占位符后再进 prompt。original_text 仍是原文。
+        {
+          role: 'user',
+          content: `allow_split: ${allow ? 'true' : 'false'}\n${maskPiiPlaceholders(text)}`,
+        },
       ],
     };
     const result = await ctx.llm.chat(req);

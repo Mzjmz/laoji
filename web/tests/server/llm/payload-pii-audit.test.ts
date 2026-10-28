@@ -1,8 +1,7 @@
 /**
  * L4（CI）：qa、organize、jobprep、ppt 各发一条含手机、邮箱、身份证的虚构输入。
  * 断言打到 provider 的 messages 和 llm_call_log 行都不含这三个原文。
- * qa / organize / ppt 的用户正文没有走 maskPiiPlaceholders，原文进了 provider messages。
- * 这三处用 it.fails 锁住，不改发送实现。jobprep 拆解已替换占位符，用例通过。
+ * 四处都在组 GatewayRequest 前用 maskPiiPlaceholders 换成占位符。库里的原文不改。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Llm } from '@/server/kb/llm';
@@ -147,24 +146,29 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
     setBreakdownCircuitReader(null);
   });
 
-  // sendMessage 把 content 原样 wrapUser 后交给网关。
-  it.fails('L4 DEFECT qa：提问里的手机、邮箱、身份证原文进入 provider messages', async () => {
+  // 提问在 wrapUser 前换成占位符。insertMessage 仍写原文。
+  it('L4 DEFECT qa：提问里的手机、邮箱、身份证原文进入 provider messages', async () => {
     const { provider, log, llm } = harness();
     const { ctx, conv } = await conversation('qa', llm);
-    const res = await sendMessage(ctx, conv.id, { content: probeText('虚构提问：') });
+    const raw = probeText('虚构提问：');
+    const res = await sendMessage(ctx, conv.id, { content: raw });
     expect(res.status).toBe(200);
+    const stored = await ctx.repo.listMessages(ctx.userId, conv.id);
+    expect(stored.find((m) => m.role === 'user')?.content).toBe(raw);
     assertClean(provider, log, 'qa');
   });
 
-  // createOrganize 把 source.text 原样放进 user message。
-  it.fails('L4 DEFECT organize：材料里的手机、邮箱、身份证原文进入 provider messages', async () => {
+  // source.text 只在 user message 里换成占位符。original_text 仍是原文。
+  it('L4 DEFECT organize：材料里的手机、邮箱、身份证原文进入 provider messages', async () => {
     const { provider, log, llm } = harness();
     const ctx = memCtx(undefined, UID, undefined, llm);
+    const raw = probeText('虚构整理材料：周一复盘。');
     const task = await createOrganize(ctx, {
-      source: { text: probeText('虚构整理材料：周一复盘。') },
+      source: { text: raw },
       allow_split: false,
     });
     expect(task.task_id).toBeTruthy();
+    expect(task.original_text).toBe(raw);
     assertClean(provider, log, 'organize');
   });
 
@@ -184,15 +188,16 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
     assertClean(provider, log, 'job_analyze');
   });
 
-  // generatePptOutline 把会话笔记原样拼进 user message。
-  it.fails('L4 DEFECT ppt：笔记里的手机、邮箱、身份证原文进入 provider messages', async () => {
+  // 笔记拼进 user message 前换成占位符。会话消息仍是原文。
+  it('L4 DEFECT ppt：笔记里的手机、邮箱、身份证原文进入 provider messages', async () => {
     const { provider, log, llm } = harness();
     const { ctx, conv } = await conversation('reading', llm);
+    const raw = probeText('虚构读书笔记：');
     await ctx.repo.insertMessage({
       conversation_id: conv.id,
       user_id: ctx.userId,
       role: 'user',
-      content: probeText('虚构读书笔记：'),
+      content: raw,
       citations: [],
       no_kb_hit: false,
       card_type: null,
@@ -208,6 +213,8 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
     updatePptProject(ctx, db, String(created.id), { scope: { focus_chapters: ['虚构章'] } });
     const view = await generatePptOutline(ctx, db, String(created.id));
     expect(view.step).toBe('outline');
+    const stored = await ctx.repo.listMessages(ctx.userId, conv.id);
+    expect(stored.find((m) => m.role === 'user')?.content).toBe(raw);
     assertClean(provider, log, 'ppt_outline');
   });
 });
