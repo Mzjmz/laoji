@@ -143,7 +143,7 @@
 | AC-14-5 | automated | web/tests/components/settings-export.test.tsx:AC-14-5 当天第 6 次导出被拒绝 |
 | AC-15-1 | automated | web/tests/server/profile/avatar.test.ts:AC-15-1 超过 2MB 返回 413 PAYLOAD_TOO_LARGE，刚好 2MB 仍可上传 |
 | AC-15-2 | automated | web/tests/components/settings-account.test.tsx:AC-15-2 / AC-15-4 设置页账号 |
-| AC-15-3 | automated | web/tests/server/kb/routes-quota.test.ts:AC-15-3 GET /quota 六项均含 limit、used、reserved、remaining，reset_at 为北京时间 0 点 |
+| AC-15-3 | automated | web/tests/components/quota-card-load-states.test.tsx:AC-15-3 重试成功后六项额度显示剩余/上限 |
 | AC-15-4 | automated | web/tests/components/settings-account.test.tsx:AC-15-2 / AC-15-4 设置页账号 |
 | AC-16-1 | automated | web/tests/server/testConfig/config-ttl.test.ts:AC-16-1: 不发版把 qa_daily 改为 5，刷新后上限显示 5 |
 | AC-16-2 | automated | web/tests/server/kb/svc-quota-override.test.ts:AC-16-2: 用户 A 的 qa_daily 覆盖为 100 时 GET /quota 仍返回默认上限 |
