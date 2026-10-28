@@ -176,6 +176,42 @@ export class MemoryJobCardRepo implements JobCardRepo {
     return clone(row);
   }
 
+  /**
+   * 步骤 3 落库。传 plan_json 整份替换；传 checklist 只改清单，保留 strategy。
+   * 不改 step_status 时 analyze_status 也不动（勾选不计次、不改步骤）。
+   */
+  async applyPlan(
+    userId: string,
+    id: string,
+    patch: {
+      step_status?: StepStatus;
+      plan_json?: Record<string, unknown> | null;
+      checklist?: unknown[];
+      last_error?: string | null;
+      progress?: 0 | 50 | 100;
+    },
+  ): Promise<JobCardRow | null> {
+    const row = this.visible(userId, id);
+    if (!row) return null;
+    if (patch.step_status) {
+      assertStepStatus(patch.step_status);
+      row.step_status = { ...patch.step_status };
+      row.analyze_status = deriveAnalyzeStatus(row.step_status);
+    }
+    if ('plan_json' in patch) row.plan_json = patch.plan_json ? clone(patch.plan_json) : null;
+    if ('checklist' in patch) {
+      const prev =
+        row.plan_json && typeof row.plan_json === 'object' && !Array.isArray(row.plan_json)
+          ? row.plan_json
+          : {};
+      row.plan_json = { ...clone(prev), checklist: clone(patch.checklist ?? []) };
+    }
+    if ('last_error' in patch) row.last_error = patch.last_error ?? null;
+    if (patch.progress !== undefined) row.progress = patch.progress;
+    row.updated_at = this.stamp();
+    return clone(row);
+  }
+
   async delete(userId: string, id: string): Promise<JobCardRow | null> {
     const row = this.visible(userId, id);
     if (!row) return null;
