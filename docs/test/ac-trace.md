@@ -731,3 +731,10 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 `PPT_REPO` 未设置时，POST /ppt/projects/{id}/generate 仍走 `generatePpt` 和内存 `pptDb`。`PPT_REPO=supabase` 时，路由用 `generateRepoFor(req)` 新建 `SupabasePptProjectRepo(getUserClient(req))`，再调 `generatePptFromRepo`。仓库不放在模块级 let 或可变槽上，Q28-03 白名单不新增。校验仍是大纲 3–30 页、已选模板、大纲和模板都未过期；通过后把 status 写成 generating 并预扣 `ppt_daily`。渲染放在 `after()` 里，经 `ppt/storage.ts` 写入桶 `ppt`（键 `{user_id}/{project_id}.pptx`）。put 成功才结算一次，并写回 status、step、file_key、file_expires_at（生成时刻 +30 天）、download_url_expires_at（+7 天），清掉 `stale_flags.generate`，然后写 `ppt_generate`。put 失败则 status 为 failed、error 为 `ppt.failed`、退回预扣、大纲保留。两个实例共用一个客户端时，另一实例能读到 succeeded。生成后 download-link 能签出 10 分钟链接。不新增表、列或 RPC。
 
 用例：`web/tests/server/ppt/generate-repo.test.ts`、`web/tests/server/ppt/generate-route.test.ts`。附录 E 的 AC-12-5、AC-12-9、AC-12-10 证据行仍指向原来的用例。AC-12-10 仍是渲染字号；这里覆盖的是上传失败后退回次数并保留大纲。
+## Q32-05 生产启动门禁：bridge 与 mock
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+生产（`!isNonProdAppEnv`）启动时，`assertRequiredEnv` 拒绝以下任一情况：`LLM_PROVIDER` 为 `bridge` 或 `mock`，`EMBEDDING_PROVIDER` 为 `mock`、`deepseek` 或 `bridge`，`LLM_BRIDGE_URL` 非空（空串不算），`LLM_MODE` 为 `mock`。比较用 `===`，不 trim、不改大小写。所选 `LLM_PROVIDER` / `EMBEDDING_PROVIDER` 为 `openai` 或 `deepseek` 时，对应的 `OPENAI_API_KEY` / `DEEPSEEK_API_KEY` 缺失或只含空白也拒绝启动；同一个密钥只报一次。`xai` 的 `XAI_API_KEY` 仍由 `providerFromEnv` 在网关加载时检查，这里不重复报。错误只列变量名，不含变量值。`APP_ENV` 恰好为 `staging` 或 `dev`，且 `VERCEL_ENV` 不是 `production` 时不拦截。生产保持 xai（grok-4.3 / grok-4.7）。bridge 只用于测试环境，且只能传虚构或脱敏后的数据。没有新迁移。
+
+用例：`web/tests/server/config/required-env.test.ts`。

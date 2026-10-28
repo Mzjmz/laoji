@@ -349,3 +349,281 @@ describe('Q31-01 production startup gate', () => {
     for (const value of Object.values(secrets)) expect(mixed).not.toContain(value);
   });
 });
+
+function expectProdLine(extra: Record<string, string | undefined>, line: string): void {
+  for (const shape of PROD_SHAPES) {
+    expect(errorLine(() => assertRequiredEnv(present({ ...shape, ...extra })))).toBe(line);
+  }
+}
+
+function stubNodeEnv(appEnv: string, extra: Record<string, string>): void {
+  vi.stubEnv('NEXT_RUNTIME', 'nodejs');
+  vi.stubEnv('APP_ENV', appEnv);
+  vi.stubEnv('VERCEL_ENV', appEnv === 'production' ? 'production' : '');
+  vi.stubEnv('NODE_ENV', 'test');
+  for (const name of NAMES) vi.stubEnv(name, CANARY[name]);
+  for (const [name, expected] of Object.entries(EQUALS)) vi.stubEnv(name, expected);
+  for (const key of ['LLM_PROVIDER', 'EMBEDDING_PROVIDER', 'LLM_BRIDGE_URL', 'LLM_MODE']) {
+    vi.stubEnv(key, '');
+  }
+  for (const [name, value] of Object.entries(extra)) vi.stubEnv(name, value);
+}
+
+describe('Q32-05 production startup gate', () => {
+  it('LLM_PROVIDER bridge refuses', async () => {
+    expectProdLine({ LLM_PROVIDER: 'bridge' }, 'Forbidden in production: LLM_PROVIDER');
+    stubNodeEnv('production', { LLM_PROVIDER: 'bridge' });
+    await expect(register()).rejects.toThrow(/^Forbidden in production: LLM_PROVIDER$/);
+  });
+
+  it('LLM_PROVIDER mock refuses', () => {
+    expectProdLine({ LLM_PROVIDER: 'mock' }, 'Forbidden in production: LLM_PROVIDER');
+  });
+
+  it('EMBEDDING_PROVIDER mock refuses', () => {
+    expectProdLine({ EMBEDDING_PROVIDER: 'mock' }, 'Forbidden in production: EMBEDDING_PROVIDER');
+  });
+
+  it('EMBEDDING_PROVIDER deepseek refuses', () => {
+    const forbidden = 'Forbidden in production: EMBEDDING_PROVIDER';
+    const missing =
+      'Missing required environment variables: DEEPSEEK_API_KEY; Forbidden in production: EMBEDDING_PROVIDER';
+    for (const shape of PROD_SHAPES) {
+      for (const key of [undefined, '', '   ', '\n\t'] as const) {
+        const line = errorLine(() =>
+          assertRequiredEnv(
+            present({ ...shape, EMBEDDING_PROVIDER: 'deepseek', DEEPSEEK_API_KEY: key }),
+          ),
+        );
+        expect(line).toBe(missing);
+        expect(line).not.toContain('deepseek');
+      }
+      const presentKey = errorLine(() =>
+        assertRequiredEnv(
+          present({
+            ...shape,
+            EMBEDDING_PROVIDER: 'deepseek',
+            DEEPSEEK_API_KEY: 'deepseek-sentinel-q3205',
+          }),
+        ),
+      );
+      expect(presentKey).toBe(forbidden);
+      expect(presentKey).not.toContain('deepseek');
+    }
+  });
+
+  it('EMBEDDING_PROVIDER bridge refuses', () => {
+    expectProdLine({ EMBEDDING_PROVIDER: 'bridge' }, 'Forbidden in production: EMBEDDING_PROVIDER');
+  });
+
+  it('non-empty LLM_BRIDGE_URL refuses', () => {
+    for (const shape of PROD_SHAPES) {
+      for (const url of ['https://bridge-sentinel-q3205.example/jobs', ' ', 'x'] as const) {
+        const line = errorLine(() => assertRequiredEnv(present({ ...shape, LLM_BRIDGE_URL: url })));
+        expect(line).toBe('Forbidden in production: LLM_BRIDGE_URL');
+        expect(line).not.toContain('bridge-sentinel-q3205');
+        expect(line).not.toContain('https://');
+      }
+    }
+  });
+
+  it('LLM_MODE mock refuses', () => {
+    for (const shape of PROD_SHAPES) {
+      const line = errorLine(() => assertRequiredEnv(present({ ...shape, LLM_MODE: 'mock' })));
+      expect(line).toBe('Forbidden in production: LLM_MODE');
+      expect(line).not.toContain('mock');
+    }
+  });
+
+  it('LLM_PROVIDER openai missing OPENAI_API_KEY refuses', () => {
+    for (const shape of PROD_SHAPES) {
+      for (const empty of [undefined, '', '   ', '\n\t'] as const) {
+        const line = errorLine(() =>
+          assertRequiredEnv(
+            present({
+              ...shape,
+              LLM_PROVIDER: 'openai',
+              EMBEDDING_PROVIDER: 'openai',
+              OPENAI_API_KEY: empty,
+              DEEPSEEK_API_KEY: 'deepseek-sentinel-q3205',
+              XAI_API_KEY: 'xai-sentinel-q3205',
+            }),
+          ),
+        );
+        expect(line).toBe('Missing required environment variables: OPENAI_API_KEY');
+        expect(line).not.toContain('openai');
+        expect(line).not.toContain('deepseek-sentinel-q3205');
+        expect(line).not.toContain('xai-sentinel-q3205');
+        expect(line).not.toContain('XAI_API_KEY');
+        expect(line).not.toContain('DEEPSEEK_API_KEY');
+      }
+    }
+  });
+
+  it('LLM_PROVIDER deepseek missing DEEPSEEK_API_KEY refuses', () => {
+    for (const shape of PROD_SHAPES) {
+      for (const empty of [undefined, '', '   '] as const) {
+        const line = errorLine(() =>
+          assertRequiredEnv(
+            present({
+              ...shape,
+              LLM_PROVIDER: 'deepseek',
+              EMBEDDING_PROVIDER: 'xai',
+              DEEPSEEK_API_KEY: empty,
+              XAI_API_KEY: 'xai-sentinel-q3205',
+            }),
+          ),
+        );
+        expect(line).toBe('Missing required environment variables: DEEPSEEK_API_KEY');
+        expect(line).not.toContain('deepseek');
+        expect(line).not.toContain('xai-sentinel-q3205');
+        expect(line).not.toContain('XAI_API_KEY');
+      }
+    }
+  });
+
+  it('EMBEDDING_PROVIDER openai missing OPENAI_API_KEY refuses', () => {
+    for (const shape of PROD_SHAPES) {
+      const line = errorLine(() =>
+        assertRequiredEnv(
+          present({
+            ...shape,
+            LLM_PROVIDER: 'xai',
+            EMBEDDING_PROVIDER: 'openai',
+            XAI_API_KEY: 'xai-sentinel-q3205',
+          }),
+        ),
+      );
+      expect(line).toBe('Missing required environment variables: OPENAI_API_KEY');
+      expect(line).not.toContain('openai');
+      expect(line).not.toContain('xai');
+      expect(line).not.toContain('XAI_API_KEY');
+    }
+  });
+
+  it('xai key stays on the existing check and is not reported here', () => {
+    for (const shape of PROD_SHAPES) {
+      expect(() =>
+        assertRequiredEnv(
+          present({
+            ...shape,
+            LLM_PROVIDER: 'xai',
+            EMBEDDING_PROVIDER: 'xai',
+            XAI_API_KEY: undefined,
+          }),
+        ),
+      ).not.toThrow();
+      const line = errorLine(() =>
+        assertRequiredEnv(
+          present({
+            ...shape,
+            LLM_PROVIDER: 'xai',
+            EMBEDDING_PROVIDER: 'xai',
+            LLM_MODE: 'mock',
+            XAI_API_KEY: 'xai-sentinel-q3205',
+          }),
+        ),
+      );
+      expect(line).toBe('Forbidden in production: LLM_MODE');
+      expect(line).not.toContain('XAI_API_KEY');
+      expect(line).not.toContain('xai');
+      expect(line).not.toContain('xai-sentinel-q3205');
+    }
+  });
+
+  it('all satisfied passes', async () => {
+    const envs = [
+      present(),
+      present({ LLM_PROVIDER: 'xai', EMBEDDING_PROVIDER: 'xai' }),
+      present({
+        LLM_PROVIDER: 'openai',
+        EMBEDDING_PROVIDER: 'openai',
+        OPENAI_API_KEY: ' openai-key ',
+      }),
+      present({
+        LLM_PROVIDER: 'deepseek',
+        EMBEDDING_PROVIDER: 'xai',
+        DEEPSEEK_API_KEY: 'deepseek-key',
+        LLM_BRIDGE_URL: '',
+        LLM_MODE: 'live',
+      }),
+      present({ EMBEDDING_PROVIDER: 'openai', OPENAI_API_KEY: 'k', LLM_BRIDGE_URL: undefined }),
+    ];
+    for (const env of envs) expect(() => assertRequiredEnv(env)).not.toThrow();
+    stubNodeEnv('production', { LLM_PROVIDER: 'xai', EMBEDDING_PROVIDER: 'xai' });
+    await expect(register()).resolves.toBeUndefined();
+  });
+
+  it('staging not blocked', async () => {
+    const holes = [
+      { LLM_PROVIDER: 'bridge' },
+      { LLM_PROVIDER: 'mock' },
+      { EMBEDDING_PROVIDER: 'mock' },
+      { EMBEDDING_PROVIDER: 'deepseek' },
+      { EMBEDDING_PROVIDER: 'bridge' },
+      { LLM_BRIDGE_URL: 'https://bridge-sentinel-q3205.example/jobs' },
+      { LLM_MODE: 'mock' },
+      { LLM_PROVIDER: 'openai' },
+      { LLM_PROVIDER: 'deepseek', EMBEDDING_PROVIDER: 'openai' },
+      {
+        LLM_PROVIDER: 'bridge',
+        EMBEDDING_PROVIDER: 'mock',
+        LLM_BRIDGE_URL: 'https://bridge-sentinel-q3205.example/jobs',
+        LLM_MODE: 'mock',
+      },
+    ];
+    const nonProd = [
+      { APP_ENV: 'staging' },
+      { APP_ENV: 'dev' },
+      { APP_ENV: 'staging', VERCEL_ENV: 'preview' },
+      { APP_ENV: 'dev', NODE_ENV: 'test' },
+      { APP_ENV: 'staging', VERCEL_ENV: 'development', NODE_ENV: 'test' },
+    ];
+    for (const shape of nonProd) {
+      for (const hole of holes) {
+        expect(() => assertRequiredEnv({ ...hole, ...shape })).not.toThrow();
+        expect(() => assertRequiredEnv({ ...CANARY, ...EQUALS, ...hole, ...shape })).not.toThrow();
+      }
+    }
+    stubNodeEnv('staging', {
+      LLM_PROVIDER: 'bridge',
+      EMBEDDING_PROVIDER: 'deepseek',
+      LLM_BRIDGE_URL: 'https://bridge-sentinel-q3205.example/jobs',
+      LLM_MODE: 'mock',
+    });
+    await expect(register()).resolves.toBeUndefined();
+  });
+
+  it('error message contains no env value', () => {
+    const secrets = {
+      LLM_BRIDGE_URL: 'https://bridge-sentinel-q3205.example/jobs',
+      LLM_BRIDGE_TOKEN: 'token-sentinel-q3205',
+      OPENAI_API_KEY: 'openai-sentinel-q3205',
+      DEEPSEEK_API_KEY: 'deepseek-sentinel-q3205',
+      XAI_API_KEY: 'xai-sentinel-q3205',
+      OPENAI_BASE_URL: 'https://openai-sentinel-q3205.example',
+      DEEPSEEK_BASE_URL: 'https://deepseek-sentinel-q3205.example',
+      LLM_BRIDGE_FALLBACK: 'fallback-sentinel-q3205',
+      LLM_BRIDGE_POLL_MS: 'poll-sentinel-q3205',
+    };
+    const text = messageOf(() =>
+      assertRequiredEnv(
+        present({
+          LLM_PROVIDER: 'bridge',
+          EMBEDDING_PROVIDER: 'deepseek',
+          LLM_MODE: 'mock',
+          ...secrets,
+        }),
+      ),
+    );
+    expect(text.split('\n')[0]).toBe(
+      'Forbidden in production: LLM_PROVIDER, EMBEDDING_PROVIDER, LLM_BRIDGE_URL, LLM_MODE',
+    );
+    for (const value of Object.values(secrets)) expect(text).not.toContain(value);
+    expectNoCanaries(text);
+    const line = text.split('\n')[0] ?? '';
+    expect(line).not.toContain('bridge');
+    expect(line).not.toContain('mock');
+    expect(line).not.toContain('deepseek');
+  });
+});
