@@ -14,6 +14,8 @@ import { PPT_TEMPLATE_IDS, templateById } from './templates';
 const STEPS = ['scope', 'outline', 'template', 'generate'] as const;
 type Step = (typeof STEPS)[number];
 type Status = 'draft' | 'generating' | 'succeeded' | 'failed';
+export type PptStep = Step;
+export type PptProjectStatus = Status;
 /** Model coerce matches openapi OutlinePage. PATCH save uses the PRD caps below. */
 const TITLE_MAX = 60;
 const POINT_MAX = 120;
@@ -27,16 +29,19 @@ export interface PptScope {
   style?: string;
   focus_chapters?: string[];
 }
-interface Page {
+export interface PptOutlinePage {
   title: string;
   points: string[];
 }
+type Page = PptOutlinePage;
 interface Project {
   id: string;
   userId: string;
   conversationId: string;
   step: Step;
   scope: PptScope;
+  /** 仓库里的 null scope。HTTP 建项不设这个字段。 */
+  scopeNull?: boolean;
   outline: Page[] | null;
   templateId: string | null;
   /** PATCH template_id only. The create default must not stale or unlock later steps. */
@@ -44,7 +49,11 @@ interface Project {
   status: Status;
   stale: Record<string, boolean>;
   error: string | null;
-  file: { key: string; bytes: Buffer; fileExpiresAt: string; downloadExpiresAt: string } | null;
+  /** 未设置时沿用 file.key，避免盖掉 HTTP 生成写上的字节。 */
+  fileKey?: string | null;
+  fileExpiresAt?: string | null;
+  downloadExpiresAt?: string | null;
+  file: { key: string; bytes?: Buffer; fileExpiresAt: string; downloadExpiresAt: string } | null;
 }
 export class PptDb {
   projects = new Map<string, Project>();
@@ -63,6 +72,11 @@ const upstream = () => new HttpError('AI_UPSTREAM_ERROR', '模型服务出错，
 const pagesRange = (field: string): never => {
   throw new HttpError('VALIDATION_ERROR', '页数需在 3–30 之间', { field, reason: 'pages_range' });
 };
+/** 0002：null 或 3–30 页。空数组用来把 Postgres 23514 映射成同一个 400。 */
+export function assertPptOutline(outline: unknown): void {
+  if (outline == null) return;
+  if (!Array.isArray(outline) || outline.length < 3 || outline.length > 30) pagesRange('outline');
+}
 const pagesOf = (v: unknown, field: string) => {
   const n = int(v, field);
   if (n < 3 || n > 30) pagesRange(field);
@@ -333,4 +347,159 @@ export async function generatePpt(ctx: Ctx, db: PptDb, id: string, schedule: Ppt
     }
   });
   return view(p);
+}
+
+/** 持久化行。templateSelected 无列，由 template_id 非空推导。未选必须存 null。 */
+export interface PptProjectRecord {
+  id: string;
+  user_id: string;
+  conversation_id: string;
+  step: PptStep;
+  scope: PptScope | null;
+  outline: PptOutlinePage[] | null;
+  template_id: string | null;
+  templateSelected: boolean;
+  status: PptProjectStatus;
+  stale_flags: Record<string, boolean>;
+  error: string | null;
+  file_key: string | null;
+  file_expires_at: string | null;
+  download_url_expires_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+type PptWrite = Omit<
+  PptProjectRecord,
+  'id' | 'user_id' | 'conversation_id' | 'templateSelected' | 'created_at' | 'updated_at'
+>;
+export type PptProjectInsert = Pick<PptProjectRecord, 'user_id' | 'conversation_id'> &
+  Partial<PptWrite>;
+export type PptProjectPatch = Omit<PptProjectInsert, 'user_id' | 'conversation_id'>;
+export interface PptProjectRepo {
+  get(userId: string, id: string): Promise<PptProjectRecord | null>;
+  list(userId: string): Promise<PptProjectRecord[]>;
+  create(input: PptProjectInsert): Promise<PptProjectRecord>;
+  update(userId: string, id: string, patch: PptProjectPatch): Promise<PptProjectRecord | null>;
+}
+
+const clone = <T>(value: T): T => structuredClone(value);
+
+/** 内存实现包住现有 PptDb。只记 file_key，不写 bytes。未接入路由。 */
+export class MemoryPptProjectRepo implements PptProjectRepo {
+  private readonly time = new Map<string, { created_at: string; updated_at: string }>();
+
+  constructor(
+    readonly db: PptDb = new PptDb(),
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  private own(userId: string, id: string) {
+    const p = this.db.projects.get(id);
+    return p?.userId === userId ? p : undefined;
+  }
+
+  private row(p: Project): PptProjectRecord {
+    const at = this.time.get(p.id) ?? { created_at: '', updated_at: '' };
+    const template_id = p.templateId;
+    return {
+      id: p.id,
+      user_id: p.userId,
+      conversation_id: p.conversationId,
+      step: p.step,
+      scope: p.scopeNull ? null : clone(p.scope),
+      outline: p.outline ? clone(p.outline) : null,
+      template_id,
+      templateSelected: template_id !== null,
+      status: p.status,
+      stale_flags: { ...p.stale },
+      error: p.error,
+      file_key: p.fileKey !== undefined ? p.fileKey : (p.file?.key ?? null),
+      file_expires_at:
+        p.fileExpiresAt !== undefined ? p.fileExpiresAt : (p.file?.fileExpiresAt ?? null),
+      download_url_expires_at:
+        p.downloadExpiresAt !== undefined
+          ? p.downloadExpiresAt
+          : (p.file?.downloadExpiresAt ?? null),
+      created_at: at.created_at,
+      updated_at: at.updated_at,
+    };
+  }
+
+  private touch(id: string, created: boolean) {
+    const at = this.now().toISOString();
+    const prev = this.time.get(id);
+    this.time.set(id, { created_at: created ? at : (prev?.created_at ?? at), updated_at: at });
+  }
+
+  private apply(p: Project, patch: PptProjectPatch) {
+    if (patch.outline !== undefined) assertPptOutline(patch.outline);
+    if (patch.step !== undefined) p.step = patch.step;
+    if (patch.scope !== undefined) {
+      p.scopeNull = patch.scope === null;
+      p.scope = patch.scope ? clone(patch.scope) : {};
+    }
+    if (patch.outline !== undefined) p.outline = patch.outline ? clone(patch.outline) : null;
+    if (patch.template_id !== undefined) {
+      p.templateId = patch.template_id;
+      p.templateSelected = patch.template_id !== null;
+    }
+    if (patch.status !== undefined) p.status = patch.status;
+    if (patch.stale_flags !== undefined) p.stale = { ...patch.stale_flags };
+    if (patch.error !== undefined) p.error = patch.error;
+    if (patch.file_expires_at !== undefined) p.fileExpiresAt = patch.file_expires_at;
+    if (patch.download_url_expires_at !== undefined)
+      p.downloadExpiresAt = patch.download_url_expires_at;
+    if (patch.file_key !== undefined) {
+      p.fileKey = patch.file_key;
+      if (!patch.file_key || p.file?.key !== patch.file_key) p.file = null;
+    }
+  }
+
+  async get(userId: string, id: string) {
+    const p = this.own(userId, id);
+    return p ? this.row(p) : null;
+  }
+
+  async list(userId: string) {
+    return [...this.db.projects.values()]
+      .filter((p) => p.userId === userId)
+      .map((p) => this.row(p))
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id));
+  }
+
+  async create(input: PptProjectInsert) {
+    const template_id = input.template_id ?? null;
+    const p: Project = {
+      id: crypto.randomUUID(),
+      userId: input.user_id,
+      conversationId: input.conversation_id,
+      step: input.step ?? 'scope',
+      scope: {},
+      outline: null,
+      templateId: template_id,
+      templateSelected: template_id !== null,
+      status: input.status ?? 'draft',
+      stale: { ...(input.stale_flags ?? {}) },
+      error: input.error ?? null,
+      file: null,
+    };
+    this.apply(p, {
+      scope: input.scope === undefined ? null : input.scope,
+      outline: input.outline === undefined ? null : input.outline,
+      file_key: input.file_key ?? null,
+      file_expires_at: input.file_expires_at ?? null,
+      download_url_expires_at: input.download_url_expires_at ?? null,
+    });
+    this.db.projects.set(p.id, p);
+    this.touch(p.id, true);
+    return this.row(p);
+  }
+
+  async update(userId: string, id: string, patch: PptProjectPatch) {
+    const p = this.own(userId, id);
+    if (!p) return null;
+    this.apply(p, patch);
+    this.touch(p.id, false);
+    return this.row(p);
+  }
 }
