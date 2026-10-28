@@ -14,6 +14,12 @@ import { useSpaces } from '@/lib/knowledge/queries';
 import { useSearch, type SearchParams } from '@/lib/knowledge/search-query';
 import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
 import { LoadFailed } from '../../_components/LoadFailed';
+import {
+  INITIAL_SEARCH_FILTERS,
+  SearchFilters,
+  mergeSearchFilters,
+  type SearchFilterValue,
+} from './SearchFilters';
 
 type Mode = NonNullable<SearchBody['mode']>;
 const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-ink ${narrowSelect} sm:w-auto`;
@@ -65,6 +71,7 @@ export function SearchScreen() {
   const [q, setQ] = useState(sp?.get('q') ?? '');
   const [mode, setMode] = useState<Mode>('hybrid');
   const [spaceId, setSpaceId] = useState('');
+  const [filters, setFilters] = useState<SearchFilterValue>(INITIAL_SEARCH_FILTERS);
   const [params, setParams] = useState<SearchParams | null>(() => {
     const init = sp?.get('q')?.trim();
     return init ? { query: init, mode: 'hybrid' } : null;
@@ -76,11 +83,19 @@ export function SearchScreen() {
   const submit = () => {
     const query = q.trim();
     if (!query) return;
-    setParams({ query, mode, space_ids: spaceId ? [spaceId] : undefined });
+    setParams(
+      mergeSearchFilters({ query, mode, space_ids: spaceId ? [spaceId] : undefined }, filters),
+    );
   };
 
   return (
     <section data-page="P07" className={`flex flex-col gap-4 ${narrowPage}`}>
+      <SearchFilters
+        filters={filters}
+        setFilters={setFilters}
+        params={params}
+        setParams={setParams}
+      />
       <form
         role="search"
         className="flex flex-wrap gap-2"

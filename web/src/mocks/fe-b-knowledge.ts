@@ -505,6 +505,8 @@ export const knowledgeHandlers: HttpHandler[] = [
       query: string;
       mode?: 'hybrid' | 'keyword' | 'semantic';
       space_ids?: string[];
+      difficulty?: 'junior' | 'mid' | 'senior';
+      sort?: 'relevance' | 'updated';
       offset?: number;
       limit?: number;
     }>(request, (x) => typeof x?.query === 'string');
@@ -515,8 +517,15 @@ export const knowledgeHandlers: HttpHandler[] = [
       (e) =>
         !e.deleted &&
         (!b.space_ids?.length || b.space_ids.includes(e.space_id!)) &&
+        (!b.difficulty || e.difficulty === b.difficulty) &&
         `${e.title}\n${e.content_md}`.includes(q),
     );
+    if (b.sort === 'updated')
+      hit.sort(
+        (a, c) =>
+          (c.updated_at ?? '').localeCompare(a.updated_at ?? '') ||
+          (a.id ?? '').localeCompare(c.id ?? ''),
+      );
     const off = b.offset ?? 0;
     const lim = b.limit ?? 20;
     const mark = (s: string) => s.split(q).join(`<mark>${q}</mark>`);
