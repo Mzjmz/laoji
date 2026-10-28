@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { useCategories, useSpaces } from '@/lib/knowledge/queries';
 import { LoadFailed } from './LoadFailed';
 import { NewCategory, RenameCategory, useDeleteCategory } from './CategoryActions';
+import { CategoryContextMenu } from './CategoryContextMenu';
 import { useComposer } from './composer';
 import { iconTarget, touchTarget } from '@/lib/responsive';
 import { DeleteSpace, useCategoryDrag } from './SpaceActions';
@@ -105,39 +106,47 @@ export function SpaceNav() {
                   {renaming === c.id ? (
                     <RenameCategory cat={c} onDone={() => setRenaming(null)} />
                   ) : (
-                    <div className="flex min-w-0 items-center gap-1">
-                      <Link
-                        href={kbHref(spaceId, c.id)}
-                        data-testid="category-item"
-                        aria-current={c.id === categoryId ? 'true' : undefined}
-                        className={cn(
-                          'flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 break-words rounded px-4 py-2 text-sm text-ink',
-                          c.id === categoryId && 'bg-primary-soft text-primary-deep',
-                        )}
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-primary" />
-                          <span className="break-words">{c.name}</span>
-                        </span>
-                        <span className="text-xs text-fg-3">{c.entry_count ?? 0}</span>
-                      </Link>
-                      <button
-                        type="button"
-                        aria-label={`重命名 ${c.name}`}
-                        className={`${iconTarget} text-xs text-fg-3`}
-                        onClick={() => setRenaming(c.id!)}
-                      >
-                        ✎
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`删除 ${c.name}`}
-                        className={`${iconTarget} text-xs text-fg-3`}
-                        onClick={() => del.start(c)}
-                      >
-                        ✕
-                      </button>
-                    </div>
+                    <CategoryContextMenu
+                      onRename={() => setRenaming(c.id!)}
+                      onDelete={() => del.start(c)}
+                    >
+                      <div className="flex min-w-0 items-center gap-1">
+                        <Link
+                          href={kbHref(spaceId, c.id)}
+                          data-testid="category-item"
+                          aria-current={c.id === categoryId ? 'true' : undefined}
+                          className={cn(
+                            'flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 break-words rounded px-4 py-2 text-sm text-ink',
+                            c.id === categoryId && 'bg-primary-soft text-primary-deep',
+                          )}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span
+                              aria-hidden
+                              className="h-2 w-2 shrink-0 rounded-full bg-primary"
+                            />
+                            <span className="break-words">{c.name}</span>
+                          </span>
+                          <span className="text-xs text-fg-3">{c.entry_count ?? 0}</span>
+                        </Link>
+                        <button
+                          type="button"
+                          aria-label={`重命名 ${c.name}`}
+                          className={`${iconTarget} text-xs text-fg-3`}
+                          onClick={() => setRenaming(c.id!)}
+                        >
+                          ✎
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`删除 ${c.name}`}
+                          className={`${iconTarget} text-xs text-fg-3`}
+                          onClick={() => del.start(c)}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </CategoryContextMenu>
                   )}
                 </li>
               ))}

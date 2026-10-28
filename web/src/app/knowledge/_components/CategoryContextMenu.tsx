@@ -1,0 +1,178 @@
+'use client';
+/**
+ * P04 分类栏右键菜单。右键、长按、Shift+F10 打开；Esc 或点外部关闭。
+ * 「重命名」「删除」只转给 CategoryActions 已有动作，不新增句子。
+ */
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+
+export const CATEGORY_LONG_PRESS_MS = 500;
+const MOVE_SLOP_PX = 10;
+
+export function CategoryContextMenu({
+  children,
+  onRename,
+  onDelete,
+}: {
+  children: ReactNode;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ x: 0, y: 0 });
+  const rootRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const timer = useRef<number | null>(null);
+  const origin = useRef<{ x: number; y: number } | null>(null);
+  const suppressClick = useRef(false);
+
+  const clearTimer = () => {
+    if (timer.current != null) window.clearTimeout(timer.current);
+    timer.current = null;
+    origin.current = null;
+  };
+
+  const show = (x: number, y: number) => {
+    setPos({ x, y });
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (timer.current != null) window.clearTimeout(timer.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const dismiss = (e: Event) => {
+      const node = e.target as Node | null;
+      if (node && (rootRef.current?.contains(node) || menuRef.current?.contains(node))) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('click', dismiss);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('click', dismiss);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const closeAnd = (action: () => void) => {
+    setOpen(false);
+    action();
+  };
+
+  /** jsdom 没有 PointerEvent。真浏览器用 pointer，否则用 touch，避免同一下记两次。 */
+  const pointerReady = typeof PointerEvent !== 'undefined';
+  const realPointer = (e: { nativeEvent: Event }) =>
+    pointerReady && e.nativeEvent instanceof PointerEvent;
+
+  const startPress = (x: number, y: number) => {
+    clearTimer();
+    origin.current = { x, y };
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      suppressClick.current = true;
+      show(x, y);
+    }, CATEGORY_LONG_PRESS_MS);
+  };
+
+  const movePress = (x: number, y: number) => {
+    const start = origin.current;
+    if (!start || timer.current == null) return;
+    if (Math.hypot(x - start.x, y - start.y) > MOVE_SLOP_PX) clearTimer();
+  };
+
+  const cancelPress = () => {
+    const pending = timer.current != null;
+    clearTimer();
+    if (pending) suppressClick.current = false;
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      className="min-w-0"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        show(e.clientX, e.clientY);
+      }}
+      onKeyDown={(e) => {
+        if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+          e.preventDefault();
+          const rect = e.currentTarget.getBoundingClientRect();
+          show(rect.left, rect.bottom);
+        }
+      }}
+      onClickCapture={(e) => {
+        if (!suppressClick.current) return;
+        suppressClick.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onPointerDown={(e) => {
+        if (!realPointer(e)) return;
+        if (e.pointerType !== 'touch' && e.pointerType !== 'pen') {
+          suppressClick.current = false;
+          return;
+        }
+        startPress(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (!realPointer(e)) return;
+        movePress(e.clientX, e.clientY);
+      }}
+      onPointerUp={clearTimer}
+      onPointerCancel={cancelPress}
+      onTouchStart={(e) => {
+        if (pointerReady) return;
+        const t = e.touches[0];
+        startPress(t?.clientX ?? 0, t?.clientY ?? 0);
+      }}
+      onTouchMove={(e) => {
+        if (pointerReady) return;
+        const t = e.touches[0];
+        if (!t) return;
+        movePress(t.clientX, t.clientY);
+      }}
+      onTouchEnd={clearTimer}
+      onTouchCancel={cancelPress}
+    >
+      {children}
+      {open && (
+        <div
+          ref={menuRef}
+          role="menu"
+          data-testid="category-context-menu"
+          className="z-30 min-w-28 rounded bg-card py-1 shadow-card"
+          style={{ position: 'fixed', left: pos.x, top: pos.y }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="block min-h-11 w-full px-4 py-2 text-left text-sm text-ink"
+            onClick={() => closeAnd(onRename)}
+          >
+            重命名
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="block min-h-11 w-full px-4 py-2 text-left text-sm text-ink"
+            onClick={() => closeAnd(onDelete)}
+          >
+            删除
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
