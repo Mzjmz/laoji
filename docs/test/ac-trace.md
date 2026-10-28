@@ -517,3 +517,13 @@ PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答�
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 staging 的 `PREP_REPO` 切换、四组路由合入前提、建卡到删卡、跨实例仍在、RLS 跨用户 404，以及改回 memory 的回退，写在 `docs/ops/岗位卡切Supabase.md`。运维在四组都进部署提交之后手工执行。没有新的自动化用例。附录 E 里岗位卡各行仍指向原来的用例。AC-OPS-1、AC-OPS-2 仍是埋点与巡检，不改。
+
+## Q26-06 内存岗位卡调用上限
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/static/memory-job-card-repo.test.ts` 扫描 `web/src`（跳过路径中的 `mocks` 以及任意 `repo/memory.ts`），按文件数 `new MemoryJobCardRepo(` 与 `prepCardDb()`。每一项必须小于等于白名单上限，并写明原因。上限取当前树以及 Q26-01、Q26-03 合并后的较大值：`breakdown.ts` 的 `new MemoryJobCardRepo(` 与 `prepCardDb()` 各允许 1 次（Q26-03 从前者换成后者）；`questions-service.ts` 的 `prepCardDb()` 允许 3 次（现有 1 次调用，加上 Q26-01 两条注释里的文本）。少调用仍通过。新文件，或任一文件超出上限，测试失败。以后切到 Supabase 的 PR 只许把上限调低。
+
+| check | result | evidence |
+|---|---|---|
+| memory job card call cap | automated | web/tests/static/memory-job-card-repo.test.ts:web/src 的 new MemoryJobCardRepo( 与 prepCardDb() 不超过白名单上限 |
