@@ -3,8 +3,8 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import { request } from '@/lib/api/client';
 import { usePublicConfig } from '@/lib/api/hooks';
+import { deleteJobCard, getJobCard } from '@/lib/api/prep';
 import { handleApiError } from '@/lib/errors';
 import { t } from '@/lib/i18n';
 import { limitsFrom } from '@/lib/prep/limits';
@@ -276,9 +276,7 @@ async function openEditor(summary: PrepCard, setEditing: (card: PrepCard) => voi
     return;
   }
   try {
-    const full = await request<PrepCard>('get', '/job-cards/{jobCardId}', {
-      params: { jobCardId: summary.id },
-    });
+    const full = await getJobCard(summary.id);
     setEditing(full);
   } catch {
     setEditing(summary);
@@ -287,7 +285,7 @@ async function openEditor(summary: PrepCard, setEditing: (card: PrepCard) => voi
 
 async function deleteCard(id: string, onDeleted: (id: string) => void) {
   try {
-    await request('delete', '/job-cards/{jobCardId}', { params: { jobCardId: id } });
+    await deleteJobCard(id);
     onDeleted(id);
   } catch (e) {
     handleApiError(e, 'prep', { 功能: '岗位解析' });

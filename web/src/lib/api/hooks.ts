@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient, QueryClient } from '@tanstack/react-query';
 import { request } from './client';
+import { generateAnalysis, generateMatch, generateQuestions, getJobCard, retryStep } from './prep';
 import { ApiError } from '@/lib/errors';
 import { shanghaiQuotaDay } from '@/lib/shanghai-day';
 import type { components, operations } from '@/api/generated/schema';
@@ -117,11 +118,17 @@ export function useQuota() {
 export const useJobCard = (id: string, opts: { pollMs?: number } = {}) =>
   useQuery({
     queryKey: qk.jobCard(id),
-    queryFn: () => request<JobCard>('get', '/job-cards/{jobCardId}', { params: { jobCardId: id } }),
+    queryFn: () => getJobCard(id),
     refetchInterval: (q) => (isJobCardInFlight(q.state.data) ? (opts.pollMs ?? POLL_MS) : false),
   });
 
 type JobAction = 'breakdown' | 'match' | 'retry' | 'questions';
+const jobAction = {
+  breakdown: generateAnalysis,
+  match: generateMatch,
+  retry: retryStep,
+  questions: generateQuestions,
+} as const;
 /**
  * 生成/重新生成/重试：成功后写入缓存并开始轮询；失败抛 ApiError，交给 handleApiError(e, 'prep')。
  * retry 在发出请求前读缓存：只有 phase=awaiting_retry 才请求，否则 409 STATE_CONFLICT，不打网络。
@@ -138,9 +145,7 @@ export function useJobCardAction(id: string, action: JobAction) {
           }),
         );
       }
-      return request<JobCard>('post', `/job-cards/{jobCardId}/${action}`, {
-        params: { jobCardId: id },
-      });
+      return jobAction[action](id);
     },
     onSuccess: (card) => {
       qc.setQueryData(qk.jobCard(id), card);

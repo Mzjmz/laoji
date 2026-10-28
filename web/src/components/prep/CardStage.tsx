@@ -4,8 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import { request } from '@/lib/api/client';
 import { canRetryJobCard, qk, useJobCard, useJobCardAction, useQuota } from '@/lib/api/hooks';
+import { patchChecklist } from '@/lib/api/prep';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { t, type CopyKey } from '@/lib/i18n';
 import type { PrepCard } from '@/lib/prep/types';
@@ -156,10 +156,7 @@ export function CardStage({
             const items = checklist.map((it) =>
               it.id === item.id ? { ...it, done } : { ...it, done: !!it.done },
             );
-            const next = await request<PrepCard>('patch', '/job-cards/{jobCardId}/checklist', {
-              params: { jobCardId: id },
-              body: { items },
-            });
+            const next = await patchChecklist(id, items);
             qc.setQueryData(qk.jobCard(id), next);
             if (done && !tracked.current.has(item.id)) {
               tracked.current.add(item.id);

@@ -10,6 +10,7 @@ import { UploadZone } from '@/components/ui/UploadZone';
 import { XiaojiMini } from '@/components/ui/Xiaoji';
 import { request } from '@/lib/api/client';
 import { qk } from '@/lib/api/hooks';
+import { createJobCard, getJobCard, updateJobCard } from '@/lib/api/prep';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { t, type CopyKey } from '@/lib/i18n';
 import { jdLengthIssue, SELF_MAX } from '@/lib/prep/progress';
@@ -154,12 +155,7 @@ export function JobCardForm({
     };
     try {
       const saved =
-        mode === 'create'
-          ? await request<PrepCard>('post', '/job-cards', { body })
-          : await request<PrepCard>('patch', '/job-cards/{jobCardId}', {
-              params: { jobCardId: card?.id ?? '' },
-              body,
-            });
+        mode === 'create' ? await createJobCard(body) : await updateJobCard(card?.id ?? '', body);
       void qc.invalidateQueries({ queryKey: qk.jobCards });
       void qc.invalidateQueries({ queryKey: qk.config });
       onSaved(saved);
@@ -179,9 +175,7 @@ export function JobCardForm({
     setCapHit(false);
     void qc.invalidateQueries({ queryKey: qk.config });
     if (card?.id) {
-      const next = await request<PrepCard>('get', '/job-cards/{jobCardId}', {
-        params: { jobCardId: card.id },
-      });
+      const next = await getJobCard(card.id);
       void qc.setQueryData(qk.jobCard(card.id), next);
     }
   }
