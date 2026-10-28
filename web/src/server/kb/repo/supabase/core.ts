@@ -132,6 +132,26 @@ export class SupabaseCoreRepo extends SupabaseChatRepo implements RestRepo {
     // 事件表无读策略，用 service 客户端写入；user_id 由服务端鉴权得出，不信任客户端。
     check(await this.svc.from('event').insert(rows));
   }
+  async countJdAnalyzeStepRetries(
+    userId: string,
+    since: string,
+    until: string,
+    jobCardId?: string,
+  ): Promise<number> {
+    // event 没有 select 策略，和写入一样走 service 客户端。
+    const filtered = this.svc
+      .from('event')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('name', 'jd_analyze_step_retry')
+      .gte('created_at', since)
+      .lt('created_at', until);
+    const scoped =
+      jobCardId === undefined ? filtered : filtered.contains('props', { job_card_id: jobCardId });
+    const r = await scoped;
+    if (r.error) throw new Error(`db error ${r.error.code ?? 'unknown'}`);
+    return r.count ?? 0;
+  }
 
   // 空集合 = 已引导（幂等，不抛错）。返回 null，服务层映射 STATE_CONFLICT {reason: already_onboarded}。
   async completeOnboarding(_u: string, plan: OnboardingPlan) {

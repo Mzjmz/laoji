@@ -247,6 +247,34 @@ describe('SupabaseCoreRepo', () => {
     expect(svc.log.join('\n')).not.toContain('quota_reserve');
     expect(await repo.getJobprepRetryReservation(row.userId, row.jobCardId)).toEqual(row);
   });
+
+  it('countJdAnalyzeStepRetries 用 service 读 event，按用户、上海日窗口和 props.job_card_id', async () => {
+    const since = '2026-10-27T16:00:00.000Z';
+    const until = '2026-10-28T16:00:00.000Z';
+    const user = fake({});
+    const svc = fake({ event: { count: 4 } });
+    const repo = core(user, svc);
+    expect(await repo.countJdAnalyzeStepRetries('u1', since, until, 'card-1')).toBe(4);
+    expect(user.log).toEqual([]);
+    expect(svc.log[0]).toBe('from:event');
+    expect(svc.log).toContain('event.select(["id",{"count":"exact","head":true}])');
+    expect(svc.log).toContain('event.eq(["user_id","u1"])');
+    expect(svc.log).toContain('event.eq(["name","jd_analyze_step_retry"])');
+    expect(svc.log).toContain(`event.gte(["created_at","${since}"])`);
+    expect(svc.log).toContain(`event.lt(["created_at","${until}"])`);
+    expect(svc.log).toContain('event.contains(["props",{"job_card_id":"card-1"}])');
+
+    const userOnly = fake({ event: { count: 11 } });
+    expect(await core(null, userOnly).countJdAnalyzeStepRetries('u1', since, until)).toBe(11);
+    expect(userOnly.log.some((line) => line.startsWith('event.contains'))).toBe(false);
+
+    const empty = fake({ event: { data: null } });
+    expect(await core(null, empty).countJdAnalyzeStepRetries('u1', since, until)).toBe(0);
+    const broken = fake({ event: { error: { code: '42501' } } });
+    await expect(core(null, broken).countJdAnalyzeStepRetries('u1', since, until)).rejects.toThrow(
+      'db error 42501',
+    );
+  });
 });
 
 describe('kb/deps 注册', () => {

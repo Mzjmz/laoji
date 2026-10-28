@@ -53,7 +53,7 @@ export const EVENT_WHITELIST: Readonly<Record<string, EventSpec>> = {
   reading_to_kb: s('entry_count'),
   export_md: s('scope', 'entry_count', 'success'),
   jd_analyze_step_fail: s('step', 'fail_reason'),
-  jd_analyze_step_retry: s('step', 'fail_reason'),
+  jd_analyze_step_retry: s('step', 'fail_reason', 'job_card_id'),
   evidence_validation: s('dropped_count', 'kept_count'),
   resume_redact_result: s('upload_file_id', 'result', 'fail_reason', 'redacted_count'),
   prep_retry_limit: s('job_card_id', 'scope'),

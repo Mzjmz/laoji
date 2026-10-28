@@ -130,6 +130,19 @@ export class MemoryRepo implements Repo {
   async insertEvents(rows: EventRow[]) {
     this.events.push(...rows);
   }
+  async countJdAnalyzeStepRetries(
+    userId: string,
+    since: string,
+    until: string,
+    jobCardId?: string,
+  ): Promise<number> {
+    return this.events.filter((event) => {
+      if (event.user_id !== userId || event.name !== 'jd_analyze_step_retry') return false;
+      const at = event.created_at;
+      if (!at || at < since || at >= until) return false;
+      return jobCardId === undefined || event.props.job_card_id === jobCardId;
+    }).length;
+  }
 
   private live<T extends { deleted_at: string | null; user_id: string }>(xs: T[], u: string) {
     return xs.filter((x) => x.user_id === u && !x.deleted_at);

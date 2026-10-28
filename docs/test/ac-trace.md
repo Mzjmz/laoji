@@ -352,7 +352,7 @@ prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不�
 
 ## FIX-Q1210 retry ledger
 
-失败步重试的每卡、每用户计数写在已有 `quota_usage`（`job_step_retry_card:<id>` 与 `job_step_retry_user` 的 `used`）。账本写在已有 `quota_reservation`（`kind=jobprep_daily`，`task_id=retry-ledger`），直接 upsert，不调用 `quota_reserve`，避免再占一次岗位解析额度。进程内 Map 只缓存当次进程。`clearRetryLedger` 后同一 repo 仍保持每卡上限、每用户上限和受理日。
+失败步重试的账本写在已有 `quota_reservation`（`kind=jobprep_daily`，`task_id=retry-ledger`），直接 upsert，不调用 `quota_reserve`，避免再占一次岗位解析额度。进程内 Map 只缓存当次进程的账本。`clearRetryLedger` 后同一 repo 仍保持受理日。每卡、每用户次数见 Q24-05。
 
 用例：`web/tests/server/prep/retry.test.ts` 的 `AC-09-25 AC-09-43 AC-09-52 清空进程账本后同一 repo 仍保持每卡、每用户次数和受理日`。附录 E 的 AC-09-25、AC-09-43、AC-09-52、AC-16-8 证据行仍指向原来的用例。AC-16-8 的两条重试 `it.fails` 仍是路由用例没有把卡做成 partial，本任务不转正。
 
@@ -395,3 +395,11 @@ openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 Job
 | llm call log | automated | web/tests/static/log-pii.test.ts:llm/log 调用行丢掉手机、邮箱、简历和 JD，列集合不变 |
 | llm event | automated | web/tests/static/log-pii.test.ts:llm/log 事件 props 丢掉手机、邮箱、简历和 JD，金额字段保留 |
 | respond | automated | web/tests/static/log-pii.test.ts:respond 日志丢掉手机、邮箱、简历和 JD，只留错误码和安全的 request_id |
+
+## Q24-05 重试次数改数埋点
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+失败步重试的每卡、每用户当日次数改为数 `event` 表里 `name=jd_analyze_step_retry` 的行。窗口是当天 00:00（Asia/Shanghai）到次日 00:00，按 `created_at`，含起点、不含终点。用户按 `user_id`，卡按 `props.job_card_id`。该事件 props 增加 `job_card_id`，不写正文。不写 `quota_usage` 的重试键，不改 `quota_reservation` 账本。`clearRetryLedger` 只清进程内账本缓存，次数仍在事件行上。第 4 次每卡、第 11 次每用户返回 429，不调用模型。北京日切后次数归零。
+
+用例：`web/tests/server/prep/retry.test.ts` 的 `AC-09-25 第 4 次达每卡上限，跨日后归零且步骤 3 仍不扣次`、`AC-09-43 第 11 次每用户重试返回 429 且不调用模型，北京 0 点后归零`、`AC-09-25 AC-09-43 AC-09-52 清空进程账本后同一 repo 仍保持每卡、每用户次数和受理日`。附录 E 的 AC-09-25、AC-09-43、AC-09-52 证据行仍指向原来的用例。
