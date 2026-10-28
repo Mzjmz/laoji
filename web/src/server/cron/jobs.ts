@@ -1,5 +1,6 @@
 import 'server-only';
 // 任务名 → 已合并的清扫函数。路由只查这张表，不在这里做鉴权。
+import { runDailySweeps, type DailyJobStatus } from '@/server/cron/daily';
 import { getServiceClient } from '@/server/db/supabase';
 import { getDeps } from '@/server/kb/context';
 import type { Ctx } from '@/server/kb/context';
@@ -8,7 +9,7 @@ import { ENTRY_COLS } from '@/server/kb/repo/supabase/base';
 import type { EntryRow, Repo } from '@/server/kb/repo/types';
 import { runResumeDailyCleanup } from '@/server/resume';
 
-export type CronSweep = () => Promise<{ swept: number }>;
+export type CronSweep = () => Promise<{ swept: number; jobs?: DailyJobStatus[] }>;
 
 /** 每种状态各取这么多，避免大量 pending 把 failed 挤掉。 */
 const REEMBED_EACH = 50;
@@ -59,9 +60,9 @@ async function rowsFromService(): Promise<EntryRow[]> {
   return [...pending, ...failed];
 }
 
-/** 两个清理名都走 runResumeDailyCleanup（第二次是空扫）。reembed 走每日补跑。 */
+/** delete_originals 一次跑原文件、PPT、导出，彼此隔离。cleanup_parse_failed 仍只清简历。reembed 走每日补跑。 */
 export const CRON_JOBS: Record<string, CronSweep> = {
-  delete_originals: () => runResumeDailyCleanup(),
+  delete_originals: () => runDailySweeps(),
   cleanup_parse_failed: () => runResumeDailyCleanup(),
   reembed: () => runDailyReembed(),
 };

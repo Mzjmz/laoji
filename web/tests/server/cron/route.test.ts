@@ -1,9 +1,21 @@
 // POST /api/internal/cron：CRON_SECRET 常量时间比对。未配置 503，缺失或错误 401，都不跑任务。
-// delete_originals / cleanup_parse_failed → runResumeDailyCleanup（AC-09-31 / F05，删除再失败走 L11）。
+// delete_originals 一次跑原文件 24h、PPT 30 天、导出 24h。cleanup_parse_failed 仍只清简历。
 // reembed → selectForDailyReembed + writeEntryEmbedding（AC-G-12）。不看 TEST_HOOKS。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/internal/cron/route';
+import { DAILY_SWEEP_NAMES, setDailySweepFns, type DailySweepFns } from '@/server/cron/daily';
+import {
+  sweepExpiredExports,
+  type ExportCleanupDeps,
+  type ExportStoredFile,
+} from '@/server/export/cleanup';
 import { setDeps } from '@/server/kb/context';
+import {
+  sweepExpiredPptFiles,
+  type PptCleanupDeps,
+  type PptStoredFile,
+} from '@/server/ppt/cleanup';
+import { runResumeDailyCleanup } from '@/server/resume';
 import { MockEmbedder } from '@/server/kb/embed';
 import { MemoryRepo } from '@/server/kb/repo/memory';
 import { createEntry } from '@/server/kb/services/entries';
@@ -18,7 +30,55 @@ import { makeFakes } from '../resume/fakes';
 
 const SECRET = 'cron-secret-test';
 const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 type Fakes = ReturnType<typeof makeFakes>;
+
+function sweepFiles() {
+  const pptRows: PptStoredFile[] = [];
+  const exportRows: ExportStoredFile[] = [];
+  const objects = new Set<string>();
+  const removed: string[] = [];
+  const marks: string[] = [];
+  const storage = {
+    async remove(key: string) {
+      removed.push(key);
+      if (!objects.delete(key)) throw new Error('missing');
+    },
+  };
+  const pptDeps: PptCleanupDeps = {
+    repo: {
+      async findExpired(_nowIso, limit) {
+        return pptRows.filter((row) => row.fileKey).slice(0, limit);
+      },
+      async markFileDeleted(row) {
+        const stored = pptRows.find((item) => item.id === row.id && item.userId === row.userId);
+        if (!stored) throw new Error('ppt mark');
+        marks.push(row.id);
+        stored.fileKey = null;
+        stored.filePresent = false;
+      },
+    },
+    storage,
+  };
+  const exportDeps: ExportCleanupDeps = {
+    repo: {
+      async findExpired(_nowIso, limit) {
+        return exportRows.filter((row) => row.storage_path || row.file_key).slice(0, limit);
+      },
+      async markFileDeleted(row) {
+        const stored = exportRows.find(
+          (item) => item.id === row.id && item.user_id === row.user_id,
+        );
+        if (!stored) throw new Error('export mark');
+        marks.push(row.id);
+        stored.storage_path = null;
+        stored.file_key = null;
+      },
+    },
+    storage,
+  };
+  return { pptRows, exportRows, objects, removed, marks, pptDeps, exportDeps };
+}
 
 const saved = {
   CRON_SECRET: process.env.CRON_SECRET,
@@ -83,16 +143,47 @@ function post(job: string | null, secret?: string | null) {
   return POST(new Request(url, { method: 'POST', headers }));
 }
 
+function resumeJobs(swept: number, ok = true) {
+  return [
+    { name: 'delete_originals', ok, swept: ok ? swept : 0 },
+    { name: 'sweepExpiredPptFiles', ok: true, swept: 0 },
+    { name: 'sweepExpiredExports', ok: true, swept: 0 },
+  ];
+}
+
 describe('POST /api/internal/cron', () => {
   let f: Fakes;
+  let files: ReturnType<typeof sweepFiles>;
+  let sweepCalls: string[];
   let embedder: MockEmbedder;
   let repo: MemoryRepo;
   let catId: string;
+
+  function installSweeps(over: Partial<DailySweepFns> = {}) {
+    const fns: DailySweepFns = {
+      delete_originals: async (now) => {
+        sweepCalls.push('delete_originals');
+        return (await runResumeDailyCleanup(now)).swept;
+      },
+      sweepExpiredPptFiles: async (now) => {
+        sweepCalls.push('sweepExpiredPptFiles');
+        return sweepExpiredPptFiles(now, files.pptDeps);
+      },
+      sweepExpiredExports: async (now) => {
+        sweepCalls.push('sweepExpiredExports');
+        return sweepExpiredExports(now, files.exportDeps);
+      },
+    };
+    setDailySweepFns({ ...fns, ...over });
+  }
 
   beforeEach(async () => {
     process.env.CRON_SECRET = SECRET;
     delete process.env.TEST_HOOKS_ENABLED;
     delete process.env.TEST_HOOKS_SECRET;
+    files = sweepFiles();
+    sweepCalls = [];
+    installSweeps();
     f = wire(makeFakes());
     await seed(f, 'u1/old', 25 * HOUR);
     repo = new MemoryRepo();
@@ -113,6 +204,7 @@ describe('POST /api/internal/cron', () => {
   });
 
   afterEach(() => {
+    setDailySweepFns(null);
     setResumeDeps(null);
     setDeps(null);
     restoreEnv();
@@ -124,7 +216,38 @@ describe('POST /api/internal/cron', () => {
       deleted: old?.file_deleted_at ?? null,
       attempts: old?.delete_attempts,
       calls: embedder.calls,
+      sweeps: sweepCalls.length,
+      removed: files.removed.length,
     };
+  }
+
+  function addPpt(expiresAt: string): PptStoredFile {
+    const id = crypto.randomUUID();
+    const row: PptStoredFile = {
+      id,
+      userId: 'u1',
+      fileKey: `u1/${id}.pptx`,
+      filePresent: true,
+      fileExpiresAt: expiresAt,
+    };
+    files.pptRows.push(row);
+    files.objects.add(row.fileKey ?? '');
+    return row;
+  }
+
+  function addExport(expiresAt: string): ExportStoredFile {
+    const id = crypto.randomUUID();
+    const path = `u1/${id}.zip`;
+    const row: ExportStoredFile = {
+      id,
+      user_id: 'u1',
+      storage_path: path,
+      file_key: path,
+      expires_at: expiresAt,
+    };
+    files.exportRows.push(row);
+    files.objects.add(path);
+    return row;
   }
 
   it('CRON_SECRET 未配置返回 503，不跑清扫也不补向量', async () => {
@@ -159,7 +282,7 @@ describe('POST /api/internal/cron', () => {
     const young = await seed(f, 'u1/young', HOUR);
     const res = await post('delete_originals', SECRET);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ job: 'delete_originals', swept: 1 });
+    expect(await res.json()).toEqual({ job: 'delete_originals', swept: 1, jobs: resumeJobs(1) });
     const old = [...f.rows.values()].find((row) => row.storage_key === 'u1/old');
     expect(old?.file_deleted_at).toEqual(expect.any(String));
     expect(f.objects.has('u1/old')).toBe(false);
@@ -173,7 +296,7 @@ describe('POST /api/internal/cron', () => {
     };
     const res = await post('delete_originals', SECRET);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ job: 'delete_originals', swept: 0 });
+    expect(await res.json()).toEqual({ job: 'delete_originals', swept: 0, jobs: resumeJobs(0) });
     const old = [...f.rows.values()].find((row) => row.storage_key === 'u1/old');
     expect(old?.file_deleted_at).toBeNull();
     expect(old?.delete_attempts).toBe(1);
@@ -251,11 +374,91 @@ describe('POST /api/internal/cron', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await post('delete_originals', SECRET);
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ code: 'INTERNAL_ERROR', message: 'cron failed' });
+    expect(await res.json()).toMatchObject({ code: 'INTERNAL_ERROR', message: 'cron failed' });
+    expect(sweepCalls).toEqual([...DAILY_SWEEP_NAMES]);
     const logged = JSON.stringify(spy.mock.calls);
     expect(logged).not.toContain(SECRET);
     expect(logged).not.toContain('authorization');
     expect(logged).toContain('cron_failed');
     spy.mockRestore();
+  });
+
+  it('delete_originals 一次调用跑原文件、PPT 和导出清扫', async () => {
+    const past = new Date(Date.now() - 31 * DAY).toISOString();
+    const pptKey = addPpt(past).fileKey ?? '';
+    const keptPptKey = addPpt(new Date(Date.now() + DAY).toISOString()).fileKey ?? '';
+    const exp = addExport(past);
+    const res = await post('delete_originals', SECRET);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      job: 'delete_originals',
+      swept: 1,
+      jobs: [
+        { name: 'delete_originals', ok: true, swept: 1 },
+        { name: 'sweepExpiredPptFiles', ok: true, swept: 1 },
+        { name: 'sweepExpiredExports', ok: true, swept: 1 },
+      ],
+    });
+    expect(sweepCalls).toEqual([...DAILY_SWEEP_NAMES]);
+    expect(f.objects.has('u1/old')).toBe(false);
+    expect(files.objects.has(pptKey)).toBe(false);
+    expect(files.objects.has(keptPptKey)).toBe(true);
+    expect(exp).toMatchObject({ storage_path: null, file_key: null });
+  });
+
+  it('一项抛错时另外两项仍删除，失败记入日志，状态码仍是 500', async () => {
+    const past = new Date(Date.now() - DAY).toISOString();
+    const ppt = addPpt(past);
+    const exp = addExport(past);
+    const pptKey = ppt.fileKey ?? '';
+    installSweeps({
+      sweepExpiredPptFiles: async () => {
+        sweepCalls.push('sweepExpiredPptFiles');
+        throw new Error(`boom ${SECRET} Bearer`);
+      },
+    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await post('delete_originals', SECRET);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      code: 'INTERNAL_ERROR',
+      message: 'cron failed',
+      jobs: [
+        { name: 'delete_originals', ok: true, swept: 1 },
+        { name: 'sweepExpiredPptFiles', ok: false, swept: 0 },
+        { name: 'sweepExpiredExports', ok: true, swept: 1 },
+      ],
+    });
+    expect(sweepCalls).toEqual([...DAILY_SWEEP_NAMES]);
+    const old = [...f.rows.values()].find((row) => row.storage_key === 'u1/old');
+    expect(old?.file_deleted_at).toEqual(expect.any(String));
+    expect(f.objects.has('u1/old')).toBe(false);
+    expect(ppt.filePresent && files.objects.has(pptKey)).toBe(true);
+    expect(exp).toMatchObject({ storage_path: null, file_key: null });
+    const logged = spy.mock.calls.map((call) => String(call[0])).join('\n');
+    expect(logged).toContain('"job":"sweepExpiredPptFiles"');
+    expect(logged).toContain('"error":"Error"');
+    expect(
+      logged.includes(SECRET) || logged.includes('Bearer') || logged.includes('authorization'),
+    ).toBe(false);
+    spy.mockRestore();
+  });
+
+  it('第二次调用不再删除，存储删除次数不增加', async () => {
+    const past = new Date(Date.now() - DAY).toISOString();
+    const ppt = addPpt(past);
+    const exp = addExport(past);
+    expect((await post('delete_originals', SECRET)).status).toBe(200);
+    const removed = files.removed.length;
+    const marks = files.marks.length;
+    const old = [...f.rows.values()].find((row) => row.storage_key === 'u1/old');
+    const deletedAt = old?.file_deleted_at;
+    expect([removed, marks, old?.delete_attempts]).toEqual([2, 2, 0]);
+    const second = await post('delete_originals', SECRET);
+    expect(second.status).toBe(200);
+    expect(await second.json()).toEqual({ job: 'delete_originals', swept: 0, jobs: resumeJobs(0) });
+    expect([files.removed.length, files.marks.length]).toEqual([removed, marks]);
+    expect(old?.file_deleted_at).toBe(deletedAt);
+    expect(ppt.fileKey === null && exp.file_key === null).toBe(true);
   });
 });
