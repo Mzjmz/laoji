@@ -77,6 +77,21 @@ export class SupabaseCoreRepo extends SupabaseChatRepo implements RestRepo {
   async getFeatureQuestionsEnabled() {
     return (await this.loadConfig()).questions;
   }
+  /** system_config 的 1b / 1d。缺行或不是 true 视为关闭，岗位解析不生成对应段。 */
+  async getPrepSectionFlags() {
+    const rows = check(
+      await this.svc
+        .from('system_config')
+        .select('key,value')
+        .in('key', ['feature_p1_1b_enabled', 'feature_p1_1d_enabled']),
+    );
+    const list = Array.isArray(rows) ? (rows as { key?: unknown; value?: unknown }[]) : [];
+    const on = (key: string) => list.some((row) => row.key === key && row.value === true);
+    return {
+      feature_p1_1b_enabled: on('feature_p1_1b_enabled'),
+      feature_p1_1d_enabled: on('feature_p1_1d_enabled'),
+    };
+  }
   /** 缺行或值不是数字 → null（不限制）。 */
   async getEntriesMax() {
     const r = check(

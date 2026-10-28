@@ -8,6 +8,7 @@ import { HttpError, notFound } from '@/server/http/respond';
 import { LLMError } from '@/server/llm/types';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import { type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
+import { readPrepFlags } from '@/server/prep/flags';
 import {
   acceptBreakdown,
   buildBreakdownRequest,
@@ -20,10 +21,6 @@ import {
 
 type JobCard = components['schemas']['JobCard'];
 const TRACKS = ['tech_expert', 'biz_expert', 'general'] as const;
-const OFF: PrepFeatureSnapshot = {
-  feature_p1_1b_enabled: false,
-  feature_p1_1d_enabled: false,
-};
 
 /**
  * 步骤 1 成功就 settle，失败（含 JSON 校验不通过）就 release，不扣次。
@@ -113,7 +110,7 @@ export function toJobCard(row: JobCardRow): JobCard {
 }
 
 async function flagsFor(ctx: Ctx): Promise<PrepFeatureSnapshot> {
-  const live = readFlags ? await readFlags(ctx) : OFF;
+  const live = readFlags ? await readFlags(ctx) : await readPrepFlags(ctx);
   return {
     feature_p1_1b_enabled: live.feature_p1_1b_enabled === true,
     feature_p1_1d_enabled: live.feature_p1_1d_enabled === true,
