@@ -60,7 +60,7 @@
 | AC-08-7 | automated | web/tests/chat-api.test.ts:AC-08-7 用户内容包在分隔符里，回答不回显系统提示 |
 | AC-08-8 | automated | web/tests/components/prep-disclaimer.test.tsx:AC-08-8 岗位解析结果底部只显示一次附录 F「AI 生成，仅供参考」 |
 | AC-08-9 | automated | web/tests/server/kb/routes-messages.test.ts:AC-08-9: cite_invalid 写入 repo.events（qa_answer.status=cite_invalid） |
-| AC-09-1 | automated | web/tests/components/jobcard-form-limits.test.tsx:AC-09-1 JD 49 个码点（含 emoji）拦截，提示 prep.jd_too_short |
+| AC-09-1 | automated | web/tests/prep-wire.test.tsx:AC-09-1 卡片列显示标题、公司和简历标记，列表响应没有 jd_text |
 | AC-09-2 | automated | web/tests/prep-ui.test.tsx:AC-09-2 生成核心解读、硬软技能和三条发展线，进度 100 |
 | AC-09-3 | automated | web/tests/server/prep/match.test.ts:AC-09-3 有简历快照且知识库条目属于本人时给出 0-100 整数分、三档和证据来源 |
 | AC-09-4 | automated | web/tests/components/prep-match-empty-kb.test.tsx:AC-09-4 有简历且知识库为空的匹配 |
