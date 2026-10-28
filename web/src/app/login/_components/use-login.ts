@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { usePublicConfig } from '@/lib/api/hooks';
 import { ApiError } from '@/lib/errors';
 import { sendOtp, verifyOtp } from '@/lib/auth/api';
-import { cooldownLeft, initialOtpState, otpReducer } from '@/lib/auth/otp-machine';
+import { cooldownLeft, initialOtpState, otpReducer, sendCodeSeconds } from '@/lib/auth/otp-machine';
 import { afterLoginPath } from '@/lib/auth/routes';
 import { track } from '@/lib/track';
 
@@ -45,16 +45,20 @@ export function useLogin() {
 
   const send = useCallback(async () => {
     if (!terms) return;
-    const t = Date.now();
-    setNow(t);
-    const next = otpReducer(s, { type: 'REQUEST_SEND', now: t });
-    dispatch({ type: 'REQUEST_SEND', now: t });
+    const started = Date.now();
+    const next = otpReducer(s, { type: 'REQUEST_SEND', now: started });
+    dispatch({ type: 'REQUEST_SEND', now: started });
     if (next.phase !== 'sending') return;
     try {
       await sendOtp(s.email, terms);
-      dispatch({ type: 'SEND_OK', now: Date.now() });
+      // 冷却与按钮用同一个完成时刻，避免按钮 now 更早时 Math.ceil 出 61。
+      const finished = Date.now();
+      setNow(finished);
+      dispatch({ type: 'SEND_OK', now: finished });
     } catch (e) {
-      dispatch(toEvent(e, Date.now()));
+      const finished = Date.now();
+      setNow(finished);
+      dispatch(toEvent(e, finished));
     }
   }, [s, terms]);
 
@@ -84,6 +88,6 @@ export function useLogin() {
     wechatEnabled,
     configState,
     retryConfig,
-    left: cooldownLeft(s, now),
+    left: sendCodeSeconds(s, now),
   };
 }

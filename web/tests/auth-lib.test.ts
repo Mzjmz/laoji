@@ -5,6 +5,7 @@ import {
   initialOtpState,
   otpReducer,
   rateLimitMinutes,
+  sendCodeSeconds,
   type OtpEvent,
   type OtpState,
 } from '@/lib/auth/otp-machine';
@@ -63,7 +64,12 @@ describe('FE-2 P02 状态机', () => {
     expect(s.phase).toBe('sending');
     s = run(s, { type: 'SEND_OK', now: 1000 });
     expect(cooldownLeft(s, 1000)).toBe(60);
+    expect(sendCodeSeconds(s, 1000)).toBe(60);
+    // 按钮 now 比冷却起点早 1ms 时，Math.ceil 得到 61，标签压回 60。
+    expect(cooldownLeft(s, 999)).toBe(61);
+    expect(sendCodeSeconds(s, 999)).toBe(60);
     expect(cooldownLeft(s, 31_000)).toBe(30);
+    expect(sendCodeSeconds(s, 31_000)).toBe(30);
     expect(run(s, { type: 'REQUEST_SEND', now: 2000 })).toBe(s);
     expect(run(s, { type: 'REQUEST_SEND', now: 61_000 }).phase).toBe('sending');
   });
@@ -90,6 +96,7 @@ describe('FE-2 P02 状态机', () => {
     });
     expect(s.error).toMatchObject({ key: 'auth.rate_limited', vars: { X: 60 }, cell: 'S27' });
     expect(cooldownLeft(s, 0)).toBe(3600);
+    expect(sendCodeSeconds(s, 0)).toBe(3600);
   });
   it('AC-01-6 OTP_INVALID 显示剩余次数 n', () => {
     const s = otpReducer(ready(), {

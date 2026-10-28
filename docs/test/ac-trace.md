@@ -220,6 +220,10 @@ F14：`web/tests/server/export/cleanup.test.ts`。`expires_at < now` 且 `storag
 | appendix F common.load_failed | automated | web/tests/components/prep-cardlist-load-states.test.tsx:appendix F common.load_failed：列表失败显示 common.load_failed，点一次重试只再请求 1 次 |
 | prep-01 S30 empty | automated | web/tests/components/prep-cardlist-load-states.test.tsx:prep-01 S30：0 张岗位卡仍显示 S30，不显示加载或失败 |
 
+## Q18-09 send-code countdown
+
+发码冷却 60 秒，从请求结束的同一时刻起算。按钮秒数不超过 60（Math.ceil 多出的 1 秒压回 60）。更长的限流仍显示真实剩余秒数。`web/tests/flows/flow-login-onboarding.test.tsx` 用假时钟断言首个标签 ≤ 60s，走到 0 后按钮可点。AC-01-3 的证据行仍是上面的登录主流程用例。
+
 ## Q19-06 drawer focus
 
 这些编号不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。抽屉键盘行为与 Dialog 同一套实现。AC-G-9 仍是主套 24 页兼容（e2e），本表那一行保持 not-implemented。
