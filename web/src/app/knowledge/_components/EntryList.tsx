@@ -1,6 +1,7 @@
 'use client';
 /** P04 主区：条目列表（标题、excerpt 摘要、难度、标签、来源、日期；20 条一页 cursor 分页）。S4 / S5 / S29。 */
 import Link from 'next/link';
+import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -13,6 +14,7 @@ import { LoadFailed } from './LoadFailed';
 import { useComposer } from './composer';
 import { OrganizeCompare } from './OrganizeCompare';
 import { narrowPage, touchTarget } from '@/lib/responsive';
+import { EntryFilters, INITIAL_ENTRY_FILTERS } from './EntryFilters';
 import { useKbSelection } from './use-kb-selection';
 
 function embeddingCopyKey(status?: Entry['embedding_status']) {
@@ -36,7 +38,14 @@ export function EntryList() {
   const { space, spaceId, categoryId } = useKbSelection(spaces.data);
   const cats = useCategories(spaceId);
   const cat = cats.data?.find((c) => c.id === categoryId);
-  const entries = useEntries({ space_id: spaceId, category_id: categoryId });
+  const [filters, setFilters] = useState(INITIAL_ENTRY_FILTERS);
+  // difficulty / sort 进入 query key，变更后从第 1 页重取（不带上一次的 cursor）。
+  const entries = useEntries({
+    space_id: spaceId,
+    category_id: categoryId,
+    difficulty: filters.difficulty,
+    sort: filters.sort,
+  });
   const composer = useComposer();
 
   if (composer.session) return <OrganizeCompare />;
@@ -89,6 +98,7 @@ export function EntryList() {
           </Button>
         </div>
       </header>
+      <EntryFilters value={filters} onChange={setFilters} />
       {entries.isPending ? (
         <ListSkeleton />
       ) : entries.isError ? (
