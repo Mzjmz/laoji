@@ -2,12 +2,15 @@
  * 步骤 1：拆解 + 真相局。jobprep_daily 预留，JSON 合法才结算，失败释放。
  * 故障走 LLM 网关 MOCK_LLM_FAULT（timeout / malformed），不在服务里另写开关。
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/v1/job-cards/[jobCardId]/breakdown/route';
+import { resolveError, type ApiErrorBody } from '@/lib/errors';
 import { setDeps } from '@/server/kb/context';
 import { MockEmbedder } from '@/server/kb/embed';
 import type { Llm } from '@/server/kb/llm';
 import { MemoryRepo } from '@/server/kb/repo/memory';
+import { setServiceClient } from '@/server/db/supabase';
+import { clearRateLimitMemory } from '@/server/http/rate-limit';
 import {
   ConfigProvider,
   InMemoryLogWriter,
@@ -18,8 +21,10 @@ import {
 import { setBreakdownCards, setBreakdownFlagReader } from '@/server/prep/breakdown';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { PrepFeatureSnapshot } from '@/server/prep/truth-strategy';
-import { memCtx, UID } from '../kb/helpers';
+import { memCtx, OTHER, UID } from '../kb/helpers';
 import { call, TOKEN } from '../kb/route-helpers';
+
+const OTHER_TOKEN = 'tok-other';
 
 const DAY = '2026-10-28';
 const JD = `负责离线数仓与指标口径。${'岗'.repeat(40)}`;
@@ -45,12 +50,18 @@ const truth = {
 };
 const good = { summary: '这个岗位要做离线数仓和指标口径。', skills, career_paths, truth };
 
-function usage(repo: MemoryRepo) {
-  const row = repo.usage.get(`${UID}:${DAY}`)?.find((item) => item.key === 'jobprep_daily');
+function usage(repo: MemoryRepo, userId = UID) {
+  const row = repo.usage.get(`${userId}:${DAY}`)?.find((item) => item.key === 'jobprep_daily');
   return { used: row?.used ?? 0, reserved: row?.reserved ?? 0 };
 }
 
-function install(opts: { fault?: string; body?: unknown; flags?: PrepFeatureSnapshot } = {}) {
+function copyOf(body: Record<string, unknown> | null, ctx: 'prep' | 'default' = 'prep') {
+  return resolveError(body as ApiErrorBody, ctx);
+}
+
+function install(
+  opts: { fault?: string; body?: unknown; flags?: PrepFeatureSnapshot; circuit?: boolean } = {},
+) {
   const repo = new MemoryRepo();
   memCtx(repo);
   const cards = new MemoryJobCardRepo(() => new Date('2026-10-28T02:00:00.000Z'));
@@ -61,7 +72,10 @@ function install(opts: { fault?: string; body?: unknown; flags?: PrepFeatureSnap
   if (opts.fault) env.MOCK_LLM_FAULT = opts.fault;
   const gw = new LLMGateway({
     provider,
-    config: new ConfigProvider(new StaticConfigSource({}), 0),
+    config: new ConfigProvider(
+      new StaticConfigSource(opts.circuit ? { circuit_enabled: true, daily_budget_usd: 0 } : {}),
+      0,
+    ),
     log,
     env,
     sleep: async () => {},
@@ -73,12 +87,16 @@ function install(opts: { fault?: string; body?: unknown; flags?: PrepFeatureSnap
       throw new Error('unused');
     },
   };
+  const owner = repo.profiles.get(UID);
+  if (owner) repo.profiles.set(OTHER, { ...owner, id: OTHER, email: 'b@example.com' });
   setDeps({
     repo,
     clock: { now: () => new Date('2026-10-28T02:00:00.000Z') },
     embedder: new MockEmbedder(),
     llm,
-    tokens: { verify: async (t) => (t === TOKEN ? UID : null) },
+    tokens: {
+      verify: async (t) => (t === TOKEN ? UID : t === OTHER_TOKEN ? OTHER : null),
+    },
     rateLimit: async () => ({ ok: true, retryAfterSec: 0 }),
   });
   setBreakdownCards(cards);
@@ -98,20 +116,30 @@ async function createCard(cards: MemoryJobCardRepo, userId = UID) {
   return cards.create({ user_id: userId, title: '数据开发', jd_text: JD });
 }
 
-function post(id: string) {
+function post(id: string, token?: string) {
   return call(POST, 'POST', {
     path: `/api/v1/job-cards/${id}/breakdown`,
     params: { jobCardId: id },
+    ...(token ? { token } : {}),
   });
 }
 
 describe('岗位解析步骤 1', () => {
   beforeEach(() => {
+    clearRateLimitMemory();
+    setServiceClient(null);
+    vi.stubEnv('APP_ENV', 'dev');
+    vi.stubEnv('VERCEL_ENV', '');
+    vi.stubEnv('SUPABASE_URL', '');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', '');
     setBreakdownCards(null);
     setBreakdownFlagReader(null);
     setDeps(null);
   });
   afterEach(() => {
+    clearRateLimitMemory();
+    setServiceClient(null);
+    vi.unstubAllEnvs();
     setBreakdownCards(null);
     setBreakdownFlagReader(null);
     setDeps(null);
@@ -232,6 +260,122 @@ describe('岗位解析步骤 1', () => {
     expect(stored?.config_snapshot).toBeNull();
   });
 
+  it('AC-09-11 一分钟内第 3 次生成提示 prep.too_fast，不结算也不预留', async () => {
+    const { repo, cards, provider } = install();
+    const reserve = vi.spyOn(repo, 'reserveQuota');
+    const ids = [
+      (await createCard(cards)).id,
+      (await createCard(cards)).id,
+      (await createCard(cards)).id,
+    ];
+    expect((await post(ids[0]!)).status).toBe(202);
+    expect((await post(ids[1]!)).status).toBe(202);
+    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
+    const untouched = await cards.get(UID, ids[2]!);
+    const denied = await post(ids[2]!);
+    expect(denied.status).toBe(429);
+    expect(denied.body).toMatchObject({
+      code: 'RATE_LIMITED',
+      message: '操作太频繁，请 1 分钟后再试',
+      details: { scope: 'jobprep' },
+    });
+    expect(Number(denied.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(copyOf(denied.body)).toMatchObject({
+      key: 'prep.too_fast',
+      text: '操作太频繁，请 1 分钟后再试',
+    });
+    expect(copyOf(denied.body, 'default').key).toBe('prep.too_fast');
+    expect(provider.calls).toHaveLength(2);
+    expect(reserve).toHaveBeenCalledTimes(2);
+    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
+    expect(await cards.get(UID, ids[2]!)).toEqual(untouched);
+    const again = await post(ids[2]!);
+    expect(again.body).toMatchObject({ code: 'RATE_LIMITED', details: { scope: 'jobprep' } });
+    expect(reserve).toHaveBeenCalledTimes(2);
+    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
+  });
+
+  it('AC-09-11 前两次校验失败不扣次，第 3 次频控不预留也不调用模型', async () => {
+    const { repo, cards, provider } = install({ body: { summary: '只有一段' } });
+    const reserve = vi.spyOn(repo, 'reserveQuota');
+    const card = await createCard(cards);
+    expect((await post(card.id)).status).toBe(202);
+    expect((await post(card.id)).status).toBe(202);
+    expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
+    const denied = await post(card.id);
+    expect(denied.status).toBe(429);
+    expect(denied.body).toMatchObject({ code: 'RATE_LIMITED', details: { scope: 'jobprep' } });
+    expect(copyOf(denied.body).key).toBe('prep.too_fast');
+    expect(reserve).toHaveBeenCalledTimes(2);
+    expect(provider.calls).toHaveLength(2);
+    expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
+    const stored = await cards.get(UID, card.id);
+    expect(stored?.step_status.breakdown).toBe('failed');
+    expect(stored?.last_error).toBe('prep.failed');
+  });
+
+  it('AC-09-11 频控按用户计算，另一用户在同一分钟仍可生成并结算', async () => {
+    const { repo, cards } = install();
+    const mine = await createCard(cards);
+    expect((await post(mine.id)).status).toBe(202);
+    expect((await post(mine.id)).status).toBe(202);
+    const blocked = await post(mine.id);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toMatchObject({ code: 'RATE_LIMITED', details: { scope: 'jobprep' } });
+    const theirs = await createCard(cards, OTHER);
+    const ok = await post(theirs.id, OTHER_TOKEN);
+    expect(ok.status).toBe(202);
+    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
+    expect(usage(repo, OTHER)).toEqual({ used: 1, reserved: 0 });
+  });
+
+  it('AC-09-11 额度已满时频控仍在预留之前，一分钟内第 3 次是 prep.too_fast', async () => {
+    const { repo, cards, provider } = install();
+    repo.usage.set(`${UID}:${DAY}`, [{ key: 'jobprep_daily', used: 10, reserved: 0 }]);
+    const reserve = vi.spyOn(repo, 'reserveQuota');
+    const card = await createCard(cards);
+    const first = await post(card.id);
+    const second = await post(card.id);
+    expect(first.body).toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+      details: { key: 'jobprep_daily', limit: 10, remaining: 0 },
+    });
+    expect(copyOf(first.body).key).toBe('quota.exhausted');
+    expect(second.body).toMatchObject({ code: 'QUOTA_EXCEEDED' });
+    const third = await post(card.id);
+    expect(third.status).toBe(429);
+    expect(third.body).toMatchObject({ code: 'RATE_LIMITED', details: { scope: 'jobprep' } });
+    expect(copyOf(third.body).key).toBe('prep.too_fast');
+    expect(reserve).not.toHaveBeenCalled();
+    expect(provider.calls).toHaveLength(0);
+    expect(usage(repo)).toEqual({ used: 10, reserved: 0 });
+  });
+
+  it('AC-09-10a 默认 jobprep_daily 为 10，第 11 次 429 QUOTA_EXCEEDED，不预留', async () => {
+    const { repo, cards, provider } = install();
+    const reserve = vi.spyOn(repo, 'reserveQuota');
+    const card = await createCard(cards);
+    // 日配额跨分钟。清掉固定窗口后，第 11 次才会走到配额而不是频控。
+    for (let n = 1; n <= 10; n += 1) {
+      clearRateLimitMemory();
+      const res = await post(card.id);
+      expect(res.status, `第 ${n} 次`).toBe(202);
+      expect(usage(repo)).toEqual({ used: n, reserved: 0 });
+    }
+    clearRateLimitMemory();
+    const denied = await post(card.id);
+    expect(denied.status).toBe(429);
+    expect(denied.body).toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+      details: { key: 'jobprep_daily', limit: 10, remaining: 0 },
+    });
+    expect(copyOf(denied.body).key).toBe('quota.exhausted');
+    expect(copyOf(denied.body, 'default').key).toBe('quota.exhausted');
+    expect(provider.calls).toHaveLength(10);
+    expect(reserve).toHaveBeenCalledTimes(10);
+    expect(usage(repo)).toEqual({ used: 10, reserved: 0 });
+  });
+
   it('AC-09-9 别人的岗位卡返回 404，不预留也不调用模型', async () => {
     const { repo, cards, provider } = install();
     const card = await createCard(cards, '22222222-2222-4222-8222-222222222222');
@@ -240,6 +384,41 @@ describe('岗位解析步骤 1', () => {
     expect(res.body).toMatchObject({ code: 'NOT_FOUND' });
     expect(provider.calls).toHaveLength(0);
     expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
+  });
+
+  it.fails('DEFECT: 熔断应先于频控，不占每分钟名额也不预留', async () => {
+    // DEFECT: openapi 前置顺序是熔断 → 脱敏 → 频控 → 预留。
+    // 熔断只在网关调用前判断。步骤 1 已先预留再释放，并且占用每分钟 2 次。本任务不改这条。
+    const { repo, cards } = install({ circuit: true });
+    const reserve = vi.spyOn(repo, 'reserveQuota');
+    const card = await createCard(cards);
+    const first = await post(card.id);
+    expect(first.status).toBe(503);
+    expect(first.body).toMatchObject({ code: 'AI_CIRCUIT_OPEN' });
+    expect(reserve).not.toHaveBeenCalled();
+    await post(card.id);
+    const third = await post(card.id);
+    expect(third.body).toMatchObject({ code: 'AI_CIRCUIT_OPEN' });
+    expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
+  });
+
+  it.fails('DEFECT: JD 中的手机号应在调用模型前换成占位符', async () => {
+    // DEFECT: openapi 要求 JD 命中手机、邮箱或身份证时替换为占位符，再进入频控。
+    // generateBreakdown 把原文交给模型。本任务不改这条。
+    const phone = '13800138000';
+    const { cards, provider } = install();
+    const card = await cards.create({
+      user_id: UID,
+      title: '数据开发',
+      jd_text: `负责离线数仓。联系 ${phone}。${'岗'.repeat(40)}`,
+    });
+    const res = await post(card.id);
+    expect(res.status).toBe(202);
+    const sent = provider.calls
+      .map((item) => item.messages.map((m) => m.content ?? '').join('\n'))
+      .join('\n');
+    expect(sent).not.toContain(phone);
+    expect(sent).toContain('[手机]');
   });
 
   it.fails('AC-09-2 步骤 1 成功后保持预留，等步骤 2 ok 才结算 jobprep_daily', async () => {
