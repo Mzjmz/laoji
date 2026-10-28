@@ -25,8 +25,8 @@
 | AC-01-11 | automated | web/tests/auth-api.test.ts:AC-01-11 邮件服务失败 → 502 EMAIL_SEND_FAILED；S37 停用 → 403 ACCOUNT_DISABLED |
 | AC-02-0 | automated | web/tests/components/login-responsive.test.tsx:AC-02-0 宽度 375：邮箱为主按钮，微信为次按钮并带即将开放 |
 | AC-02-1 | automated | web/tests/components/login-screen.test.tsx:AC-02-1 勾选/未勾选点微信都只弹 auth.wechat_soon + 埋点，不弹协议提示、不发请求 |
-| AC-03-1 | automated | web/tests/auth-lib.test.ts:AC-03-1 只选数据仓库 → 7 个分类 |
-| AC-03-2 | automated | web/tests/auth-api.test.ts:AC-03-2 跳过 → 只有读书空间 |
+| AC-03-1 | automated | web/tests/server/kb/routes-onboarding-ac03.test.ts:AC-03-1 只选数据仓库：1 个岗位空间、7 个模板分类和系统读书空间 |
+| AC-03-2 | automated | web/tests/server/kb/routes-onboarding-ac03.test.ts:AC-03-2 跳过只留下读书空间 |
 | AC-03-3 | automated | web/tests/auth-lib.test.ts:AC-03-3 卡面分类数由 categories.length 得出（8/7/7） |
 | AC-03-4 | automated | web/tests/components/login-screen.test.tsx:AC-03-4 未选：主按钮置灰并提示 onboarding.need_role（S28） |
 | AC-04-1 | automated | web/tests/server/kb/routes-spaces-ac04.test.ts:AC-04-1 同名 POST /spaces 的 409 响应体 code 为 CONFLICT_NAME_EXISTS |
