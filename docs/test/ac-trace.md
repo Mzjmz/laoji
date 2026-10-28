@@ -451,3 +451,11 @@ PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答�
 引用某份简历的未软删岗位卡改走 `list`，再按 `created_at` 升序通知，和原来的建卡顺序一致。重新生成失败时，预留撤销走 `MemoryPrepReservationRepo.delete`，不再按数组下标删行。
 
 用例仍是原来的岗位卡、匹配、流水线和简历终态测试。附录 E 的证据行不改。
+
+## Q26-03 解析读到新建卡
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`breakdownCards()` 在没有测试注入时回落到 `prepCardDb().repo`，与建卡写入的是同一份仓库。未注入时不再另建 `MemoryJobCardRepo`。`setBreakdownCards` 仍供现有用例注入。
+
+用例：`web/tests/server/prep/breakdown-shared-repo.test.ts` 的 `不注入 set*Cards：POST /job-cards 后 POST /breakdown 返回 202，GET 看到步骤已推进`。该用例不调用 `setBreakdownCards`、`setPrepCardDb`、`setMatchCards`、`setQuestionCards`。附录 E 的 AC-09-2 证据行仍指向三步流程用例。
