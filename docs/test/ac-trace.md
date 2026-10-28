@@ -409,3 +409,11 @@ openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 Job
 未接入路由。`PptProjectRepo` 的 get/list/create/update 都按 user_id 过滤。内存实现包住现有 `PptDb`。`repo-supabase.ts` 读写 `ppt_project` 的 outline、template_id、status、stale_flags、error、file_key、file_expires_at、download_url_expires_at。只存 file_key，不存字节。`templateSelected` 无列，由 template_id 非空推导；未选必须存 null。大纲不是 3–30 页（含数据库 23514）映射为 400 VALIDATION_ERROR。附录 E 的 AC-12-4 证据行仍指向页数用例。
 
 用例：`web/tests/server/ppt/repo-contract.test.ts`。
+
+## Q24-04 OTP verify IP window
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。同 IP 每小时 30 次的内存店证据仍是 `web/tests/server/auth/verify.test.ts` 那一条。
+
+Supabase 店的 `verifyHits` 调用已有的 `rate_limit_hit`（0008），key 为 `otp_verify_ip:<ip>`，窗口 3600 秒，固定窗。两个店实例共用一个 RPC 时，实例 1 打满后实例 2 返回 429 `RATE_LIMITED`（文案键 `auth.rate_limited`）。RPC 失败返回 500，不退回内存。没有新迁移。
+
+用例：`web/tests/server/auth/verify-ip-rpc.test.ts`。

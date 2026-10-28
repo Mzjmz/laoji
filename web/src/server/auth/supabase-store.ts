@@ -1,8 +1,14 @@
 import 'server-only';
 import { getServiceClient, type Env } from '@/server/db/supabase';
 import { HttpError } from '@/server/http/respond';
-import { HitWindow } from './hits';
-import { DEFAULT_EMAIL_DAILY, DEFAULT_IP_HOURLY, MAX_FAIL, MSG } from './policy';
+import {
+  DEFAULT_EMAIL_DAILY,
+  DEFAULT_IP_HOURLY,
+  IP_WINDOW_MS,
+  MAX_FAIL,
+  MSG,
+  VERIFY_IP_LIMIT,
+} from './policy';
 import type { Attempt, AuthStore, ProfileRec, QuotaKey, SendLog } from './types';
 
 type Row = Record<string, unknown>;
@@ -27,9 +33,11 @@ interface Query extends PromiseLike<PgResult<Row[] | null>> {
 }
 export interface AuthDb {
   from(table: string): Query;
+  rpc(
+    fn: string,
+    args: Record<string, unknown>,
+  ): PromiseLike<{ data: unknown; error: PgError | null }>;
 }
-
-const windows = new WeakMap<object, HitWindow>();
 
 function fail(op: string): never {
   console.error(JSON.stringify({ code: 'INTERNAL_ERROR', op }));
@@ -88,8 +96,45 @@ function attemptOf(row: Row, op: string): Attempt {
   };
 }
 
+function rpcRow(data: unknown): { ok?: unknown; retry_after?: unknown } | undefined {
+  const raw = Array.isArray(data) ? data[0] : data;
+  if (!raw || typeof raw !== 'object') return undefined;
+  return raw as { ok?: unknown; retry_after?: unknown };
+}
+
+/**
+ * 0008 固定窗口，一次调用既计数又判定。失败即 500，不退回进程内 HitWindow。
+ * 窗口与 IP_WINDOW_MS 相同（3600 秒）。产品裁定不做滑动窗。
+ */
+async function consumeVerifyIp(
+  db: AuthDb,
+  ipKey: string,
+): Promise<{ ok: true } | { ok: false; retryAfterSec: number }> {
+  let data: unknown;
+  let error: PgError | null;
+  try {
+    const out = await db.rpc('rate_limit_hit', {
+      p_key: `otp_verify_ip:${ipKey}`,
+      p_limit: VERIFY_IP_LIMIT,
+      p_window_sec: IP_WINDOW_MS / 1000,
+    });
+    data = out.data;
+    error = out.error;
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    fail('verify_ip_rate_limit');
+  }
+  const row = rpcRow(data);
+  const ok = row?.ok;
+  const retryAfter = row?.retry_after;
+  if (error || typeof ok !== 'boolean' || typeof retryAfter !== 'number')
+    fail('verify_ip_rate_limit');
+  if (ok) return { ok: true };
+  return { ok: false, retryAfterSec: Math.max(1, retryAfter) };
+}
+
 /** service_role 适配器。查询都带 email、ip、key 或时间下界；更新都带 email 或 id。 */
-export function createSupabaseAuthStore(db: AuthDb, hits = new HitWindow()): AuthStore {
+export function createSupabaseAuthStore(db: AuthDb): AuthStore {
   return {
     async termsVersion() {
       const row = await one(
@@ -258,21 +303,18 @@ export function createSupabaseAuthStore(db: AuthDb, hits = new HitWindow()): Aut
         'attempt_verify',
       );
     },
-    // TODO: 多实例共享计数等迁移编号（放到第一阶段之后）
     async verifyHits(ipKey, sinceMs) {
-      return hits.count(ipKey, sinceMs);
+      const hit = await consumeVerifyIp(db, ipKey);
+      if (hit.ok) return { count: 0, oldestMs: null };
+      // 服务层用 oldest + IP_WINDOW_MS 换算 Retry-After，这里把它对齐成 RPC 的 retry_after。
+      return { count: VERIFY_IP_LIMIT, oldestMs: sinceMs + hit.retryAfterSec * 1000 };
     },
-    async addVerifyHit(ipKey, atMs) {
-      hits.add(ipKey, atMs);
+    async addVerifyHit() {
+      // 这一次已由 verifyHits 里的 rate_limit_hit 计入。再调一次会把同一次校验算成两次。
     },
   };
 }
 
 export function supabaseAuthStore(env: Env = process.env): AuthStore {
-  let window = windows.get(env);
-  if (!window) {
-    window = new HitWindow();
-    windows.set(env, window);
-  }
-  return createSupabaseAuthStore(getServiceClient(env) as unknown as AuthDb, window);
+  return createSupabaseAuthStore(getServiceClient(env) as unknown as AuthDb);
 }
