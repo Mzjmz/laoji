@@ -94,7 +94,15 @@ export class MemoryRepo implements Repo {
   }
 
   featureQuestionsEnabled = false;
+  featureP1bEnabled = false;
+  featureP1dEnabled = false;
   entriesMax: number | null = null;
+  async getPrepSectionFlags() {
+    return {
+      feature_p1_1b_enabled: this.featureP1bEnabled === true,
+      feature_p1_1d_enabled: this.featureP1dEnabled === true,
+    };
+  }
   async getEntriesMax() {
     return this.entriesMax;
   }
