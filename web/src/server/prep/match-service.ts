@@ -83,12 +83,15 @@ export async function setMatchRedact(cardId: string, status: RedactStatus): Prom
  * 引用这份简历、且未软删的岗位卡。同一张卡只返回一次。
  * 匹配仓库和岗位卡仓库都看：路由写在哪边，上传终态就要通知到哪边。
  */
-export function jobCardIdsForResumeFile(userId: string, fileId: string): string[] {
+export async function jobCardIdsForResumeFile(userId: string, fileId: string): Promise<string[]> {
   const ids: string[] = [];
   for (const repo of [cards, existingPrepCardRepo()]) {
     if (!repo) continue;
-    for (const row of repo.rows.values()) {
-      if (row.user_id !== userId || row.deleted_at || row.resume_file_id !== fileId) continue;
+    const rows = await repo.list(userId);
+    // list 按 updated_at 倒序。通知沿建卡顺序，created_at 升序把顺序排回去。
+    rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+    for (const row of rows) {
+      if (row.resume_file_id !== fileId) continue;
       if (!ids.includes(row.id)) ids.push(row.id);
     }
   }

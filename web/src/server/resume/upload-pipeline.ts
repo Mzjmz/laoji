@@ -74,7 +74,7 @@ export async function notifyRedactWritten(
   fileId: string,
   status: 'ok' | 'failed',
 ): Promise<void> {
-  for (const jobCardId of jobCardIdsForResumeFile(userId, fileId)) {
+  for (const jobCardId of await jobCardIdsForResumeFile(userId, fileId)) {
     writeMatchRedact(jobCardId, status);
     await onRedactStatusWritten(jobCardId, status);
   }

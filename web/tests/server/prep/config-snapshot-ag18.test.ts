@@ -202,7 +202,7 @@ describe('AC-G-18 受理快照', () => {
     const card = await createCard(env.jobCards, '关闭项');
     const done = await runPrepPipeline(env.ctx, card.id);
     const row = await env.jobCards.get(UID, card.id);
-    const viewed = getJobCard(env.ctx, env.db, card.id);
+    const viewed = await getJobCard(env.ctx, env.db, card.id);
 
     expect(env.box.frozen).toEqual(snapshotOf(start));
     expect(row?.config_snapshot).toEqual(env.box.frozen);
@@ -238,7 +238,7 @@ describe('AC-G-18 受理快照', () => {
     const card = await createCard(env.jobCards, '开启项');
     const done = await runPrepPipeline(env.ctx, card.id);
     const row = await env.jobCards.get(UID, card.id);
-    const viewed = getJobCard(env.ctx, env.db, card.id);
+    const viewed = await getJobCard(env.ctx, env.db, card.id);
 
     expect(row?.config_snapshot).toEqual(snapshotOf(start));
     expect(env.box.frozen).toEqual(row?.config_snapshot);
@@ -313,13 +313,13 @@ describe('AC-G-18 受理快照', () => {
     expect((await env.jobCards.get(UID, card.id))?.config_snapshot).toEqual(env.box.frozen);
     expect(first.breakdown).not.toHaveProperty('truth');
     expect(first.plan).not.toHaveProperty('strategy');
-    expect(getJobCard(env.ctx, env.db, card.id).breakdown).not.toHaveProperty('truth');
+    expect((await getJobCard(env.ctx, env.db, card.id)).breakdown).not.toHaveProperty('truth');
 
     const again = await runPrepPipeline(env.ctx, card.id);
     expect((await env.jobCards.get(UID, card.id))?.config_snapshot).toEqual(snapshotOf(next));
     expect(again.breakdown).toMatchObject({ truth });
     expect(again.plan).toMatchObject({ strategy });
-    expect(getJobCard(env.ctx, env.db, card.id).plan).toMatchObject({ strategy });
+    expect((await getJobCard(env.ctx, env.db, card.id)).plan).toMatchObject({ strategy });
     expect(settlesOf(env.settleSpy)).toEqual([10, 4]);
     expect(env.provider.calls.map((call) => call.scene)).toEqual([
       'job_analyze',
