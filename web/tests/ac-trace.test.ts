@@ -191,7 +191,6 @@ const MANUAL = [
   'AC-09-7',
   'AC-09-20',
   'AC-09-28',
-  'AC-16-9',
   'AC-G-14',
   'AC-OPS-1',
   'AC-OPS-2',
