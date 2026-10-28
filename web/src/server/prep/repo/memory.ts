@@ -149,6 +149,33 @@ export class MemoryJobCardRepo implements JobCardRepo {
     return clone(row);
   }
 
+  /** 步骤 2 落库。分数、依据、置信与 match_json 一起写，满足 0002 的 check。 */
+  async applyMatch(
+    userId: string,
+    id: string,
+    patch: {
+      step_status: StepStatus;
+      match_json?: JobCardRow['match_json'];
+      match_score?: JobCardRow['match_score'];
+      match_basis?: JobCardRow['match_basis'];
+      confidence?: JobCardRow['confidence'];
+      last_error?: JobCardRow['last_error'];
+    },
+  ): Promise<JobCardRow | null> {
+    const row = this.visible(userId, id);
+    if (!row) return null;
+    assertStepStatus(patch.step_status);
+    row.step_status = { ...patch.step_status };
+    row.analyze_status = deriveAnalyzeStatus(row.step_status);
+    if ('match_json' in patch) row.match_json = patch.match_json ? clone(patch.match_json) : null;
+    if ('match_score' in patch) row.match_score = patch.match_score ?? null;
+    if ('match_basis' in patch) row.match_basis = patch.match_basis ?? null;
+    if ('confidence' in patch) row.confidence = patch.confidence ?? null;
+    if ('last_error' in patch) row.last_error = patch.last_error ?? null;
+    row.updated_at = this.stamp();
+    return clone(row);
+  }
+
   async delete(userId: string, id: string): Promise<JobCardRow | null> {
     const row = this.visible(userId, id);
     if (!row) return null;

@@ -49,6 +49,7 @@ const SITES: { id: string; scenes: readonly CoveredScene[] }[] = [
   { id: 'server/kb/services/organize.ts#chat#0', scenes: ['organize'] },
   { id: 'server/ppt/projects.ts#chat#0', scenes: ['ppt_outline'] },
   { id: 'server/prep/breakdown.ts#chat#0', scenes: ['job_analyze'] },
+  { id: 'server/prep/match-service.ts#chat#0', scenes: ['job_match'] },
   { id: 'server/prep/match.ts#chat#0', scenes: ['job_match'] },
   { id: 'server/prep/plan.ts#chat#0', scenes: ['job_plan'] },
   { id: 'server/prep/questions.ts#chat#0', scenes: ['job_questions'] },
