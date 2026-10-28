@@ -701,3 +701,10 @@ origin/main 上 Q29-03 的 `it.fails` 已改为 `it` 并通过。另有跨路由
 `PREP_REPO` / `PPT_REPO` 只能在 Q27-09、Q28-07、Q30-02 合入，且 staging 按 Q26-05（`docs/ops/岗位卡切Supabase.md`）验证通过之后，才在生产设为 `supabase`。没有新迁移。
 
 用例：`web/tests/server/config/required-env.test.ts`。
+## Q28-05 岗位卡简历下拉读 GET /files
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+打开 `JobCardForm` 时请求 `GET /files?purpose=resume`，把返回的 id 和 filename 填进 `resumeLibrary`。本会话 `note` 过、响应里还没有的简历接在后面。J22 确认删除后 `forget`，后到的同一次列表响应不再加回。`resume_upload_enabled=false` 时不显示上传区，已列出的简历仍可选用（AC-09-48）。列表失败时简历字段下显示附录 F 的 `common.load_failed`，JD 输入不禁用。没有新迁移。
+
+用例：`web/tests/components/prep-resume-library-load.test.tsx`。附录 E 的 AC-09-48 证据行仍指向原来的建卡用例。
