@@ -211,13 +211,15 @@ describe('AC-09-40 部分失败时保留成功步、失败步可重试、跳过�
     });
     expect(done.analyze_status).toBe('ready');
     expect(done.step_status).toEqual({ breakdown: 'ok', match: 'ok', plan: 'ok' });
+    const plan = document.querySelector('[data-step="plan"]');
+    expect(plan?.tagName).toBe('A');
+    expect(plan?.getAttribute('aria-disabled')).toBeNull();
+    expect(plan?.getAttribute('data-status')).toBe('ok');
     expect(done.breakdown?.summary).toBe(SUMMARY);
     expect((done.plan?.checklist ?? []).length).toBeGreaterThan(0);
   });
 
-  it.fails('AC-09-40 步骤 2 失败时跳过的步骤 3 灰态且不可点，点击不发请求', async () => {
-    // DEFECT: 步骤 2 失败后 step_status.plan=skipped，界面没有把步骤 3（备战清单）画成灰色且不可点击。
-    // 备战清单不出现。左栏 step-3 是「面试辅助 / 即将开放」，不是解析步骤 3。
+  it('AC-09-40 步骤 2 失败时跳过的步骤 3 灰态且不可点，点击不发请求', async () => {
     await partial('step2_fail', { title: '跳过清单' });
     renderApp(<PrepApp pollMs={20} />);
     await screen.findByText(t('prep.step_failed'));
@@ -235,6 +237,9 @@ describe('AC-09-40 部分失败时保留成功步、失败步可重试、跳过�
         host.getAttribute('data-status') === 'skipped' ||
         host.getAttribute('aria-disabled') === 'true',
     ).toBe(true);
+    expect(step!.getAttribute('data-coming-soon')).toBeNull();
+    expect(step!.textContent ?? '').not.toContain(t('prep.coming_soon'));
+    expect(step!.getAttribute('data-testid')).not.toBe('step-3');
     const before = posts.length;
     fireEvent.click(step!);
     expect(actions(before)).toEqual([]);
