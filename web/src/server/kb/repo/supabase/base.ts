@@ -59,4 +59,9 @@ export abstract class SupabaseBase {
     if (!this.userDb) throw new Error('user client required');
     return this.userDb;
   }
+
+  /** 向量状态：有用户客户端走 RLS；cron 无 JWT 时走 service_role，调用处仍带 user_id。 */
+  protected embedDb(): SupabaseClient {
+    return this.userDb ?? this.svc;
+  }
 }

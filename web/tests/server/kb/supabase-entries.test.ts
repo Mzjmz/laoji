@@ -204,4 +204,12 @@ describe('search_entries_with_total / embedding', () => {
     const miss = fake({ entry: { data: null } });
     expect(await repoOf(miss).getEmbeddingRetry('u1', 'gone')).toBeNull();
   });
+
+  it('无用户客户端时向量状态走 service_role', async () => {
+    const svc = fake({ entry: { data: { id: 'e1', embedding_retry: 1 } } });
+    const repo = new SupabaseEntriesRepo(null, svc.client);
+    await repo.setEmbeddingStatus('u1', 'e1', 'failed', 1);
+    expect(svc.log.some((l) => l.includes('"embedding_retry":2'))).toBe(true);
+    expect(await repo.getEmbeddingRetry('u1', 'e1')).toBe(1);
+  });
 });
