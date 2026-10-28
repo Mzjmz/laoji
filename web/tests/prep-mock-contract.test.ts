@@ -328,9 +328,7 @@ describe('Q11-20 prep mock contract', () => {
     expect(validate(failed.body, uploadFile, '$', false)).toEqual([]);
   });
 
-  it.fails('AC-09-40: job-cards / analyze / retry 的 JobCard 封闭匹配 schema', async () => {
-    // DEFECT: Q6-13 封闭规则要求 JobCard 列出的字段全部出现。newJobCard 未返回
-    // redact_status、redact_fail_reason、plan、match、generic_questions、questions、created_at。
+  it('AC-09-40: job-cards / analyze / retry 的 JobCard 封闭匹配 schema', async () => {
     const created = await create();
     const accepted = await call('POST', `/job-cards/${created.id}/breakdown`);
     const ready = await untilSettled(String(created.id));
