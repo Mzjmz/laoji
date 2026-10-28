@@ -1,5 +1,11 @@
 import type { ChatScene, EmbedScene, EmbeddingModelId, ModelId } from './types.js';
-import { DEFAULT_EMBED_PRICES, type ChatPrices, type EmbedPrices } from './cost.js';
+import {
+  DEFAULT_EMBED_PRICES,
+  isChatPrice,
+  isProviderModelKey,
+  type ChatPrices,
+  type EmbedPrices,
+} from './cost.js';
 export interface Route {
   model: ModelId;
   max_tokens: number;
@@ -106,6 +112,10 @@ export function buildConfig(raw: Record<string, unknown>): GatewayConfig {
     }
     const ep = pt['xai:v1@1024'] as { in?: number } | undefined;
     if (ep && typeof ep.in === 'number') embed_prices['xai:v1@1024'] = { in: ep.in };
+    for (const [key, raw] of Object.entries(pt)) {
+      if (!isProviderModelKey(key) || !isChatPrice(raw)) continue;
+      prices[key] = { in: raw.in, cached: raw.cached, out: raw.out };
+    }
   }
   const num = (v: unknown, d: number) =>
     typeof v === 'number' ? v : typeof v === 'string' && v !== '' && !isNaN(+v) ? +v : d;

@@ -1,11 +1,12 @@
 import { isSensitiveLogValue, scrubLogRecord } from '../http/log-redact.js';
-import type { EmbeddingModelId, ModelId, Reasoning, Scene } from './types.js';
+import type { Reasoning, Scene } from './types.js';
 export interface LlmCallLogRow {
   user_id: string | null;
   job_card_id: string | null;
   scene: Scene;
   step: 1 | 2 | 3 | null;
-  model: ModelId | EmbeddingModelId;
+  /** xAI 为 grok-4.3 / grok-4.7；其他提供方为实际模型名或 `provider:model`。列本身是 text。 */
+  model: string;
   /** 对话场景为实际发出的 reasoning；向量场景无此参数，写 null。 */
   reasoning: Reasoning | null;
   tokens_in: number;

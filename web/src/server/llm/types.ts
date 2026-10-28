@@ -13,7 +13,11 @@ export type ChatScene =
 /** 向量场景。小写字面量，与对话场景一样进 Scene。 */
 export type EmbedScene = 'embedding';
 export type Scene = ChatScene | EmbedScene;
-export type ModelId = 'grok-4.3' | 'grok-4.7';
+/**
+ * 对话模型名。xAI 标准档 / 强档仍是 grok-4.3 / grok-4.7。
+ * 其他提供方用实际模型名；计价键见 cost.ts（xAI 裸名，其余 `provider:model`）。
+ */
+export type ModelId = string;
 /** 一期向量模型（system_config.embedding_model）。输出维度固定 1024。 */
 export type EmbeddingModelId = 'xai:v1@1024';
 export type Reasoning = 'low' | 'medium' | 'high';

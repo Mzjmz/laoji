@@ -193,7 +193,7 @@ export class LLMGateway {
       model,
       reasoning: enforceReasoning(model, r.reasoning),
       ...usage,
-      cost_usd: calcCost(model, usage, cfg.prices),
+      cost_usd: calcCost(model, usage, cfg.prices, this.d.events),
       latency_ms: latency,
       ok,
       // 失败或中断不计次。记录里的 counted 必须是 false，不能沿用调用前的预留值。
@@ -369,7 +369,7 @@ export class LLMGateway {
           model,
           attempts: n,
           usage: res.usage,
-          cost_usd: calcCost(model, res.usage, cfg.prices),
+          cost_usd: calcCost(model, res.usage, cfg.prices, this.d.events),
         };
       } catch (e) {
         const err = this.asUpstream(e, tc.timedOut(), r.signal?.aborted ?? false);
