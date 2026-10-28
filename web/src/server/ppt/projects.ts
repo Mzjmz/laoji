@@ -5,6 +5,7 @@ import { toLlmHttpError } from '@/server/kb/llm';
 import { holdQuota } from '@/server/kb/services/quota-hold';
 import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { asObject, int, oneOf, str, strArray, uuid, type Obj } from '@/server/http/validate';
+import { maskPiiPlaceholders } from '@/server/resume/redact';
 import { savePptDownloadRow } from './download';
 import { buildPptx } from './render';
 import { savePptDownloadIfConfigured } from './supabase-adapter';
@@ -229,15 +230,16 @@ export async function generatePptOutline(ctx: Ctx, db: PptDb, id: string) {
   if (pages < 3 || pages > 30) pagesRange('scope.pages');
   if (!chapters.length) throw invalid('scope.focus_chapters', 'min_items_1');
   if (!(await ctx.repo.getConversation(ctx.userId, p.conversationId))) throw notFound();
+  // 手机、邮箱、身份证按 redact.ts 换成占位符后再进 prompt。会话笔记仍是原文。
   const notes = (await ctx.repo.listMessages(ctx.userId, p.conversationId))
-    .map((m) => m.content)
+    .map((m) => maskPiiPlaceholders(m.content))
     .filter(Boolean)
     .join('\n\n');
   const max = (await ctx.repo.getQuotaLimits(ctx.userId)).max_input_chars ?? 20000;
   const body = [
-    `book: ${p.scope.book_title ?? ''}`,
-    `audience: ${p.scope.audience ?? ''}`,
-    `chapters: ${chapters.join('、')}`,
+    `book: ${maskPiiPlaceholders(p.scope.book_title ?? '')}`,
+    `audience: ${maskPiiPlaceholders(p.scope.audience ?? '')}`,
+    `chapters: ${chapters.map((chapter) => maskPiiPlaceholders(chapter)).join('、')}`,
     cut(notes, max),
   ].join('\n');
   const hold = await holdQuota(ctx, 'qa_daily');

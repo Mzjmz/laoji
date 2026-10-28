@@ -256,3 +256,14 @@
 | appendix F prep.coming_soon | automated | web/tests/copy-hardcoded-f.test.ts:appendix F prep.coming_soon：登录页微信角标逐字等于附录 F 且带 data-copy-key |
 
 | appendix F hardcoded literal | automated | web/tests/static/copy-literal-scan.test.ts:web/src 的命中只剩带原因的白名单 |
+
+## FIX-Q1905 L4 payload
+
+这些检查不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。qa、organize、ppt 与 jobprep 一样，在组 GatewayRequest 前把手机、邮箱、身份证换成占位符。库里的提问、材料、笔记仍是原文。
+
+| check | result | evidence |
+|---|---|---|
+| L4 qa | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 DEFECT qa：提问里的手机、邮箱、身份证原文进入 provider messages |
+| L4 organize | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 DEFECT organize：材料里的手机、邮箱、身份证原文进入 provider messages |
+| L4 jobprep | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 jobprep：一条含手机、邮箱、身份证的 JD，provider messages 与 llm_call_log 不含原文 |
+| L4 ppt | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 DEFECT ppt：笔记里的手机、邮箱、身份证原文进入 provider messages |
