@@ -15,7 +15,8 @@ do $$ declare n int; begin
     raise exception 'ASSERT attempt=0 应被拒'; exception when check_violation then null; end;
 end $$;
 
--- 80% 提醒：limit=1→1、3→2（第 3 次不再 true）、5→4、10→8、次日重置可再触发
+-- 80% 提醒：0015 之后 quota_reserve 不再返回 warn80、也不写 quota_warn_log。
+-- 阈值落在第几次由 smoke_0015.sql 在结算时断言。这里只锁预留串全是放行或超限。
 insert into auth.users values ('33333333-3333-3333-3333-333333333333','c@x.com') on conflict do nothing;
 insert into profile(id,email,agreed_terms_version,agreed_at) values ('33333333-3333-3333-3333-333333333333','c@x.com','v1',now()) on conflict do nothing;
 insert into job_card(id,user_id,title,jd_text)
@@ -33,18 +34,21 @@ begin
   return s;
 end $$;
 do $$ declare s text; u uuid := '33333333-3333-3333-3333-333333333333'; w boolean; rid uuid; begin
-  s := pg_temp.warn_seq(1,2);  if s <> 'Wx' then raise exception 'ASSERT limit=1 第 1 次 true，得 %', s; end if;
-  s := pg_temp.warn_seq(3,4);  if s <> '.W.x' then raise exception 'ASSERT limit=3 第 2 次首次 true、第 3 次不再 true，得 %', s; end if;
-  s := pg_temp.warn_seq(5,5);  if s <> '...W.' then raise exception 'ASSERT limit=5 得 %', s; end if;
-  s := pg_temp.warn_seq(10,10); if s <> '.......W..' then raise exception 'ASSERT limit=10 得 %', s; end if;
-  -- 次日重置：把今天的记录挪到昨天，再预留应重新从第 1 次计
+  s := pg_temp.warn_seq(1,2);  if s <> '.x' then raise exception 'ASSERT limit=1 预留不告警，得 %', s; end if;
+  s := pg_temp.warn_seq(3,4);  if s <> '...x' then raise exception 'ASSERT limit=3 预留不告警，得 %', s; end if;
+  s := pg_temp.warn_seq(5,5);  if s <> '.....' then raise exception 'ASSERT limit=5 预留不告警，得 %', s; end if;
+  s := pg_temp.warn_seq(10,10); if s <> '..........' then raise exception 'ASSERT limit=10 预留不告警，得 %', s; end if;
+  if (select count(*) from quota_warn_log where user_id=u) <> 0 then
+    raise exception 'ASSERT 预留序列不应留下 quota_warn_log';
+  end if;
+  -- 次日重置：把今天的预留挪到昨天。再预留应成功，且仍不告警。
   update quota_reservation set quota_date = quota_date - 1 where user_id=u;
   update quota_warn_log set quota_date = quota_date - 1 where user_id=u;
   delete from quota_config where user_id=u and key='jobprep_daily';
   insert into quota_config(key,default_value,user_id) values ('jobprep_daily',1,u);
   update quota_reservation set status='settled' where user_id=u and status='reserved';
   select q.id, q.warn80 into rid, w from quota_reserve(u,'jobprep_daily','cccccccc-0000-0000-0000-000000000011','next_day') q;
-  if rid is null or not w then raise exception 'ASSERT 次日应可再次触发 warn80'; end if;
+  if rid is null or w then raise exception 'ASSERT 次日预留应成功且 warn80=false'; end if;
   -- 幂等重放返回原 id、warn80=false
   select q.warn80 into w from quota_reserve(u,'jobprep_daily','cccccccc-0000-0000-0000-000000000011','next_day') q;
   if w then raise exception 'ASSERT 幂等重放 warn80 应为 false'; end if;
