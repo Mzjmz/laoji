@@ -661,6 +661,202 @@ function CellJ18() {
   );
 }
 
+function CellJ19a() {
+  return (
+    <Frame id="J19a" title="简历重传 · 普通" sub="prep.resume_updated">
+      <div className="cite box">
+        <InfoIcon />
+        <span className="f1" data-copy-key="prep.resume_updated">
+          {t('prep.resume_updated')}
+        </span>
+      </div>
+      <div className="fx ac g8">
+        <span className="btn pri">重新生成</span>
+      </div>
+    </Frame>
+  );
+}
+
+function CellJ19b() {
+  return (
+    <Frame
+      id="J19b"
+      title="简历重传 · 从 J14 进入"
+      sub="prep.resume_updated_free · 每张卡限一次，用过后按 J19a 计次"
+    >
+      <div className="cite box">
+        <InfoIcon />
+        <span className="f1" data-copy-key="prep.resume_updated_free">
+          {t('prep.resume_updated_free')}
+        </span>
+      </div>
+      <div className="fx ac g8">
+        <span className="btn pri">重新生成</span>
+      </div>
+    </Frame>
+  );
+}
+
+function CellJ20() {
+  return (
+    <Frame
+      id="J20"
+      title="删除后"
+      sub="prep.card_deleted · toast「已删除岗位卡」→ 切到下一张卡；没有卡了进 S30；删卡释放 job_cards_max 名额"
+    >
+      <div className="fx ac g8 toast">
+        <MarkIcon stroke="currentColor" />
+        <span data-copy-key="prep.card_deleted">{t('prep.card_deleted')}</span>
+      </div>
+      <div className="fx ac g8 f12 c2">→切到下一张：数据仓库工程师</div>
+      <div className="f12 c3">没有其他卡时 → 进入 S30「还没有岗位卡」</div>
+    </Frame>
+  );
+}
+
+function CellJ21() {
+  return (
+    <Frame
+      id="J21"
+      title="简历解析失败或超时"
+      sub="prep.resume_parse_failed · 无小己 · 失败态；与 J14 区别：J14 是读出来了但个人信息没去干净（脱敏失败/超时），J21 是文件本身读不出（解析失败/超时）"
+    >
+      <div className="cite box">
+        <WarnIcon size={16} stroke="var(--pink-deep)" />
+        <span className="f1" data-copy-key="prep.resume_parse_failed">
+          {t('prep.resume_parse_failed')}
+        </span>
+      </div>
+      <span className="btn pri">重新上传</span>
+    </Frame>
+  );
+}
+
+function CellJ22() {
+  return (
+    <Frame id="J22" title="删除简历确认" sub="prep.resume_delete_confirm· 危险样式">
+      <div className="modal">
+        <div className="fx ac g8">
+          <WarnIcon size={16} stroke="var(--pink-deep)" />
+          <span className="m">删除这份简历？</span>
+        </div>
+        <div className="f12 c2" data-copy-key="prep.resume_delete_confirm">
+          {t('prep.resume_delete_confirm')}
+        </div>
+        <div className="fx g8">
+          <span className="ml btn gh">取消</span>
+          <span className="btn warn">确认删除</span>
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
+function CellJ23() {
+  return (
+    <Frame
+      id="J23"
+      title="跨天不可重试"
+      sub="prep.retry_expired · 对应 409 RETRY_EXPIRED，AC-09-52 · 受理当天过北京时间 24 点，本轮不能再重试，只能整卡重新生成"
+    >
+      <span className="err-t" data-copy-key="prep.retry_expired">
+        <WarnIcon />
+        <span>{t('prep.retry_expired')}</span>
+      </span>
+      <span className="btn pri">重新生成</span>
+    </Frame>
+  );
+}
+
+function CellJ24() {
+  return (
+    <Frame
+      id="J24"
+      title="生成中重复操作 · toast"
+      sub="prep.task_in_progress · 对应 409 TASK_IN_PROGRESS，AC-09-51 · 无小己"
+    >
+      <div className="fx ac g8 f12 toast sq">
+        <InfoIcon />
+        <span className="f1" data-copy-key="prep.task_in_progress">
+          {t('prep.task_in_progress')}
+        </span>
+      </div>
+      <div className="fx ac g8">
+        <span className="btn dis">重试此步</span>
+        <span className="btn dis">重新生成</span>
+        <span className="f12 c3">生成中 · 按钮禁用</span>
+      </div>
+    </Frame>
+  );
+}
+
+function CellJ25() {
+  return (
+    <Frame
+      id="J25"
+      title="重新生成确认"
+      sub="prep.regenerate_confirm · 卡片 partial（awaiting_retry）时点重新生成；对应 AC-09-53；超过上限时显示现有的配额已满提示，旧预留保留"
+    >
+      <div className="modal">
+        <div className="fx ac g8">
+          <InfoIcon />
+          <span className="m">重新生成这张卡？</span>
+        </div>
+        <div className="f12 c2" data-copy-key="prep.regenerate_confirm">
+          {t('prep.regenerate_confirm')}
+        </div>
+        <div className="fx g8">
+          <span className="ml btn gh">取消</span>
+          <span className="btn pri">确认重新生成</span>
+        </div>
+      </div>
+      <span className="f12 c3">确认后如果今天的岗位解析已满（429 QUOTA_EXCEEDED，AC-09-53b）：</span>
+      <span className="err-t">
+        <WarnIcon />
+        <span>{t('quota.exhausted', { 功能: '岗位解析' })}</span>
+      </span>
+      <span className="f12 c3">quota.exhausted · toast，旧预留保留，卡片仍停在 partial</span>
+    </Frame>
+  );
+}
+
+function CellJ26() {
+  return (
+    <Frame
+      id="J26"
+      title="简历上传关闭"
+      sub="prep.resume_upload_disabled· resume_upload_enabled=false · 403 RESUME_UPLOAD_DISABLED · 已有卡的简历副本照常用（AC-09-37/48）"
+    >
+      <div className="fld">
+        <label>简历附件</label>
+        <div className="inp c3 flat" data-copy-key="prep.resume_upload_disabled">
+          {t('prep.resume_upload_disabled')}
+        </div>
+      </div>
+      <span className="f12 c3">新建弹窗：不显示上传按钮，只留这行小字</span>
+      <div className="fx ac g8">
+        <span className="tag t-or">未上传简历，仅供参考</span>
+        <span className="f12 c3">J1 变体：不放「上传简历，匹配更准」</span>
+      </div>
+      <div className="cite f12 pad">
+        还没有可对照的信息。写一段自述或记录几条知识，就能计算匹配度
+      </div>
+      <span className="f12 c3">J2 变体：去掉「上传简历」；直调接口时 toast 同第一行</span>
+    </Frame>
+  );
+}
+
+function CellS36() {
+  return (
+    <Frame id="S36" title="当日次数用完" sub="quota.exhausted · 沿用 S36 灰按钮">
+      <span className="btn dis">生成岗位解析 · 今日 0/10</span>
+      <span className="f12 c3" data-copy-key="quota.exhausted">
+        {t('quota.exhausted', { 功能: '岗位解析' })}
+      </span>
+    </Frame>
+  );
+}
+
 const RICH: Partial<Record<PrepCellId, () => ReactNode>> = {
   S30: CellS30,
   J1: CellJ1,
@@ -681,6 +877,16 @@ const RICH: Partial<Record<PrepCellId, () => ReactNode>> = {
   J17: CellJ17,
   J13: CellJ13,
   J18: CellJ18,
+  J19a: CellJ19a,
+  J19b: CellJ19b,
+  J20: CellJ20,
+  J21: CellJ21,
+  J22: CellJ22,
+  J23: CellJ23,
+  J24: CellJ24,
+  J25: CellJ25,
+  J26: CellJ26,
+  S36: CellS36,
 };
 
 /** 状态板一格。活页面用同一套文案 key，不在这里放业务请求。 */
