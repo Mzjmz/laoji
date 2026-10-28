@@ -169,6 +169,12 @@ function fileOf(db: PrepCardDb, userId: string, id: string, purpose: 'jd' | 'res
   return f;
 }
 
+/** 已经传过的共享简历。开关关闭后仍可选来建卡；新上传走 POST /files。 */
+function sharedResume(db: PrepCardDb, userId: string, id: string): boolean {
+  const f = db.files.get(id);
+  return f != null && f.userId === userId && f.purpose === 'resume' && !f.deleted;
+}
+
 /** 有 jd_file_id 时用文件抽出的文本（前端会同时带上 jd_text）。两边都没有才是缺 JD。 */
 function resolveJd(
   db: PrepCardDb,
@@ -198,8 +204,8 @@ function resolveResume(
   if (b.resume_file_id === undefined) return prev;
   if (b.resume_file_id === null) return EMPTY_RESUME;
   const id = uuid(b.resume_file_id, 'resume_file_id');
-  // 0002：resume_file_id 需要 resume_upload_enabled。换上新简历才 403；已挂上的快照仍可读。
-  if (!uploadEnabled && id !== prev.fileId)
+  // 开关只拦新上传。库里已有的共享简历关闭后仍可建卡；本卡已挂的同一份也不拦。
+  if (!uploadEnabled && id !== prev.fileId && !sharedResume(db, userId, id))
     throw new HttpError('RESUME_UPLOAD_DISABLED', '简历上传暂时关闭了');
   const f = fileOf(db, userId, id, 'resume');
   if (f.parseStatus === 'scanned_pdf') throw new HttpError('SCANNED_PDF', '暂不支持扫描版 PDF');
