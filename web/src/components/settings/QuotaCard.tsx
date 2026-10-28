@@ -1,13 +1,14 @@
 'use client';
 
+import Link from 'next/link';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { QUOTA_LABEL, useQuota, type Quota, type QuotaKey } from '@/lib/api/hooks';
 
 type QuotaItem = NonNullable<Quota['items']>[number];
 
 /**
- * 额度六项里 F14 export_daily 不进入 DOM（PRD §1.1）。
- * 其余按 GET /quota 的 key 顺序显示剩余/上限。
+ * 五项用量按 GET /quota 的 key 显示剩余/上限。
+ * export_daily 不进这五行。F14 已交付，卡上另放「导出」，链到数据导出页。
  */
 export const QUOTA_CARD_KEYS = [
   'qa_daily',
@@ -71,9 +72,14 @@ export function QuotaCard({ items }: QuotaCardProps) {
     <section aria-label="今日剩余额度" className="mt-6 rounded bg-card p-6 shadow-card">
       <div className="flex items-baseline justify-between gap-4">
         <h2 className="text-base text-ink">今日剩余额度</h2>
-        <p className="text-xs text-fg-3" data-testid="quota-reset">
-          每天 0 点（北京时间）重置
-        </p>
+        <div className="flex items-baseline gap-4">
+          <Link href="/settings/export" className="text-sm text-primary-deep">
+            {QUOTA_LABEL.export_daily}
+          </Link>
+          <p className="text-xs text-fg-3" data-testid="quota-reset">
+            每天 0 点（北京时间）重置
+          </p>
+        </div>
       </div>
       <ul className="mt-4 grid gap-3 sm:grid-cols-2">
         {rows.map((row) => {

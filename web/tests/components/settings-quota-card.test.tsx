@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * AC-15-3 / AC-16-3 / AC-16-10。设置页额度卡：剩余/上限，北京时间 0 点重置。
- * 剩余 = 上限 −（已结算 + 预留）。F14 export_daily 不进 DOM。
- * 文案只用附录 F 的 quota.warn80 / quota.exhausted。
+ * 剩余 = 上限 −（已结算 + 预留）。五行用量不含 export_daily。
+ * F14 已在主线：额度卡另有「导出」链到 /settings/export。文案只用附录 F。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -95,7 +95,7 @@ afterEach(() => {
 });
 
 describe('设置页额度卡', () => {
-  it('AC-15-3 设置页额度显示剩余/上限，并写明北京时间 0 点重置；F14 导出项不在 DOM', async () => {
+  it('AC-15-3 设置页额度显示剩余/上限，并写明北京时间 0 点重置；导出链到数据导出', async () => {
     server.use(
       http.get('*/api/v1/me', () =>
         HttpResponse.json({
@@ -123,9 +123,10 @@ describe('设置页额度卡', () => {
       expect(node!.textContent).toContain(`${remaining} / ${source.limit} 剩余`);
     }
     expect(row('export_daily')).toBeNull();
-    expect(screen.queryByText('导出')).toBeNull();
+    const exportLink = screen.getByRole('link', { name: '导出' });
+    expect(exportLink.getAttribute('href')).toBe('/settings/export');
+    expect(exportLink.closest('section')?.getAttribute('aria-label')).toBe('今日剩余额度');
     expect(screen.queryByText(/导出 Markdown/)).toBeNull();
-    expect(screen.queryByRole('link', { name: /导出/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /导出/ })).toBeNull();
   });
 
