@@ -46,9 +46,9 @@
 | AC-06-4 | automated | web/tests/components/entry-organize-action.test.tsx:AC-06-4 organize_daily 用尽：详情「AI 整理此条目」置灰（S36） |
 | AC-06-5 | automated | web/tests/components/entry-p05.test.tsx:显示全文、所属与来源；S11 向量完成前显示索引中（AC-06-5 前半） |
 | AC-06-6 | manual | 人工，真实，Phase 1 |
-| AC-07-1 | automated | web/tests/components/search-narrow.test.tsx:AC-07-1 宽度 ${width}：搜索框和筛选项无固定宽度，窄屏各自占满一行 |
+| AC-07-1 | automated | web/tests/components/search-debounce.test.tsx:AC-07-1 停顿 300ms 后检索「数据倾斜」：结果出现并高亮，每页 20，连续输入 299ms 内不请求 |
 | AC-07-2 | manual | 真实模型或性能，Phase 1 |
-| AC-07-3 | automated | web/tests/components/search-p07.test.tsx:AC-07-3 无匹配：显示 S9 search.empty 和「去问 AI」 |
+| AC-07-3 | automated | web/tests/components/search-debounce.test.tsx:AC-07-3 停顿 300ms 后无匹配：显示 S9 和「去问 AI」 |
 | AC-07-4 | automated | web/tests/components/search-p07.test.tsx:AC-07-4 筛选空间 A：只带 space_ids=[A]，结果只来自 A |
 | AC-07-5 | automated | web/tests/client-stream.test.ts:AC-07-5 search degraded |
 | AC-08-1 | automated | web/tests/components/ask-p08.test.tsx:AC-08-1 知识库命中时回答逐段出现，1–5 条引用各自链到条目 id |
