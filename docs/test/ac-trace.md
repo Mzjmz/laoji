@@ -195,3 +195,11 @@
 | P05 page spec delete | automated | web/tests/components/entry-delete.test.tsx:P05 page spec delete：确认后 DELETE /entries/{id}，回到列表且条目消失 |
 | appendix F common.not_found | automated | web/tests/components/entry-delete.test.tsx:appendix F common.not_found：删除返回 404 显示 common.not_found |
 | appendix F common.error | automated | web/tests/components/entry-delete.test.tsx:appendix F common.error：删除失败显示 common.error |
+
+## Q13-09 common.loading
+
+这些编号不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。附录 E 的 AC-G-13 仍指向 PPT 当天下载第 11 次，不改那一行。
+
+| AC | result | evidence |
+|---|---|---|
+| appendix F common.loading | automated | web/tests/copy-common-loading.test.ts:appendix F common.loading / AC-G-13：common.loading 等于附录 F |
