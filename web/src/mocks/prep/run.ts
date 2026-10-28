@@ -141,6 +141,7 @@ function dropFailedResume(rec: Rec) {
   rec.card.has_resume = false;
   rec.card.resume_file_id = null;
   rec.card.redact_status = 'failed';
+  rec.card.redact_fail_reason = 'strong_rule_hit';
   rec.hadRedact = true;
   rec.snapshot = null;
 }

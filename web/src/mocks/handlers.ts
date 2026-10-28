@@ -204,6 +204,31 @@ const sse = (events: [string, unknown][], cutAfter?: number) =>
     },
   });
 
+/** redact_failed：按无简历继续，并带上 openapi 要求的失败原因。 */
+function markRedactFailed(card: JobCard) {
+  card.has_resume = false;
+  card.redact_status = 'failed';
+  card.redact_fail_reason = 'strong_rule_hit';
+}
+
+/** POST /files 201。封闭匹配 UploadFile：列出的字段都要出现。 */
+function uploadFileBody(redactFailed: boolean) {
+  return {
+    id: crypto.randomUUID(),
+    purpose: 'resume' as const,
+    filename: redactFailed ? 'redact-failed.txt' : 'mock.pdf',
+    mime: redactFailed ? 'text/plain' : 'application/pdf',
+    size: redactFailed ? 32 : 100,
+    parse_status: 'done' as const,
+    extracted_text_len: 0,
+    redact_status: redactFailed ? ('failed' as const) : ('ok' as const),
+    parse_fail_reason: null,
+    redact_fail_reason: redactFailed ? ('strong_rule_hit' as const) : null,
+    file_deleted_at: redactFailed ? now() : null,
+    redacted_count: redactFailed ? 0 : 1,
+  };
+}
+
 /** openapi JobCardSummary。列表不带 jd_text 等详情字段。 */
 function jobCardSummary(c: JobCard) {
   return {
@@ -297,10 +322,7 @@ const special: HttpHandler[] = [
     if (e) return e;
     // 重新生成（J25）：partial 时调本接口 = quota_regenerate；quota_exhausted 时旧预留保留、卡片保持 partial
     const card = startRun(String(params.jobCardId), s);
-    if (s === 'redact_failed') {
-      card.has_resume = false;
-      card.redact_status = 'failed';
-    }
+    if (s === 'redact_failed') markRedactFailed(card);
     return HttpResponse.json(card, { status: 202 });
   }),
   http.post(toMsw('/job-cards/:jobCardId/match'), ({ request, params }) => {
@@ -308,10 +330,7 @@ const special: HttpHandler[] = [
     const e = precheck(s);
     if (e) return e;
     const card = startRun(String(params.jobCardId), s, 'match');
-    if (s === 'redact_failed') {
-      card.has_resume = false;
-      card.redact_status = 'failed';
-    }
+    if (s === 'redact_failed') markRedactFailed(card);
     return HttpResponse.json(card, { status: 202 });
   }),
   http.post(toMsw('/job-cards/:jobCardId/retry'), ({ request, params }) => {
@@ -383,20 +402,7 @@ const special: HttpHandler[] = [
   http.post(toMsw('/files'), ({ request }) => {
     const s = scenarioOf(request);
     if (s === 'resume_upload_disabled') return err(403, 'RESUME_UPLOAD_DISABLED');
-    if (s === 'redact_failed')
-      return HttpResponse.json(
-        {
-          id: crypto.randomUUID(),
-          parse_status: 'done',
-          redact_status: 'failed',
-          redact_fail_reason: 'strong_rule_hit',
-        },
-        { status: 201 },
-      );
-    return HttpResponse.json(
-      { id: crypto.randomUUID(), parse_status: 'done', redact_status: 'ok' },
-      { status: 201 },
-    );
+    return HttpResponse.json(uploadFileBody(s === 'redact_failed'), { status: 201 });
   }),
   http.get(toMsw('/ppt/projects/:projectId/download'), ({ request }) => {
     const s = scenarioOf(request);

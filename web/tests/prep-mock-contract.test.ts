@@ -342,9 +342,7 @@ describe('Q11-20 prep mock contract', () => {
     expect(validate(retried.body, responseSchema('/job-cards/{jobCardId}/retry', 'post', 202))).toEqual([]);
   });
 
-  it.fails('AC-09-32: breakdown 脱敏失败仍 202，且 redact_status=failed 时带 redact_fail_reason', async () => {
-    // DEFECT: handlers 在 redact_failed 时只写 card.redact_status=failed，不写 redact_fail_reason。
-    // openapi JobCard.redact_fail_reason：仅 redact_status=failed 时有值（timeout|strong_rule_hit|model_error）。
+  it('AC-09-32: breakdown 脱敏失败仍 202，且 redact_status=failed 时带 redact_fail_reason', async () => {
     const card = await create();
     const res = await call('POST', `/job-cards/${card.id}/breakdown`, 'redact_failed');
     expect(res.status).toBe(202);
@@ -352,10 +350,7 @@ describe('Q11-20 prep mock contract', () => {
     expect(res.body.redact_fail_reason).toBe('strong_rule_hit');
   });
 
-  it.fails('AC-09-48: POST /files 201 封闭匹配 UploadFile', async () => {
-    // DEFECT: Q6-13 封闭规则要求 UploadFile 列出的字段全部出现。
-    // 成功体只有 id、parse_status、redact_status。失败体多 redact_fail_reason。
-    // 两边都缺 purpose、filename、mime、size、extracted_text_len、parse_fail_reason、file_deleted_at、redacted_count。
+  it('AC-09-48: POST /files 201 封闭匹配 UploadFile', async () => {
     const ok = await call('POST', '/files');
     const failed = await call('POST', '/files', 'redact_failed');
     expect(validate(ok.body, uploadFile)).toEqual([]);
