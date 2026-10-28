@@ -176,8 +176,6 @@ const EXPECTED = [
 
 /** PRD asks for a mock, fixture, or staging check, and web/tests has no tag. */
 const NOT_IMPLEMENTED = [
-  'AC-09-10b',
-  'AC-09-15',
   'AC-09-26',
   'AC-09-31',
   'AC-09-38a',

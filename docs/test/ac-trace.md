@@ -71,12 +71,12 @@
 | AC-09-8 | automated | web/tests/prep-ui.test.tsx:AC-09-8 勾选刷新后仍在，去补笔记预填空间和分类 |
 | AC-09-9 | automated | web/tests/prep-ui.test.tsx:AC-09-9 步骤 1 失败提示失败且不扣次，可以重新生成 |
 | AC-09-10a | automated | web/tests/prep-states-assertions.test.tsx:AC-09-10a S36 生成岗位解析按钮置灰 |
-| AC-09-10b | not-implemented | whitelist |
+| AC-09-10b | automated | web/tests/server/prep/questions-service.test.ts:AC-09-10b questions_daily 已用 5 次再生成返回 quota.exhausted（S36），不调模型 |
 | AC-09-11 | automated | web/tests/prep-mock.test.ts:AC-09-11 一分钟内第 3 次生成提示太频繁且不计次 |
 | AC-09-12 | automated | web/tests/prep-states-assertions.test.tsx:③④⑤及②灰态标即将开放、不可点、无「二期」 |
 | AC-09-13 | automated | web/tests/track.test.ts:AC-09-13 只保留白名单键，丢弃正文类字段 |
 | AC-09-14 | automated | web/tests/components/analysis-truth-strategy.test.tsx:AC-09-14 岗位解析完成时真相局含优势、挑战和避雷建议 |
-| AC-09-15 | not-implemented | whitelist |
+| AC-09-15 | automated | web/tests/server/prep/questions-service.test.ts:AC-09-15 六类都有考察点，命中条目保留 entry_ids，PATCH 后刷新仍在 |
 | AC-09-16 | automated | web/tests/components/jobcard-form-limits.test.tsx:AC-09-16 岗位卡简历上传 |
 | AC-09-17a | automated | web/tests/prep-mock.test.ts:AC-09-17a 步骤 2 失败保留预留，重试成功只结算 1 次 |
 | AC-09-17b | automated | web/tests/prep-mock.test.ts:AC-09-17b 步骤 3 失败与重试不再改配额 |
@@ -181,9 +181,9 @@
 
 | result | rows |
 |---|---|
-| automated | 145 |
+| automated | 147 |
 | manual | 9 |
-| not-implemented | 10 |
+| not-implemented | 8 |
 | total | 164 |
 
 ## Q13-03 entry delete
