@@ -7,6 +7,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Input, Textarea } from '@/components/ui/Input';
 import { UploadZone } from '@/components/ui/UploadZone';
+import { useToast } from '@/components/ui/Toast';
 import { XiaojiMini } from '@/components/ui/Xiaoji';
 import { request } from '@/lib/api/client';
 import { qk } from '@/lib/api/hooks';
@@ -18,6 +19,19 @@ import { resumeLibrary, type KnownResume } from '@/lib/prep/resumes';
 import type { PrepCard } from '@/lib/prep/types';
 
 type UploadFile = components['schemas']['UploadFile'];
+
+/**
+ * 已有解析的普通重传。
+ * J14 后免费那一次仍看卡片上的 notice（updated_free），这次上传不弹 prep.resume_updated。
+ */
+function ordinaryResumeReupload(card: PrepCard | null | undefined): boolean {
+  if (!card) return false;
+  if (card.analyze_status !== 'ready' && card.analyze_status !== 'partial') return false;
+  if (card.j14_free_regen_used) return true;
+  if (card.notice === 'redact_failed' || card.notice === 'updated_free') return false;
+  if (card.redact_status === 'failed') return false;
+  return true;
+}
 
 export function JobCardForm({
   mode,
@@ -44,6 +58,7 @@ export function JobCardForm({
   onDeleteCard?: () => void;
 }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const resumeFocusRef = useRef<HTMLSelectElement>(null);
   const [title, setTitle] = useState(card?.title ?? '');
@@ -97,6 +112,15 @@ export function JobCardForm({
       setFileName(up.filename ?? f.name);
       setLocalKey(null);
       void qc.invalidateQueries({ queryKey: qk.config });
+      // 文案来自附录 F。不读上传响应或岗位卡上的 notice：契约没有「已重传」信号。
+      if (
+        mode === 'edit' &&
+        up.id &&
+        up.id !== (card?.resume_file_id ?? null) &&
+        ordinaryResumeReupload(card)
+      ) {
+        toast(t('prep.resume_updated'), 'prep.resume_updated');
+      }
     } catch (e) {
       if (
         e instanceof ApiError &&
