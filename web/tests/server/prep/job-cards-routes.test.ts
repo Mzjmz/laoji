@@ -112,7 +112,7 @@ describe('POST/GET /job-cards 与 GET/PATCH /job-cards/{id}', () => {
     expect(patched.body?.self_intro).toBe('只写经历');
   });
 
-  it('AC-09-37 开关关闭时新挂简历 403 RESUME_UPLOAD_DISABLED，无简历仍 201，已有快照仍可 GET', async () => {
+  it('AC-09-37 开关关闭后已上传的共享简历仍可再建卡，无简历仍 201，已有快照仍可 GET', async () => {
     const fileId = resume();
     const created = await call(postR.POST, 'POST', {
       body: { jd_text: jd, title: '已有简历', resume_file_id: fileId },
@@ -121,11 +121,12 @@ describe('POST/GET /job-cards 与 GET/PATCH /job-cards/{id}', () => {
     expect(created.body).toMatchObject({ has_resume: true, redact_status: 'ok' });
     st.repo.publicConfig.resume_upload_enabled = false;
     const again = await call(postR.POST, 'POST', { body: { jd_text: jd, resume_file_id: fileId } });
-    expect(again.status).toBe(403);
-    expect(again.body).toMatchObject({ code: 'RESUME_UPLOAD_DISABLED' });
-    expect(typeof again.body?.request_id).toBe('string');
-    expect(again.headers.get('x-request-id')).toBe(again.body?.request_id);
-    expect(key(again.body)).toBe('prep.resume_upload_disabled');
+    expect(again.status).toBe(201);
+    expect(again.body).toMatchObject({
+      has_resume: true,
+      resume_file_id: fileId,
+      redact_status: 'ok',
+    });
     const plain = await call(postR.POST, 'POST', { body: { jd_text: jd, title: '仅 JD' } });
     expect(plain.status).toBe(201);
     expect(plain.body?.has_resume).toBe(false);
@@ -266,16 +267,13 @@ describe('POST/GET /job-cards 与 GET/PATCH /job-cards/{id}', () => {
     expect(badCursor.status).toBe(400);
   });
 
-  it.fails('AC-09-48 开关关闭后已上传的共享简历仍可建卡', async () => {
-    // DEFECT: PRD v2.7 简历开关关闭只阻止新上传；已上传的共享简历仍可选用建卡。
-    // openapi POST /job-cards 未列 403。本路由按任务与 0002 resume_file_id 注释返回 403。
+  it('AC-09-48 开关关闭后已上传的共享简历仍可建卡', async () => {
     st.repo.publicConfig.resume_upload_enabled = false;
     const res = await call(postR.POST, 'POST', { body: { jd_text: jd, resume_file_id: resume() } });
     expect(res.status).toBe(201);
   });
 
-  it.fails('AC-09-1 DEFECT: guardResumeForModel 对过短 JD 返回 422，岗位卡契约是 400', () => {
-    // DEFECT: pre-model-guard 把 J6 收成 422 VALIDATION_ERROR。POST /job-cards 是 400。路由不走这个状态码。
+  it('AC-09-1 DEFECT: guardResumeForModel 对过短 JD 返回 422，岗位卡契约是 400', () => {
     const r = guardResumeForModel({ jdText: '短' });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.status).toBe(400);

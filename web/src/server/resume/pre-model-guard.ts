@@ -26,7 +26,7 @@ export interface GuardInput {
 type J6Field = 'jd_text' | 'self_intro';
 
 export type GuardResult =
-  | { ok: false; status: 422; code: 'VALIDATION_ERROR'; field: J6Field }
+  | { ok: false; status: 400 | 422; code: 'VALIDATION_ERROR'; field: J6Field }
   | { ok: false; status: 422; code: 'SCANNED_PDF' }
   | { ok: false; status: 409; code: 'STATE_CONFLICT'; reason: 'redacting' }
   | {
@@ -49,19 +49,24 @@ export interface ModelPayload {
   analyzeAs: 'resume' | 'no-resume';
 }
 
-function j6(field: J6Field): GuardResult {
-  return { ok: false, status: 422, code: 'VALIDATION_ERROR', field };
+function j6(field: J6Field, status: 400 | 422 = 422): GuardResult {
+  return { ok: false, status, code: 'VALIDATION_ERROR', field };
 }
 
 /**
  * 岗位解析在调用模型之前的口径，与 prepareBreakdown 一致。
- * 422 只用于 J6（JD 长度、自述超长）和 SCANNED_PDF。脱敏进行中是 409。
+ * 分析调用方（runGuardedAnalysis）的 J6 与 SCANNED_PDF 仍是 422。脱敏进行中是 409。
+ * JD 短于 50 个码点默认 400（岗位卡契约 details.field=jd_text）。分析入口传入 422，不改其状态码。
  * 脱敏失败或兜底仍命中时 resumeText 为 null，调用方不得把原文交给模型。
  */
-export function guardResumeForModel(input: GuardInput): GuardResult {
+export function guardResumeForModel(
+  input: GuardInput,
+  opt?: { shortJdStatus?: 400 | 422 },
+): GuardResult {
   const jd = input.jdText ?? '';
   const jdLen = codePointLength(jd);
-  if (jdLen < JD_MIN || jdLen > JD_MAX) return j6('jd_text');
+  if (jdLen < JD_MIN) return j6('jd_text', opt?.shortJdStatus ?? 400);
+  if (jdLen > JD_MAX) return j6('jd_text');
   const selfRaw = input.selfIntro ?? null;
   if (selfRaw != null && selfRaw.length > SELF_MAX) return j6('self_intro');
 
@@ -123,7 +128,7 @@ export async function runGuardedAnalysis(
   model: (payload: ModelPayload) => void | Promise<void>,
   log?: Logger,
 ): Promise<GuardResult> {
-  const decision = guardResumeForModel(input);
+  const decision = guardResumeForModel(input, { shortJdStatus: 422 });
   if (!decision.ok) return decision;
   if (decision.dropped && decision.reason) {
     log?.('resume_redact_guard_hit', { reason: decision.reason, code: 'RESUME_REDACT_FAILED' });
