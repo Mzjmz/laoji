@@ -563,3 +563,9 @@ P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_
 切到 Supabase 之前，用纯函数重写 0002 `job_card` 的 check：`job_card_status_chk`、`job_card_score_basis_chk`、`job_card_json_chk`、title / jd_text 的 char_length、progress 只允许 0、50、100。`MemoryJobCardRepo` 的 create、applyBreakdown、applyMatch（basis 为 resume、kb、self、none）、applyPlan、applyQuestions 的典型路径和边界路径，每次写入后的行都要满足这些 check，避免 23514。没有改产品代码。
 
 用例：`web/tests/server/prep/job-card-check-constraints.test.ts`。
+
+## Q27-04 PPT 大纲路由 PPT_REPO
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`PPT_REPO` 未设置时，POST /ppt/projects/{id}/outline 仍走 `generatePptOutline` 和内存 `pptDb`。`PPT_REPO=supabase` 时，路由用 `SupabasePptProjectRepo(getUserClient(req))` 调 `generatePptOutlineFromRepo`（测试可注入）。不新增表、列或 RPC。页数仍是 3–30：越界在预扣前返回 400；否则预扣 `qa_daily`，成功结算一次并把 step 设为 outline、清掉 `stale_flags.outline`；模型错误释放预扣并保留旧大纲。同一组用例在 `MemoryPptProjectRepo` 和假 Supabase 上一致。用例：`web/tests/server/ppt/outline-repo-parity.test.ts`。附录 E 的 AC-12-4 证据行仍指向原来的页数用例。
