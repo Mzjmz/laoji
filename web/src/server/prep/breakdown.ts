@@ -172,7 +172,7 @@ export function jobprepRateKey(userId: string): string {
   return `jobprep:user:${userId}`;
 }
 
-async function assertJobprepRate(userId: string): Promise<void> {
+export async function assertJobprepRate(userId: string): Promise<void> {
   const hit = await rateLimit({ key: jobprepRateKey(userId), ...JOBPREP_RATE });
   if (hit.ok) return;
   throw new HttpError(

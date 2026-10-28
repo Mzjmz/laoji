@@ -212,6 +212,35 @@ export class MemoryJobCardRepo implements JobCardRepo {
     return clone(row);
   }
 
+  /** 押题落库。不传的列保持原值，便于失败时只把状态改回去。 */
+  async applyQuestions(
+    userId: string,
+    id: string,
+    patch: {
+      questions_status?: JobCardRow['questions_status'];
+      questions_json?: JobCardRow['questions_json'];
+      generic_questions?: boolean;
+      progress?: JobCardRow['progress'];
+      last_error?: string | null;
+      config_snapshot?: Record<string, unknown> | null;
+    },
+  ): Promise<JobCardRow | null> {
+    const row = this.visible(userId, id);
+    if (!row) return null;
+    if (patch.questions_status) row.questions_status = patch.questions_status;
+    if ('questions_json' in patch) {
+      row.questions_json = patch.questions_json ? clone(patch.questions_json) : null;
+    }
+    if (patch.generic_questions !== undefined) row.generic_questions = patch.generic_questions;
+    if (patch.progress !== undefined) row.progress = patch.progress;
+    if ('last_error' in patch) row.last_error = patch.last_error ?? null;
+    if ('config_snapshot' in patch) {
+      row.config_snapshot = patch.config_snapshot ? clone(patch.config_snapshot) : null;
+    }
+    row.updated_at = this.stamp();
+    return clone(row);
+  }
+
   async delete(userId: string, id: string): Promise<JobCardRow | null> {
     const row = this.visible(userId, id);
     if (!row) return null;
