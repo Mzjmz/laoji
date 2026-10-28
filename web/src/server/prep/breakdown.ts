@@ -1,0 +1,174 @@
+import 'server-only';
+import type { components } from '@/api/generated/schema';
+import type { Ctx } from '@/server/kb/context';
+import { toLlmHttpError } from '@/server/kb/llm';
+import { holdQuota } from '@/server/kb/services/quota-hold';
+import { notFound } from '@/server/http/respond';
+import { LLMError } from '@/server/llm/types';
+import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
+import { type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
+import {
+  acceptBreakdown,
+  buildBreakdownRequest,
+  prepFeaturesFromSnapshot,
+  PrepSectionReject,
+  projectBreakdown,
+  type AcceptedBreakdown,
+  type PrepFeatureSnapshot,
+} from '@/server/prep/truth-strategy';
+
+type JobCard = components['schemas']['JobCard'];
+const TRACKS = ['tech_expert', 'biz_expert', 'general'] as const;
+const OFF: PrepFeatureSnapshot = {
+  feature_p1_1b_enabled: false,
+  feature_p1_1d_enabled: false,
+};
+
+/**
+ * 步骤 1 成功就 settle，失败（含 JSON 校验不通过）就 release，不扣次。
+ * DEFECT: openapi 与 0002 注释是步骤 1、2 都 ok 才 settle，步骤 2 失败保持预留。
+ * 匹配和流水线不在本任务。Q12-09 要把结算挪到整轮，不能再 settle 一次。
+ */
+let cards: MemoryJobCardRepo | null = null;
+let readFlags: ((ctx: Ctx) => Promise<PrepFeatureSnapshot>) | null = null;
+
+export function setBreakdownCards(repo: MemoryJobCardRepo | null): void {
+  cards = repo;
+}
+export function breakdownCards(): MemoryJobCardRepo {
+  return (cards ??= new MemoryJobCardRepo());
+}
+export function setBreakdownFlagReader(
+  fn: ((ctx: Ctx) => Promise<PrepFeatureSnapshot>) | null,
+): void {
+  readFlags = fn;
+}
+
+function fail(field: string, reason: string): never {
+  throw new PrepSectionReject(field, reason);
+}
+
+/** 核心解读、硬/软技能权重合计 70/30、三条发展线。开关关闭时真相局已由 acceptBreakdown 丢掉。 */
+export function assertBreakdownCore(out: AcceptedBreakdown): AcceptedBreakdown {
+  let hard = 0;
+  let soft = 0;
+  out.skills.forEach((skill, i) => {
+    if (typeof skill?.name !== 'string' || skill.name.trim().length < 1) {
+      fail(`skills[${i}].name`, 'must_be_string');
+    }
+    if (skill.kind !== 'hard' && skill.kind !== 'soft') fail(`skills[${i}].kind`, 'invalid_enum');
+    if (!Number.isInteger(skill.weight) || skill.weight < 0 || skill.weight > 70) {
+      fail(`skills[${i}].weight`, 'invalid');
+    }
+    if (skill.kind === 'hard') hard += skill.weight;
+    else soft += skill.weight;
+  });
+  if (hard !== 70 || soft !== 30) fail('skills', 'weight_sum');
+  const seen = new Set<string>();
+  out.career_paths.forEach((path, i) => {
+    if (!path || !TRACKS.includes(path.track)) fail(`career_paths[${i}].track`, 'invalid_enum');
+    if (seen.has(path.track)) fail(`career_paths[${i}].track`, 'duplicate');
+    seen.add(path.track);
+    if (typeof path.desc !== 'string' || path.desc.trim().length < 1) {
+      fail(`career_paths[${i}].desc`, 'min_length_1');
+    }
+  });
+  return out;
+}
+
+export function phaseOf(row: JobCardRow): JobCard['phase'] {
+  if (row.analyze_status === 'failed') return 'failed';
+  if (row.analyze_status === 'ready') return 'done';
+  if (row.analyze_status === 'partial') return 'awaiting_retry';
+  return 'running';
+}
+
+export function toJobCard(row: JobCardRow): JobCard {
+  const flags = prepFeaturesFromSnapshot(row.config_snapshot);
+  const breakdown = projectBreakdown(row.breakdown_json, flags) as JobCard['breakdown'];
+  return {
+    id: row.id,
+    phase: phaseOf(row),
+    title: row.title,
+    company: row.company,
+    has_resume: row.resume_file_id != null,
+    analyze_status: row.analyze_status,
+    step_status: row.step_status,
+    questions_status: row.questions_status,
+    match_score: row.match_score,
+    match_basis: row.match_basis,
+    confidence: row.confidence,
+    progress: row.progress,
+    updated_at: row.updated_at,
+    jd_text: row.jd_text,
+    jd_file_id: row.jd_file_id,
+    resume_file_id: row.resume_file_id,
+    j14_free_regen_used: row.j14_free_regen_used,
+    self_intro: row.self_intro,
+    stale: row.stale,
+    last_error: row.last_error,
+    breakdown,
+  };
+}
+
+async function flagsFor(ctx: Ctx): Promise<PrepFeatureSnapshot> {
+  const live = readFlags ? await readFlags(ctx) : OFF;
+  return {
+    feature_p1_1b_enabled: live.feature_p1_1b_enabled === true,
+    feature_p1_1d_enabled: live.feature_p1_1d_enabled === true,
+  };
+}
+
+/** POST /job-cards/{id}/breakdown 的步骤 1。模型失败也返回岗位卡（202），不走 502/504。 */
+export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<JobCard> {
+  const repo = breakdownCards();
+  const row = await repo.get(ctx.userId, jobCardId);
+  if (!row) throw notFound();
+  const live = await flagsFor(ctx);
+  const snapshot: Record<string, unknown> = {
+    ...(row.config_snapshot ?? {}),
+    feature_p1_1b_enabled: live.feature_p1_1b_enabled,
+    feature_p1_1d_enabled: live.feature_p1_1d_enabled,
+  };
+  const flags = prepFeaturesFromSnapshot(snapshot);
+  const hold = await holdQuota(ctx, 'jobprep_daily');
+  const running: StepStatus = { ...row.step_status, breakdown: 'running' };
+  try {
+    await repo.applyBreakdown(ctx.userId, jobCardId, {
+      step_status: running,
+      config_snapshot: snapshot,
+      last_error: null,
+    });
+    const built = buildBreakdownRequest(row.jd_text, flags);
+    const result = await ctx.llm.chat({
+      scene: built.scene,
+      step: built.step,
+      reasoning: built.reasoning,
+      expect_json: true,
+      messages: built.messages,
+      json_schema: built.json_schema,
+      user_id: ctx.userId,
+      job_card_id: jobCardId,
+      counted: false,
+    });
+    const accepted = assertBreakdownCore(acceptBreakdown(result.content, flags));
+    await hold.settle();
+    const saved = await repo.applyBreakdown(ctx.userId, jobCardId, {
+      step_status: { ...row.step_status, breakdown: 'ok' },
+      breakdown_json: accepted as unknown as Record<string, unknown>,
+      last_error: null,
+    });
+    if (!saved) throw notFound();
+    return toJobCard(saved);
+  } catch (e) {
+    await hold.release();
+    const saved = await repo.applyBreakdown(ctx.userId, jobCardId, {
+      step_status: { ...row.step_status, breakdown: 'failed' },
+      breakdown_json: null,
+      last_error: 'prep.failed',
+    });
+    if (e instanceof LLMError && e.code === 'AI_CIRCUIT_OPEN') throw toLlmHttpError(e);
+    if (!saved) throw notFound();
+    return toJobCard(saved);
+  }
+}

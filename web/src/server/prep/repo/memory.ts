@@ -119,6 +119,36 @@ export class MemoryJobCardRepo implements JobCardRepo {
     return clone(row);
   }
 
+  /**
+   * 步骤 1 落库。只改本步状态、拆解 JSON、受理快照和 last_error。
+   * analyze_status 仍由 deriveAnalyzeStatus 回写，满足 job_card_status_chk。
+   */
+  async applyBreakdown(
+    userId: string,
+    id: string,
+    patch: {
+      step_status: StepStatus;
+      breakdown_json?: Record<string, unknown> | null;
+      last_error?: string | null;
+      config_snapshot?: Record<string, unknown> | null;
+    },
+  ): Promise<JobCardRow | null> {
+    const row = this.visible(userId, id);
+    if (!row) return null;
+    assertStepStatus(patch.step_status);
+    row.step_status = { ...patch.step_status };
+    row.analyze_status = deriveAnalyzeStatus(row.step_status);
+    if ('breakdown_json' in patch) {
+      row.breakdown_json = patch.breakdown_json ? clone(patch.breakdown_json) : null;
+    }
+    if ('last_error' in patch) row.last_error = patch.last_error ?? null;
+    if ('config_snapshot' in patch) {
+      row.config_snapshot = patch.config_snapshot ? clone(patch.config_snapshot) : null;
+    }
+    row.updated_at = this.stamp();
+    return clone(row);
+  }
+
   async delete(userId: string, id: string): Promise<JobCardRow | null> {
     const row = this.visible(userId, id);
     if (!row) return null;
