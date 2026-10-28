@@ -15,7 +15,7 @@ import type {
   ScopeRow,
   SearchHitRow,
 } from '../repo/types';
-import { trackServerEvent } from './events';
+import { emitServerEvent } from './events';
 import { QA_RATE, assertRate, holdQuota, qaRateKey } from './quota-hold';
 
 function chars(s: string): number {
@@ -158,6 +158,21 @@ function sse(events: { event: string; data: unknown }[]): Response {
   });
 }
 
+/** 问答记 qa_ask，对话记 chat_send。读书不记。失败只打日志。 */
+async function trackAsk(
+  ctx: Ctx,
+  conv: ConversationRow,
+  answer: { scope: string; citation_count: number; no_kb_hit: boolean; status: string },
+): Promise<void> {
+  if (conv.type === 'qa') {
+    await emitServerEvent(ctx.repo, ctx.userId, 'qa_ask', answer);
+    return;
+  }
+  if (conv.type === 'chat') {
+    await emitServerEvent(ctx.repo, ctx.userId, 'chat_send', { use_kb: conv.use_kb });
+  }
+}
+
 /** POST /conversations/{id}/messages。成功才扣 qa_daily。首个 delta 前的模型错误返回 HTTP，不扣次。 */
 export async function sendMessage(
   ctx: Ctx,
@@ -298,6 +313,12 @@ export async function sendMessage(
     } finally {
       await hold.release();
     }
+    await trackAsk(ctx, conv, {
+      scope: asScope(conv.space_scope).mode,
+      citation_count: 0,
+      no_kb_hit: false,
+      status: 'interrupted',
+    });
     return sse([
       ...deltas.map((text) => ({ event: 'delta', data: { text } })),
       { event: 'error', data: { code: http.code, message: http.message } },
@@ -337,14 +358,20 @@ export async function sendMessage(
       status: 'ok',
     });
     const quota = await hold.settle();
+    await trackAsk(ctx, conv, {
+      scope: scope.mode,
+      citation_count: citations.length,
+      no_kb_hit,
+      status: judged.invalid ? 'cite_invalid' : 'ok',
+    });
     if (judged.invalid && judged.entry_id && judged.reason) {
-      await trackServerEvent(ctx.repo, ctx.userId, 'cite_invalid', {
+      await emitServerEvent(ctx.repo, ctx.userId, 'cite_invalid', {
         message_id: assistant.id,
         entry_id: judged.entry_id,
         reason: judged.reason,
       });
       // AC-08-9：对外 Message.status 仍是 ok。附录 D 另记一条 qa_answer。
-      await trackServerEvent(ctx.repo, ctx.userId, 'qa_answer', {
+      await emitServerEvent(ctx.repo, ctx.userId, 'qa_answer', {
         scope: scope.mode,
         citation_count: citations.length,
         no_kb_hit,

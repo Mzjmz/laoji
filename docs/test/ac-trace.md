@@ -485,3 +485,15 @@ PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答�
 `createSpace`、`createCategory`、`createEntry`、`createOrganize`、`confirmOrganize` 在成功和失败时各调用一次 `trackServerEvent`。事件名是 `space_create`、`category_create`、`entry_create`、`entry_ai_organize`、`entry_confirm`。props 只有附录 D 白名单里的 `type`、`source_type`、`split_count`、`confirmed_count`、`duration_ms`、`success`。分类的 `type` 是所在空间的 type。正文、标题、空间名不进 props。埋点写入失败只记 `EVENT_WRITE_FAILED` 和事件名，请求结果不变。
 
 用例：`web/tests/server/kb/routes-kb-events.test.ts`。引导完成仍走 `completeOnboarding`，不经过这五个函数，不另记这五个事件。
+
+## Q25-03 服务端 login_code_send、qa_ask、chat_send
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。
+
+`sendOtp` 经 `trackServerEvent` 记 `login_code_send`（sent、whitelist、rate、send_fail）。`email_domain` 只在 whitelist 时写入。问答成功或中断记 `qa_ask`，对话记 `chat_send`。props 不带邮箱明文或正文。写入失败只打 `EVENT_WRITE_FAILED`，发码和回答照常返回。事件表已在 0004，没有新迁移。
+
+| check | result | evidence |
+|---|---|---|
+| login_code_send | automated | web/tests/server/auth/otp-events.test.ts:AC-09-13 成功与冷却只记 result，不含邮箱和 email_domain |
+| qa_ask chat_send | automated | web/tests/server/kb/routes-messages-events.test.ts:AC-09-13 问答成功记 qa_ask，props 没有邮箱和正文 |
+| whitelist drop | automated | web/tests/server/kb/svc-events.test.ts:login_code_send、qa_ask、chat_send 丢掉邮箱和正文 |

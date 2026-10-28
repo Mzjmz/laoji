@@ -1,5 +1,6 @@
 import { HttpError } from '@/server/http/respond';
 import { shanghaiDate } from '@/server/kb/clock';
+import { emitServerEvent } from '@/server/kb/services/events';
 import {
   COOLDOWN_MS,
   IP_WINDOW_MS,
@@ -27,6 +28,28 @@ function dayStartIso(now: Date): string {
 function latestSend(rows: SendLog[]): SendLog | null {
   if (rows.length === 0) return null;
   return rows.reduce((a, b) => (a.createdAt > b.createdAt ? a : b));
+}
+
+type LoginCodeResult = 'sent' | 'whitelist' | 'rate' | 'send_fail';
+
+function emailDomain(email: string): string {
+  const at = email.lastIndexOf('@');
+  return at >= 0 ? email.slice(at + 1) : '';
+}
+
+/** result 只取附录 D 的四个值。email_domain 只在白名单拒绝时带上，不记本地部分。 */
+async function emitLoginCode(
+  deps: AuthDeps,
+  result: LoginCodeResult,
+  email: string,
+): Promise<void> {
+  if (!deps.events) return;
+  const props: Record<string, unknown> = { result };
+  if (result === 'whitelist') {
+    const domain = emailDomain(email);
+    if (domain) props.email_domain = domain;
+  }
+  await emitServerEvent(deps.events, null, 'login_code_send', props);
 }
 
 /**
@@ -57,11 +80,13 @@ export async function sendOtp(
     const elapsed = now.getTime() - Date.parse(last.createdAt);
     if (elapsed < COOLDOWN_MS) {
       const deadline = Date.parse(last.createdAt) + COOLDOWN_MS;
+      await emitLoginCode(deps, 'rate', email);
       throw rateLimited('cooldown', secondsRemaining(deadline, now.getTime()));
     }
   }
   const today = await deps.store.sendsByEmail(email, dayStartIso(now));
   if (today.length >= emailCap) {
+    await emitLoginCode(deps, 'rate', email);
     throw rateLimited('email_daily', secondsUntilShanghaiMidnight(now));
   }
   const ipSince = new Date(now.getTime() - IP_WINDOW_MS).toISOString();
@@ -71,6 +96,7 @@ export async function sendOtp(
       (m, r) => Math.min(m, Date.parse(r.createdAt)),
       Number.POSITIVE_INFINITY,
     );
+    await emitLoginCode(deps, 'rate', email);
     throw rateLimited('ip_hourly', secondsRemaining(oldest + IP_WINDOW_MS, now.getTime()));
   }
 
@@ -79,9 +105,11 @@ export async function sendOtp(
 
   if (!(await deps.store.whitelisted(email))) {
     await log(false);
+    await emitLoginCode(deps, 'whitelist', email);
     throw new HttpError('NOT_INVITED', MSG.notInvited);
   }
   const profile = await deps.store.profileByEmail(email);
+  // 停用账号不在 login_code_send 的 result 枚举里，不上报。
   if (profile?.status === 'disabled') {
     await log(false);
     throw new HttpError('ACCOUNT_DISABLED', MSG.disabled);
@@ -90,6 +118,7 @@ export async function sendOtp(
   try {
     await deps.otp.issue(email);
   } catch (err) {
+    await emitLoginCode(deps, 'send_fail', email);
     if (err instanceof HttpError) throw err;
     throw new HttpError('EMAIL_SEND_FAILED', MSG.sendFailed);
   }
@@ -97,6 +126,7 @@ export async function sendOtp(
   await deps.store.invalidateOpen(email, at);
   await deps.store.addAttempt(email, at);
   await log(true);
+  await emitLoginCode(deps, 'sent', email);
 }
 
 export async function verifyOtp(

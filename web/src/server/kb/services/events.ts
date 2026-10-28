@@ -66,9 +66,14 @@ export async function trackEvents(
   return rows.length;
 }
 
+/** 能写 event 行即可。Repo 满足；登录发码没有 KB Repo，只挂这一段。 */
+export interface EventSink {
+  insertEvents(rows: EventRow[]): Promise<void>;
+}
+
 /** 服务端埋点（BE-6/8/10 等调用）：同一份白名单过滤。未知事件直接忽略。 */
 export async function trackServerEvent(
-  repo: Repo,
+  repo: EventSink,
   userId: string | null,
   name: string,
   props: Record<string, unknown>,
@@ -94,7 +99,7 @@ export async function trackServerEvent(
  * 不记 props：里面可能有调用方刚解析出的短字段，失败原因也可能回显原文。
  */
 export async function emitServerEvent(
-  repo: Repo,
+  repo: EventSink,
   userId: string | null,
   name: string,
   props: Record<string, unknown>,
@@ -138,7 +143,7 @@ export async function runTracked<T>(
  * 未知事件与 trackServerEvent 一样忽略。createdAt 写入 event.created_at，供按上海日计数。
  */
 export async function trackPrepEvent(
-  repo: Repo,
+  repo: EventSink,
   userId: string | null,
   name: string,
   props: Record<string, unknown>,

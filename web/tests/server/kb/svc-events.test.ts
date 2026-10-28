@@ -83,6 +83,35 @@ describe('trackEvents', () => {
       reason: 'date_time',
     });
   });
+  it('login_code_send、qa_ask、chat_send 丢掉邮箱和正文', () => {
+    const email = 'probe.user@fictional.test';
+    const body = '提问正文不要留下';
+    expect(
+      filterEventProps(
+        'login_code_send',
+        { result: 'whitelist', email, email_domain: 'fictional.test', content: body },
+        'server',
+      ),
+    ).toEqual({ result: 'whitelist', email_domain: 'fictional.test' });
+    expect(
+      filterEventProps(
+        'qa_ask',
+        {
+          scope: 'all',
+          citation_count: 0,
+          no_kb_hit: true,
+          status: 'ok',
+          email,
+          content: body,
+          question: body,
+        },
+        'server',
+      ),
+    ).toEqual({ scope: 'all', citation_count: 0, no_kb_hit: true, status: 'ok' });
+    expect(
+      filterEventProps('chat_send', { use_kb: false, email, content: body }, 'server'),
+    ).toEqual({ use_kb: false });
+  });
   it('trackServerEvent 走同一白名单', async () => {
     const repo = new MemoryRepo();
     await trackServerEvent(repo, UID, 'entry_create', {

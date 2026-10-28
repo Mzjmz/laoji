@@ -1,4 +1,5 @@
 import type { Clock } from '@/server/kb/clock';
+import type { EventSink } from '@/server/kb/services/events';
 
 /** 发信端口。失败即抛错。实现不得访问外网、不得接 Resend。 */
 export interface Mailer {
@@ -102,4 +103,6 @@ export interface AuthDeps {
   otp: OtpPort;
   sessions: SessionPort;
   clock: Clock;
+  /** 发码埋点。没有库时为 null，sendOtp 跳过写入。 */
+  events: EventSink | null;
 }
