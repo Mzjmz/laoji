@@ -136,8 +136,8 @@ describe('GatewayChatLlm', () => {
     expect(provider.calls[0]?.scene).toBe('qa');
   });
 
-  it('没有 XAI_API_KEY 时 chat 走 MockProvider，响应里没有密钥', async () => {
-    const provider = providerFromEnv({});
+  it('dev 没有 XAI_API_KEY 时 chat 走 MockProvider，响应里没有密钥', async () => {
+    const provider = providerFromEnv({ APP_ENV: 'dev' });
     expect(provider.name).toBe('mock');
     expect(provider).toBeInstanceOf(MockProvider);
     const { llm, log } = harness(provider);

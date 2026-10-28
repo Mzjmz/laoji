@@ -1,6 +1,6 @@
 # 老己 LLM 网关（BE-3）
 
-独立 TypeScript（ESM、strict）模块，vitest 测试。不调用真实 xAI：没有 `XAI_API_KEY` 或 `LLM_MODE=mock` 时（旧变量 `LLM=mock` 已删除）一律用 MockProvider。
+独立 TypeScript（ESM、strict）模块，vitest 测试。不调用真实 xAI。生产（`isNonProdAppEnv` 为假）缺少 `XAI_API_KEY` 时 `providerFromEnv()` 直接抛错，不退回 MockProvider。dev/test/CI（`APP_ENV` 恰好 `staging` 或 `dev`，且 `VERCEL_ENV` 不是 `production`）无密钥，或 `LLM_MODE=mock`，用 MockProvider。旧变量 `LLM=mock` 已删除。NODE_ENV 不参与判断。
 
 ## 用法
 ```ts
@@ -17,7 +17,7 @@ const e = await gw.embed(['条款一', '条款二'], 'embedding', { user_id }); 
 ```
 失败统一抛 `LLMError`：`AI_UPSTREAM_ERROR` 502 / `AI_TIMEOUT` 504 / `AI_CIRCUIT_OPEN` 503。
 
-生产单例是 `instance.ts` 的 `getLlmGateway()`：`providerFromEnv()`，配置经 `TestOverlayConfigSource` 读 `system_config`，调用日志与熔断事件写 `llm_call_log` / `event`。业务 `Llm.chat` 与 `Llm.stream` 由 `kb/llm-gateway.ts` 的 `GatewayChatLlm` 转发到 `gateway.chat` / `gateway.stream`。回答里的 `[n]` 按本次传入模型的知识库条目顺序（从 1 起）收成引用，再交 `messages.ts` 校验。业务向量由 `kb/embed-gateway.ts` 的 `GatewayEmbedder` 把 `embed(texts, 'embedding')` 交给同一单例，`model` 取 `embed_routes.embedding`（`xai:v1@1024`）。无 `XAI_API_KEY` 或 `LLM_MODE=mock` 时单例用 MockProvider。密钥不进代码、日志或测试。
+生产单例是 `instance.ts` 的 `getLlmGateway()`：`providerFromEnv()`，配置经 `TestOverlayConfigSource` 读 `system_config`，调用日志与熔断事件写 `llm_call_log` / `event`。业务 `Llm.chat` 与 `Llm.stream` 由 `kb/llm-gateway.ts` 的 `GatewayChatLlm` 转发到 `gateway.chat` / `gateway.stream`。回答里的 `[n]` 按本次传入模型的知识库条目顺序（从 1 起）收成引用，再交 `messages.ts` 校验。业务向量由 `kb/embed-gateway.ts` 的 `GatewayEmbedder` 把 `embed(texts, 'embedding')` 交给同一单例，`model` 取 `embed_routes.embedding`（`xai:v1@1024`）。`deps.ts` 在加载时调用 `getLlmGateway()`，所以生产缺 `XAI_API_KEY` 会在网关加载时失败。dev/test 无密钥，或 `LLM_MODE=mock`，单例用 MockProvider。密钥不进代码、日志或测试。
 
 ## 规则
 - 路由默认值见 `src/config.ts`，可用 `system_config.model_routes`（按 scene 部分覆盖）、`price_table`、`llm_max_retries`（≤2）、`circuit_enabled`、`daily_budget_usd` 覆盖。

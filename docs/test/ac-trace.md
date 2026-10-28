@@ -282,7 +282,7 @@ F14：`web/tests/server/export/cleanup.test.ts`。`expires_at < now` 且 `storag
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
-生产 `deps.ts` 的 chat 经 `GatewayChatLlm` 进入 `getLlmGateway()`。场景、reasoning、重试降级、调用日志和熔断仍由 `LLMGateway` 处理。`LLMError` 仍由 `toLlmHttpError` 映射。当时 `stream` 仍委托 `MockLlm`，Q20-02 已改接 `gateway.stream`。无 `XAI_API_KEY` 或 `LLM_MODE=mock` 时单例用 MockProvider。适配器用例在 `web/tests/server/llm/gateway-chat-adapter.test.ts`。
+生产 `deps.ts` 的 chat 经 `GatewayChatLlm` 进入 `getLlmGateway()`。场景、reasoning、重试降级、调用日志和熔断仍由 `LLMGateway` 处理。`LLMError` 仍由 `toLlmHttpError` 映射。当时 `stream` 仍委托 `MockLlm`，Q20-02 已改接 `gateway.stream`。dev/test（`APP_ENV` 恰好 `dev` 或 `staging`）无 `XAI_API_KEY`，或 `LLM_MODE=mock`，单例用 MockProvider。生产缺密钥见 FIX-Q2001。适配器用例在 `web/tests/server/llm/gateway-chat-adapter.test.ts`。
 
 AC-06-1、AC-06-3、AC-09-2、AC-09-3、AC-12-3、AC-16-5 的自动化证据仍是上表那几行（整理、三步准备、PPT、熔断）。blocker L4 的真实请求由运维在本变更合并后的 staging 执行，不在本任务。
 
@@ -319,3 +319,13 @@ prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不�
 每日清扫把超过 30 秒仍 pending 的简历写成 `redact_status=failed` 之后，按上传流水线同一条路通知每张引用该文件的岗位卡：先 `writeMatchRedact(jobCardId, 'failed')`，再 `onRedactStatusWritten(jobCardId, 'failed')` 一次。已留下的 jobprep 预留被释放，不跑匹配，used 不加。没有登记的 pending 匹配时，这次通知不占额度、不调模型。
 
 用例：`web/tests/server/resume/cleanup-redact-hook.test.ts`。附录 E 的 AC-09-30 证据行仍指向 `match.test.ts` 里上传成功后自动匹配那一条。
+
+## FIX-Q2001 production XAI_API_KEY
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。
+
+生产判定沿用 `isNonProdAppEnv`：`APP_ENV` 不是恰好 `staging` 或 `dev`，或 `VERCEL_ENV=production`，都算生产。`NODE_ENV` 不参与。生产调用 `providerFromEnv()` 时没有可用的 `XAI_API_KEY`（未设、空串、空白）直接抛 `生产环境必须设置 XAI_API_KEY`，日志只记 `xai_api_key_missing`，不再静默退回 MockProvider。`deps.ts` 加载时调用 `getLlmGateway()`，所以网关在进程加载该模块时失败。dev/test/CI 无密钥，或显式 `LLM_MODE=mock`，仍用 MockProvider。密钥不进代码、日志或测试。
+
+上线清单：生产必须设置 `XAI_API_KEY`（`docs/ops/环境配置.md`）。
+
+用例：`web/tests/server/llm/providers.test.ts`（生产无密钥抛错；生产有密钥为 XaiProvider；dev 无密钥为 MockProvider）。

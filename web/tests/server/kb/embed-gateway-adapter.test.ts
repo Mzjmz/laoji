@@ -96,7 +96,7 @@ describe('GatewayEmbedder', () => {
     expect(log.rows[0]).toMatchObject({ scene: 'embedding', model: 'xai:v1@1024', ok: true });
     expect(JSON.stringify(log.rows)).not.toContain(PASSAGE);
     expect(JSON.stringify({ vectors, rows: log.rows })).not.toMatch(/XAI_API_KEY|Bearer /);
-    expect(providerFromEnv({}).name).toBe('mock');
+    expect(providerFromEnv({ APP_ENV: 'dev' }).name).toBe('mock');
   });
 
   it('AC-G-12 网关错误计入失败次数，第 3 次 embedding_status=failed', async () => {
