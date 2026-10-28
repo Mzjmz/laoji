@@ -773,3 +773,11 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 入队前用与简历兜底相同的正则拒绝手机号、邮箱和身份证号，命中抛 `BridgePayloadError`，不插入。同一 `idempotency_key` 再次入队返回已有行。调用方轮询退避 5–15 秒；超时的 `error` 是 `timeout`，由调用方映射为 `AI_TIMEOUT`。本任务不启动 worker，也不打开终端或浏览器。
 
 用例：`web/tests/server/bridge/repo.test.ts`，`web/tests/static/bridge-0019.test.ts`。附录 E 的证据行不改。
+
+## T34-03 分类重名改用 category.name_exists
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`CategoryActions` 收到 409 `CONFLICT_NAME_EXISTS` 时渲染 `<ErrorText copyKey="category.name_exists" />`。`Err` 加上这个 key，`{ text }` 分支没有别的用处，已删掉。`NAME_EXISTS` 字面量和过时 TODO 已去掉。屏幕上仍是附录 F 的「分类名已存在」。附录 F 这一行仍标【待 UI 确认】，本任务不改附录 F、不改 error-map、不改文案。字面量扫描不再豁免 `CategoryActions`。
+
+用例：`web/tests/copy-hardcoded-f.test.ts` 的 `CategoryActions 重名使用 category.name_exists，字面量不在`；`web/tests/static/copy-literal-scan.test.ts` 的 `web/src 的命中只剩带原因的白名单` 与 `t()、注释和点名白名单放行，换一个文件仍失败`。`web/tests/components/knowledge-p06.test.tsx` 的 `分类新建、重命名、重名提示` 仍看到「分类名已存在」。`web/tests/components/category-context-menu.test.tsx` 的重命名和删除仍走 `CategoryActions`，显示文字不变。

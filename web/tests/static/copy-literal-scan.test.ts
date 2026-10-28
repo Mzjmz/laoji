@@ -17,7 +17,6 @@ type Finding = { file: string; line: number; keys: string[]; detail: string };
 type Allow = { file: string; key: string; reason: string };
 type Kept = Finding & { reason: string };
 
-const REASON_DUP = 'CategoryActions duplicate-name';
 const REASON_TAG = 'lib/chat/api.ts qa.non_kb_tag detection string';
 const REASON_Q19 = 'remove after Q19-10';
 const REASON_TITLE = 'pre-existing entry.draft_overwrite_title';
@@ -31,11 +30,6 @@ const MIN_CONTAINS = 6;
 const MIN_CLAUSE = 9;
 
 const ALLOW: Allow[] = [
-  {
-    file: 'src/app/knowledge/_components/CategoryActions.tsx',
-    key: 'category.name_exists',
-    reason: REASON_DUP,
-  },
   { file: API_TS, key: 'qa.non_kb_tag', reason: REASON_TAG },
   {
     file: 'src/components/prep/StateCells.tsx',
@@ -333,10 +327,12 @@ describe('附录 F 字面量扫描', () => {
       },
     ];
     const { kept, dropped } = applyWhitelist(scanCopyLiterals(files, phrases));
-    expect(dropped.map(formatHit)).toEqual([`src/app/other.tsx:1 prep.coming_soon ${soon}`]);
+    expect(dropped.map(formatHit)).toEqual([
+      `src/app/knowledge/_components/CategoryActions.tsx:1 category.name_exists ${copy['category.name_exists']}`,
+      `src/app/other.tsx:1 prep.coming_soon ${soon}`,
+    ]);
     expect(kept.map(signature).sort()).toEqual(
       [
-        `src/app/knowledge/_components/CategoryActions.tsx category.name_exists ${REASON_DUP}`,
         `src/app/login/_components/LoginScreen.tsx prep.coming_soon ${REASON_Q19}`,
         `src/components/prep/StateCells.tsx prep.card_deleted ${REASON_Q19}`,
         `src/components/prep/StateCells.tsx prep.match_guide ${REASON_Q19}`,
@@ -359,7 +355,6 @@ describe('附录 F 字面量扫描', () => {
     expect(dropped.map(formatHit)).toEqual([]);
     expect(kept.map(signature).sort()).toEqual(
       [
-        `src/app/knowledge/_components/CategoryActions.tsx category.name_exists ${REASON_DUP}`,
         `src/app/knowledge/_components/EntryList.tsx space.empty ${REASON_EMPTY}`,
         `src/app/knowledge/entries/_components/EntryEditor.tsx entry.draft_overwrite_title ${REASON_TITLE}`,
         `src/app/knowledge/entries/_components/EntryEditor.tsx entry.draft_overwrite_title ${REASON_TITLE}`,
