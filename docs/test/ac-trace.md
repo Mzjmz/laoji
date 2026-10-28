@@ -333,3 +333,11 @@ prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不�
 ## Q22-01 cron 注册 PPT 与导出清扫
 
 `job=delete_originals` 用同一个 `now` 依次跑 `runResumeDailyCleanup`、`sweepExpiredPptFiles`、`sweepExpiredExports`。某一项抛错不挡住另外两项，记 `cron_failed`（job 名 + 错误名或短码，无密钥、请求头、路径）。成功体 `{job, swept, jobs}`，`swept` 仍是原文件数。任一项失败仍是 500 `{code, message, jobs}`。503、401、400 与另外两个 job 不变。`daily.yml` 未改。只用已有列：`ppt_project.file_key` 置空，`export_job.storage_path` 与 `file_key` 置空。附录 E 的 AC-12-10、AC-14-4、AC-09-31、AC-G-12 不改。用例：`web/tests/server/cron/route.test.ts`。
+
+## FU-Q1221 押题主流程
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+主流程 G：岗位卡页看到该卡，点面试押题进入 prep-03，展开考察点，把一题标成已标记掌握，刷新后状态、考察点和条目 id 仍在。`questions_daily` 剩余 0 时再生成按钮 `data-cell="S36"`、文案 `quota.exhausted`，点击不 POST。不覆盖 #460 的 PATCH 路由矩阵。
+
+用例：`web/tests/flows/flow-prep-questions.test.tsx`。附录 E 的 AC-09-15、AC-09-10b 证据行仍指向原来的用例。
