@@ -182,6 +182,11 @@ export function ConvList({
           {list.isSuccess && items.length === 0 && q && (
             <p className="text-xs text-fg-3">没有匹配的会话</p>
           )}
+          {list.isSuccess && items.length === 0 && !q && type === 'reading' && (
+            <p data-copy-key="reading.empty" className="text-sm text-fg-2">
+              {t('reading.empty')}
+            </p>
+          )}
           {(['today', 'earlier'] as const).map((key) =>
             groups[key].length ? (
               <section key={key}>

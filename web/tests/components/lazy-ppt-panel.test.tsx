@@ -99,7 +99,7 @@ describe('读书首屏懒加载 PPT', () => {
     expect(loaded).toBe(real.PptPanel);
 
     renderWithProviders(<ReadingScreen />);
-    expect(await screen.findByText(t('reading.empty'))).toBeTruthy();
+    expect((await screen.findAllByText(t('reading.empty'))).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('ppt-panel')).toBeNull();
   });
 

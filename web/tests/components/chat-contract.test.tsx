@@ -367,14 +367,19 @@ describe('ConvList 标题与空列表', () => {
     expect(pages.rest.next_cursor).toBeNull();
   });
 
-  it.fails('AC-11-3: 空列表与空分页页没有 reading.empty，也没有附录 F 的空态 key', async () => {
+  it('AC-11-3: 空列表与空分页页显示 reading.empty', async () => {
     arm({ list: emptyList(), pages: { first: emptyList(), rest: emptyList() } });
     renderWithProviders(
       <ConvList type="reading" createLabel="+ 新建读书会话" onCreate={() => undefined} />,
     );
     const root = await screen.findByTestId('conv-list');
     expect(root.querySelector('button')).toBeTruthy();
-    const key = root.querySelector('[data-copy-key]')?.getAttribute('data-copy-key') ?? '';
-    expect(EMPTY_KEYS.has(key)).toBe(true);
+    await waitFor(() => {
+      const key = root.querySelector('[data-copy-key]')?.getAttribute('data-copy-key') ?? '';
+      expect(EMPTY_KEYS.has(key)).toBe(true);
+    });
+    expect(root.querySelector('[data-copy-key="reading.empty"]')?.textContent).toBe(
+      t('reading.empty'),
+    );
   });
 });

@@ -31,9 +31,11 @@ afterEach(() => cleanup());
 
 async function openNew() {
   renderWithProviders(<ReadingScreen />);
-  const s32 = (await screen.findByText('还没有读书会话，新建一个开始读书吧')).closest(
-    '[data-cell="S32"]',
-  ) as HTMLElement;
+  const s32 = (
+    await screen.findByText('还没有读书会话，新建一个开始读书吧', {
+      selector: '[data-cell="S32"] [data-copy-key="reading.empty"]',
+    })
+  ).closest('[data-cell="S32"]') as HTMLElement;
   fireEvent.click(within(s32).getByRole('button', { name: '新建读书会话' }));
   return screen.findByRole('dialog');
 }

@@ -43,11 +43,15 @@ afterEach(() => {
   setViewport(DEFAULT_WIDTH);
 });
 
+const MAIN_EMPTY = '[data-cell="S32"] [data-copy-key="reading.empty"]';
+
 async function openNew() {
   renderWithProviders(<ReadingScreen />);
-  const s32 = (await screen.findByText(READING_EMPTY)).closest(
-    '[data-cell="S32"]',
-  ) as HTMLElement;
+  const s32 = (
+    await screen.findByText(READING_EMPTY, {
+      selector: MAIN_EMPTY,
+    })
+  ).closest('[data-cell="S32"]') as HTMLElement;
   fireEvent.click(within(s32).getByRole('button', { name: '新建读书会话' }));
   return screen.findByRole('dialog');
 }
@@ -55,7 +59,7 @@ async function openNew() {
 describe('FE-4 P13 读书会话', () => {
   it('AC-11-3 没有读书会话时显示 S32', async () => {
     renderWithProviders(<ReadingScreen />);
-    const copy = await screen.findByText(READING_EMPTY);
+    const copy = await screen.findByText(READING_EMPTY, { selector: MAIN_EMPTY });
     const s32 = copy.closest('[data-cell="S32"]') as HTMLElement;
     expect(document.querySelector('[data-page="P13"]')).toBeTruthy();
     expect(copy.getAttribute('data-copy-key')).toBe('reading.empty');
@@ -68,7 +72,7 @@ describe('FE-4 P13 读书会话', () => {
   it('AC-11-3 宽屏空态按钮仍是新建读书会话', async () => {
     setViewport(1280);
     renderWithProviders(<ReadingScreen />);
-    const s32 = (await screen.findByText(READING_EMPTY)).closest(
+    const s32 = (await screen.findByText(READING_EMPTY, { selector: MAIN_EMPTY })).closest(
       '[data-cell="S32"]',
     ) as HTMLElement;
     const create = within(s32).getByRole('button', { name: '新建读书会话' });
