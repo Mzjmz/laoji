@@ -6,12 +6,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import QuestionsPage from '@/app/prep/questions/page';
 import { request } from '@/lib/api/client';
-import { QUESTION_CATEGORIES } from '@/lib/prep/questions';
+import { t } from '@/lib/i18n';
+import { QUESTION_CATEGORIES, QUESTION_CATEGORY_LABEL } from '@/lib/prep/questions';
 import type { PrepCard } from '@/lib/prep/types';
 import { remember } from '@/components/prep/model';
 import { mockPrep } from '@/mocks/fe-a-prep';
+import { server } from '@/mocks/node';
 import { renderWithProviders } from './components/render-with-providers';
 
 const replace = vi.hoisted(() => vi.fn());
@@ -126,6 +129,8 @@ describe('prep-03 押题页', () => {
       expect(screen.getByTestId(`question-count-${category}`).textContent).toBe(String(count));
     }
     expect(total).toBe(7);
+    expect(screen.queryByTestId(`entry-ids-${HIT}`)).toBeNull();
+    fireEvent.click(screen.getByTestId(`expand-${HIT}`));
     const hits = screen.getByTestId(`entry-ids-${HIT}`);
     expect(hits.querySelector(`[data-entry-id="${ENTRY_A}"]`)).toBeTruthy();
     expect(hits.querySelector(`[data-entry-id="${ENTRY_B}"]`)).toBeTruthy();
@@ -146,9 +151,139 @@ describe('prep-03 押题页', () => {
     cleanup();
     renderWithProviders(<QuestionsPage />);
     expect(await screen.findByTestId(`practice-${HIT}`)).toHaveProperty('value', 'mastered');
+    fireEvent.click(screen.getByTestId(`expand-${HIT}`));
     const again = screen.getByTestId(`entry-ids-${HIT}`);
     expect(again.querySelector(`[data-entry-id="${ENTRY_A}"]`)).toBeTruthy();
     expect(again.querySelector(`[data-entry-id="${ENTRY_B}"]`)).toBeTruthy();
     expect(screen.getByTestId('question-count-project').textContent).toBe('2');
   });
+
+  it('AC-09-15 展开后看见考察点，收起后看不见', async () => {
+    const id = '00000000-0000-4000-8000-0000000000b1';
+    openQuestions([question(id, 'project', { points: ['先核对指标口径'] })]);
+    expect(await screen.findByTestId('questions-panel')).toBeTruthy();
+    expect(screen.queryByText('先核对指标口径')).toBeNull();
+    const toggle = screen.getByTestId(`expand-${id}`);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(screen.getByTestId(`focus-${id}`).textContent).toContain('考察点');
+    expect(screen.getByText('先核对指标口径')).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('先核对指标口径')).toBeNull();
+  });
+
+  it('AC-09-15 六类分组题数合计在 10 到 20，类名按 PRD', async () => {
+    const questions = QUESTION_CATEGORIES.flatMap((category, index) => [
+      question(`00000000-0000-4000-8000-0000000001${index}1`, category),
+      question(`00000000-0000-4000-8000-0000000001${index}2`, category),
+    ]);
+    openQuestions(questions);
+    expect(await screen.findByTestId('questions-panel')).toBeTruthy();
+    let total = 0;
+    for (const category of QUESTION_CATEGORIES) {
+      const count = Number(screen.getByTestId(`question-count-${category}`).textContent);
+      expect(count).toBe(2);
+      expect(
+        screen.getByRole('heading', { name: new RegExp(QUESTION_CATEGORY_LABEL[category]) }),
+      ).toBeTruthy();
+      total += count;
+    }
+    expect(total).toBeGreaterThanOrEqual(10);
+    expect(total).toBeLessThanOrEqual(20);
+  });
+
+  it('AC-09-10b questions_daily 已用 5 次再生成按钮置灰（S36）并提示 quota.exhausted，点击不发请求', async () => {
+    stubQuestionsQuota(0);
+    const spy = vi.spyOn(globalThis, 'fetch');
+    openQuestions([question('00000000-0000-4000-8000-0000000000c1', 'technical')]);
+    const button = await screen.findByTestId('questions-generate');
+    await waitFor(() => expect(button.getAttribute('data-cell')).toBe('S36'));
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('[data-copy-key="quota.exhausted"]')?.textContent).toBe(
+      t('quota.exhausted', { 功能: '押题' }),
+    );
+    const before = questionPosts(spy).length;
+    fireEvent.click(button);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(questionPosts(spy).length).toBe(before);
+  });
+
+  it('AC-09-10b 仍有押题次数时再生成可点并 POST /questions', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    openQuestions([question('00000000-0000-4000-8000-0000000000c2', 'learning')]);
+    const button = await screen.findByTestId('questions-generate');
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    expect(button.getAttribute('data-cell')).toBeNull();
+    expect(screen.queryByTestId('questions-generate')?.textContent).toContain('重新生成');
+    fireEvent.click(button);
+    await waitFor(() => expect(questionPosts(spy).length).toBeGreaterThan(0));
+  });
+
+  it.fails('AC-09-15 DEFECT: openapi 题目只有 points，没有单独的回答要点字段', () => {
+    // DEFECT: PRD prep-03 展开要同时见考察点与回答要点。
+    // openapi questions.items 只有 points。页面把 points 展开为考察点，不改契约。
+    const sample = { points: ['口径'] };
+    expect('answer_points' in sample).toBe(true);
+  });
 });
+
+function openQuestions(questions: PrepCard['questions'], over: Partial<PrepCard> = {}) {
+  mockPrep.setQuestionsEnabled(true);
+  const card = mockPrep.seed({
+    title: '虚构数仓岗',
+    analyze_status: 'ready',
+    questions_status: 'ready',
+    generic_questions: false,
+    step_status: { breakdown: 'ok', match: 'ok', plan: 'ok' },
+    questions,
+    ...over,
+  });
+  remember(card.id!);
+  renderWithProviders(<QuestionsPage />);
+  return card;
+}
+
+function stubQuestionsQuota(remaining: number) {
+  server.use(
+    http.get('*/api/v1/quota', () =>
+      HttpResponse.json({
+        date: '2026-10-28',
+        reset_at: '2026-10-28T16:00:00Z',
+        items: [
+          { key: 'jobprep_daily', used: 0, reserved: 0, limit: 10, remaining: 10, warn80: false },
+          {
+            key: 'questions_daily',
+            used: 5 - remaining,
+            reserved: 0,
+            limit: 5,
+            remaining,
+            warn80: false,
+          },
+          { key: 'qa_daily', used: 0, reserved: 0, limit: 50, remaining: 50, warn80: false },
+          { key: 'organize_daily', used: 0, reserved: 0, limit: 30, remaining: 30, warn80: false },
+          { key: 'ppt_daily', used: 0, reserved: 0, limit: 3, remaining: 3, warn80: false },
+          { key: 'export_daily', used: 0, reserved: 0, limit: 5, remaining: 5, warn80: false },
+        ],
+      }),
+    ),
+  );
+}
+
+function callUrl(input: unknown) {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.href;
+  if (input instanceof Request) return input.url;
+  return String(input);
+}
+
+function questionPosts(spy: { mock: { calls: unknown[][] } }) {
+  return spy.mock.calls.filter((call) => {
+    const url = callUrl(call[0]);
+    const init = call[1] as RequestInit | undefined;
+    const method = (
+      init?.method ?? (call[0] instanceof Request ? call[0].method : 'GET')
+    ).toUpperCase();
+    return method === 'POST' && /\/questions(?:\?|$)/.test(url);
+  });
+}
