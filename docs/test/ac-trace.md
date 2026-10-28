@@ -289,3 +289,11 @@ AC-06-1、AC-06-3、AC-09-2、AC-09-3、AC-12-3、AC-16-5 的自动化证据仍�
 prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不截断（PRD 上限 120 字），不跳转，纯文本，不使用 innerHTML。
 
 用例：`web/tests/components/matchview-quote.test.tsx`。附录 E 的 AC-09-3、AC-09-18 证据行仍指向原来的用例。
+
+## Q20-03 GatewayEmbedder
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+生产 `deps.ts` 的 embedder 换成 `GatewayEmbedder`，与 chat 共用 `getLlmGateway()`。`model` 取 `embed_routes.embedding`（`xai:v1@1024`）。`embed(texts, 'embedding')` 交给 `gateway.embed`。维度仍由网关校验为 1024，不符抛错，不改表。网关错误原样抛出：写向量走 `writeEntryEmbedding` 的失败计数（AC-G-12，满 3 次 `failed`）；搜索走现有降级（AC-07-5，`degraded` 且 `mode_used=keyword`）。`search.degraded` 用例未改。
+
+用例：`web/tests/server/kb/embed-gateway-adapter.test.ts`。附录 E 的 AC-07-1、AC-07-4、AC-07-5、AC-G-12 证据行仍指向原来的用例。

@@ -22,7 +22,7 @@ export interface Deps {
   clock: Clock;
   tokens: TokenVerifier;
   rateLimit: RateLimitFn;
-  /** 文本向量化（L1 合入前由 deps 注入 MockEmbedder）。 */
+  /** 文本向量化。生产默认 GatewayEmbedder；路由不直接 new。 */
   embedder: Embedder;
   /** 对话 / 整理模型。生产默认 GatewayChatLlm；路由不直接 new。 */
   llm: Llm;
