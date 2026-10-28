@@ -5,16 +5,41 @@ import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { asObject, str, uuid, type Obj } from '@/server/http/validate';
 import { prepProgress } from '@/lib/prep/progress';
 import { LLMError } from '@/server/llm/types';
-import { getJobCard, type PrepCardDb } from '@/server/prep/cards';
+import { getJobCard as readMemoryJobCard, type PrepCardDb } from '@/server/prep/cards';
+import { getPrepDeps } from '@/server/prep/deps';
 import { commitPrepStep, logLatePrepResult } from '@/server/prep/reservation';
 import { planPrepChecklist } from '@/server/prep/plan';
-import { deriveAnalyzeStatus, type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
+import {
+  deriveAnalyzeStatus,
+  type JobCardRepo,
+  type JobCardRow,
+  type StepStatus,
+} from '@/server/prep/repo/types';
 import {
   acceptPlan,
   prepFeaturesFromSnapshot,
   type PlanSource,
   type PrepFeatureSnapshot,
 } from '@/server/prep/truth-strategy';
+
+type Fence = { leaseToken?: string | null };
+
+export type GetJobCard = (
+  ctx: Ctx,
+  id: string,
+) => Promise<Awaited<ReturnType<typeof readMemoryJobCard>>>;
+
+/** PREP_REPO=supabase 时返回请求上的仓库，其它取值返回 undefined。 */
+export function checklistRepoFor(req: Request): JobCardRepo | undefined {
+  if (process.env.PREP_REPO !== 'supabase') return undefined;
+  return getPrepDeps(req).repo;
+}
+
+/** 传入 db 时保留 redact meta。只传仓库时 meta 为空，redact 不在 0002 列上。 */
+export function readJobCard(repo: JobCardRepo, db?: PrepCardDb): GetJobCard {
+  const store = db ?? ({ repo, meta: new Map() } as PrepCardDb);
+  return (ctx, id) => readMemoryJobCard(ctx, store, id);
+}
 
 function rec(v: unknown): Obj | null {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : null;
@@ -61,8 +86,8 @@ function progressFor(row: JobCardRow, step: StepStatus): 0 | 50 | 100 {
   );
 }
 
-async function failPlan(db: PrepCardDb, userId: string, id: string, step: StepStatus) {
-  return db.repo.applyPlan(userId, id, {
+async function failPlan(repo: JobCardRepo, userId: string, id: string, step: StepStatus) {
+  return repo.applyPlan(userId, id, {
     step_status: { ...step, plan: 'failed' },
     plan_json: null,
     last_error: 'prep.failed',
@@ -73,14 +98,36 @@ async function failPlan(db: PrepCardDb, userId: string, id: string, step: StepSt
 /**
  * 步骤 3：经 plan.ts 生成备战清单。id 在这里生成，勾选和改文案不换 id，再次生成才换。
  * 不计 jobprep（步骤 1、2 已结算；失败不释放、不再扣）。
+ * 第二参是 PrepCardDb，或 JobCardRepo 加 getJobCard。
  */
 export async function generateChecklist(
   ctx: Ctx,
-  db: PrepCardDb,
+  dbOrRepo: PrepCardDb | JobCardRepo,
+  idOrGet: string | GetJobCard,
+  fenceOrId?: Fence | string,
+  fence?: Fence,
+): ReturnType<GetJobCard> {
+  if (typeof idOrGet === 'function') {
+    return runGenerate(ctx, dbOrRepo as JobCardRepo, idOrGet, fenceOrId as string, fence);
+  }
+  const db = dbOrRepo as PrepCardDb;
+  return runGenerate(
+    ctx,
+    db.repo,
+    (caller, id) => readMemoryJobCard(caller, db, id),
+    idOrGet,
+    fenceOrId as Fence | undefined,
+  );
+}
+
+async function runGenerate(
+  ctx: Ctx,
+  repo: JobCardRepo,
+  getJobCard: GetJobCard,
   jobCardId: string,
-  fence?: { leaseToken?: string | null },
+  fence?: Fence,
 ) {
-  const row = await db.repo.get(ctx.userId, jobCardId);
+  const row = await repo.get(ctx.userId, jobCardId);
   if (!row) throw notFound();
   const source = sourceOf(row);
   if (row.step_status.breakdown !== 'ok' || row.step_status.match !== 'ok' || !source) {
@@ -88,7 +135,7 @@ export async function generateChecklist(
   }
   const flags: PrepFeatureSnapshot = prepFeaturesFromSnapshot(row.config_snapshot);
   const base = row.step_status;
-  await db.repo.applyPlan(ctx.userId, jobCardId, {
+  await repo.applyPlan(ctx.userId, jobCardId, {
     step_status: { ...base, plan: 'running' },
     last_error: null,
     progress: 0,
@@ -106,24 +153,24 @@ export async function generateChecklist(
     if (accepted.strategy) plan.strategy = accepted.strategy;
     const step: StepStatus = { ...base, plan: 'ok' };
     const saved = await writePlan(ctx, jobCardId, fence, () =>
-      db.repo.applyPlan(ctx.userId, jobCardId, {
+      repo.applyPlan(ctx.userId, jobCardId, {
         step_status: step,
         plan_json: plan,
         last_error: null,
         progress: progressFor(row, step),
       }),
     );
-    if (saved === 'late') return getJobCard(ctx, db, jobCardId);
+    if (saved === 'late') return getJobCard(ctx, jobCardId);
     if (!saved) throw notFound();
-    return getJobCard(ctx, db, jobCardId);
+    return getJobCard(ctx, jobCardId);
   } catch (e) {
     const saved = await writePlan(ctx, jobCardId, fence, () =>
-      failPlan(db, ctx.userId, jobCardId, base),
+      failPlan(repo, ctx.userId, jobCardId, base),
     );
     if (e instanceof LLMError && e.code === 'AI_CIRCUIT_OPEN') throw toLlmHttpError(e);
-    if (saved === 'late') return getJobCard(ctx, db, jobCardId);
+    if (saved === 'late') return getJobCard(ctx, jobCardId);
     if (!saved) throw notFound();
-    return getJobCard(ctx, db, jobCardId);
+    return getJobCard(ctx, jobCardId);
   }
 }
 
@@ -186,11 +233,17 @@ function storedItems(row: JobCardRow) {
 }
 
 /** PATCH /job-cards/{id}/checklist。勾选、增删、改文案；id 保持客户端传入的值。不计次。 */
-export async function patchChecklist(ctx: Ctx, db: PrepCardDb, jobCardId: string, body: unknown) {
-  const row = await db.repo.get(ctx.userId, jobCardId);
+export async function patchChecklist(
+  ctx: Ctx,
+  repo: JobCardRepo,
+  getJobCard: GetJobCard,
+  jobCardId: string,
+  body: unknown,
+) {
+  const row = await repo.get(ctx.userId, jobCardId);
   if (!row) throw notFound();
   const checklist = itemsOf(body, storedItems(row));
-  const saved = await db.repo.applyPlan(ctx.userId, jobCardId, { checklist });
+  const saved = await repo.applyPlan(ctx.userId, jobCardId, { checklist });
   if (!saved) throw notFound();
-  return getJobCard(ctx, db, jobCardId);
+  return getJobCard(ctx, jobCardId);
 }

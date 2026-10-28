@@ -595,3 +595,12 @@ P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_
 | check | result | evidence |
 |---|---|---|
 | server module state | automated | web/tests/static/server-module-state.test.ts:src/server 的模块级 Map、Set 和 let 都在白名单里 |
+## Q27-07 清单路由 PREP_REPO
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`PREP_REPO` 未设置或为 `memory` 时，`PATCH /job-cards/{id}/checklist` 仍用 `authed` 的进程内仓库，响应走 `getJobCard`。`PREP_REPO=supabase` 时，这条路由把 `getPrepDeps(req).repo` 传进 `patchChecklist`（用户客户端，查询仍带 `user_id`）。勾选写入已有的 `plan_json.checklist`，不新增列。清单 id 保持客户端传入的值。步骤 3 的迟到写入仍走同一把租约：令牌不符则不落新清单，记 `late_result_discarded`，已勾选的项还在。`redact_status` 不在 0002 列上。supabase 仍调用 `getJobCard`，没有进程内 meta，所以 redact 为空。
+
+同一组用例分别跑内存仓库和注入假 SupabaseClient 的 `SupabaseJobCardRepo`。勾选后的 id、`done`、迟到写入后的清单和步骤状态一致。跨用户 PATCH 是 404。`PREP_REPO` 未设置时原有清单用例仍走内存。
+
+用例：`web/tests/server/prep/checklist-repo-parity.test.ts` 的 `AC-09-8 PREP_REPO 未设、memory 与假 SupabaseClient 的勾选、清单 id 和迟到写入一致`。附录 E 的 AC-09-8 证据行仍指向原来的流程用例。
