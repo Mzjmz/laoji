@@ -811,3 +811,10 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 岗位卡下 `qa_feedback=up`（路径 B）在没有岗位卡问答入口之前保持 0。这是已知口径，不在本任务处理。
 
 用例：`web/tests/components/chat-feedback-track.test.tsx`。附录 E 的 AC-09-13 证据行仍指向原来的白名单用例。
+## Q35-01 前端 search 埋点
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('search', { mode, result_count, latency_ms })`。`mode` 是请求里的模式（缺省 hybrid）。`result_count` 是首页的 `total`，没有 `total` 时用首页 `items.length`。`latency_ms` 是这次请求的耗时，四舍五入成整数。`offset>0` 的翻页、同一查询的缓存命中（不进 `queryFn`）、请求失败都不上报。props 只有这三个键，不含检索词。
+
+用例：`web/tests/components/search-track.test.tsx`。附录 E 的 AC-07-1、AC-09-13 证据行仍指向原来的用例。
