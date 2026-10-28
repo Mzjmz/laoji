@@ -535,3 +535,7 @@ staging 的 `PREP_REPO` 切换、四组路由合入前提、建卡到删卡、�
 渲染成功后先写入私有桶 `ppt`，对象键是 `{user_id}/{project_id}.pptx`（0006 的目录规则）。put 成功才结算 `ppt_daily`。put 失败时 status 为 failed、退回次数、大纲保留。`APP_ENV` 为 dev 或 staging，且没有 Supabase 密钥时不上传，字节仍留在内存，`readPptx` 行为不变。成功和失败都写 `ppt_generate`，props 只有 `page_count`、`template_id`、`success`、`duration_ms`。
 
 用例：`web/tests/server/ppt/storage.test.ts`。附录 E 的 AC-12-5 证据行仍指向原来的生成用例。
+
+## Q27-02 PPT 下载改为 Storage 签名 URL
+
+PRD v2.7.11：服务端 `storage.from('ppt').createSignedUrl(fileKey, 600)`，`expires_at = now+10min`。浏览器 `<a href>` 整页打开，不算 AC-G-6 前端直连。7 天入口、每天 10 次、410 `entry_closed` / `file_deleted`、埋点不变。对象不存在也是 410 `file_deleted`。第 11 次 429 `ppt_link_reissue`。URL 不含 service key 与 `files.local`。`PPT_REPO=supabase` 用 `SupabasePptProjectRepo.get` 并读写 `link_reissue_*`；dev/staging 未开开关仍走 HMAC（`@deprecated`）；生产即使内存账本也走 Storage。无新迁移。用例：`web/tests/server/ppt/download-storage.test.ts`。附录 E 证据行不改。
