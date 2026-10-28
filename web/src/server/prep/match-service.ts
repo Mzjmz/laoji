@@ -8,6 +8,13 @@ import { toLlmHttpError } from '@/server/kb/llm';
 import { HttpError, notFound } from '@/server/http/respond';
 import { LLMError } from '@/server/llm/types';
 import { prepCardDb } from '@/server/prep/cards';
+import {
+  bindPendingMatchRunner,
+  clearPendingMatches,
+  keepPendingMatch,
+  onRedactStatusWritten,
+  type PendingMatchHold,
+} from '@/server/prep/match';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { JobCardRow, StepStatus } from '@/server/prep/repo/types';
 import { maskPiiPlaceholders, residual } from '@/server/resume/redact';
@@ -38,7 +45,10 @@ const redactOf = new Map<string, Exclude<RedactStatus, null>>();
 
 export function setMatchCards(repo: MemoryJobCardRepo | null): void {
   cards = repo;
-  if (!repo) redactOf.clear();
+  if (!repo) {
+    redactOf.clear();
+    clearPendingMatches();
+  }
 }
 export function matchCards(): MemoryJobCardRepo {
   return (cards ??= new MemoryJobCardRepo());
@@ -57,9 +67,11 @@ async function repoHolding(userId: string, jobCardId: string): Promise<MemoryJob
 }
 
 /** 0002 没有 redact_status。未设置时：有快照且无残留为 ok，残留为 failed。 */
-export function setMatchRedact(cardId: string, status: RedactStatus): void {
+export async function setMatchRedact(cardId: string, status: RedactStatus): Promise<void> {
+  // 先落状态，再触发。ok 的匹配要读到 ok，不能还停在 pending。
   if (status == null) redactOf.delete(cardId);
   else redactOf.set(cardId, status);
+  await onRedactStatusWritten(cardId, status);
 }
 
 /** 技术方案 §9 N()。原文 1–120 字，规范化后至少 6 字，且为来源子串。 */
@@ -185,6 +197,8 @@ export interface MatchRunOptions {
   charge?: boolean;
   /** POST /match 要求 analyze_status=ready。步骤 2 编排传 false。 */
   requireReady?: boolean;
+  /** 脱敏 pending 时留下的预留。传入后不再另占，成功结算这一笔。 */
+  hold?: PendingMatchHold;
 }
 
 function sourceOf(
@@ -207,20 +221,29 @@ export async function generateMatch(
 ): Promise<JobCard> {
   const repo = await repoHolding(ctx.userId, jobCardId);
   const row = await repo.get(ctx.userId, jobCardId);
-  if (!row) throw notFound();
+  if (!row) {
+    if (opts.hold) await opts.hold.release();
+    throw notFound();
+  }
   if (opts.requireReady && row.analyze_status !== 'ready') {
+    if (opts.hold) await opts.hold.release();
     throw new HttpError('STATE_CONFLICT', '匹配需要岗位解析已完成', { reason: 'not_ready' });
   }
   const red = resumeOf(row);
   if (red.status === 'pending') {
+    await keepPendingMatch(ctx, jobCardId, {
+      requireReady: opts.requireReady,
+      charge: opts.charge,
+    });
     throw new HttpError('STATE_CONFLICT', '简历还在处理中', { reason: 'redacting' });
   }
   const weights = weightsOf(row);
   if (weights.length === 0) {
+    if (opts.hold) await opts.hold.release();
     throw new HttpError('STATE_CONFLICT', '还没有技能权重', { reason: 'no_skills' });
   }
   const resume = red.text && row.resume_file_id ? { id: row.resume_file_id, text: red.text } : null;
-  const hold = opts.charge === false ? null : await holdQuota(ctx, 'jobprep_daily');
+  const hold = opts.hold ?? (opts.charge === false ? null : await holdQuota(ctx, 'jobprep_daily'));
   const failed: StepStatus = { ...row.step_status, match: 'failed' };
   try {
     await repo.applyMatch(ctx.userId, jobCardId, {
@@ -343,3 +366,11 @@ export async function generateMatch(
     return toCard(saved, red.status);
   }
 }
+
+bindPendingMatchRunner((run) =>
+  generateMatch(run.ctx, run.jobCardId, {
+    charge: false,
+    requireReady: run.requireReady,
+    hold: run.hold,
+  }),
+);
