@@ -29,9 +29,9 @@
 | AC-03-2 | automated | web/tests/auth-api.test.ts:AC-03-2 跳过 → 只有读书空间 |
 | AC-03-3 | automated | web/tests/auth-lib.test.ts:AC-03-3 卡面分类数由 categories.length 得出（8/7/7） |
 | AC-03-4 | automated | web/tests/components/login-screen.test.tsx:AC-03-4 未选：主按钮置灰并提示 onboarding.need_role（S28） |
-| AC-04-1 | automated | web/tests/components/knowledge-p06.test.tsx:AC-04-1 新建同名空间：提示 space.name_exists，「创建」置灰直到改名 |
+| AC-04-1 | automated | web/tests/server/kb/routes-spaces-ac04.test.ts:AC-04-1 同名 POST /spaces 的 409 响应体 code 为 CONFLICT_NAME_EXISTS |
 | AC-04-2 | automated | web/tests/components/category-context-menu.test.tsx:AC-04-2 右键删除有条目的分类：弹窗显示 entry_count，必须选移到其他分类或一起删除 |
-| AC-04-3 | automated | web/tests/components/knowledge-p06.test.tsx:AC-04-3 已有 20 个空间：新建置灰并提示 space.limit；服务端 LIMIT_EXCEEDED(resource=space) 也提示 |
+| AC-04-3 | automated | web/tests/server/kb/routes-spaces-ac04.test.ts:AC-04-3 第 21 个空间 POST /spaces 返回 409，响应体 code 与 details 为 space 上限 20 |
 | AC-04-4 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-4 系统空间（读书）没有删除选项 |
 | AC-04-5 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-5 拖拽调整顺序 → PUT order，刷新后顺序保持 |
 | AC-04-6 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-6 未输入正确空间名时确认不可用；输对后删除并回传空间名 |
