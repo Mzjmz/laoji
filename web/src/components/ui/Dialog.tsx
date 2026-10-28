@@ -100,6 +100,3 @@ export function Dialog({
     </div>
   );
 }
-
-/** 右侧抽屉（P06 录入抽屉等）。 */
-export const Drawer = (p: Omit<DialogProps, 'variant'>) => <Dialog {...p} variant="drawer" />;

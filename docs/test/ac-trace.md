@@ -213,3 +213,15 @@
 | appendix F common.loading | automated | web/tests/components/prep-cardlist-load-states.test.tsx:appendix F common.loading：岗位卡列表加载中文案等于 COPY，不显示 S30 |
 | appendix F common.load_failed | automated | web/tests/components/prep-cardlist-load-states.test.tsx:appendix F common.load_failed：列表失败显示 common.load_failed，点一次重试只再请求 1 次 |
 | prep-01 S30 empty | automated | web/tests/components/prep-cardlist-load-states.test.tsx:prep-01 S30：0 张岗位卡仍显示 S30，不显示加载或失败 |
+
+## Q19-06 drawer focus
+
+这些编号不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。抽屉键盘行为与 Dialog 同一套实现。AC-G-9 仍是主套 24 页兼容（e2e），本表那一行保持 not-implemented。
+
+| AC | result | evidence |
+|---|---|---|
+| P06 drawer first focus | automated | web/tests/components/a11y-drawer.test.tsx:打开时焦点落在第一个可聚焦元素 |
+| P06 drawer tab cycle | automated | web/tests/components/a11y-drawer.test.tsx:Tab 从最后一项回到第一项 |
+| P06 drawer shift tab | automated | web/tests/components/a11y-drawer.test.tsx:Shift+Tab 从第一项回到最后一项 |
+| P06 drawer esc restore | automated | web/tests/components/a11y-drawer.test.tsx:Esc 关闭抽屉，焦点还给触发按钮 |
+| P06 drawer empty trap | automated | web/tests/components/a11y-drawer.test.tsx:没有可聚焦子元素时焦点留在抽屉上，Tab 被拦住 |
