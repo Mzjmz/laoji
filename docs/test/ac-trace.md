@@ -406,7 +406,7 @@ openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 Job
 
 ## Q24-03 PPT project repo
 
-未接入路由。`PptProjectRepo` 的 get/list/create/update 都按 user_id 过滤。内存实现包住现有 `PptDb`。`repo-supabase.ts` 读写 `ppt_project` 的 outline、template_id、status、stale_flags、error、file_key、file_expires_at、download_url_expires_at。只存 file_key，不存字节。`templateSelected` 无列，由 template_id 非空推导；未选必须存 null。大纲不是 3–30 页（含数据库 23514）映射为 400 VALIDATION_ERROR。附录 E 的 AC-12-4 证据行仍指向页数用例。
+仓库端口当时未接入路由；CRUD 路由在 `PPT_REPO=supabase` 时改走该仓库，见 Q27-03。`PptProjectRepo` 的 get/list/create/update 都按 user_id 过滤。内存实现包住现有 `PptDb`。`repo-supabase.ts` 读写 `ppt_project` 的 outline、template_id、status、stale_flags、error、file_key、file_expires_at、download_url_expires_at。只存 file_key，不存字节。`templateSelected` 无列，由 template_id 非空推导；未选必须存 null。大纲不是 3–30 页（含数据库 23514）映射为 400 VALIDATION_ERROR。附录 E 的 AC-12-4 证据行仍指向页数用例。
 
 用例：`web/tests/server/ppt/repo-contract.test.ts`。
 
@@ -539,3 +539,11 @@ staging 的 `PREP_REPO` 切换、四组路由合入前提、建卡到删卡、�
 ## Q27-02 PPT 下载改为 Storage 签名 URL
 
 PRD v2.7.11：服务端 `storage.from('ppt').createSignedUrl(fileKey, 600)`，`expires_at = now+10min`。浏览器 `<a href>` 整页打开，不算 AC-G-6 前端直连。7 天入口、每天 10 次、410 `entry_closed` / `file_deleted`、埋点不变。对象不存在也是 410 `file_deleted`。第 11 次 429 `ppt_link_reissue`。URL 不含 service key 与 `files.local`。`PPT_REPO=supabase` 用 `SupabasePptProjectRepo.get` 并读写 `link_reissue_*`；dev/staging 未开开关仍走 HMAC（`@deprecated`）；生产即使内存账本也走 Storage。无新迁移。用例：`web/tests/server/ppt/download-storage.test.ts`。附录 E 证据行不改。
+
+## Q27-03 PPT 项目路由 PPT_REPO
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`projects.ts` 不改。`ppt/project-service.ts` 在 `PptProjectRepo` 上做 create / get / update，范围、大纲、模板和 stale 规则从 `projects.ts` 抄成纯函数。未选模板库存 null，响应仍显示糖果紫。`PPT_REPO=supabase` 时两个项目路由用 `new SupabasePptProjectRepo(getUserClient(req))`，否则仍走 `authed` 和 `pptDb`。不新增表、列或 RPC。同一组创建、读取、更新在 `MemoryPptProjectRepo` 和假 Supabase 上结果一致。跨用户 404。大纲页数越界 400（`ppt.pages_range`）。开关未设时原有用例仍走 `pptDb`。
+
+用例：`web/tests/server/ppt/project-service.test.ts`。附录 E 的 AC-12-1、AC-12-4、AC-12-8 证据行仍指向原来的用例。

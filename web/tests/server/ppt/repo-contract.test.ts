@@ -11,7 +11,7 @@ const PID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const pages = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ title: `第${i + 1}页`, points: ['甲', '乙'] }));
 
-function table(): SupabaseClient {
+export function table(): SupabaseClient {
   const rows: Record<string, unknown>[] = [];
   let n = 0;
   const now = () => new Date(Date.UTC(2026, 9, 28, 0, 0, n++)).toISOString();
