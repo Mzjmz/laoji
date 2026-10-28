@@ -240,3 +240,15 @@
 | P13 reading names | automated | web/tests/a11y/accessible-names.test.tsx:P13 读书首屏的按钮、链接、输入框和复选框都有可访问名称 |
 | P14 settings names | automated | web/tests/a11y/accessible-names.test.tsx:P14 设置首屏的按钮、链接、输入框和复选框都有可访问名称 |
 | prep-01 analysis names | automated | web/tests/a11y/accessible-names.test.tsx:prep-01 岗位解析首屏的按钮、链接、输入框和复选框都有可访问名称 |
+
+## Q19-10 appendix F prep copy
+
+这些编号不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。附录 E 的 AC-G-13 仍指向 PPT 当天下载第 11 次，不改那一行。
+
+| AC | result | evidence |
+|---|---|---|
+| appendix F prep.card_deleted | automated | web/tests/copy-hardcoded-f.test.ts:appendix F prep.card_deleted：状态板逐字等于附录 F 且带 data-copy-key |
+| appendix F prep.match_no_resume | automated | web/tests/copy-hardcoded-f.test.ts:appendix F prep.match_no_resume：状态板逐字等于附录 F 且带 data-copy-key |
+| appendix F prep.upload_resume_cta | automated | web/tests/copy-hardcoded-f.test.ts:appendix F prep.upload_resume_cta：状态板逐字等于附录 F 且带 data-copy-key |
+| appendix F prep.match_guide | automated | web/tests/copy-hardcoded-f.test.ts:appendix F prep.match_guide：状态板逐字等于附录 F 且带 data-copy-key |
+| appendix F prep.coming_soon | automated | web/tests/copy-hardcoded-f.test.ts:appendix F prep.coming_soon：登录页微信角标逐字等于附录 F 且带 data-copy-key |

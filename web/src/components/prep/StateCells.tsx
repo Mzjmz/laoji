@@ -224,7 +224,7 @@ function Frame({
   children,
 }: {
   id: PrepCellId;
-  sub: string;
+  sub: ReactNode;
   title: string;
   children: ReactNode;
 }) {
@@ -730,7 +730,13 @@ function CellJ20() {
     <Frame
       id="J20"
       title="删除后"
-      sub="prep.card_deleted · toast「已删除岗位卡」→ 切到下一张卡；没有卡了进 S30；删卡释放 job_cards_max 名额"
+      sub={
+        <>
+          {'prep.card_deleted · toast「'}
+          <span data-copy-key="prep.card_deleted">{t('prep.card_deleted')}</span>
+          {'」→ 切到下一张卡；没有卡了进 S30；删卡释放 job_cards_max 名额'}
+        </>
+      }
     >
       <div className="fx ac g8 toast">
         <MarkIcon stroke="currentColor" />
@@ -853,6 +859,11 @@ function CellJ25() {
   );
 }
 
+/** J2 变体：上传关闭时不引导上传。从 prep.match_guide 去掉「上传简历、」，不新造句子。 */
+function guideWithoutUpload() {
+  return t('prep.match_guide').replace('上传简历、', '');
+}
+
 function CellJ26() {
   return (
     <Frame
@@ -868,12 +879,16 @@ function CellJ26() {
       </div>
       <span className="f12 c3">新建弹窗：不显示上传按钮，只留这行小字</span>
       <div className="fx ac g8">
-        <span className="tag t-or">未上传简历，仅供参考</span>
-        <span className="f12 c3">J1 变体：不放「上传简历，匹配更准」</span>
+        <span className="tag t-or" data-copy-key="prep.match_no_resume">
+          {t('prep.match_no_resume')}
+        </span>
+        <span className="f12 c3">
+          {'J1 变体：不放「'}
+          <span data-copy-key="prep.upload_resume_cta">{t('prep.upload_resume_cta')}</span>
+          {'」'}
+        </span>
       </div>
-      <div className="cite f12 pad">
-        还没有可对照的信息。写一段自述或记录几条知识，就能计算匹配度
-      </div>
+      <div className="cite f12 pad">{guideWithoutUpload()}</div>
       <span className="f12 c3">J2 变体：去掉「上传简历」；直调接口时 toast 同第一行</span>
     </Frame>
   );
