@@ -1,4 +1,6 @@
 /** 步骤 2：只用脱敏快照，quote 不在来源里就丢，pending 不调模型。分数走 scorePrepMatch。 */
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { POST } from '@/app/api/v1/job-cards/[jobCardId]/match/route';
 import { setDeps } from '@/server/kb/context';
@@ -9,8 +11,17 @@ import { ConfigProvider, LLMGateway, MockProvider, StaticConfigSource } from '@/
 import { InMemoryLogWriter } from '@/server/llm/log';
 import { quoteMatchesSource, setMatchCards, setMatchRedact } from '@/server/prep/match-service';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
+import type { FileRepo } from '@/server/resume/ports';
+import { makeLogger } from '@/server/resume/safe-log';
+import { handleUpload, type PipelineDeps } from '@/server/resume/upload-pipeline';
 import { memCtx, OTHER, UID } from '../kb/helpers';
 import { call, TOKEN } from '../kb/route-helpers';
+import { makeFakes } from '../resume/fakes';
+
+const RESUME_SAMPLE = fs.readFileSync(
+  path.resolve(__dirname, '../../fixtures/resume/resume-redact-sample.md'),
+  'utf8',
+);
 
 const JD = `负责离线数仓与指标口径。${'岗'.repeat(40)}`;
 const RESUME = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -314,6 +325,86 @@ describe('岗位解析步骤 2 匹配', () => {
     expect((await post(card.id)).status).toBe(409);
     expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
     await setMatchRedact(card.id, 'failed');
+    expect(provider.calls).toHaveLength(0);
+    expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
+  });
+
+  /**
+   * 上传在写 pending 时才有 file id。测试在这一刻把岗位卡挂上这份简历并登记预留，
+   * 终态写入之后由 upload-pipeline 自己通知。
+   */
+  async function uploadResume(
+    cards: MemoryJobCardRepo,
+    cardId: string,
+    extra: Partial<PipelineDeps> = {},
+  ) {
+    const f = makeFakes();
+    const repo: FileRepo = {
+      ...f.repo,
+      updateUploadFile: async (userId, id, patch) => {
+        const row = await f.repo.updateUploadFile(userId, id, patch);
+        if (patch.redact_status === 'pending') {
+          const live = cards.rows.get(cardId);
+          if (!live) throw new Error('missing card');
+          live.resume_file_id = id;
+          await setMatchRedact(cardId, 'pending');
+          expect((await post(cardId)).status).toBe(409);
+          expect((await post(cardId)).status).toBe(409);
+        }
+        return row;
+      },
+    };
+    const deps: PipelineDeps = {
+      repo,
+      storage: f.storage,
+      parser: f.parser,
+      log: makeLogger(() => {}),
+      newKey: (userId) => `${userId}/resume-key`,
+      ...extra,
+    };
+    return handleUpload(deps, {
+      userId: UID,
+      requestId: 'req-redact',
+      purpose: 'resume',
+      filename: 'cv.md',
+      body: new TextEncoder().encode(RESUME_SAMPLE),
+    });
+  }
+
+  it('AC-09-30 上传脱敏成功后自动发起一次匹配且只计 1 次', async () => {
+    const { repo, cards, provider, setBody } = install();
+    const { card, own, foreign } = await ready(cards, repo);
+    const other = await cards.create({
+      user_id: UID,
+      title: '别的岗位',
+      jd_text: JD,
+      resume_file_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      resume_snapshot: SNAP,
+      self_intro: SELF,
+    });
+    await cards.applyBreakdown(UID, other.id, {
+      step_status: { breakdown: 'ok', match: 'ok', plan: 'ok' },
+      breakdown_json: { skills: SKILLS },
+    });
+    setBody(model(card.id, own.id, foreign.id));
+    await setMatchRedact(other.id, 'pending');
+    expect((await post(other.id)).status).toBe(409);
+    const uploaded = await uploadResume(cards, card.id);
+    expect(uploaded).toMatchObject({ status: 201, body: { redact_status: 'ok' } });
+    expect(provider.calls).toHaveLength(1);
+    // 挂上这份简历的卡结算留下的那一笔。另一张卡的预留还在，不另跑、不另扣。
+    expect(usage(repo)).toEqual({ used: 1, reserved: 1 });
+  });
+
+  it('AC-09-30 上传脱敏失败不发起匹配', async () => {
+    const { repo, cards, provider, setBody } = install();
+    const { card, own, foreign } = await ready(cards, repo);
+    setBody(model(card.id, own.id, foreign.id));
+    const uploaded = await uploadResume(cards, card.id, { redactSkip: ['phone'] });
+    expect(uploaded).toMatchObject({
+      status: 201,
+      body: { redact_status: 'failed', redact_fail_reason: 'strong_rule_hit' },
+    });
     expect(provider.calls).toHaveLength(0);
     expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
   });

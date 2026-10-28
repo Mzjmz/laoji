@@ -75,6 +75,11 @@ export const setPrepCardDb = (db: PrepCardDb | null) => {
 };
 export const prepCardDb = () => (current ??= new PrepCardDb());
 
+/** 已经装配的仓库。没人用过就不创建，避免上传路径顺手落下空库。 */
+export function existingPrepCardRepo(): MemoryJobCardRepo | null {
+  return current?.repo ?? null;
+}
+
 export interface CardGate {
   cardsMax: number;
   uploadEnabled: boolean;
