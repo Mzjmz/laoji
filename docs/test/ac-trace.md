@@ -583,3 +583,8 @@ P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 `PREP_REPO=supabase` 时 `authed()` 使用 `getPrepDeps(req).repo`。list、create、get、PATCH、DELETE 走该仓库。有 `resume_file_id` 时 view 的 `redact_status` 从 `upload_file.redact_status` 推导，否则为 null。不写卡级 Meta。用例：`web/tests/server/prep/job-cards-repo-parity.test.ts` 的 `AC-09-1 AC-09-36 AC-09-37 AC-09-39 两种仓库 list/create/get/PATCH/DELETE 一致，满 50 张 409，跨用户 404，删卡释放预留`。附录 E 的 AC-09-1、AC-09-36、AC-09-37、AC-09-39 证据行仍指向原来的用例。
+## Q27-08 解析链 PREP_REPO
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`PREP_REPO=supabase` 时，`POST /job-cards/{id}/breakdown` 与 `POST /job-cards/{id}/match` 把同一个 `getPrepDeps(req).repo` 传给 `breakdownCards`、`setMatchCards` 和流水线 `cards()`。未设置或 memory 时仍用注入仓库。不新增表、列或 RPC。建卡、解析、步骤 2 失败、再查卡在假 SupabaseClient 上为 partial，且不结算；另一张卡三步成功只结算一次。lease_token 围栏用例不改。用例：`web/tests/server/prep/analysis-repo-chain.test.ts`。附录 E 的 AC-09-40、AC-09-49 证据行仍指向原来的用例。

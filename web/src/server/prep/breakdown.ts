@@ -10,9 +10,9 @@ import { HttpError, notFound } from '@/server/http/respond';
 import { LLMError } from '@/server/llm/types';
 import { maskPiiPlaceholders } from '@/server/resume/redact';
 import { prepCardDb } from '@/server/prep/cards';
+import { getPrepDeps } from '@/server/prep/deps';
 import { clearPrepReservations, openPrepReservation } from '@/server/prep/reservation';
-import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
-import { type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
+import { type JobCardRepo, type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
 import { readPrepFlags } from '@/server/prep/flags';
 import {
   acceptBreakdown,
@@ -34,7 +34,7 @@ type AcceptFlags = PrepFeatureSnapshot & { feature_questions_enabled?: boolean }
  * 步骤 1 成功保持预留，失败（含 JSON 校验不通过）释放，不扣次。
  * 结算只在步骤 2 成功时由流水线做一次。本步不再 settle。
  */
-let cards: MemoryJobCardRepo | null = null;
+let cards: JobCardRepo | null = null;
 let readFlags: ((ctx: Ctx) => Promise<AcceptFlags>) | null = null;
 const holds = new Map<string, { settle: () => Promise<unknown>; release: () => Promise<void> }>();
 
@@ -54,14 +54,28 @@ export type BreakdownCircuitConfig = {
 };
 let readCircuit: (() => Promise<BreakdownCircuitConfig | null>) | null = null;
 
-export function setBreakdownCards(repo: MemoryJobCardRepo | null): void {
+export function setBreakdownCards(repo: JobCardRepo | null): void {
   cards = repo;
   if (!repo) {
     holds.clear();
     clearPrepReservations();
   }
 }
-export function breakdownCards(): MemoryJobCardRepo {
+
+/**
+ * PREP_REPO=supabase 时，路由把 getPrepDeps(req).repo 传给解析、匹配和流水线。
+ * 未设置或 memory 时返回 undefined，三者继续用注入仓库。
+ */
+export function analysisRepoFor(req: Request): JobCardRepo | undefined {
+  if (process.env.PREP_REPO !== 'supabase') return undefined;
+  return getPrepDeps(req).repo;
+}
+
+export function breakdownCards(routeRepo?: JobCardRepo): JobCardRepo {
+  if (process.env.PREP_REPO === 'supabase') {
+    if (!routeRepo) throw new Error('PREP_REPO=supabase requires the route repo');
+    return routeRepo;
+  }
   return cards ?? prepCardDb().repo;
 }
 export function setBreakdownFlagReader(fn: ((ctx: Ctx) => Promise<AcceptFlags>) | null): void {
@@ -267,11 +281,11 @@ async function assertJobprepQuota(ctx: Ctx): Promise<void> {
 export async function generateBreakdown(
   ctx: Ctx,
   jobCardId: string,
-  opts?: { deadlineAt?: number },
+  opts?: { deadlineAt?: number; repo?: JobCardRepo },
 ): Promise<JobCard> {
   // 熔断先于频控和预留。打开时 503，不写快照、不调模型、不占 jobprep_daily。
   await assertCircuitClosed();
-  const repo = breakdownCards();
+  const repo = breakdownCards(opts?.repo);
   const row = await repo.get(ctx.userId, jobCardId);
   if (!row) {
     await assertJobprepQuota(ctx);
