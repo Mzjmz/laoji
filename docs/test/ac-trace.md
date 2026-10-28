@@ -738,3 +738,8 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 生产（`!isNonProdAppEnv`）启动时，`assertRequiredEnv` 拒绝以下任一情况：`LLM_PROVIDER` 为 `bridge` 或 `mock`，`EMBEDDING_PROVIDER` 为 `mock`、`deepseek` 或 `bridge`，`LLM_BRIDGE_URL` 非空（空串不算），`LLM_MODE` 为 `mock`。比较用 `===`，不 trim、不改大小写。所选 `LLM_PROVIDER` / `EMBEDDING_PROVIDER` 为 `openai` 或 `deepseek` 时，对应的 `OPENAI_API_KEY` / `DEEPSEEK_API_KEY` 缺失或只含空白也拒绝启动；同一个密钥只报一次。`xai` 的 `XAI_API_KEY` 仍由 `providerFromEnv` 在网关加载时检查，这里不重复报。错误只列变量名，不含变量值。`APP_ENV` 恰好为 `staging` 或 `dev`，且 `VERCEL_ENV` 不是 `production` 时不拦截。生产保持 xai（grok-4.3 / grok-4.7）。bridge 只用于测试环境，且只能传虚构或脱敏后的数据。没有新迁移。
 
 用例：`web/tests/server/config/required-env.test.ts`。
+## Q32-03 DeepSeek 适配器（不注册）
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`DeepSeekProvider`（`web/src/server/llm/providers/deepseek.ts`）不进入 `providerFromEnv`。对话是 `POST {DEEPSEEK_BASE_URL}/chat/completions`（默认 `https://api.deepseek.com`），含 stream。`grok-4.3` → `DEEPSEEK_MODEL_STANDARD`（默认 `deepseek-chat`），`grok-4.7` → `DEEPSEEK_MODEL_STRONG`（默认 `deepseek-reasoner`），空白回默认。不发 `reasoning_effort`。`json_schema` 改为 `response_format: { type: 'json_object' }`，schema 说明附在第一条 system 末尾（没有则插入）。网关 `expect_json` 仍校验，不合格按 malformed 重试。`embed()` 抛 `UpstreamError('4xx', 'embedding_not_supported')`，不打上游。错误不含密钥。不改 price_table。`.env.example` 只加 `DEEPSEEK_*`；其余 §4.7 变量属于 Q32-05，本分支会 rebase 到 Q32-05。用例：`web/tests/server/llm/deepseek.test.ts`。
