@@ -383,3 +383,15 @@ openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 Job
 ## Q24-01 job card step writes
 
 `applyBreakdown` / `applyMatch` / `applyPlan` / `applyQuestions` 进入 `JobCardRepo`。Supabase 只写 0002 `job_card` 已有列，每条查询都带 `user_id`。`checklist` 并进 `plan_json`，不是新列。用例：`web/tests/server/prep-repo-contract.test.ts`。附录 E 的 AC-09-2、AC-09-8、AC-09-9、AC-09-15、AC-09-40 证据行仍指向原来的流程用例。
+
+## Q23-06 日志字段
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。`console.*` 与 logger 参数不得出现 phone、email、resume_text、jd_text、content、prompt 风格字段。safe-log、llm/log、respond 丢掉手机、邮箱、简历和 JD 正文。短白名单字段和日志行形状不变。
+
+| check | result | evidence |
+|---|---|---|
+| static log fields | automated | web/tests/static/log-pii.test.ts:web/src 的 console 与 logger 调用没有 phone、email、resume_text、jd_text、content、prompt 字段 |
+| safe-log | automated | web/tests/static/log-pii.test.ts:safe-log 丢掉手机、邮箱、简历和 JD，短白名单行形状不变 |
+| llm call log | automated | web/tests/static/log-pii.test.ts:llm/log 调用行丢掉手机、邮箱、简历和 JD，列集合不变 |
+| llm event | automated | web/tests/static/log-pii.test.ts:llm/log 事件 props 丢掉手机、邮箱、简历和 JD，金额字段保留 |
+| respond | automated | web/tests/static/log-pii.test.ts:respond 日志丢掉手机、邮箱、简历和 JD，只留错误码和安全的 request_id |

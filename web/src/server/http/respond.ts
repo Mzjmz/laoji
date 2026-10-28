@@ -1,4 +1,5 @@
 import type { components } from '@/api/generated/schema';
+import { scrubLogRecord } from './log-redact';
 
 export type ErrorCode = components['schemas']['Error']['code'];
 /** 错误码 → HTTP 状态，以 openapi 2.3.7 x-error-codes 为准（29 个）。RESUME_REDACT_FAILED 只留在内部日志。 */
@@ -64,8 +65,10 @@ export function errorResponse(err: unknown, requestId: string): Response {
   const e =
     err instanceof HttpError ? err : new HttpError('INTERNAL_ERROR', '服务暂时不可用，请稍后再试');
   if (!(err instanceof HttpError)) {
-    // 日志只记 request_id 与错误码（开发规范 §8，不记请求体）
-    console.error(JSON.stringify({ request_id: requestId, code: 'INTERNAL_ERROR' }));
+    // 日志只记 request_id 与错误码（开发规范 §8，不记请求体）。敏感的 request_id 整段丢掉。
+    console.error(
+      JSON.stringify(scrubLogRecord({ request_id: requestId, code: 'INTERNAL_ERROR' })),
+    );
   }
   const body = {
     code: e.code,
