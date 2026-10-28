@@ -21,6 +21,7 @@ import {
   type SearchFilterValue,
 } from './SearchFilters';
 import { HitScore, SearchSummary } from './SearchSummary';
+import { SearchClear } from './SearchClear';
 
 type Mode = NonNullable<SearchBody['mode']>;
 const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-ink ${narrowSelect} sm:w-auto`;
@@ -115,6 +116,7 @@ export function SearchScreen() {
           onChange={(e) => setQ(e.target.value)}
           placeholder="搜索知识库"
         />
+        <SearchClear value={q} onChange={setQ} />
         <select
           aria-label="检索模式"
           data-testid="search-mode"
