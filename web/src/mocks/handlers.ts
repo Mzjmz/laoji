@@ -438,6 +438,17 @@ const special: HttpHandler[] = [
     eventPosts.push({ status: 202, body });
     return new HttpResponse(null, { status: 202 });
   }),
+  http.get(toMsw('/files'), ({ request }) => {
+    if (new URL(request.url).searchParams.get('purpose') !== 'resume') {
+      return err(400, 'VALIDATION_ERROR', { field: 'purpose', reason: 'enum' });
+    }
+    // 上传开关关闭仍列出。桩里没有已删、failed、pending，也不带正文。
+    return HttpResponse.json({
+      items: [
+        { id: '00000000-0000-4000-8000-0000000000a1', filename: 'mock.pdf', created_at: now() },
+      ],
+    });
+  }),
   http.post(toMsw('/files'), ({ request }) => {
     const s = scenarioOf(request);
     if (s === 'resume_upload_disabled') return err(403, 'RESUME_UPLOAD_DISABLED');
