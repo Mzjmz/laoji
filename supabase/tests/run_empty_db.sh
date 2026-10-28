@@ -74,6 +74,7 @@ has_0008=0
 has_0009=0
 has_0010=0
 has_0011=0
+has_0015=0
 for f in "${files[@]}"; do
   base="$(basename "$f")"
   if [[ "$base" == 0008_* ]]; then
@@ -87,6 +88,9 @@ for f in "${files[@]}"; do
   fi
   if [[ "$base" == 0011_* ]]; then
     has_0011=1
+  fi
+  if [[ "$base" == 0015_* ]]; then
+    has_0015=1
   fi
   if [ "$has_pg_cron" -eq 0 ] && grep -E -qi "$CRON_EXT_RE" "$f"; then
     echo "apply $base（本机无 pg_cron：cron 桩 + 去掉 create extension）"
@@ -111,11 +115,12 @@ else
 fi
 if [ "$has_0010" -eq 1 ]; then run_smoke smoke_0010; else echo "skip smoke_0010（migrations 中无 0010）"; fi
 if [ "$has_0011" -eq 1 ]; then run_smoke smoke_0011; else echo "skip smoke_0011（migrations 中无 0011）"; fi
+if [ "$has_0015" -eq 1 ]; then run_smoke smoke_0015; else echo "skip smoke_0015（migrations 中无 0015）"; fi
 run_smoke smoke_0007
 
 # 第二轮：重放 0006/0008/0009（要求可重复执行），任一报错即失败
-echo "== 第二轮：重放 0006/0008/0009/0010/0011 =="
-for p in 0006 0008 0009 0010 0011; do
+echo "== 第二轮：重放 0006/0008/0009/0010/0011/0015 =="
+for p in 0006 0008 0009 0010 0011 0015; do
   for f in "$M"/${p}_*.sql; do
     echo "reapply $(basename "$f")"
     apply_sql "reapply $(basename "$f")" < "$f"
@@ -130,4 +135,5 @@ if [ "$has_0008" -eq 1 ]; then run_smoke smoke_0008; fi
 if [ "$has_0009" -eq 1 ]; then run_smoke smoke_0009; fi
 if [ "$has_0010" -eq 1 ]; then run_smoke smoke_0010; fi
 if [ "$has_0011" -eq 1 ]; then run_smoke smoke_0011; fi
+if [ "$has_0015" -eq 1 ]; then run_smoke smoke_0015; fi
 echo "run_empty_db ok"
