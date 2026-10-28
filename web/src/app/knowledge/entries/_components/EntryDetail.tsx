@@ -13,6 +13,7 @@ import { narrowPage, touchTarget } from '@/lib/responsive';
 import { kbHref } from '../../_components/use-kb-selection';
 import { LoadFailed } from '../../_components/LoadFailed';
 import { EntryOrganizeAction } from './EntryOrganizeAction';
+import { EntryDeleteButton } from './EntryDeleteButton';
 
 function embeddingCopyKey(status?: Entry['embedding_status']) {
   if (status === 'pending') return 'entry.embedding_pending' as const;
@@ -105,6 +106,7 @@ export function EntryDetail({ entryId }: { entryId: string }) {
             {t(embeddingKey)}
           </div>
         )}
+        <EntryDeleteButton entryId={entryId} title={e.title ?? ''} />
         {/* TODO(FE-3 P06 块): 「AI 整理此条目」+ 剩余次数、删除条目 */}
         <EntryOrganizeAction entryId={entryId} />
       </aside>
