@@ -1,0 +1,177 @@
+'use client';
+import { useState, type MouseEvent } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import type { components } from '@/api/generated/schema';
+import { Button } from '@/components/ui/Button';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { QUOTA_LABEL } from '@/lib/api/hooks';
+import { request } from '@/lib/api/client';
+import { ApiError } from '@/lib/errors';
+import { listEntries } from '@/lib/knowledge/api';
+import { useSpaces } from '@/lib/knowledge/queries';
+
+type ExportJob = components['schemas']['ExportJob'];
+type ExportBody = { scope: 'all' } | { scope: 'space'; space_id: string };
+
+function limitVars(error: ApiError | null): Record<string, string | number> {
+  const seconds = error?.retryAfter ?? 60;
+  return { 功能: QUOTA_LABEL.export_daily, X: Math.max(1, Math.ceil(seconds / 60)) };
+}
+
+/**
+ * 数据导出：全部，或从空间列表选一个空间。
+ * 只打现有 POST /exports 与 GET /exports/{exportId}。zip 结构由服务端生成。
+ */
+export function ExportPanel() {
+  const spaces = useSpaces();
+  const [scope, setScope] = useState<'all' | 'space'>('all');
+  const [spaceId, setSpaceId] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<ApiError | null>(null);
+
+  const options = (spaces.data ?? []).flatMap((space) =>
+    space.id ? [{ id: space.id, name: space.name ?? space.id }] : [],
+  );
+  const chosen =
+    spaceId && options.some((space) => space.id === spaceId) ? spaceId : (options[0]?.id ?? '');
+
+  const entries = useQuery({
+    queryKey: ['export-entries', scope, scope === 'space' ? chosen : ''],
+    queryFn: () =>
+      listEntries(scope === 'space' ? { space_id: chosen, limit: 1 } : { limit: 1 }),
+    enabled: scope === 'all' || chosen !== '',
+    refetchOnWindowFocus: false,
+  });
+
+  const create = useMutation({
+    mutationFn: (body: ExportBody) => request<ExportJob>('post', '/exports', { body }),
+    onMutate: () => {
+      setDownloadError(null);
+      setJobId(null);
+    },
+    onSuccess: (job) => {
+      if (job.id) setJobId(job.id);
+    },
+  });
+
+  const job = useQuery({
+    queryKey: ['export-job', jobId],
+    queryFn: () =>
+      request<ExportJob>('get', '/exports/{exportId}', { params: { exportId: jobId ?? '' } }),
+    enabled: !!jobId,
+    refetchOnWindowFocus: false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (query.state.error) return false;
+      if (status === 'queued' || status === 'generating') return 1000;
+      return false;
+    },
+  });
+
+  const postError = create.error instanceof ApiError ? create.error : null;
+  const jobError = job.error instanceof ApiError ? job.error : null;
+  const visibleError = downloadError ?? jobError ?? postError;
+  const noSpaces = spaces.isSuccess && options.length === 0;
+  const empty =
+    (entries.isSuccess && entries.data.items.length === 0) ||
+    (scope === 'space' && noSpaces);
+  const limited =
+    postError?.code === 'QUOTA_EXCEEDED' ||
+    postError?.code === 'RATE_LIMITED' ||
+    postError?.code === 'EXPORT_EMPTY';
+  const inFlight =
+    create.isPending || job.data?.status === 'queued' || job.data?.status === 'generating';
+  const entriesReady = entries.isSuccess || (scope === 'space' && noSpaces);
+  const buttonDisabled =
+    !entriesReady || empty || limited || inFlight || (scope === 'space' && chosen === '');
+  const expired = visibleError?.status === 410 || visibleError?.code === 'GONE';
+  const downloadUrl =
+    !expired && job.data?.status === 'succeeded' ? (job.data.download_url ?? null) : null;
+
+  function onExport() {
+    if (buttonDisabled) return;
+    const body: ExportBody =
+      scope === 'all' ? { scope: 'all' } : { scope: 'space', space_id: chosen };
+    create.mutate(body);
+  }
+
+  async function onDownload(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    if (!jobId) return;
+    try {
+      const fresh = await request<ExportJob>('get', '/exports/{exportId}', {
+        params: { exportId: jobId },
+      });
+      if (fresh.download_url) window.open(fresh.download_url, '_blank', 'noopener,noreferrer');
+    } catch (error) {
+      if (error instanceof ApiError) setDownloadError(error);
+    }
+  }
+
+  return (
+    <section aria-label="数据导出" className="flex max-w-md flex-col gap-3">
+      <h1 className="text-base text-ink">数据导出</h1>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-sm text-fg-2">全部 / 指定空间</legend>
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input
+            type="radio"
+            name="export-scope"
+            value="all"
+            checked={scope === 'all'}
+            onChange={() => setScope('all')}
+          />
+          全部
+        </label>
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input
+            type="radio"
+            name="export-scope"
+            value="space"
+            checked={scope === 'space'}
+            onChange={() => setScope('space')}
+          />
+          指定空间
+        </label>
+      </fieldset>
+      {scope === 'space' && options.length > 0 ? (
+        <label className="flex flex-col gap-1 text-sm text-fg-2">
+          空间
+          <select
+            aria-label="空间"
+            className="rounded bg-card px-3 py-2 text-sm text-ink"
+            value={chosen}
+            onChange={(event) => setSpaceId(event.target.value)}
+          >
+            {options.map((space) => (
+              <option key={space.id} value={space.id}>
+                {space.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      <Button type="button" onClick={onExport} disabled={buttonDisabled}>
+        {QUOTA_LABEL.export_daily}
+      </Button>
+      {visibleError ? (
+        <ErrorText error={visibleError} ctx="export" vars={limitVars(visibleError)} />
+      ) : empty ? (
+        <ErrorText copyKey="export.empty" />
+      ) : job.data?.status === 'failed' ? (
+        <ErrorText copyKey="common.error" />
+      ) : null}
+      {downloadUrl ? (
+        <a
+          href={downloadUrl}
+          className="text-sm text-primary-deep"
+          onClick={(event) => {
+            void onDownload(event);
+          }}
+        >
+          下载
+        </a>
+      ) : null}
+    </section>
+  );
+}
