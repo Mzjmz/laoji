@@ -762,3 +762,14 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 `POST /job-cards/{id}/retry` 已按 FIX-Q1210 与 Q24-05 返回 429 `RETRY_LIMIT`。本任务只改路由测试，不改 `src`。用例先在 `installMemDeps` 的 `st.repo` 上建一张失败步岗位卡（`analyze_status=partial`），再写入上海当日的 `jd_analyze_step_retry` 事件。条数达到 `job_step_retry_daily` 时 `details.scope=card`，文案 `prep.retry_limit_card`（J16a）。同一用户的另一张卡凑满 `job_step_retry_user_daily`、本卡未满时 `details.scope=user`，文案 `prep.retry_limit_user`（J16b）。这两次都不调用模型。未达这两个上限时不返回 429。
 
 用例：`web/tests/server/kb/routes-quota-429.test.ts` 的四条 `AC-16-8`。附录 E 的 AC-16-8 证据行仍指向日配额那条。
+## B-3 bridge_job 领取
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`0019_bridge_job.sql` 与 `down/0019_bridge_job.down.sql` 只写入仓库，不对本机或远程任何库执行。生产迁移清单不含 `0018_placeholder` 与 `0019_bridge_job`（`docs/ops/上线runbook.md` 第 1.4 节）。`0019` 只允许在本地库和测试库执行。`0018_placeholder.sql` 只有一行注释和 `select 1;`。`0016_placeholder` 与 `0017_job_card_redact_status` 已由 Q27-10a（#543）合入；本分支不改这两个文件，也不改 `scripts/check-migrations.sh`。
+
+`bridge_job` 开 RLS，不建策略，并 revoke anon 与 authenticated。`bridge_claim` 先把超时（`timeout`）或次数已满且租约结束（`max_attempts`）的行置为 failed，再用一条 `FOR UPDATE SKIP LOCKED` 领取。租约 120 秒，上限 3 次，总时限 15 分钟。`bridge_complete` 只接受当前未过期租约的持有者，否则不改行。`bridge_purge` 把超过 24 小时的 `payload_redacted` 和 `result` 置空，保留 id、status、时间和 attempts。`POST /api/internal/cron` 在鉴权通过后调用一次 `purgeBridgeJobs`。生产或没有 service key 时这次调用直接返回，不访问数据库。
+
+入队前用与简历兜底相同的正则拒绝手机号、邮箱和身份证号，命中抛 `BridgePayloadError`，不插入。同一 `idempotency_key` 再次入队返回已有行。调用方轮询退避 5–15 秒；超时的 `error` 是 `timeout`，由调用方映射为 `AI_TIMEOUT`。本任务不启动 worker，也不打开终端或浏览器。
+
+用例：`web/tests/server/bridge/repo.test.ts`，`web/tests/static/bridge-0019.test.ts`。附录 E 的证据行不改。
