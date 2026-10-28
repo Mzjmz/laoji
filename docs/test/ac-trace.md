@@ -30,7 +30,7 @@
 | AC-03-3 | automated | web/tests/auth-lib.test.ts:AC-03-3 卡面分类数由 categories.length 得出（8/7/7） |
 | AC-03-4 | automated | web/tests/components/login-screen.test.tsx:AC-03-4 未选：主按钮置灰并提示 onboarding.need_role（S28） |
 | AC-04-1 | automated | web/tests/components/knowledge-p06.test.tsx:AC-04-1 新建同名空间：提示 space.name_exists，「创建」置灰直到改名 |
-| AC-04-2 | automated | web/tests/components/knowledge-p06.test.tsx:AC-04-2 删除有条目的分类：弹窗显示 entry_count，必须选移到其他分类或一起删除 |
+| AC-04-2 | automated | web/tests/components/category-context-menu.test.tsx:AC-04-2 右键删除有条目的分类：弹窗显示 entry_count，必须选移到其他分类或一起删除 |
 | AC-04-3 | automated | web/tests/components/knowledge-p06.test.tsx:AC-04-3 已有 20 个空间：新建置灰并提示 space.limit；服务端 LIMIT_EXCEEDED(resource=space) 也提示 |
 | AC-04-4 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-4 系统空间（读书）没有删除选项 |
 | AC-04-5 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-5 拖拽调整顺序 → PUT order，刷新后顺序保持 |
