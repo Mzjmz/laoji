@@ -2,6 +2,7 @@ import 'server-only';
 import type { components } from '@/api/generated/schema';
 import type { Ctx } from '@/server/kb/context';
 import { toLlmHttpError } from '@/server/kb/llm';
+import { trackPrepEvent } from '@/server/kb/services/events';
 import { holdQuota } from '@/server/kb/services/quota-hold';
 import { rateLimit } from '@/server/http/rate-limit';
 import { HttpError, notFound } from '@/server/http/respond';
@@ -109,6 +110,44 @@ export function toJobCard(row: JobCardRow): JobCard {
   };
 }
 
+/** 失败原因只留短枚举。模型报错原文可能含 JD，不能进 props。 */
+function step1FailReason(e: unknown): string {
+  if (e instanceof PrepSectionReject) return 'invalid_output';
+  if (e instanceof LLMError) {
+    if (e.code === 'AI_TIMEOUT') return 'timeout';
+    if (e.code === 'AI_CIRCUIT_OPEN') return 'circuit_open';
+  }
+  return 'model_error';
+}
+
+/**
+ * 步骤 1 失败：jd_analyze_step_fail + jd_analyze_fail（fail_reason=step1，与 mock 一致）。
+ * 成功还不报 jd_analyze_done：那是整轮解析完成才记的。正文经 trackPrepEvent 丢掉。
+ */
+async function trackStep1Failure(
+  ctx: Ctx,
+  row: JobCardRow,
+  startedMs: number,
+  e: unknown,
+): Promise<void> {
+  const secrets = [row.jd_text, row.resume_snapshot ?? '', row.self_intro ?? ''];
+  const duration_ms = Math.max(0, ctx.clock.now().getTime() - startedMs);
+  await trackPrepEvent(
+    ctx.repo,
+    ctx.userId,
+    'jd_analyze_step_fail',
+    { step: 'breakdown', fail_reason: step1FailReason(e) },
+    secrets,
+  );
+  await trackPrepEvent(
+    ctx.repo,
+    ctx.userId,
+    'jd_analyze_fail',
+    { job_card_id: row.id, duration_ms, skill_count: 0, fail_reason: 'step1' },
+    secrets,
+  );
+}
+
 async function flagsFor(ctx: Ctx): Promise<PrepFeatureSnapshot> {
   const live = readFlags ? await readFlags(ctx) : await readPrepFlags(ctx);
   return {
@@ -154,6 +193,7 @@ export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<Jo
   const flags = prepFeaturesFromSnapshot(snapshot);
   const hold = await holdQuota(ctx, 'jobprep_daily');
   const running: StepStatus = { ...row.step_status, breakdown: 'running' };
+  const startedMs = ctx.clock.now().getTime();
   try {
     await repo.applyBreakdown(ctx.userId, jobCardId, {
       step_status: running,
@@ -188,6 +228,7 @@ export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<Jo
       breakdown_json: null,
       last_error: 'prep.failed',
     });
+    await trackStep1Failure(ctx, row, startedMs, e);
     if (e instanceof LLMError && e.code === 'AI_CIRCUIT_OPEN') throw toLlmHttpError(e);
     if (!saved) throw notFound();
     return toJobCard(saved);

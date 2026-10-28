@@ -63,6 +63,49 @@ export const EVENT_WHITELIST: Readonly<Record<string, EventSpec>> = {
 };
 
 const MAX_STR = 64;
+/** PRD：JD 最短 50 个码点。塞进允许键里的更长字符串当正文丢掉。 */
+const JD_MIN = 50;
+/**
+ * AC-09-13：这些键是 JD / 简历 / 自述 / 题目 / 正文。
+ * 即使以后误加进白名单，也不进 props。has_resume、jd_len_bucket、question_count 不在此列。
+ */
+const BODY_KEYS = new Set([
+  'jd',
+  'jd_text',
+  'resume',
+  'resume_text',
+  'resume_snapshot',
+  'self_intro',
+  'question',
+  'question_text',
+  'questions',
+  'content',
+  'content_md',
+  'text',
+  'prompt',
+  'query',
+]);
+/** 面试准备全流程会写到的事件。公共属性里的长字符串同样按正文丢掉。 */
+const PREP_EVENTS = new Set([
+  'jobcard_create',
+  'jd_analyze_done',
+  'jd_analyze_fail',
+  'skill_match_done',
+  'questions_generate',
+  'question_expand',
+  'question_mark',
+  'checklist_item_check',
+  'checklist_to_entry',
+  'jd_analyze_step_fail',
+  'jd_analyze_step_retry',
+  'evidence_validation',
+  'resume_redact_result',
+  'prep_retry_limit',
+  'j14_free_regen_used',
+]);
+/** 短于 8 个码点的片段不当针，避免误伤 paste、partial、self 这类枚举。 */
+const SECRET_MIN = 8;
+
 function scalar(v: unknown): boolean {
   return (
     (typeof v === 'number' && Number.isFinite(v)) ||
@@ -70,6 +113,36 @@ function scalar(v: unknown): boolean {
     v === null ||
     (typeof v === 'string' && [...v].length <= MAX_STR)
   );
+}
+
+function longBody(v: unknown): boolean {
+  if (typeof v === 'string') return [...v].length >= JD_MIN;
+  if (Array.isArray(v)) return v.some((item) => longBody(item));
+  return false;
+}
+
+/**
+ * 调用方声明的 JD / 简历 / 自述。值里含这些原文就丢掉（含塞进 fail_reason 的短自述）。
+ * 不改非字符串。白名单过滤仍在后面。
+ */
+export function omitPrepSecrets(
+  props: Record<string, unknown>,
+  secrets: readonly string[],
+): Record<string, unknown> {
+  const needles = [...new Set(secrets.filter((s) => [...s].length >= SECRET_MIN))];
+  if (needles.length === 0) return props;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(props)) {
+    if (typeof v === 'string' && needles.some((n) => v.includes(n))) continue;
+    if (
+      Array.isArray(v) &&
+      v.some((item) => typeof item === 'string' && needles.some((n) => item.includes(n)))
+    ) {
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
 }
 
 /**
@@ -85,9 +158,12 @@ export function filterEventProps(
   if (!spec) return null;
   if (from === 'client' && spec.source === 'server') return null;
   const allowed = new Set<string>([...spec.props, ...COMMON_PROPS]);
+  const prep = PREP_EVENTS.has(name);
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(props)) {
-    if (!allowed.has(k)) continue;
+    if (!allowed.has(k) || BODY_KEYS.has(k)) continue;
+    // 注入的 JD（≥50 码点）不能留在 source、fail_reason、page 这类允许键上。
+    if (prep && longBody(v)) continue;
     if (scalar(v) || (Array.isArray(v) && v.length <= 10 && v.every(scalar))) out[k] = v;
   }
   return out;
