@@ -316,8 +316,11 @@ export interface Repo {
    * qa_daily / organize_daily 不走 quota_reserve（该 RPC 只接受 jobprep/questions）。
    */
   reserveQuota(userId: string, key: string, date: string): Promise<boolean>;
-  /** 结算：reserved−1、used+1。首次达到 80% 返回 warn80（quota_warn_log 去重）。 */
-  settleQuota(userId: string, key: string, date: string): Promise<QuotaSettle>;
+  /**
+   * 结算：reserved−1、used+1。首次达到 80% 返回 warn80（quota_warn_log 去重）。
+   * limit 是受理时记在预扣上的上限快照。remaining 与 warn80 用这份快照，不再读配置。
+   */
+  settleQuota(userId: string, key: string, date: string, limit: number): Promise<QuotaSettle>;
   /** 释放预留：reserved−1，used 不变。 */
   releaseQuota(userId: string, key: string, date: string): Promise<void>;
 

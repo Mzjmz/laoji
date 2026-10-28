@@ -33,11 +33,13 @@ export type QuotaKey =
  * quota_warn_log 首次插入时为 true。预留、挂起、释放、失败不写日志，也不撤回已有日志。
  * limit ≤ 0 不提醒。同一用户、同一 kind、同一上海日只记一次。
  * 同一笔 settle 只入账一次（重复与并发都返回第一次的结果）；已 release 后再 settle 不改额度。
+ * 受理时把当时的上限记在这笔预扣上。结算只读这份快照，不再读 quota_config 或测试覆盖。
+ * 上限随后被修改时，已受理的预扣仍按旧值结算；新的 holdQuota 读新值。
  */
 export async function holdQuota(ctx: Ctx, key: QuotaKey) {
   const date = shanghaiDate(ctx.clock.now());
   const limits = await ctx.repo.getQuotaLimits(ctx.userId);
-  const limit =
+  const snapshotLimit =
     key === 'qa_daily'
       ? await resolveQaDailyLimit(ctx.userId, limits[key], {
           now: () => ctx.clock.now().getTime(),
@@ -47,10 +49,10 @@ export async function holdQuota(ctx: Ctx, key: QuotaKey) {
   const row = rows.find((r) => r.key === key);
   const used = row?.used ?? 0;
   const reserved = row?.reserved ?? 0;
-  if (used + reserved >= limit) {
+  if (used + reserved >= snapshotLimit) {
     throw new HttpError('QUOTA_EXCEEDED', '今天的次数用完了，明天 0 点（北京时间）恢复', {
       key,
-      limit,
+      limit: snapshotLimit,
       remaining: 0,
       reset_at: shanghaiDayEnd(date),
     });
@@ -59,7 +61,7 @@ export async function holdQuota(ctx: Ctx, key: QuotaKey) {
   if (!ok) {
     throw new HttpError('QUOTA_EXCEEDED', '今天的次数用完了，明天 0 点（北京时间）恢复', {
       key,
-      limit,
+      limit: snapshotLimit,
       remaining: 0,
       reset_at: shanghaiDayEnd(date),
     });
@@ -73,7 +75,7 @@ export async function holdQuota(ctx: Ctx, key: QuotaKey) {
     const cell = usage.find((r) => r.key === key);
     const usedNow = cell?.used ?? 0;
     const reservedNow = cell?.reserved ?? 0;
-    return { remaining: Math.max(0, limit - usedNow - reservedNow), warn80: false };
+    return { remaining: Math.max(0, snapshotLimit - usedNow - reservedNow), warn80: false };
   }
 
   return {
@@ -82,7 +84,7 @@ export async function holdQuota(ctx: Ctx, key: QuotaKey) {
       if (phase === 'settling' && inflight) return inflight;
       if (phase === 'released') return unchanged();
       phase = 'settling';
-      inflight = ctx.repo.settleQuota(ctx.userId, key, date).then(
+      inflight = ctx.repo.settleQuota(ctx.userId, key, date, snapshotLimit).then(
         (r) => {
           settled = r;
           phase = 'settled';

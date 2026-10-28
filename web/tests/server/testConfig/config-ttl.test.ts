@@ -235,20 +235,17 @@ describe('AC-16-1 qa_daily 60 秒内生效', () => {
     expect(await read()).toBe(5);
   });
 
-  it.fails(
-    'AC-16-1: 修改前已受理的请求在缓存到期前仍按新上限结算，没有按 config_snapshot 的旧值执行',
-    async () => {
-      const repo = new MemoryRepo();
-      const ctx = ctxOf(repo);
-      setUsed(ctx, 3);
-      const hold = await holdQuota(ctx, 'qa_daily');
-      publishQa(repo, 5);
-      await vi.advanceTimersByTimeAsync(59_000);
-      expect(Date.now() - START).toBeLessThan(CONFIG_TTL_MS);
+  it('AC-16-1: 修改前已受理的请求在缓存到期前按 config_snapshot 的旧值结算', async () => {
+    const repo = new MemoryRepo();
+    const ctx = ctxOf(repo);
+    setUsed(ctx, 3);
+    const hold = await holdQuota(ctx, 'qa_daily');
+    publishQa(repo, 5);
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(Date.now() - START).toBeLessThan(CONFIG_TTL_MS);
 
-      // 受理时上限是 50。快照应继续按 50 结算：used 变成 4，剩余 46，未到 80%。
-      const settled = await hold.settle();
-      expect(settled).toEqual({ remaining: 46, warn80: false });
-    },
-  );
+    // 受理时上限是 50。快照应继续按 50 结算：used 变成 4，剩余 46，未到 80%。
+    const settled = await hold.settle();
+    expect(settled).toEqual({ remaining: 46, warn80: false });
+  });
 });

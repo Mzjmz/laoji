@@ -437,7 +437,7 @@ export class MemoryRepo implements Repo {
     return true;
   }
 
-  async settleQuota(u: string, key: string, date: string): Promise<QuotaSettle> {
+  async settleQuota(u: string, key: string, date: string, limit: number): Promise<QuotaSettle> {
     const rows = this.usageRows(u, date);
     let row = rows.find((r) => r.key === key);
     if (!row) {
@@ -446,7 +446,6 @@ export class MemoryRepo implements Repo {
     }
     row.reserved = Math.max(0, row.reserved - 1);
     row.used += 1;
-    const limit = (await this.getQuotaLimits(u))[key] ?? 0;
     const threshold = Math.max(1, Math.floor((limit * 8) / 10));
     let warn80 = false;
     if (limit > 0 && row.used >= threshold) {
