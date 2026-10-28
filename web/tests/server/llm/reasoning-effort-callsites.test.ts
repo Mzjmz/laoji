@@ -47,6 +47,7 @@ type CoveredScene = LiveScene | PrepScene;
 const SITES: { id: string; scenes: readonly CoveredScene[] }[] = [
   { id: 'server/kb/services/messages.ts#stream#0', scenes: ['qa', 'chat', 'reading'] },
   { id: 'server/kb/services/organize.ts#chat#0', scenes: ['organize'] },
+  { id: 'server/ppt/outline-service.ts#chat#0', scenes: ['ppt_outline'] },
   { id: 'server/ppt/projects.ts#chat#0', scenes: ['ppt_outline'] },
   { id: 'server/prep/breakdown.ts#chat#0', scenes: ['job_analyze'] },
   { id: 'server/prep/match-service.ts#chat#0', scenes: ['job_match'] },
