@@ -1,6 +1,7 @@
 import 'server-only';
 // 任务名 → 已合并的清扫函数。路由只查这张表，不在这里做鉴权。
-import { runDailySweeps, type DailyJobStatus } from '@/server/cron/daily';
+import { runDailySweeps } from '@/server/cron/daily';
+import { runPurgeSoftDeleted } from '@/server/cron/purge';
 import { getServiceClient } from '@/server/db/supabase';
 import { getDeps } from '@/server/kb/context';
 import type { Ctx } from '@/server/kb/context';
@@ -9,7 +10,12 @@ import { ENTRY_COLS } from '@/server/kb/repo/supabase/base';
 import type { EntryRow, Repo } from '@/server/kb/repo/types';
 import { runResumeDailyCleanup } from '@/server/resume';
 
-export type CronSweep = () => Promise<{ swept: number; jobs?: DailyJobStatus[] }>;
+export interface CronJobStatus {
+  name: string;
+  ok: boolean;
+  swept: number;
+}
+export type CronSweep = () => Promise<{ swept: number; jobs?: CronJobStatus[] }>;
 
 /** 每种状态各取这么多，避免大量 pending 把 failed 挤掉。 */
 const REEMBED_EACH = 50;
@@ -65,4 +71,5 @@ export const CRON_JOBS: Record<string, CronSweep> = {
   delete_originals: () => runDailySweeps(),
   cleanup_parse_failed: () => runResumeDailyCleanup(),
   reembed: () => runDailyReembed(),
+  purge_soft_deleted: () => runPurgeSoftDeleted(),
 };
