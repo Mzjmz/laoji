@@ -2,11 +2,11 @@
 
 本文记录服务层 `holdQuota` 成功后再 `settle` 时，一次性 `warn80` 落在第几次。不改产品代码。不重复 `web/tests/server/kb/svc-quota-warn80.test.ts`（Q7-03）。那份文件扫的是六项默认上限上 GET `/quota` 的粘性 `warn80`。
 
-用例在 `web/tests/server/kb/svc-quota-warn80-floor.test.ts`。`qa_daily`、`organize_daily`、`ppt_daily` 走同一个 `holdQuota`，下表三键相同。`jobprep_daily` 与 `questions_daily` 的预留路径在迁移 `0008` 的 `quota_reserve`，不在这张表里。
+用例在 `web/tests/server/kb/svc-quota-warn80-floor.test.ts`。`qa_daily`、`organize_daily`、`ppt_daily` 走同一个 `holdQuota`，下表三键相同。`jobprep_daily` 与 `questions_daily` 的预留仍走 `quota_reserve`；warn80 行由迁移 `0015` 的 `quota_settle` 写入，不在这张表里。
 
 ## 怎么读「发出」
 
-`settle` 的返回值 `warn80=true` 才算这一次发出。条件与 `quota_reserve` 相同：第 n 次 `n >= max(1, floor(limit * 0.8))`，并且当天 `quota_warn_log` 里还没有这一键。同日之后的结算返回 `false`。
+`settle` 的返回值 `warn80=true` 才算这一次发出。条件与 `0015` 的 `quota_settle` 相同：第 n 次 `n >= max(1, floor(limit * 0.8))`，并且当天 `quota_warn_log` 里还没有这一键。同日之后的结算返回 `false`。预留不写这行。
 
 GET `/quota` 的 `warn80` 是粘性标记：一旦记过，或者已用已经过线，就保持 `true`，用尽（remaining = 0）也不改回 `false`。本表不把粘性标记当成「哪一次发出」。
 

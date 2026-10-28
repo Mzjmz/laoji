@@ -2,7 +2,7 @@
  * AC-16-6：六项默认上限，threshold = max(1, floor(limit * 0.8))。
  * used 为阈值下一档时 warn80 false；达到或超过且 remaining > 0 时 true。
  * 架构 19:13：remaining = 0 时 warn80 仍为 true。不把用尽断言成 false。
- * getQuota 只读额度。同一上海日的 quota_warn 记录去重见文末 it.fails。
+ * getQuota 只读额度。跨过 80% 的 quota_warn 在结算时写入，同一上海日去重。
  */
 import { describe, expect, it } from 'vitest';
 import { shanghaiDate } from '@/server/kb/clock';
@@ -183,29 +183,36 @@ describe('AC-16-6 warn80', () => {
     for (const key of QUOTA_KEYS) expect(pick(tomorrow, key).warn80).toBe(false);
   });
 
-  it.fails(
-    'AC-16-6: 跨过 80% 线后同一上海日应写入一条 quota_warn 记录和事件，getQuota 未写入',
-    async () => {
-      const ctx = memCtx();
-      ctx.repo.usage.set(
-        DAY,
-        QUOTA_KEYS.map((key) => ({ key, used: threshold(LIMITS[key]), reserved: 0 })),
+  it('AC-16-6 跨过 80% 的 quota_warn 在结算写入一条，getQuota 不写且同日不重复', async () => {
+    const ctx = memCtx();
+    ctx.repo.usage.set(
+      DAY,
+      QUOTA_KEYS.map((key) => ({
+        key,
+        used: threshold(LIMITS[key]) - 1,
+        reserved: 1,
+      })),
+    );
+    const eventsBefore = ctx.repo.events.length;
+    await getQuota(ctx);
+    await getQuota(ctx);
+    expect([...(ctx.repo.warns.get(DAY) ?? [])]).toEqual([]);
+    expect(ctx.repo.events.length).toBe(eventsBefore);
+    expect(ctx.repo.events.filter((e) => e.name === 'quota_warn')).toEqual([]);
+
+    for (const key of QUOTA_KEYS) {
+      const settled = await ctx.repo.settleQuota(UID, key, '2026-10-28', LIMITS[key]);
+      expect(settled.warn80).toBe(true);
+    }
+    expect([...(ctx.repo.warns.get(DAY) ?? [])].sort()).toEqual([...QUOTA_KEYS].sort());
+
+    for (const key of QUOTA_KEYS) {
+      expect((await ctx.repo.settleQuota(UID, key, '2026-10-28', LIMITS[key])).warn80).toBe(
+        false,
       );
-      await getQuota(ctx);
-      await getQuota(ctx);
-      const kinds = [...(ctx.repo.warns.get(DAY) ?? [])].sort();
-      expect(kinds).toEqual([...QUOTA_KEYS].sort());
-      const events = ctx.repo.events.filter((e) => e.name === 'quota_warn');
-      expect(events.map((e) => e.props.key).sort()).toEqual([...QUOTA_KEYS].sort());
-      expect(events).toHaveLength(QUOTA_KEYS.length);
-      for (const event of events) {
-        const key = event.props.key as QuotaKey;
-        expect(event.props).toMatchObject({
-          key,
-          used: threshold(LIMITS[key]),
-          limit: LIMITS[key],
-        });
-      }
-    },
-  );
+    }
+    expect([...(ctx.repo.warns.get(DAY) ?? [])].sort()).toEqual([...QUOTA_KEYS].sort());
+    const shown = await getQuota(ctx);
+    for (const key of QUOTA_KEYS) expect(pick(shown, key).warn80).toBe(true);
+  });
 });
