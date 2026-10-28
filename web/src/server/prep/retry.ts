@@ -46,11 +46,14 @@ interface Reservation {
 const reservations = new Map<string, Reservation>();
 const cardRetries = new Map<string, number>();
 const userRetries = new Map<string, number>();
+/** 同卡重试在途互斥。has 与 add 之间不能有 await。 */
+const inflight = new Set<string>();
 
 export function clearRetryLedger(): void {
   reservations.clear();
   cardRetries.clear();
   userRetries.clear();
+  inflight.clear();
 }
 export function retryReservation(jobCardId: string): Reservation | null {
   const row = reservations.get(jobCardId);
@@ -118,12 +121,12 @@ async function applyQuota(ctx: Ctx, rec: Reservation, commit: boolean): Promise<
     if (live) await live.settle();
     else {
       const limits = await ctx.repo.getQuotaLimits(rec.userId);
-      await ctx.repo.settleQuota(
-        rec.userId,
-        'jobprep_daily',
-        rec.quotaDate,
-        limits.jobprep_daily ?? 0,
-      );
+      const limit = limits.jobprep_daily ?? 0;
+      const rows = await ctx.repo.getQuotaUsage(rec.userId, rec.quotaDate);
+      const row = rows.find((item) => item.key === 'jobprep_daily');
+      // 没有预留且 used 已到上限：这一轮没有可结的次数，不再补计。
+      if ((row?.reserved ?? 0) <= 0 && (row?.used ?? 0) >= limit) return;
+      await ctx.repo.settleQuota(rec.userId, 'jobprep_daily', rec.quotaDate, limit);
     }
     return;
   }
@@ -280,16 +283,24 @@ export async function retryJobCard(ctx: Ctx, jobCardId: string) {
     await deny(ctx, row, 'user', secrets);
   }
   await assertRate(ctx);
-  cardRetries.set(`${row.id}:${day}`, tally(cardRetries, `${row.id}:${day}`) + 1);
-  userRetries.set(`${ctx.userId}:${day}`, tally(userRetries, `${ctx.userId}:${day}`) + 1);
-  if (hold) await quotaRetryStart(hold, nowMs);
-  await trackPrepEvent(
-    ctx.repo,
-    ctx.userId,
-    'jd_analyze_step_retry',
-    { step: step2 ? 'match' : 'plan' },
-    secrets,
-  );
-  if (hold) return runStep2(ctx, db, row.id, hold);
-  return generateChecklist(ctx, db, row.id);
+  if (inflight.has(row.id)) {
+    throw new HttpError('TASK_IN_PROGRESS', '这一步正在重试', { phase: 'running' });
+  }
+  inflight.add(row.id);
+  try {
+    cardRetries.set(`${row.id}:${day}`, tally(cardRetries, `${row.id}:${day}`) + 1);
+    userRetries.set(`${ctx.userId}:${day}`, tally(userRetries, `${ctx.userId}:${day}`) + 1);
+    if (hold) await quotaRetryStart(hold, nowMs);
+    await trackPrepEvent(
+      ctx.repo,
+      ctx.userId,
+      'jd_analyze_step_retry',
+      { step: step2 ? 'match' : 'plan' },
+      secrets,
+    );
+    if (hold) return await runStep2(ctx, db, row.id, hold);
+    return await generateChecklist(ctx, db, row.id);
+  } finally {
+    inflight.delete(row.id);
+  }
 }
