@@ -467,3 +467,13 @@ PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答�
 `POST /job-cards/{id}/breakdown` 与 `POST /job-cards/{id}/retry` 把请求开始时刻加上路由 `maxDuration`（60 秒）作为 `deadlineAt` 交给网关。单次尝试超时是 `min(路由超时, deadlineAt - now - 2s)`。余量不够则抛 `AI_TIMEOUT`，不发上游，`llm_call_log.error` 记 `timeout`。步骤 1 超时落 `failed` 并释放预留。步骤 2 超时仍是 `partial`，预留留在 `awaiting_retry`。余量够时仍用原来的路由超时。
 
 用例：`web/tests/server/llm/gateway.test.ts` 的 `单次超时取路由与截止前 2 秒的较小值`、`余量不足 2 秒不发上游并记 timeout`；`web/tests/server/prep/request-budget.test.ts` 的 `AC-09-9 慢模型在截止前失败并释放预留`、`AC-09-17a 慢模型重试步骤 2 仍停在 partial 且保留预留`。余量够时既有步骤 1 与重试用例仍通过。附录 E 的 AC-09-9、AC-09-17a 证据行仍指向原来的用例。
+
+## Q26-01 押题路由 PREP_REPO
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`PREP_REPO` 未设置或为 `memory` 时，POST /questions 与 PATCH /questions/{id} 仍走 `setQuestionCards` 注入的仓库，没有注入则用 `prepCardDb().repo`。`PREP_REPO=supabase` 时，这两个路由把 `getPrepDeps(req).repo` 传进押题（用户客户端，查询仍带 `user_id`）。不新增表、列或 RPC。`questions_json` 等仍写 0002 已有列。
+
+同一组押题用例分别跑内存仓库和注入假 SupabaseClient 的 `SupabaseJobCardRepo`，响应、落库和 `questions_daily` 一致。跨用户岗位卡 POST 与 PATCH 都是 404，对方题目不变。`PREP_REPO` 未设置时原有押题用例仍走内存注入。
+
+用例：`web/tests/server/prep/questions-repo-parity.test.ts` 的 `AC-09-15 PREP_REPO 未设、memory 与注入假 SupabaseClient 的押题结果一致，跨用户 404`。附录 E 的 AC-09-15 证据行仍指向原来的用例。

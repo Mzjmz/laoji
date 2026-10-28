@@ -11,23 +11,37 @@ import { LLMError } from '@/server/llm/types';
 import { assertJobprepRate } from '@/server/prep/breakdown';
 import { readPrepFlags, setQuestionsOp } from '@/server/prep/flags';
 import { prepCardDb } from '@/server/prep/cards';
+import { getPrepDeps } from '@/server/prep/deps';
 import { acceptQuestions } from '@/server/prep/questions-accept';
 import { generatePrepQuestions } from '@/server/prep/questions';
-import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
-import type { JobCardRow, QuestionsStatus } from '@/server/prep/repo/types';
+import type { JobCardRepo, JobCardRow, QuestionsStatus } from '@/server/prep/repo/types';
 import { maskPiiPlaceholders, residual } from '@/server/resume/redact';
 
 const HYBRID_MIN = 0.35;
 const VECTOR_MIN = 0.45;
 const PRACTICE = ['unpracticed', 'viewed', 'mastered'] as const;
 
-let cards: MemoryJobCardRepo | null = null;
+let cards: JobCardRepo | null = null;
 
-export function setQuestionCards(repo: MemoryJobCardRepo | null): void {
+/** 测试注入。传入 null 恢复 prepCardDb().repo。PREP_REPO=supabase 时路由传入的仓库优先。 */
+export function setQuestionCards(repo: JobCardRepo | null): void {
   cards = repo;
 }
 
-function questionCards(): MemoryJobCardRepo {
+/**
+ * PREP_REPO=supabase 时，路由把 getPrepDeps(req).repo 传进来（用户客户端，查询仍带 user_id）。
+ * 未设置或 memory 时返回 undefined，押题继续用注入仓库或 prepCardDb().repo。
+ */
+export function questionsRepoFor(req: Request): JobCardRepo | undefined {
+  if (process.env.PREP_REPO !== 'supabase') return undefined;
+  return getPrepDeps(req).repo;
+}
+
+function questionCards(routeRepo?: JobCardRepo): JobCardRepo {
+  if (process.env.PREP_REPO === 'supabase') {
+    if (!routeRepo) throw new Error('PREP_REPO=supabase requires the route repo');
+    return routeRepo;
+  }
   return cards ?? prepCardDb().repo;
 }
 
@@ -139,12 +153,16 @@ function resumeOf(row: JobCardRow): { id: string; text: string } | null {
  * 开关关闭不预扣。打开后与岗位解析共用每分钟 2 次，预扣 questions_daily，失败释放。
  * 简历有残留、或没有快照，按无简历。三样材料都没有则只出 JD 通用题。
  */
-export async function generateJobQuestions(ctx: Ctx, jobCardId: string): Promise<Response> {
+export async function generateJobQuestions(
+  ctx: Ctx,
+  jobCardId: string,
+  routeRepo?: JobCardRepo,
+): Promise<Response> {
   const flags = await readPrepFlags(ctx);
   if (flags.feature_questions_enabled !== true) {
     throw new HttpError('FEATURE_DISABLED', '即将开放', { feature: 'feature_questions_enabled' });
   }
-  const repo = questionCards();
+  const repo = questionCards(routeRepo);
   const row = await repo.get(ctx.userId, jobCardId);
   if (!row) throw notFound();
   await assertJobprepRate(ctx.userId);
@@ -248,8 +266,9 @@ export async function patchJobQuestion(
   jobCardId: string,
   questionId: string,
   body: unknown,
+  routeRepo?: JobCardRepo,
 ): Promise<void> {
-  const repo = questionCards();
+  const repo = questionCards(routeRepo);
   const row = await repo.get(ctx.userId, uuid(jobCardId, 'jobCardId'));
   if (!row || !Array.isArray(row.questions_json)) throw notFound();
   const status = oneOf(asObject(body).status, 'status', PRACTICE);
@@ -267,5 +286,5 @@ export async function patchJobQuestion(
 }
 
 export function registerQuestionsService(): void {
-  setQuestionsOp((ctx, jobCardId) => generateJobQuestions(ctx, jobCardId));
+  setQuestionsOp((ctx, jobCardId, repo) => generateJobQuestions(ctx, jobCardId, repo));
 }

@@ -2,6 +2,7 @@ import 'server-only';
 import type { Ctx } from '@/server/kb/context';
 import type { Repo } from '@/server/kb/repo/types';
 import { HttpError } from '@/server/http/respond';
+import type { JobCardRepo } from '@/server/prep/repo/types';
 import type { TestConfigKey } from '@/server/testConfig/keys';
 import { resolveConfig } from '@/server/testConfig/resolve';
 import { getTestConfigStore } from '@/server/testConfig/store';
@@ -55,7 +56,7 @@ export async function readPrepFlags(ctx: Ctx): Promise<PrepFlags> {
   };
 }
 
-export type QuestionsOp = (ctx: Ctx, jobCardId: string) => Promise<Response>;
+export type QuestionsOp = (ctx: Ctx, jobCardId: string, repo?: JobCardRepo) => Promise<Response>;
 let questionsOp: QuestionsOp | null = null;
 
 /** Q12-20 注册押题生成。未注册时即使开关打开也不预扣、不调模型。 */
@@ -68,7 +69,11 @@ export function setQuestionsOp(op: QuestionsOp | null): void {
  * 该 operation 的 responses 未单列 403，不改契约。
  * 不读岗位卡、不预扣 questions_daily、不调用模型、不写 questions_json。
  */
-export async function postQuestions(ctx: Ctx, jobCardId: string): Promise<Response> {
+export async function postQuestions(
+  ctx: Ctx,
+  jobCardId: string,
+  repo?: JobCardRepo,
+): Promise<Response> {
   const flags = await readPrepFlags(ctx);
   if (flags.feature_questions_enabled !== true) {
     throw new HttpError('FEATURE_DISABLED', '即将开放', { feature: 'feature_questions_enabled' });
@@ -77,5 +82,5 @@ export async function postQuestions(ctx: Ctx, jobCardId: string): Promise<Respon
   if (!op) {
     throw new HttpError('FEATURE_DISABLED', '即将开放', { feature: 'feature_questions_enabled' });
   }
-  return op(ctx, jobCardId);
+  return op(ctx, jobCardId, repo);
 }
