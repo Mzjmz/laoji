@@ -15,6 +15,7 @@ import {
   onRedactStatusWritten,
   type PendingMatchHold,
 } from '@/server/prep/match';
+import { commitPrepStep, logLatePrepResult } from '@/server/prep/reservation';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { JobCardRow, StepStatus } from '@/server/prep/repo/types';
 import { maskPiiPlaceholders, residual } from '@/server/resume/redact';
@@ -219,6 +220,10 @@ export interface MatchRunOptions {
   requireReady?: boolean;
   /** 脱敏 pending 时留下的预留。传入后不再另占，成功结算这一笔。 */
   hold?: PendingMatchHold;
+  /** 本步开始时的 lease_token。有值才围栏；不传则照常写。 */
+  leaseToken?: string | null;
+  /** 与成功落库同一把锁里结算。不要再入队预留锁。 */
+  settleHold?: () => Promise<void>;
 }
 
 function sourceOf(
@@ -346,16 +351,35 @@ export async function generateMatch(
         })),
       })),
     };
-    if (hold) await hold.settle();
-    const saved = await repo.applyMatch(ctx.userId, jobCardId, {
-      step_status: { ...row.step_status, match: 'ok' },
+    const okPatch = {
+      step_status: { ...row.step_status, match: 'ok' as const },
       match_json: match,
       match_score: scored.score,
       match_basis: scored.basis,
       confidence: scored.confidence,
       last_error: null,
-    });
-    if (!saved) throw notFound();
+    };
+    const saved = opts.leaseToken
+      ? await commitPrepStep({
+          jobCardId,
+          token: opts.leaseToken,
+          now: ctx.clock.now().getTime(),
+          settle: opts.settleHold,
+          write: () => repo.applyMatch(ctx.userId, jobCardId, okPatch),
+        }).then(async (outcome) => {
+          if (outcome.ok) return outcome.value;
+          await logLatePrepResult(ctx.repo, ctx.userId, jobCardId, 'match');
+          return null;
+        })
+      : await (async () => {
+          if (hold) await hold.settle();
+          return repo.applyMatch(ctx.userId, jobCardId, okPatch);
+        })();
+    if (!saved) {
+      const current = await repo.get(ctx.userId, jobCardId);
+      if (opts.leaseToken && current) return toCard(current, red.status);
+      throw notFound();
+    }
     const bucket = scored.score == null ? 'none' : scored.score >= 80 ? '80+' : 'lt80';
     await trackServerEvent(ctx.repo, ctx.userId, 'skill_match_done', {
       job_card_id: jobCardId,
@@ -373,16 +397,32 @@ export async function generateMatch(
   } catch (e) {
     if (hold) await hold.release();
     if (e instanceof HttpError) throw e;
-    const saved = await repo.applyMatch(ctx.userId, jobCardId, {
+    const failPatch = {
       step_status: failed,
       match_json: null,
       match_score: null,
       match_basis: null,
       confidence: null,
       last_error: 'prep.failed',
-    });
+    };
+    const saved = opts.leaseToken
+      ? await commitPrepStep({
+          jobCardId,
+          token: opts.leaseToken,
+          now: ctx.clock.now().getTime(),
+          write: () => repo.applyMatch(ctx.userId, jobCardId, failPatch),
+        }).then(async (outcome) => {
+          if (outcome.ok) return outcome.value;
+          await logLatePrepResult(ctx.repo, ctx.userId, jobCardId, 'match');
+          return null;
+        })
+      : await repo.applyMatch(ctx.userId, jobCardId, failPatch);
     if (e instanceof LLMError && e.code === 'AI_CIRCUIT_OPEN') throw toLlmHttpError(e);
-    if (!saved) throw notFound();
+    if (!saved) {
+      const current = await repo.get(ctx.userId, jobCardId);
+      if (opts.leaseToken && current) return toCard(current, red.status);
+      throw notFound();
+    }
     return toCard(saved, red.status);
   }
 }
