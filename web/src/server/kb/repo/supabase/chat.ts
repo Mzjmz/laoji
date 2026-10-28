@@ -99,7 +99,7 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
     return true;
   }
 
-  async settleQuota(u: string, key: string, date: string): Promise<QuotaSettle> {
+  async settleQuota(u: string, key: string, date: string, limit: number): Promise<QuotaSettle> {
     const cur = await this.usageRow(u, key, date);
     const used = (cur?.used ?? 0) + 1;
     const reserved = Math.max(0, (cur?.reserved ?? 0) - 1);
@@ -117,7 +117,6 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
           .eq('key', key),
       );
     }
-    const limit = await this.limitOf(u, key);
     const threshold = Math.max(1, Math.floor((limit * 8) / 10));
     let warn80 = false;
     if (limit > 0 && used >= threshold) {
