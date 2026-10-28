@@ -204,6 +204,7 @@ export const prepHandlers: HttpHandler[] = [
     if (blocked) return blocked;
     const rec = cards.get(String(params.jobCardId));
     if (!rec) return err(404, 'NOT_FOUND');
+    if (scenario === 'redact_failed') rec.card.redact_fail_reason = 'strong_rule_hit';
     return startAnalysis(rec, scenario);
   }),
   http.post(p('/job-cards/:jobCardId/match'), ({ params, request }) => {
