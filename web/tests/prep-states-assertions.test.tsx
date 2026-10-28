@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LoginScreen } from '@/app/login/_components/LoginScreen';
 import PrepStatesPage from '@/app/prep/states/page';
 import QuestionsPage from '@/app/prep/questions/page';
 import { PrepApp } from '@/components/prep/PrepApp';
@@ -312,8 +313,53 @@ describe('AC-09-12 五步灰态', () => {
   });
 });
 
-describe('登录页规则（enable after FE-B r3 merge）', () => {
-  it.todo('邮箱为主要入口');
-  it.todo('微信登录显示「即将开放」');
-  it.todo('协议勾选默认未勾');
+describe('AC-01-1 AC-02-1 登录页规则', () => {
+  function openLogin() {
+    return render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <ToastProvider>
+          <LoginScreen />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('邮箱为主要入口', () => {
+    openLogin();
+    const email = screen.getByTestId('email-login');
+    const wechat = screen.getByTestId('wechat-login');
+    const buttons = screen.getAllByRole('button');
+    expect(email.tagName).toBe('BUTTON');
+    expect(email.textContent).toContain('邮箱登录');
+    expect(email.className).toContain('bg-primary');
+    expect(email.className).toContain('shadow-emboss-primary');
+    expect((email as HTMLButtonElement).disabled).toBe(false);
+    expect(wechat.className).not.toContain('bg-primary');
+    expect(wechat.className).toContain('shadow-emboss-raised');
+    expect(buttons.findIndex((b) => b === email)).toBeLessThan(
+      buttons.findIndex((b) => b === wechat),
+    );
+    expect(document.querySelector('[data-page="P01"]')).not.toBeNull();
+  });
+
+  it('微信登录显示「即将开放」', () => {
+    openLogin();
+    const wechat = screen.getByTestId('wechat-login');
+    expect(wechat.tagName).toBe('BUTTON');
+    expect(wechat.textContent).toContain('微信登录');
+    const badge = within(wechat).getByText(t('prep.coming_soon'));
+    expect(badge.textContent).toBe('即将开放');
+    expect(badge.closest('[data-testid="wechat-login"]')).toBe(wechat);
+    expect(COPY['auth.wechat_soon']).toContain('即将开放');
+  });
+
+  it('协议勾选默认未勾', () => {
+    openLogin();
+    const terms = screen.getByTestId('terms') as HTMLInputElement;
+    expect(terms.tagName).toBe('INPUT');
+    expect(terms.type).toBe('checkbox');
+    expect(terms.checked).toBe(false);
+    expect(terms.closest('label')?.textContent).toContain('用户协议');
+    expect(document.querySelector('[data-copy-key="auth.terms_required"]')).toBeNull();
+  });
 });
