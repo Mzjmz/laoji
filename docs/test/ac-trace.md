@@ -36,10 +36,10 @@
 | AC-04-5 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-5 拖拽调整顺序 → PUT order，刷新后顺序保持 |
 | AC-04-6 | automated | web/tests/components/knowledge-3b.test.tsx:AC-04-6 未输入正确空间名时确认不可用；输对后删除并回传空间名 |
 | AC-05-1 | automated | web/tests/components/entry-narrow.test.tsx:AC-05-1 宽度 ${width}：详情与编辑无固定宽度，标题为空不能保存 |
-| AC-05-2 | automated | web/tests/components/knowledge-p06.test.tsx:AC-05-2 上传 12MB PDF：提示 upload.too_large，不发请求 |
-| AC-05-3 | automated | web/tests/components/knowledge-p06.test.tsx:AC-05-3 扫描件 PDF：服务端 422 SCANNED_PDF → upload.scanned_pdf |
+| AC-05-2 | automated | web/tests/server/kb/routes-files-ac05.test.ts:AC-05-2 超过 10MB（10MB+1 与 12MB）的 PDF：413 PAYLOAD_TOO_LARGE → upload.too_large，不落库 |
+| AC-05-3 | automated | web/tests/server/kb/routes-files-ac05.test.ts:AC-05-3 每页少于 20 字的 PDF：422 SCANNED_PDF → upload.scanned_pdf，抽出的文字不落库 |
 | AC-05-4 | automated | web/tests/components/entry-p05.test.tsx:AC-05-4 自动保存只写 localStorage，不发 PATCH、不加 version |
-| AC-05-5 | automated | web/tests/components/knowledge-p06.test.tsx:AC-05-5 选 .docx：提示 upload.bad_type |
+| AC-05-5 | automated | web/tests/server/kb/routes-files-ac05.test.ts:AC-05-5 上传 .docx：415 UNSUPPORTED_FILE_TYPE → upload.bad_type，不落库 |
 | AC-06-1 | automated | web/tests/components/entry-organize-action.test.tsx:AC-06-1 详情整理请求带 entry_id，出现对比且确认前不入库 |
 | AC-06-2 | automated | web/tests/components/drawer-narrow.test.tsx:AC-06-2 宽度 ${width}：AI 对比左右栏改为上下堆叠 |
 | AC-06-3 | automated | web/tests/components/entry-organize-action.test.tsx:AC-06-3 详情整理超时：文案 organize.timeout，原文保留，可重试，额度不变 |
