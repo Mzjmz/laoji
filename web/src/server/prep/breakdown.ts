@@ -36,6 +36,17 @@ export function breakdownHold(jobCardId: string) {
   return holds.get(jobCardId);
 }
 
+/**
+ * 与 LLMGateway 同一份熔断配置：circuit_enabled 且当日花费 ≥ daily_budget_usd 才算打开。
+ * 未注入时按 MVP 默认关闭（circuit_enabled=false）。
+ */
+export type BreakdownCircuitConfig = {
+  circuit_enabled: boolean;
+  daily_budget_usd: number;
+  spent_usd: number;
+};
+let readCircuit: (() => Promise<BreakdownCircuitConfig | null>) | null = null;
+
 export function setBreakdownCards(repo: MemoryJobCardRepo | null): void {
   cards = repo;
   if (!repo) holds.clear();
@@ -47,6 +58,20 @@ export function setBreakdownFlagReader(
   fn: ((ctx: Ctx) => Promise<PrepFeatureSnapshot>) | null,
 ): void {
   readFlags = fn;
+}
+export function setBreakdownCircuitReader(
+  fn: (() => Promise<BreakdownCircuitConfig | null>) | null,
+): void {
+  readCircuit = fn;
+}
+
+/** openapi 前置：熔断 → 脱敏 → 频控 → 预留。打开时不占每分钟名额，也不预留。 */
+async function assertCircuitClosed(): Promise<void> {
+  const cfg = readCircuit ? await readCircuit() : null;
+  if (!cfg?.circuit_enabled) return;
+  if (cfg.spent_usd >= cfg.daily_budget_usd) {
+    throw new HttpError('AI_CIRCUIT_OPEN', '服务繁忙，请稍后再试');
+  }
 }
 
 function fail(field: string, reason: string): never {
@@ -185,6 +210,8 @@ export async function assertJobprepRate(userId: string): Promise<void> {
 
 /** POST /job-cards/{id}/breakdown 的步骤 1。模型失败也返回岗位卡（202），不走 502/504。 */
 export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<JobCard> {
+  // 熔断先于频控和预留。打开时 503，不写快照、不调模型、不占 jobprep_daily。
+  await assertCircuitClosed();
   const repo = breakdownCards();
   const row = await repo.get(ctx.userId, jobCardId);
   if (!row) throw notFound();
