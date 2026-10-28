@@ -127,7 +127,12 @@ describe('AC-16-6 AC-08-5 AC-G-15 warn80 v2.7.7', () => {
     expect((await (await holdQuota(next, key)).settle()).warn80).toBe(true);
     expect(warnsOf(next, UID, '2026-10-29')).toEqual([key]);
     expect(warnsOf(ctx)).toEqual([key, 'organize_daily']);
-    expect(warnEvents(ctx)).toEqual([]);
+    expect(warnEvents(ctx).map((event) => ({ user: event.user_id, props: event.props }))).toEqual([
+      { user: UID, props: { key: 'qa_daily', used: 4, limit: 5 } },
+      { user: UID, props: { key: 'organize_daily', used: 4, limit: 5 } },
+      { user: OTHER, props: { key: 'qa_daily', used: 4, limit: 5 } },
+      { user: UID, props: { key: 'qa_daily', used: 1, limit: 1 } },
+    ]);
   });
 
   it('AC-08-5 第 40 次成功结算提示一次，当天不重复且不撤回', async () => {

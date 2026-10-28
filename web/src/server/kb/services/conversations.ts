@@ -2,6 +2,7 @@ import { invalid, notFound } from '@/server/http/respond';
 import { asObject, int, isUuid, oneOf, str, uuid, type Obj } from '@/server/http/validate';
 import type { Ctx } from '../context';
 import type { ConversationRow, ConvType, MessageRow, ScopeRow } from '../repo/types';
+import { trackServerEvent } from './events';
 
 const TYPES = ['chat', 'qa', 'reading'] as const;
 const MODES = ['space', 'categories', 'all'] as const;
@@ -131,6 +132,16 @@ export async function createConversation(ctx: Ctx, body: unknown) {
     book_title,
     book_author,
   });
+  if (type === 'reading') {
+    try {
+      // 创建接口不接收文件。has_file 仅当请求体给出布尔 true。书名不进埋点。
+      await trackServerEvent(ctx.repo, ctx.userId, 'reading_session_create', {
+        has_file: b.has_file === true,
+      });
+    } catch {
+      // 埋点失败不影响会话创建。
+    }
+  }
   return toConversation(row);
 }
 

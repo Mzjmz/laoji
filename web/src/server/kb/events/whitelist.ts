@@ -60,6 +60,9 @@ export const EVENT_WHITELIST: Readonly<Record<string, EventSpec>> = {
   j14_free_regen_used: s('job_card_id'),
   // PRD v2.7.4 附录 D 已确认（裁定 §3）。
   late_result_discarded: s('job_card_id', 'step'),
+  // 附录 D：配额提醒与用尽。props 只有这三项，不含剩余次数或正文。
+  quota_warn: s('key', 'used', 'limit'),
+  quota_hit: s('key', 'used', 'limit'),
 };
 
 const MAX_STR = 64;
