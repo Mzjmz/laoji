@@ -12,12 +12,19 @@ import {
 } from '@/server/prep/breakdown';
 import { generateChecklist } from '@/server/prep/checklist';
 import { generateMatch } from '@/server/prep/match-service';
+import {
+  notePrepStep2Failed,
+  openPrepReservation,
+  prepReservation,
+  releaseExpiredPrepReservation,
+  rotatePrepReservation,
+  settlePrepReservation,
+  takePrepDiscarded,
+} from '@/server/prep/reservation';
 import type { JobCardRow } from '@/server/prep/repo/types';
 import { TEST_CONFIG_KEYS } from '@/server/testConfig/keys';
 import { resolveConfig } from '@/server/testConfig/resolve';
 import { getTestConfigStore } from '@/server/testConfig/store';
-
-const FIFTEEN_MIN = 15 * 60 * 1000;
 
 /**
  * 对齐 0003 quota_retry_start / quota_step2_failed。
@@ -83,14 +90,53 @@ function adoptStep2(userId: string, row: JobCardRow): Reservation {
     releaseReason: null,
   };
   reservations.set(row.id, created);
+  if (!prepReservation(row.id)) {
+    openPrepReservation({
+      jobCardId: row.id,
+      userId,
+      acceptedAt: new Date(row.updated_at),
+      phase: 'awaiting_retry',
+      expiresAt: new Date(created.expiresAt).toISOString(),
+      leaseToken: created.leaseToken,
+    });
+  } else {
+    const live = prepReservation(row.id);
+    if (live?.leaseToken) created.leaseToken = live.leaseToken;
+    if (live) {
+      created.phase = live.phase;
+      created.status = live.status;
+      created.expiresAt = Date.parse(live.expiresAt);
+      created.quotaDate = live.quotaDate;
+    }
+  }
   return created;
 }
 
-async function releaseExpired(ctx: Ctx, rec: Reservation): Promise<void> {
-  if (rec.status !== 'reserved') return;
+async function applyQuota(ctx: Ctx, rec: Reservation, commit: boolean): Promise<void> {
   const live = breakdownHold(rec.jobCardId);
+  if (commit) {
+    if (live) await live.settle();
+    else {
+      const limits = await ctx.repo.getQuotaLimits(rec.userId);
+      await ctx.repo.settleQuota(
+        rec.userId,
+        'jobprep_daily',
+        rec.quotaDate,
+        limits.jobprep_daily ?? 0,
+      );
+    }
+    return;
+  }
   if (live) await live.release();
   else await ctx.repo.releaseQuota(rec.userId, 'jobprep_daily', rec.quotaDate);
+}
+
+async function releaseExpired(ctx: Ctx, rec: Reservation, nowMs: number): Promise<void> {
+  if (rec.status !== 'reserved') return;
+  const won = await releaseExpiredPrepReservation(rec.jobCardId, nowMs, () =>
+    applyQuota(ctx, rec, false),
+  );
+  if (!won) return;
   rec.status = 'released';
   rec.releaseReason = 'retry_expired';
 }
@@ -103,46 +149,45 @@ async function expired(ctx: Ctx, rec: Reservation, nowMs: number): Promise<boole
     nowMs < dayEndMs(rec.quotaDate)
   )
     return false;
-  await releaseExpired(ctx, rec);
+  await releaseExpired(ctx, rec, nowMs);
   return true;
 }
 
-function quotaRetryStart(rec: Reservation, nowMs: number): void {
+async function quotaRetryStart(rec: Reservation, nowMs: number): Promise<void> {
   if (
     rec.status !== 'reserved' ||
     rec.phase !== 'awaiting_retry' ||
     nowMs >= dayEndMs(rec.quotaDate)
   )
     return;
-  const expiresAt = Math.min(nowMs + FIFTEEN_MIN, dayEndMs(rec.quotaDate));
-  rec.leaseToken = crypto.randomUUID();
+  const next = await rotatePrepReservation(rec.jobCardId, nowMs);
+  if (!next) return;
+  rec.leaseToken = next.leaseToken;
   rec.phase = 'running';
-  rec.expiresAt = expiresAt;
-  rec.startedExpiresAt = expiresAt;
+  rec.expiresAt = Date.parse(next.expiresAt);
+  rec.startedExpiresAt = rec.expiresAt;
 }
 
-function quotaStep2Failed(rec: Reservation, token: string, nowMs: number): void {
-  if (rec.status !== 'reserved' || rec.leaseToken !== token || rec.expiresAt <= nowMs) return;
+async function quotaStep2Failed(rec: Reservation, token: string, nowMs: number): Promise<boolean> {
+  const ok = await notePrepStep2Failed(rec.jobCardId, token, nowMs);
+  if (!ok) return false;
+  const live = prepReservation(rec.jobCardId);
   rec.phase = 'awaiting_retry';
-  rec.leaseToken = crypto.randomUUID();
+  rec.leaseToken = live?.leaseToken ?? rec.leaseToken;
   rec.step2FailedAt = new Date(nowMs).toISOString();
-  rec.expiresAt = dayEndMs(rec.quotaDate);
+  rec.expiresAt = live ? Date.parse(live.expiresAt) : dayEndMs(rec.quotaDate);
+  return true;
 }
 
-async function settleOnce(ctx: Ctx, rec: Reservation): Promise<void> {
-  if (rec.status !== 'reserved') return;
-  const live = breakdownHold(rec.jobCardId);
-  if (live) await live.settle();
-  else {
-    const limits = await ctx.repo.getQuotaLimits(rec.userId);
-    await ctx.repo.settleQuota(
-      rec.userId,
-      'jobprep_daily',
-      rec.quotaDate,
-      limits.jobprep_daily ?? 0,
-    );
+async function settleOnce(ctx: Ctx, rec: Reservation, token: string, nowMs: number): Promise<void> {
+  if (prepReservation(rec.jobCardId)?.status === 'settled') {
+    rec.status = 'settled';
+    return;
   }
-  rec.status = 'settled';
+  const ok = await settlePrepReservation(rec.jobCardId, token, nowMs, () =>
+    applyQuota(ctx, rec, true),
+  );
+  if (ok) rec.status = 'settled';
 }
 
 async function assertRate(ctx: Ctx): Promise<void> {
@@ -162,25 +207,32 @@ async function runStep2(ctx: Ctx, db: PrepCardDb, id: string, rec: Reservation) 
   const token = rec.leaseToken;
   let matched: JobCardRow | null;
   try {
-    await generateMatch(ctx, id, { charge: false, requireReady: false });
+    await generateMatch(ctx, id, {
+      charge: false,
+      requireReady: false,
+      leaseToken: token,
+      settleHold: () => applyQuota(ctx, rec, true),
+    });
+    if (takePrepDiscarded(id)) return getJobCard(ctx, db, id);
     matched = await db.repo.get(ctx.userId, id);
   } catch (e) {
-    quotaStep2Failed(rec, token, ctx.clock.now().getTime());
+    await quotaStep2Failed(rec, token, ctx.clock.now().getTime());
     throw e;
   }
   if (!matched) throw notFound();
   if (matched.step_status.match !== 'ok') {
+    const noted = await quotaStep2Failed(rec, token, ctx.clock.now().getTime());
+    if (!noted) return getJobCard(ctx, db, id);
     if (matched.step_status.plan !== 'skipped') {
       await db.repo.applyPlan(ctx.userId, id, {
         step_status: { ...matched.step_status, plan: 'skipped' },
         progress: 0,
       });
     }
-    quotaStep2Failed(rec, token, ctx.clock.now().getTime());
     return getJobCard(ctx, db, id);
   }
-  await settleOnce(ctx, rec);
-  return generateChecklist(ctx, db, id);
+  await settleOnce(ctx, rec, token, ctx.clock.now().getTime());
+  return generateChecklist(ctx, db, id, { leaseToken: rec.leaseToken });
 }
 
 async function deny(
@@ -230,7 +282,7 @@ export async function retryJobCard(ctx: Ctx, jobCardId: string) {
   await assertRate(ctx);
   cardRetries.set(`${row.id}:${day}`, tally(cardRetries, `${row.id}:${day}`) + 1);
   userRetries.set(`${ctx.userId}:${day}`, tally(userRetries, `${ctx.userId}:${day}`) + 1);
-  if (hold) quotaRetryStart(hold, nowMs);
+  if (hold) await quotaRetryStart(hold, nowMs);
   await trackPrepEvent(
     ctx.repo,
     ctx.userId,

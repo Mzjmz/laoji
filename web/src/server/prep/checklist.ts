@@ -6,6 +6,7 @@ import { asObject, str, uuid, type Obj } from '@/server/http/validate';
 import { prepProgress } from '@/lib/prep/progress';
 import { LLMError } from '@/server/llm/types';
 import { getJobCard, type PrepCardDb } from '@/server/prep/cards';
+import { commitPrepStep, logLatePrepResult } from '@/server/prep/reservation';
 import { planPrepChecklist } from '@/server/prep/plan';
 import { deriveAnalyzeStatus, type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
 import {
@@ -73,7 +74,12 @@ async function failPlan(db: PrepCardDb, userId: string, id: string, step: StepSt
  * 步骤 3：经 plan.ts 生成备战清单。id 在这里生成，勾选和改文案不换 id，再次生成才换。
  * 不计 jobprep（步骤 1、2 已结算；失败不释放、不再扣）。
  */
-export async function generateChecklist(ctx: Ctx, db: PrepCardDb, jobCardId: string) {
+export async function generateChecklist(
+  ctx: Ctx,
+  db: PrepCardDb,
+  jobCardId: string,
+  fence?: { leaseToken?: string | null },
+) {
   const row = await db.repo.get(ctx.userId, jobCardId);
   if (!row) throw notFound();
   const source = sourceOf(row);
@@ -99,20 +105,46 @@ export async function generateChecklist(ctx: Ctx, db: PrepCardDb, jobCardId: str
     const plan: Record<string, unknown> = { checklist };
     if (accepted.strategy) plan.strategy = accepted.strategy;
     const step: StepStatus = { ...base, plan: 'ok' };
-    const saved = await db.repo.applyPlan(ctx.userId, jobCardId, {
-      step_status: step,
-      plan_json: plan,
-      last_error: null,
-      progress: progressFor(row, step),
-    });
+    const saved = await writePlan(ctx, jobCardId, fence, () =>
+      db.repo.applyPlan(ctx.userId, jobCardId, {
+        step_status: step,
+        plan_json: plan,
+        last_error: null,
+        progress: progressFor(row, step),
+      }),
+    );
+    if (saved === 'late') return getJobCard(ctx, db, jobCardId);
     if (!saved) throw notFound();
     return getJobCard(ctx, db, jobCardId);
   } catch (e) {
-    const saved = await failPlan(db, ctx.userId, jobCardId, base);
+    const saved = await writePlan(ctx, jobCardId, fence, () =>
+      failPlan(db, ctx.userId, jobCardId, base),
+    );
     if (e instanceof LLMError && e.code === 'AI_CIRCUIT_OPEN') throw toLlmHttpError(e);
+    if (saved === 'late') return getJobCard(ctx, db, jobCardId);
     if (!saved) throw notFound();
     return getJobCard(ctx, db, jobCardId);
   }
+}
+
+async function writePlan<T>(
+  ctx: Ctx,
+  jobCardId: string,
+  fence: { leaseToken?: string | null } | undefined,
+  write: () => Promise<T>,
+): Promise<T | 'late'> {
+  const token = fence?.leaseToken;
+  if (!token) return write();
+  const outcome = await commitPrepStep({
+    jobCardId,
+    token,
+    now: ctx.clock.now().getTime(),
+    allowSettled: true,
+    write,
+  });
+  if (outcome.ok) return outcome.value;
+  await logLatePrepResult(ctx.repo, ctx.userId, jobCardId, 'plan');
+  return 'late';
 }
 
 function itemsOf(body: unknown, prev: { id: string; target_category_id: string | null }[]) {

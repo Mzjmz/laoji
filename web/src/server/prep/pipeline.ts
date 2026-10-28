@@ -14,9 +14,15 @@ import { generateChecklist } from '@/server/prep/checklist';
 import { generateMatch, setMatchCards } from '@/server/prep/match-service';
 import {
   expiredPrepReservationIds,
-  markPrepReleased,
+  logLatePrepResult,
   markPrepSettled,
   markPrepStep2Failed,
+  notePrepStep2Failed,
+  prepReservation,
+  releaseExpiredPrepReservation,
+  rotatePrepReservation,
+  settlePrepReservation,
+  takePrepDiscarded,
 } from '@/server/prep/reservation';
 import type { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { JobCardRow } from '@/server/prep/repo/types';
@@ -218,6 +224,16 @@ function releaseReservation(id: string, reason: ReleaseReason): void {
 function syncReservation(id: string, row: JobCardRow | null): void {
   const saved = prepReservations().rows.find((item) => item.id === id);
   if (!saved || saved.status !== 'reserved') return;
+  const lease = row ? prepReservation(row.id) : undefined;
+  if (lease?.status === 'released') {
+    saved.status = 'released';
+    saved.release_reason = lease.releaseReason === 'expired' ? 'expired' : 'failed';
+    return;
+  }
+  if (lease?.status === 'settled') {
+    saved.status = 'settled';
+    return;
+  }
   if (!row || row.step_status.breakdown !== 'ok') {
     saved.status = 'released';
     saved.release_reason = 'step1_failed';
@@ -237,44 +253,73 @@ function cards(): MemoryJobCardRepo {
 }
 
 /** 步骤 2 失败：步骤 3 标 skipped，不调用模型。预留保持 reserved，到期改为受理日 24:00。 */
-async function skipPlan(repo: MemoryJobCardRepo, userId: string, id: string): Promise<JobCard> {
-  const row = await repo.get(userId, id);
+async function skipPlan(
+  repo: MemoryJobCardRepo,
+  ctx: Ctx,
+  id: string,
+  token: string | null,
+): Promise<JobCard> {
+  const now = ctx.clock.now().getTime();
+  const noted = token
+    ? await notePrepStep2Failed(id, token, now)
+    : markPrepStep2Failed(id) !== null;
+  if (!noted) {
+    await logLatePrepResult(ctx.repo, ctx.userId, id, 'match');
+    const current = await repo.get(ctx.userId, id);
+    if (!current) throw notFound();
+    return toJobCard(current);
+  }
+  const row = await repo.get(ctx.userId, id);
   if (!row) throw notFound();
-  await repo.updateStepStatus(userId, id, {
+  await repo.updateStepStatus(ctx.userId, id, {
     breakdown: 'ok',
     match: 'failed',
     plan: 'skipped',
   });
-  await repo.applyPlan(userId, id, { progress: 0 });
-  const saved = await repo.get(userId, id);
+  await repo.applyPlan(ctx.userId, id, { progress: 0 });
+  const saved = await repo.get(ctx.userId, id);
   if (!saved) throw notFound();
-  markPrepStep2Failed(id);
   return toJobCard(saved);
 }
 
-/** 步骤 2 成功才入账。hold.settle 重复调用只记第一次。 */
-async function settleStep2(jobCardId: string): Promise<void> {
-  const hold = breakdownHold(jobCardId);
-  if (hold) await hold.settle();
-  markPrepSettled(jobCardId);
+/** 步骤 2 成功才入账。与结果写入同一把锁时，这里看到已结算就返回。 */
+async function settleStep2(jobCardId: string, token: string | null, now: number): Promise<void> {
+  if (prepReservation(jobCardId)?.status === 'settled') return;
+  const apply = async () => {
+    const hold = breakdownHold(jobCardId);
+    if (hold) await hold.settle();
+  };
+  if (!token) {
+    await apply();
+    markPrepSettled(jobCardId);
+    return;
+  }
+  await settlePrepReservation(jobCardId, token, now, apply);
 }
 
 /**
  * 内存里的过期清理，对齐 quota_release_expired，不走 pg_cron。
  * 只释放 expires_at <= now 的 reserved。partial 的到期是受理日 24:00，过 15 分钟仍留着。
+ * 与结算共用一把锁，已经 settled 的不再释放。
  */
 export async function releaseExpiredPrepReservations(now: Date): Promise<number> {
   const ids = expiredPrepReservationIds(now);
+  let released = 0;
   for (const id of ids) {
-    const hold = breakdownHold(id);
-    if (hold) await hold.release();
-    markPrepReleased(id, 'expired');
+    const won = await releaseExpiredPrepReservation(id, now.getTime(), async () => {
+      const hold = breakdownHold(id);
+      if (hold) await hold.release();
+    });
+    if (won) released += 1;
   }
-  return ids.length;
+  return released;
 }
 
 function runPlan(ctx: Ctx, repo: MemoryJobCardRepo, jobCardId: string) {
-  return generateChecklist(ctx, new PrepCardDb(repo), jobCardId);
+  const lease = prepReservation(jobCardId);
+  return generateChecklist(ctx, new PrepCardDb(repo), jobCardId, {
+    leaseToken: lease?.leaseToken ?? null,
+  });
 }
 
 /**
@@ -282,11 +327,29 @@ function runPlan(ctx: Ctx, repo: MemoryJobCardRepo, jobCardId: string) {
  * 步骤 2 失败 → 步骤 3 skipped，不计次。步骤 3 失败不再动配额。
  */
 async function runFromMatch(ctx: Ctx, repo: MemoryJobCardRepo, jobCardId: string) {
-  await generateMatch(ctx, jobCardId, { charge: false, requireReady: false });
+  const lease = prepReservation(jobCardId);
+  const token = lease?.status === 'reserved' ? lease.leaseToken : null;
+  const now = ctx.clock.now().getTime();
+  await generateMatch(ctx, jobCardId, {
+    charge: false,
+    requireReady: false,
+    leaseToken: token,
+    settleHold: token
+      ? async () => {
+          const hold = breakdownHold(jobCardId);
+          if (hold) await hold.settle();
+        }
+      : undefined,
+  });
+  if (token && takePrepDiscarded(jobCardId)) {
+    const current = await repo.get(ctx.userId, jobCardId);
+    if (!current) throw notFound();
+    return toJobCard(current);
+  }
   const row = await repo.get(ctx.userId, jobCardId);
   if (!row) throw notFound();
-  if (row.step_status.match !== 'ok') return skipPlan(repo, ctx.userId, jobCardId);
-  await settleStep2(jobCardId);
+  if (row.step_status.match !== 'ok') return skipPlan(repo, ctx, jobCardId, token);
+  await settleStep2(jobCardId, token, now);
   return runPlan(ctx, repo, jobCardId);
 }
 
@@ -348,6 +411,14 @@ export async function retryPrepPipeline(ctx: Ctx, jobCardId: string) {
   if (!row) throw notFound();
   if (row.analyze_status !== 'partial') {
     throw new HttpError('STATE_CONFLICT', '只有部分失败可以重试', { reason: 'not_partial' });
+  }
+  const lease = prepReservation(jobCardId);
+  if (
+    row.step_status.match !== 'ok' &&
+    lease?.status === 'reserved' &&
+    lease.phase === 'awaiting_retry'
+  ) {
+    await rotatePrepReservation(jobCardId, ctx.clock.now().getTime());
   }
   const active = prepReservations().findActive('jobprep_daily', jobCardId);
   if (active?.phase === 'awaiting_retry') active.phase = 'running';
