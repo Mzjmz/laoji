@@ -149,9 +149,15 @@ function QuestionRow({
       )}
       {open && (
         <div data-testid={item.id ? `focus-${item.id}` : undefined} className="mt-1">
-          {points.length > 0 && (
-            <div>
+          {item.skill ? (
+            <div data-testid={item.id ? `skill-focus-${item.id}` : undefined}>
               <p className="text-xs text-fg-3">考察点</p>
+              <p className="text-xs text-fg-2">{item.skill}</p>
+            </div>
+          ) : null}
+          {points.length > 0 && (
+            <div data-testid={item.id ? `points-focus-${item.id}` : undefined}>
+              <p className="text-xs text-fg-3">回答要点</p>
               <ul className="list-disc pl-5 text-xs text-fg-2">
                 {points.map((point, index) => (
                   <li key={`${point}-${index}`}>{point}</li>

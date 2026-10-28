@@ -421,3 +421,11 @@ Supabase 店的 `verifyHits` 调用已有的 `rate_limit_hit`（0008），key �
 ## Q24-06 软删除满 30 天硬删
 
 不新增附录 E 行。`job=purge_soft_deleted` 用 service_role，按 entry、category、space 硬删 `deleted_at` 早于 30 天的行，每批最多 500，某一类失败不挡住另外两类。仍有子行的空间不删；`export_job.space_id` 先置空。`daily.yml` 在原有 job 之后调用它，调度不变。备份 `retention-days` 改为 7。用例：`web/tests/server/cron/purge-soft-deleted.test.ts`。
+
+## Q24-08 押题展开口径
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答要点」显示 `points`，命中条目的 `entry_ids` 仍在。openapi 不加 `answer_points`。附录 F 没有这两句的 key，页面沿用页规格里的标题，不新增文案 key。
+
+用例：`web/tests/prep-questions-page.test.tsx` 的 `AC-09-15 展开后同时看见考察点和回答要点`。附录 E 的 AC-09-15 证据行仍指向原来的用例。
