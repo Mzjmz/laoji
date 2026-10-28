@@ -743,3 +743,11 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 `DeepSeekProvider`（`web/src/server/llm/providers/deepseek.ts`）不进入 `providerFromEnv`。对话是 `POST {DEEPSEEK_BASE_URL}/chat/completions`（默认 `https://api.deepseek.com`），含 stream。`grok-4.3` → `DEEPSEEK_MODEL_STANDARD`（默认 `deepseek-chat`），`grok-4.7` → `DEEPSEEK_MODEL_STRONG`（默认 `deepseek-reasoner`），空白回默认。不发 `reasoning_effort`。`json_schema` 改为 `response_format: { type: 'json_object' }`，schema 说明附在第一条 system 末尾（没有则插入）。网关 `expect_json` 仍校验，不合格按 malformed 重试。`embed()` 抛 `UpstreamError('4xx', 'embedding_not_supported')`，不打上游。错误不含密钥。不改 price_table。`.env.example` 只加 `DEEPSEEK_*`；其余 §4.7 变量属于 Q32-05，本分支会 rebase 到 Q32-05。用例：`web/tests/server/llm/deepseek.test.ts`。
+
+## Q32-06 成本与日志接受非 xAI 模型名
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`calcCost` / `ChatPrices` 按字符串键查价。xAI 键仍是 `grok-4.3` / `grok-4.7`，`system_config.price_table` 照旧覆盖这两档，种子内容不改。其他提供方的键是 `provider:model`，完整的 `in` / `cached` / `out` 从同一张 `price_table` 读入。查不到单价时成本为 0，并通过已有的 `EventWriter` 写一条 `cost_alert_log`（props 只有 `model` 和 `cost_usd: 0`）。同一个 writer 每个模型只写一次；生产进程只有 `getLlmGateway` 的那一个 writer。不新建 `cost_alert_log` 表。`LlmCallLogRow.model` 与 `ModelId` 放宽为 string。`llm_call_log.model` 本来就是 text，没有迁移。熔断仍看 `todaySpendUsd` 里已经记下的花费，未知模型记 0，不另计。
+
+用例：`web/tests/server/llm/cost-models.test.ts`。附录 E 的 AC-16-5 证据行仍指向原来的熔断用例。

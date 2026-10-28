@@ -1,6 +1,6 @@
 import type { GatewayRequest, GatewayResult } from '@/server/llm/gateway';
 import { HttpError } from '@/server/http/respond';
-import { LLMError, type Usage } from '@/server/llm/types';
+import { LLMError, type ModelId, type Usage } from '@/server/llm/types';
 
 /**
  * 可注入 LLM。chat 对齐 L1 LLMGateway.chat(GatewayRequest) → GatewayResult。
@@ -13,7 +13,7 @@ export interface LlmCitationIn {
 }
 export type LlmStreamChunk =
   | { type: 'delta'; text: string }
-  | { type: 'done'; usage: Usage; model?: 'grok-4.3' | 'grok-4.7'; citations?: LlmCitationIn[] };
+  | { type: 'done'; usage: Usage; model?: ModelId; citations?: LlmCitationIn[] };
 
 export interface Llm {
   chat(req: GatewayRequest): Promise<GatewayResult>;
