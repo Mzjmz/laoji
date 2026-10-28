@@ -153,7 +153,7 @@ describe('prep-states 30 格结构', () => {
     }
   });
 
-  it.fails('错误码表覆盖失败格的 copy key（J14 简历脱敏失败）', () => {
+  it('错误码表覆盖失败格的 copy key（J14 简历脱敏失败）', () => {
     const mapped = new Set<string>(ERROR_TABLE.flatMap((row) => row.keys));
     const failIds = [
       'J5',
