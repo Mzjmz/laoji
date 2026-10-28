@@ -65,6 +65,19 @@ export type OtpEvent =
 
 export const cooldownLeft = (s: Pick<OtpState, 'cooldownUntil'>, now: number) =>
   Math.max(0, Math.ceil((s.cooldownUntil - now) / 1000));
+
+/**
+ * 发码按钮上的秒数。60 秒冷却与 cooldownUntil 用同一时刻起算；
+ * 按钮上的 now 略早时 Math.ceil 会得到 61，这里压回 60。
+ * 更长的限流（按小时）仍显示真实剩余秒数。
+ */
+export function sendCodeSeconds(s: Pick<OtpState, 'cooldownUntil'>, now: number): number {
+  const left = cooldownLeft(s, now);
+  const remainMs = Math.max(0, s.cooldownUntil - now);
+  if (remainMs <= (COOLDOWN_S + 1) * 1000) return Math.min(COOLDOWN_S, left);
+  return left;
+}
+
 /** auth.rate_limited 的 X：剩余冷却分钟数，向上取整，最少 1。 */
 export const rateLimitMinutes = (retryAfterS?: number) =>
   Math.max(1, Math.ceil((retryAfterS ?? 60) / 60));

@@ -80,6 +80,46 @@ function spyRefreshCookie() {
   return writes;
 }
 
+function sendCodeSecondsLabel(): number | null {
+  const matched = /^(\d+)s 后重发$/.exec(screen.getByTestId('send-code').textContent ?? '');
+  return matched ? Number(matched[1]) : null;
+}
+
+/** 假时钟把 60 秒冷却走完：首个标签不超过 60，结束时是 0 且按钮可点。 */
+async function finishSendCooldown() {
+  let first: number | null = null;
+  for (let i = 0; i < 10 && first === null; i++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    first = sendCodeSecondsLabel();
+  }
+  expect(first).not.toBeNull();
+  expect(first!).toBeLessThanOrEqual(60);
+  expect(first!).toBeGreaterThan(0);
+  expect((screen.getByTestId('send-code') as HTMLButtonElement).disabled).toBe(true);
+
+  let previous = first!;
+  for (let step = 0; step < 60; step++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    const btn = screen.getByTestId('send-code') as HTMLButtonElement;
+    const secs = sendCodeSecondsLabel();
+    if (secs === null) {
+      expect(previous).toBe(1);
+      expect(btn.disabled).toBe(false);
+      expect(btn.textContent).toBe('重新获取');
+      return;
+    }
+    expect(secs).toBeLessThanOrEqual(60);
+    expect(secs).toBe(previous - 1);
+    expect(btn.disabled).toBe(true);
+    previous = secs;
+  }
+  throw new Error('countdown did not reach 0');
+}
+
 async function loginWithCode(email: string) {
   renderWithProviders(<LoginScreen />);
   expect(document.querySelector('[data-page="P01"]')).not.toBeNull();
@@ -91,17 +131,18 @@ async function loginWithCode(email: string) {
   );
   expect(screen.getByTestId('send-code').textContent).toBe('获取验证码');
   fireEvent.change(screen.getByTestId('email'), { target: { value: email } });
-  const sentAt = Date.now();
-  await act(async () => {
-    fireEvent.click(screen.getByTestId('send-code'));
+  vi.useFakeTimers({
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    now: Date.now(),
   });
-  await waitFor(() => expect(screen.getByTestId('send-code').textContent).toMatch(/^\d+s 后重发$/));
-  const secs = Number(/^(\d+)/.exec(screen.getByTestId('send-code').textContent ?? '')?.[1]);
-  // 冷却从发码完成时刻起算 60 秒，按钮上的 now 略早，Math.ceil 可能显示 61。
-  expect(secs).toBeGreaterThanOrEqual(59);
-  expect(secs).toBeLessThanOrEqual(61);
-  expect((screen.getByTestId('send-code') as HTMLButtonElement).disabled).toBe(true);
-  expect(Date.now() - sentAt).toBeLessThan(60_000);
+  try {
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send-code'));
+    });
+    await finishSendCooldown();
+  } finally {
+    vi.useRealTimers();
+  }
   const code = screen.getByTestId('code') as HTMLInputElement;
   expect(code.maxLength).toBe(6);
   expect(MOCK_OTP).toMatch(/^\d{6}$/);
