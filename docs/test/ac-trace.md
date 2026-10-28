@@ -354,7 +354,7 @@ prep-02-match 每条证据在原来的来源标签后显示 quote 全文。不�
 
 失败步重试的账本写在已有 `quota_reservation`（`kind=jobprep_daily`，`task_id=retry-ledger`），直接 upsert，不调用 `quota_reserve`，避免再占一次岗位解析额度。进程内 Map 只缓存当次进程的账本。`clearRetryLedger` 后同一 repo 仍保持受理日。每卡、每用户次数见 Q24-05。
 
-用例：`web/tests/server/prep/retry.test.ts` 的 `AC-09-25 AC-09-43 AC-09-52 清空进程账本后同一 repo 仍保持每卡、每用户次数和受理日`。附录 E 的 AC-09-25、AC-09-43、AC-09-52、AC-16-8 证据行仍指向原来的用例。AC-16-8 的两条重试 `it.fails` 仍是路由用例没有把卡做成 partial，本任务不转正。
+用例：`web/tests/server/prep/retry.test.ts` 的 `AC-09-25 AC-09-43 AC-09-52 清空进程账本后同一 repo 仍保持每卡、每用户次数和受理日`。附录 E 的 AC-09-25、AC-09-43、AC-09-52、AC-16-8 证据行仍指向原来的用例。AC-16-8 的两条重试路由当时没有把卡做成 partial。T34-01 补上失败步和当日事件计数后改为 `it`，见文末。
 
 ## Q23-04 生产启动必填环境变量
 
@@ -754,3 +754,11 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 `calcCost` / `ChatPrices` 按字符串键查价。xAI 键仍是 `grok-4.3` / `grok-4.7`，`system_config.price_table` 照旧覆盖这两档，种子内容不改。其他提供方的键是 `provider:model`，完整的 `in` / `cached` / `out` 从同一张 `price_table` 读入。查不到单价时成本为 0，并通过已有的 `EventWriter` 写一条 `cost_alert_log`（props 只有 `model` 和 `cost_usd: 0`）。同一个 writer 每个模型只写一次；生产进程只有 `getLlmGateway` 的那一个 writer。不新建 `cost_alert_log` 表。`LlmCallLogRow.model` 与 `ModelId` 放宽为 string。`llm_call_log.model` 本来就是 text，没有迁移。熔断仍看 `todaySpendUsd` 里已经记下的花费，未知模型记 0，不另计。
 
 用例：`web/tests/server/llm/cost-models.test.ts`。附录 E 的 AC-16-5 证据行仍指向原来的熔断用例。
+
+## T34-01 AC-16-8 重试上限路由
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`POST /job-cards/{id}/retry` 已按 FIX-Q1210 与 Q24-05 返回 429 `RETRY_LIMIT`。本任务只改路由测试，不改 `src`。用例先在 `installMemDeps` 的 `st.repo` 上建一张失败步岗位卡（`analyze_status=partial`），再写入上海当日的 `jd_analyze_step_retry` 事件。条数达到 `job_step_retry_daily` 时 `details.scope=card`，文案 `prep.retry_limit_card`（J16a）。同一用户的另一张卡凑满 `job_step_retry_user_daily`、本卡未满时 `details.scope=user`，文案 `prep.retry_limit_user`（J16b）。这两次都不调用模型。未达这两个上限时不返回 429。
+
+用例：`web/tests/server/kb/routes-quota-429.test.ts` 的四条 `AC-16-8`。附录 E 的 AC-16-8 证据行仍指向日配额那条。
