@@ -357,18 +357,14 @@ describe('Q11-20 prep mock contract', () => {
     expect(validate(failed.body, uploadFile)).toEqual([]);
   });
 
-  it.fails('AC-09-52: RETRY_EXPIRED 与 AC-09-48 RESUME_UPLOAD_DISABLED 的错误体封闭匹配 Error', async () => {
-    // DEFECT: Q6-13 封闭规则要求 Error.details 出现。err() 在 details 为 undefined 时被 JSON 丢掉，
-    // 响应只剩 code、message、request_id。TASK_IN_PROGRESS 与 RETRY_LIMIT 带了 details，所以能通过。
+  it('AC-09-52: RETRY_EXPIRED 与 AC-09-48 RESUME_UPLOAD_DISABLED 的错误体封闭匹配 Error', async () => {
     const expired = await call('POST', '/job-cards/00000000-0000-4000-8000-0000000000c1/retry', 'retry_expired');
     const disabled = await call('POST', '/files', 'resume_upload_disabled');
     expect(validate(expired.body, responseSchema('/job-cards/{jobCardId}/retry', 'post', 409))).toEqual([]);
     expect(validate(disabled.body, responseSchema('/files', 'post', 403))).toEqual([]);
   });
 
-  it.fails('AC-09-48: 简历上传关闭时 POST /job-cards 仍返回 201，不返回 RESUME_UPLOAD_DISABLED', async () => {
-    // DEFECT: handlers.ts 对 POST /job-cards 的 resume_upload_disabled 返回 403 RESUME_UPLOAD_DISABLED。
-    // openapi createJobCard 无 403；该错误码只用于 POST /files（resume_upload_enabled=false）。建卡应仍是 201。
+  it('AC-09-48: 简历上传关闭时 POST /job-cards 仍返回 201，不返回 RESUME_UPLOAD_DISABLED', async () => {
     expect(spec.paths['/job-cards']?.post?.responses?.['403']).toBeUndefined();
     const res = await call('POST', '/job-cards', 'resume_upload_disabled');
     expect(res.status).toBe(201);

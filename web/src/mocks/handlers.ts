@@ -304,7 +304,7 @@ const special: HttpHandler[] = [
   }),
   http.post(toMsw('/job-cards'), async ({ request }) => {
     const s = scenarioOf(request);
-    if (s === 'resume_upload_disabled') return err(403, 'RESUME_UPLOAD_DISABLED');
+    // RESUME_UPLOAD_DISABLED 只用于 POST /files。该场景下建卡仍是 201。
     const id = crypto.randomUUID();
     const card = newJobCard({ id });
     cards.set(id, { card, scenario: s, ticks: 0 });
