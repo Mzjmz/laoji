@@ -20,6 +20,7 @@ import {
   type Message,
   type Scope,
 } from '@/lib/chat/api';
+import { t } from '@/lib/i18n';
 import { useSpaces } from '@/lib/knowledge/queries';
 import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
 import { Bubbles, Composer, Disclaimer, TurnFailure, useTurn, userContentBefore } from './turn';
@@ -138,17 +139,21 @@ export function ChatThread() {
             }
           />
           <div className="flex flex-col items-center gap-2">
-            {EXAMPLES.map((ex) => (
-              <Button
-                key={ex}
-                type="button"
-                variant="secondary"
-                className="h-auto min-h-11 w-full max-w-full whitespace-normal text-center"
-                onClick={() => void submit(ex)}
-              >
-                {ex}
-              </Button>
-            ))}
+            {EXAMPLES.map((key) => {
+              const label = t(key);
+              return (
+                <Button
+                  key={key}
+                  type="button"
+                  variant="secondary"
+                  data-copy-key={key}
+                  className="h-auto min-h-11 w-full max-w-full whitespace-normal text-center"
+                  onClick={() => void submit(label)}
+                >
+                  {label}
+                </Button>
+              );
+            })}
           </div>
         </div>
       ) : (

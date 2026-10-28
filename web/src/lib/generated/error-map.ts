@@ -98,7 +98,10 @@ export const COPY = {
   "reading.kb_dup": "这本书已经有 {n} 条笔记",
   "conversation.book_title_too_long": "书名最多 50 个字",
   "entry.embedding_pending": "语义索引生成中，暂时只能被关键词搜到",
-  "entry.embedding_failed": "语义索引失败，可关键词检索"
+  "entry.embedding_failed": "语义索引失败，可关键词检索",
+  "chat.example_1": "项目经历怎么讲才不像流水账？",
+  "chat.example_2": "帮我出 3 道 Hive 调优题",
+  "chat.example_3": "Flink 反压是怎么回事？"
 } as const;
 export type CopyKey = keyof typeof COPY;
 export const ERROR_TABLE = [

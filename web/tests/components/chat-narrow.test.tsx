@@ -2,6 +2,7 @@
 /** FE-7 P12：窄屏会话列表收进抽屉，空态例句换行。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { t } from '@/lib/i18n';
 import { nav } from '../chat-nav';
 import { renderWithProviders } from './render-with-providers';
 import { NARROW_WIDTHS, assertNarrow, assertNoFixedWidth, setViewport } from '../narrow';
@@ -44,7 +45,7 @@ describe('FE-7 P12 对话窄屏', () => {
       fireEvent.click(screen.getByTestId('dialog-overlay'));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(screen.queryByTestId('conv-list')).toBeNull();
-      const example = screen.getByRole('button', { name: '怎么准备大数据面试的项目题' });
+      const example = screen.getByRole('button', { name: t('chat.example_1') });
       expect(example.className).toContain('w-full');
       expect(example.className).toContain('whitespace-normal');
       expect(example.className).toContain('min-h-11');
