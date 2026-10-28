@@ -3,7 +3,8 @@ import type { components } from '@/api/generated/schema';
 import type { Ctx } from '@/server/kb/context';
 import { toLlmHttpError } from '@/server/kb/llm';
 import { holdQuota } from '@/server/kb/services/quota-hold';
-import { notFound } from '@/server/http/respond';
+import { rateLimit } from '@/server/http/rate-limit';
+import { HttpError, notFound } from '@/server/http/respond';
 import { LLMError } from '@/server/llm/types';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import { type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
@@ -119,11 +120,34 @@ async function flagsFor(ctx: Ctx): Promise<PrepFeatureSnapshot> {
   };
 }
 
+/**
+ * 整卡生成、单步重试、匹配和押题合并这一个窗口（openapi）。
+ * 每用户每分钟 2 次。第 3 次 429，details.scope=jobprep，不计次、不预留。
+ */
+export const JOBPREP_RATE = { limit: 2, windowSec: 60 } as const;
+
+export function jobprepRateKey(userId: string): string {
+  return `jobprep:user:${userId}`;
+}
+
+async function assertJobprepRate(userId: string): Promise<void> {
+  const hit = await rateLimit({ key: jobprepRateKey(userId), ...JOBPREP_RATE });
+  if (hit.ok) return;
+  throw new HttpError(
+    'RATE_LIMITED',
+    '操作太频繁，请 1 分钟后再试',
+    { scope: 'jobprep' },
+    { 'Retry-After': String(Math.max(1, hit.retryAfterSec)) },
+  );
+}
+
 /** POST /job-cards/{id}/breakdown 的步骤 1。模型失败也返回岗位卡（202），不走 502/504。 */
 export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<JobCard> {
   const repo = breakdownCards();
   const row = await repo.get(ctx.userId, jobCardId);
   if (!row) throw notFound();
+  // 频控在预留之前。超限直接返回，不写快照、不调模型、不占 jobprep_daily。
+  await assertJobprepRate(ctx.userId);
   const live = await flagsFor(ctx);
   const snapshot: Record<string, unknown> = {
     ...(row.config_snapshot ?? {}),
