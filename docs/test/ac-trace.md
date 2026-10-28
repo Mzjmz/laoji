@@ -112,9 +112,9 @@
 | AC-09-48 | automated | web/tests/prep-mock-contract.test.ts:AC-09-48: 简历上传关闭时 POST /job-cards 仍返回 201，不返回 RESUME_UPLOAD_DISABLED |
 | AC-09-49 | automated | web/tests/server/prep/lease-fence.test.ts:AC-09-49 结算先于过期清理：只结算一次，清理返回 0 |
 | AC-09-50 | automated | web/tests/server/prep/partial-expiry-ag0950.test.ts:AC-09-50 上午 10:00 受理，步骤 2 失败后预留到受理日 24:00，再过 15 分钟清理 used 与 reserved 不变 |
-| AC-09-51 | automated | web/tests/mocks.test.ts:AC-09-51 409 TASK_IN_PROGRESS |
+| AC-09-51 | automated | web/tests/flows/flow-prep-mutex.test.tsx:AC-09-51 同卡第二次生成返回 409 TASK_IN_PROGRESS，设置页已用次数不变 |
 | AC-09-52 | automated | web/tests/prep-mock-contract.test.ts:AC-09-52: RETRY_EXPIRED 与 AC-09-48 RESUME_UPLOAD_DISABLED 的错误体封闭匹配 Error |
-| AC-09-53 | automated | web/tests/mocks.test.ts:AC-09-53 J25 确认后额度已满 429 quota.exhausted |
+| AC-09-53 | automated | web/tests/flows/flow-prep-mutex.test.tsx:AC-09-53(a) 同卡 awaiting_retry 确认重新生成不是 409，设置页已用次数不变 |
 | AC-10-1 | automated | web/tests/chat-api.test.ts:AC-10-1 首句生成标题并置顶；标题失败时截取前 30 字 |
 | AC-10-2 | automated | web/tests/chat-api.test.ts:AC-10-2 关闭引用知识库时回答不含 [n]；打开时带引用 |
 | AC-10-3 | automated | web/tests/chat-api.test.ts:AC-10-3 搜索只命中标题或正文相符的会话 |
