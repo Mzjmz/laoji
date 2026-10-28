@@ -477,3 +477,11 @@ PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答�
 同一组押题用例分别跑内存仓库和注入假 SupabaseClient 的 `SupabaseJobCardRepo`，响应、落库和 `questions_daily` 一致。跨用户岗位卡 POST 与 PATCH 都是 404，对方题目不变。`PREP_REPO` 未设置时原有押题用例仍走内存注入。
 
 用例：`web/tests/server/prep/questions-repo-parity.test.ts` 的 `AC-09-15 PREP_REPO 未设、memory 与注入假 SupabaseClient 的押题结果一致，跨用户 404`。附录 E 的 AC-09-15 证据行仍指向原来的用例。
+
+## Q25-02 知识库服务端埋点
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`createSpace`、`createCategory`、`createEntry`、`createOrganize`、`confirmOrganize` 在成功和失败时各调用一次 `trackServerEvent`。事件名是 `space_create`、`category_create`、`entry_create`、`entry_ai_organize`、`entry_confirm`。props 只有附录 D 白名单里的 `type`、`source_type`、`split_count`、`confirmed_count`、`duration_ms`、`success`。分类的 `type` 是所在空间的 type。正文、标题、空间名不进 props。埋点写入失败只记 `EVENT_WRITE_FAILED` 和事件名，请求结果不变。
+
+用例：`web/tests/server/kb/routes-kb-events.test.ts`。引导完成仍走 `completeOnboarding`，不经过这五个函数，不另记这五个事件。

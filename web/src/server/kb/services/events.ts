@@ -1,4 +1,5 @@
 import { invalid } from '@/server/http/respond';
+import type { Ctx } from '../context';
 import type { EventRow, Repo } from '../repo/types';
 import { filterEventProps, omitPrepSecrets } from '../events/whitelist';
 import { asObject, optStr, str } from '@/server/http/validate';
@@ -86,6 +87,50 @@ export async function trackServerEvent(
         ...(createdAt ? { created_at: createdAt } : {}),
       },
     ]);
+}
+
+/**
+ * 主流程上的服务端埋点。写入失败只记 code 和事件名，不抛出。
+ * 不记 props：里面可能有调用方刚解析出的短字段，失败原因也可能回显原文。
+ */
+export async function emitServerEvent(
+  repo: Repo,
+  userId: string | null,
+  name: string,
+  props: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await trackServerEvent(repo, userId, name, props);
+  } catch {
+    console.error(JSON.stringify({ code: 'EVENT_WRITE_FAILED', name }));
+  }
+}
+
+/**
+ * 成功和失败各记一条。调用方只往 props 放白名单字段；success 与 duration_ms 在这里写。
+ * 埋点失败不改变原来的返回值或错误。
+ */
+export async function runTracked<T>(
+  ctx: Ctx,
+  name: string,
+  run: (props: Record<string, unknown>) => Promise<T>,
+): Promise<T> {
+  const props: Record<string, unknown> = {};
+  const started = ctx.clock.now().getTime();
+  const stamp = (success: boolean) => {
+    props.success = success;
+    props.duration_ms = Math.max(0, ctx.clock.now().getTime() - started);
+  };
+  try {
+    const result = await run(props);
+    stamp(true);
+    await emitServerEvent(ctx.repo, ctx.userId, name, props);
+    return result;
+  } catch (e) {
+    stamp(false);
+    await emitServerEvent(ctx.repo, ctx.userId, name, props);
+    throw e;
+  }
 }
 
 /**

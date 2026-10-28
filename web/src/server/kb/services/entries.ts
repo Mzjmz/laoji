@@ -2,6 +2,7 @@ import { HttpError, invalid, notFound } from '@/server/http/respond';
 import type { Ctx } from '../context';
 import { writeEntryEmbedding } from '../embed';
 import type { Difficulty, EntryRow, EntrySort, EntrySource } from '../repo/types';
+import { runTracked } from './events';
 import { limitExceeded } from './spaces';
 import {
   asObject,
@@ -107,7 +108,12 @@ async function resolvePlacement(ctx: Ctx, spaceId: string | undefined, categoryI
 }
 
 export async function createEntry(ctx: Ctx, body: unknown) {
+  return runTracked(ctx, 'entry_create', (props) => createEntryBody(ctx, body, props));
+}
+
+async function createEntryBody(ctx: Ctx, body: unknown, props: Record<string, unknown>) {
   const f = parseEntryInput(asObject(body));
+  if (f.source_type !== undefined) props.source_type = f.source_type;
   if (f.title === undefined) throw invalid('title', 'required');
   if (f.category_id === undefined) throw invalid('category_id', 'required');
   const place = await resolvePlacement(ctx, f.space_id, f.category_id);
@@ -131,6 +137,7 @@ export async function createEntry(ctx: Ctx, body: unknown) {
     max,
   );
   if (row === 'limit_exceeded') throw limitExceeded('entry', max!, `最多 ${max} 条条目`);
+  props.source_type = row.source_type;
   return toEntry(await writeEntryEmbedding(ctx, row));
 }
 
