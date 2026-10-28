@@ -14,19 +14,19 @@
 |---|---|---|
 | AC-01-1 | automated | web/tests/auth-lib.test.ts:AC-01-1 未勾选协议：获取验证码不进入 sending，提示 auth.terms_required 并抖动 |
 | AC-01-2 | automated | web/tests/auth-lib.test.ts:AC-01-2 abc@ 不合法 |
-| AC-01-3 | automated | web/tests/auth-api.test.ts:AC-01-3 白名单内发码 204；60 秒内再发 429 RATE_LIMITED 带 Retry-After |
+| AC-01-3 | automated | web/tests/flows/flow-login-onboarding.test.tsx:AC-01-3 AC-01-7 AC-03-1 新用户勾选协议后发码进入 60 秒倒计时，验证通过记协议版本并进入引导，只选数据仓库后 P04 有该空间、7 个分类和读书空间 |
 | AC-01-4 | automated | web/tests/auth-api.test.ts:AC-01-4 同邮箱当天已发 10 次 → RATE_LIMITED |
 | AC-01-5 | automated | web/tests/auth-api.test.ts:AC-01-5 验证码过期 → OTP_EXPIRED |
 | AC-01-6 | automated | web/tests/components/login-screen.test.tsx:AC-01-6 连错作废：OTP_EXPIRED reason=invalidated 显示 auth.code_invalidated，重新获取会再次发码 |
-| AC-01-7 | automated | web/tests/auth-api.test.ts:AC-01-7 新用户验证通过 → 保存会话，去 P03；完成引导后 /me.onboarded=true |
-| AC-01-8 | automated | web/tests/auth-api.test.ts:AC-01-8 老用户 → P04 |
+| AC-01-7 | automated | web/tests/flows/flow-login-onboarding.test.tsx:AC-01-3 AC-01-7 AC-03-1 新用户勾选协议后发码进入 60 秒倒计时，验证通过记协议版本并进入引导，只选数据仓库后 P04 有该空间、7 个分类和读书空间 |
+| AC-01-8 | automated | web/tests/flows/flow-login-onboarding.test.tsx:AC-01-8 老用户验证通过直接进入 P04，30 天内再打开免登录 |
 | AC-01-9 | automated | web/tests/components/login-responsive.test.tsx:AC-01-9 宽度 ${width}：登录页与邮箱弹层无固定宽度类，且能完成登录 |
 | AC-01-10 | automated | web/tests/auth-api.test.ts:AC-01-10 白名单外 → 403 NOT_INVITED |
 | AC-01-11 | automated | web/tests/auth-api.test.ts:AC-01-11 邮件服务失败 → 502 EMAIL_SEND_FAILED；S37 停用 → 403 ACCOUNT_DISABLED |
 | AC-02-0 | automated | web/tests/components/login-responsive.test.tsx:AC-02-0 宽度 375：邮箱为主按钮，微信为次按钮并带即将开放 |
 | AC-02-1 | automated | web/tests/components/login-screen.test.tsx:AC-02-1 勾选/未勾选点微信都只弹 auth.wechat_soon + 埋点，不弹协议提示、不发请求 |
-| AC-03-1 | automated | web/tests/server/kb/routes-onboarding-ac03.test.ts:AC-03-1 只选数据仓库：1 个岗位空间、7 个模板分类和系统读书空间 |
-| AC-03-2 | automated | web/tests/server/kb/routes-onboarding-ac03.test.ts:AC-03-2 跳过只留下读书空间 |
+| AC-03-1 | automated | web/tests/flows/flow-login-onboarding.test.tsx:AC-01-3 AC-01-7 AC-03-1 新用户勾选协议后发码进入 60 秒倒计时，验证通过记协议版本并进入引导，只选数据仓库后 P04 有该空间、7 个分类和读书空间 |
+| AC-03-2 | automated | web/tests/flows/flow-login-onboarding.test.tsx:AC-03-2 跳过只留下读书空间，P04 显示空态，再次登录不再进入引导 |
 | AC-03-3 | automated | web/tests/auth-lib.test.ts:AC-03-3 卡面分类数由 categories.length 得出（8/7/7） |
 | AC-03-4 | automated | web/tests/components/login-screen.test.tsx:AC-03-4 未选：主按钮置灰并提示 onboarding.need_role（S28） |
 | AC-04-1 | automated | web/tests/server/kb/routes-spaces-ac04.test.ts:AC-04-1 同名 POST /spaces 的 409 响应体 code 为 CONFLICT_NAME_EXISTS |
