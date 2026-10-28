@@ -93,7 +93,7 @@
 | AC-09-28 | manual | 人工，真实，Phase 1 |
 | AC-09-29 | automated | web/tests/server/resume/redact.test.ts:AC-09-29 样本输出与 expected 完全一致 |
 | AC-09-30 | automated | web/tests/prep-flags-ui.test.tsx:AC-09-30 简历脱敏未完成时不能生成 |
-| AC-09-31 | not-implemented | whitelist |
+| AC-09-31 | automated | web/tests/server/resume/redact-ok-delete.test.ts:AC-09-31 redact_status=ok 后原文件已删除且 file_deleted_at 有值，库里只留 resume_text_redacted，模型请求只含脱敏文本 |
 | AC-09-32 | automated | web/tests/prep-mock.test.ts:AC-09-32 脱敏失败的解析按无简历计 1 次，响应 redact_status=failed |
 | AC-09-33 | automated | web/tests/server/resume/cleanup-24h.test.ts:AC-09-33 解析失败原文件 24h 清理 |
 | AC-09-34 | automated | web/tests/server/resume/redact-untitled.test.ts:AC-09-34 短简历前 10 行大于前 15% 字符，第 10 行全字段替换，第 11 行只替换四类 |
@@ -181,9 +181,9 @@
 
 | result | rows |
 |---|---|
-| automated | 149 |
+| automated | 150 |
 | manual | 8 |
-| not-implemented | 7 |
+| not-implemented | 6 |
 | total | 164 |
 
 ## Q13-03 entry delete

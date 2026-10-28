@@ -1,5 +1,6 @@
 // BE-6 每日清理：pending 超过 30 秒的简历 ⇒ failed/timeout，清原文、删原文件、补终态埋点（裁定第 4 条）
-// 解析失败 / 扫描件原文件满 24h 删除（AC-09-33）；未满保留。删除失败走 removeOriginal（L11）。
+// 解析失败 / 扫描件原文件满 24h 删除（AC-09-33）；未满保留。
+// 脱敏已成功但原文件仍在（删除失败）满 24h 走同一清扫（AC-09-31）。删除失败走 removeOriginal（L11）。
 import { emitRedactEvent, removeOriginal } from './upload-pipeline';
 import type { FileRepo, FileStorage } from './ports';
 import { REDACT_TIMEOUT_MS } from './timeout';
@@ -32,13 +33,18 @@ export async function sweepStaleRedactPending(
   return rows.length;
 }
 
-/** 解析失败或扫描件、且 created_at 不晚于 now-24h 的原文件。成功删除记入返回值。 */
+/**
+ * 满 24h 仍留着的原文件：解析失败 / 扫描件，以及 redact_status=ok 但删除失败的行。
+ * 成功删除记入返回值。删除再失败仍由 removeOriginal 记 L11。
+ */
 export async function sweepParseFailedOriginals(
   deps: { repo: FileRepo; storage: FileStorage; log: Logger },
   now = new Date(),
 ): Promise<number> {
   const cutoff = new Date(now.getTime() - PARSE_FAILED_RETAIN_MS).toISOString();
-  const rows = await deps.repo.findParseFailedOriginals(cutoff, 500);
+  const failed = await deps.repo.findParseFailedOriginals(cutoff, 500);
+  const redactOk = await deps.repo.findRedactOkOriginals(cutoff, 500);
+  const rows = [...failed, ...redactOk];
   let deleted = 0;
   for (const row of rows) {
     const updated = await removeOriginal(deps, row);
