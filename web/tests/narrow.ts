@@ -7,8 +7,9 @@ import { expect } from 'vitest';
 
 export const NARROW_WIDTHS = [360, 375, 390] as const;
 
-/** 任意值 w-[…] / min-w-[…]、w-96 及以上、以及除 min-w-0 以外的 min-w-*。 */
-export const FIXED_WIDTH = /\b(min-)?w-\[|\bw-(9[6-9]|\d{3,})\b|\bmin-w-(?!0\b)/;
+/** 任意值 w-[…] / min-w-[…]、w-96 及以上、以及除 min-w-0 / min-w-11 以外的 min-w-*。
+ * min-w-11 是 44px 触控下限（底部导航），不是把 360 宽撑出屏的固定宽度。 */
+export const FIXED_WIDTH = /\b(min-)?w-\[|\bw-(9[6-9]|\d{3,})\b|\bmin-w-(?!0\b|11\b)/;
 
 export function setViewport(width: number) {
   Object.defineProperty(window, 'innerWidth', {
