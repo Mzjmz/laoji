@@ -234,19 +234,20 @@ describe('岗位解析步骤 2 匹配', () => {
     const { repo, cards, provider, setBody } = install();
     const { card, own, foreign } = await ready(cards, repo);
     setBody(model(card.id, own.id, foreign.id));
-    setMatchRedact(card.id, 'pending');
+    await setMatchRedact(card.id, 'pending');
     const res = await post(card.id);
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: 'STATE_CONFLICT', details: { reason: 'redacting' } });
     expect(provider.calls).toHaveLength(0);
-    expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
+    // 不扣次：used 仍是 0。预留留下，等脱敏写入 ok 再结算这一笔。
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
   });
 
   it('AC-09-30 redact_status=failed 时不把简历快照发给模型，按无简历出分并计 1 次', async () => {
     const { repo, cards, provider, setBody } = install();
     const marker = '简历机密片段Hive九年';
     const { card, own } = await ready(cards, repo, marker);
-    setMatchRedact(card.id, 'failed');
+    await setMatchRedact(card.id, 'failed');
     setBody({
       skills: [
         {
@@ -291,15 +292,29 @@ describe('岗位解析步骤 2 匹配', () => {
     expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
   });
 
-  it.fails('AC-09-30 脱敏转为 ok 后服务端自动发起本次匹配且只计 1 次', async () => {
-    // DEFECT: pending 只拒绝这一次。没有队列在转为 ok 后自动重跑，也不会把预留留到那时。
+  it('AC-09-30 脱敏转为 ok 后服务端自动发起本次匹配且只计 1 次', async () => {
     const { repo, cards, provider, setBody } = install();
     const { card, own, foreign } = await ready(cards, repo);
     setBody(model(card.id, own.id, foreign.id));
-    setMatchRedact(card.id, 'pending');
+    await setMatchRedact(card.id, 'pending');
     expect((await post(card.id)).status).toBe(409);
-    setMatchRedact(card.id, 'ok');
+    expect((await post(card.id)).status).toBe(409);
+    expect(provider.calls).toHaveLength(0);
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    await setMatchRedact(card.id, 'ok');
     expect(provider.calls).toHaveLength(1);
     expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
+  });
+
+  it('AC-09-30 脱敏转为 failed 时释放预留且不调用模型', async () => {
+    const { repo, cards, provider, setBody } = install();
+    const { card, own, foreign } = await ready(cards, repo);
+    setBody(model(card.id, own.id, foreign.id));
+    await setMatchRedact(card.id, 'pending');
+    expect((await post(card.id)).status).toBe(409);
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    await setMatchRedact(card.id, 'failed');
+    expect(provider.calls).toHaveLength(0);
+    expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
   });
 });
