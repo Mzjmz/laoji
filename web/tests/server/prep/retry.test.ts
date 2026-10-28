@@ -1,0 +1,273 @@
+/** AC-09-17a / AC-09-25 / AC-09-43 / AC-09-52：失败步重试。 */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { POST } from '@/app/api/v1/job-cards/[jobCardId]/retry/route';
+import { resolveError, type ApiErrorBody } from '@/lib/errors';
+import { setDeps } from '@/server/kb/context';
+import { MockEmbedder } from '@/server/kb/embed';
+import type { Llm } from '@/server/kb/llm';
+import { MemoryRepo } from '@/server/kb/repo/memory';
+import type { GatewayResult } from '@/server/llm/gateway';
+import { setBreakdownCircuitReader } from '@/server/prep/breakdown';
+import { prepCardDb, setPrepCardDb } from '@/server/prep/cards';
+import { clearRetryLedger, retryReservation } from '@/server/prep/retry';
+import { memCtx, UID } from '../kb/helpers';
+import { call, TOKEN } from '../kb/route-helpers';
+
+const DAY = '2026-10-28';
+const DAY_END = Date.parse('2026-10-28T16:00:00.000Z');
+const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const JD = `负责离线数仓与指标口径。${'岗'.repeat(40)}`;
+const ZERO = { tokens_in: 0, tokens_cached: 0, tokens_out: 0 };
+const skills = [
+  { name: 'Hive', kind: 'hard' as const, weight: 40 },
+  { name: 'Spark', kind: 'hard' as const, weight: 30 },
+  { name: '沟通', kind: 'soft' as const, weight: 30 },
+];
+const matchSkills = [
+  { name: 'Hive', level: 'gap', evidence: [] },
+  { name: 'Spark', level: 'partial', evidence: [] },
+  { name: '沟通', level: 'mastered', evidence: [] },
+];
+const planOk = { checklist: [{ text: '补一条指标口径笔记' }] };
+type Mode = 'ok' | 'step2' | 'step3';
+type Kind = 'match' | 'plan' | 'none';
+const state = { now: Date.parse('2026-10-28T02:00:00.000Z'), mode: 'ok' as Mode, limited: false };
+const scenes: string[] = [];
+const reply = (scene: string): GatewayResult => {
+  const bad =
+    (scene === 'job_match' && state.mode === 'step2') ||
+    (scene === 'job_plan' && state.mode === 'step3');
+  const content = bad
+    ? '{}'
+    : JSON.stringify(scene === 'job_match' ? { skills: matchSkills } : planOk);
+  return { content, model: 'grok-4.3', attempts: 1, usage: ZERO, cost_usd: 0 };
+};
+const llm: Llm = {
+  async chat(req) {
+    scenes.push(req.scene);
+    return reply(req.scene);
+  },
+  async *stream() {
+    throw new Error('unused');
+  },
+};
+let repo: MemoryRepo;
+const usage = () => {
+  const row = repo.usage.get(`${UID}:${DAY}`)?.find((item) => item.key === 'jobprep_daily');
+  return { used: row?.used ?? 0, reserved: row?.reserved ?? 0 };
+};
+const keyOf = (body: Record<string, unknown> | null) =>
+  resolveError(body as ApiErrorBody, 'prep').key;
+const scopeOf = (body: Record<string, unknown> | null) => {
+  const details = body?.details;
+  return details && typeof details === 'object' && !Array.isArray(details)
+    ? (details as Record<string, unknown>).scope
+    : undefined;
+};
+const post = (id: string) =>
+  call(POST, 'POST', { params: { jobCardId: id }, path: `/job-cards/${id}/retry` });
+const charge = (used: number, reserved: number) => {
+  repo.usage.set(`${UID}:${DAY}`, [{ key: 'jobprep_daily', used, reserved }]);
+};
+
+async function seed(kind: Kind) {
+  const db = prepCardDb();
+  const row = await db.repo.create({ user_id: UID, title: '数据开发', jd_text: JD });
+  if (kind === 'none') return row.id;
+  await db.repo.applyBreakdown(UID, row.id, {
+    step_status: { breakdown: 'ok', match: 'pending', plan: 'pending' },
+    breakdown_json: { summary: '这个岗位要做离线数仓和指标口径。', skills },
+  });
+  const failed = kind === 'match';
+  await db.repo.applyMatch(UID, row.id, {
+    step_status: {
+      breakdown: 'ok',
+      match: failed ? 'failed' : 'ok',
+      plan: failed ? 'skipped' : 'pending',
+    },
+    match_json: failed
+      ? null
+      : { skills: matchSkills, basis: 'none', score: null, confidence: null },
+    match_score: null,
+    match_basis: failed ? null : 'none',
+    confidence: null,
+    last_error: failed ? 'prep.failed' : null,
+  });
+  if (failed) return row.id;
+  await db.repo.applyPlan(UID, row.id, {
+    step_status: { breakdown: 'ok', match: 'ok', plan: 'failed' },
+    plan_json: null,
+    progress: 0,
+    last_error: 'prep.failed',
+  });
+  return row.id;
+}
+
+describe('POST /job-cards/{id}/retry', () => {
+  beforeEach(() => {
+    state.now = Date.parse('2026-10-28T02:00:00.000Z');
+    state.mode = 'ok';
+    state.limited = false;
+    scenes.length = 0;
+    repo = new MemoryRepo();
+    setDeps({
+      ...memCtx(repo, UID, new MockEmbedder(), llm),
+      clock: { now: () => new Date(state.now) },
+      tokens: { verify: async (token) => (token === TOKEN ? UID : null) },
+      rateLimit: async () =>
+        state.limited ? { ok: false, retryAfterSec: 9 } : { ok: true, retryAfterSec: 0 },
+    });
+    setPrepCardDb(null);
+    clearRetryLedger();
+    setBreakdownCircuitReader(null);
+  });
+  afterEach(() => {
+    setDeps(null);
+    setPrepCardDb(null);
+    clearRetryLedger();
+    setBreakdownCircuitReader(null);
+  });
+
+  it('AC-09-17a 步骤 2 重试成功只结算 1 次并自动跑步骤 3', async () => {
+    const id = await seed('match');
+    await repo.reserveQuota(UID, 'jobprep_daily', DAY);
+    const res = await post(id);
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({
+      analyze_status: 'ready',
+      phase: 'done',
+      progress: 100,
+      step_status: { breakdown: 'ok', match: 'ok', plan: 'ok' },
+    });
+    expect(scenes).toEqual(['job_match', 'job_plan']);
+    expect(usage()).toEqual({ used: 1, reserved: 0 });
+    expect(retryReservation(id)?.status).toBe('settled');
+    expect(JSON.stringify(repo.events)).not.toContain('离线数仓');
+  });
+
+  it('AC-09-17a 配额已满时重试不返回额度用尽；再失败则回到 awaiting_retry', async () => {
+    state.mode = 'step2';
+    const full = await seed('match');
+    charge(10, 1);
+    const kept = await post(full);
+    expect(kept.status).toBe(202);
+    expect(kept.body?.phase).toBe('awaiting_retry');
+    expect(usage()).toEqual({ used: 10, reserved: 1 });
+    state.now = DAY_END - 10 * 60 * 1000;
+    const id = await seed('match');
+    await repo.reserveQuota(UID, 'jobprep_daily', DAY);
+    const again = await post(id);
+    expect(again.status).toBe(202);
+    expect(again.body?.step_status).toMatchObject({ match: 'failed', plan: 'skipped' });
+    expect(scenes).toEqual(['job_match', 'job_match']);
+    expect(retryReservation(id)).toMatchObject({
+      status: 'reserved',
+      phase: 'awaiting_retry',
+      expiresAt: DAY_END,
+      startedExpiresAt: DAY_END,
+    });
+  });
+
+  it('AC-09-17b 步骤 3 只跑计划且不改 jobprep', async () => {
+    const id = await seed('plan');
+    charge(1, 0);
+    const res = await post(id);
+    expect(res.status).toBe(202);
+    expect(res.body?.analyze_status).toBe('ready');
+    expect(scenes).toEqual(['job_plan']);
+    expect(usage()).toEqual({ used: 1, reserved: 0 });
+  });
+
+  it('AC-09-25 第 4 次达每卡上限，跨日后归零且步骤 3 仍不扣次', async () => {
+    state.mode = 'step3';
+    const id = await seed('plan');
+    charge(1, 0);
+    for (let i = 0; i < 3; i += 1) expect((await post(id)).status).toBe(202);
+    const denied = await post(id);
+    expect(denied.status).toBe(429);
+    expect(denied.body?.code).toBe('RETRY_LIMIT');
+    expect(scopeOf(denied.body)).toBe('card');
+    expect(keyOf(denied.body)).toBe('prep.retry_limit_card');
+    expect(scenes).toHaveLength(3);
+    state.now += 24 * 60 * 60 * 1000;
+    state.mode = 'ok';
+    const again = await post(id);
+    expect(again.status).toBe(202);
+    expect(again.body?.analyze_status).toBe('ready');
+    expect(usage()).toEqual({ used: 1, reserved: 0 });
+  });
+
+  it('AC-09-43 用户跨卡达到 job_step_retry_user_daily 后 scope=user 且不调用模型', async () => {
+    state.mode = 'step3';
+    repo.publicConfig.job_step_retry_user_daily = 2;
+    const first = await seed('plan');
+    const second = await seed('plan');
+    expect((await post(first)).status).toBe(202);
+    expect((await post(first)).status).toBe(202);
+    const denied = await post(second);
+    expect(denied.status).toBe(429);
+    expect(scopeOf(denied.body)).toBe('user');
+    expect(keyOf(denied.body)).toBe('prep.retry_limit_user');
+    expect(scenes).toHaveLength(2);
+  });
+
+  it('AC-09-52 受理日 24:00 后 RETRY_EXPIRED，释放预留且不调用模型', async () => {
+    const id = await seed('match');
+    await repo.reserveQuota(UID, 'jobprep_daily', DAY);
+    state.now = DAY_END;
+    const denied = await post(id);
+    expect(denied.status).toBe(409);
+    expect(denied.body?.code).toBe('RETRY_EXPIRED');
+    expect(keyOf(denied.body)).toBe('prep.retry_expired');
+    expect(usage()).toEqual({ used: 0, reserved: 0 });
+    expect(retryReservation(id)?.releaseReason).toBe('retry_expired');
+    expect((await post(id)).status).toBe(409);
+    expect(scenes).toEqual([]);
+  });
+
+  it('AC-09-17a 未部分失败、熔断、频控都不调用模型', async () => {
+    expect((await post(await seed('none'))).body?.code).toBe('STATE_CONFLICT');
+    const id = await seed('match');
+    setBreakdownCircuitReader(async () => ({
+      circuit_enabled: true,
+      daily_budget_usd: 15,
+      spent_usd: 15,
+    }));
+    expect((await post(id)).body?.code).toBe('AI_CIRCUIT_OPEN');
+    setBreakdownCircuitReader(null);
+    state.limited = true;
+    const fast = await post(id);
+    expect(fast.status).toBe(429);
+    expect(fast.body?.code).toBe('RATE_LIMITED');
+    expect(keyOf(fast.body)).toBe('prep.too_fast');
+    expect(fast.headers.get('retry-after')).toBe('9');
+    expect(scenes).toEqual([]);
+  });
+
+  it.fails(
+    'AC-09-17a DEFECT: openapi 受理响应 phase=running，本路由与 breakdown 一样同步跑完',
+    async () => {
+      // DEFECT: retryJobCardStep 写受理时 phase=running。POST /breakdown 也在请求内跑完再 202。
+      const id = await seed('match');
+      await repo.reserveQuota(UID, 'jobprep_daily', DAY);
+      expect((await post(id)).body?.phase).toBe('running');
+    },
+  );
+
+  it.fails(
+    'AC-09-17a DEFECT: 岗位解析预留不写 quota_reservation，重试无法调用 quota_retry_start',
+    () => {
+      // DEFECT: 0003 quota_retry_start 只更新 quota_reservation。generateBreakdown 走 quota_usage。
+      const breakdown = readFileSync(path.join(WEB, 'src/server/prep/breakdown.ts'), 'utf8');
+      const sql = readFileSync(
+        path.join(WEB, '../supabase/migrations/0003_quota_lifecycle.sql'),
+        'utf8',
+      );
+      expect(sql.includes('function quota_retry_start')).toBe(true);
+      expect(breakdown.includes('quota_reserve')).toBe(true);
+    },
+  );
+});
