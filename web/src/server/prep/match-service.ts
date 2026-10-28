@@ -7,7 +7,7 @@ import type { EntryRow } from '@/server/kb/repo/types';
 import { toLlmHttpError } from '@/server/kb/llm';
 import { HttpError, notFound } from '@/server/http/respond';
 import { LLMError } from '@/server/llm/types';
-import { prepCardDb } from '@/server/prep/cards';
+import { existingPrepCardRepo, prepCardDb } from '@/server/prep/cards';
 import {
   bindPendingMatchRunner,
   clearPendingMatches,
@@ -67,11 +67,31 @@ async function repoHolding(userId: string, jobCardId: string): Promise<MemoryJob
 }
 
 /** 0002 没有 redact_status。未设置时：有快照且无残留为 ok，残留为 failed。 */
-export async function setMatchRedact(cardId: string, status: RedactStatus): Promise<void> {
-  // 先落状态，再触发。ok 的匹配要读到 ok，不能还停在 pending。
+export function writeMatchRedact(cardId: string, status: RedactStatus): void {
   if (status == null) redactOf.delete(cardId);
   else redactOf.set(cardId, status);
+}
+
+/** 先落状态，再触发。ok 的匹配要读到 ok，不能还停在 pending。只通知这一次。 */
+export async function setMatchRedact(cardId: string, status: RedactStatus): Promise<void> {
+  writeMatchRedact(cardId, status);
   await onRedactStatusWritten(cardId, status);
+}
+
+/**
+ * 引用这份简历、且未软删的岗位卡。同一张卡只返回一次。
+ * 匹配仓库和岗位卡仓库都看：路由写在哪边，上传终态就要通知到哪边。
+ */
+export function jobCardIdsForResumeFile(userId: string, fileId: string): string[] {
+  const ids: string[] = [];
+  for (const repo of [cards, existingPrepCardRepo()]) {
+    if (!repo) continue;
+    for (const row of repo.rows.values()) {
+      if (row.user_id !== userId || row.deleted_at || row.resume_file_id !== fileId) continue;
+      if (!ids.includes(row.id)) ids.push(row.id);
+    }
+  }
+  return ids;
 }
 
 /** 技术方案 §9 N()。原文 1–120 字，规范化后至少 6 字，且为来源子串。 */

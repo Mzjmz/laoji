@@ -1,4 +1,6 @@
 // BE-6 POST /files 主流程：开关 → 校验 → 存储 → 解析(60s) → 扫描件 → 脱敏(30s)+兜底 → 清原文/删原文件 → 埋点(终态一次)
+import { onRedactStatusWritten } from '@/server/prep/match';
+import { jobCardIdsForResumeFile, writeMatchRedact } from '@/server/prep/match-service';
 import { apiError, type ApiError } from './errors';
 import type {
   FileRepo,
@@ -61,6 +63,21 @@ export async function emitRedactEvent(
   props: ResumeRedactEventProps,
 ): Promise<void> {
   await repo.insertEvent({ user_id: userId, name: 'resume_redact_result', props });
+}
+
+/**
+ * 简历 redact 终态已经写入之后。每张引用该文件的岗位卡先落状态，再通知一次。
+ * 顺序与 setMatchRedact 相同：ok 用留下的那一笔预留跑匹配；failed 只释放，不跑。
+ */
+async function notifyRedactWritten(
+  userId: string,
+  fileId: string,
+  status: 'ok' | 'failed',
+): Promise<void> {
+  for (const jobCardId of jobCardIdsForResumeFile(userId, fileId)) {
+    writeMatchRedact(jobCardId, status);
+    await onRedactStatusWritten(jobCardId, status);
+  }
 }
 
 export async function handleUpload(deps: PipelineDeps, input: UploadInput): Promise<UploadOutcome> {
@@ -194,6 +211,7 @@ export async function handleUpload(deps: PipelineDeps, input: UploadInput): Prom
       fail_reason: reason,
       redacted_count: null,
     });
+    await notifyRedactWritten(input.userId, row.id, 'failed');
     // 公开契约是 201 + redact_status=failed。RESUME_REDACT_FAILED 只出现在上面的内部日志。
     return { status: 201, body: row };
   }
@@ -212,5 +230,6 @@ export async function handleUpload(deps: PipelineDeps, input: UploadInput): Prom
     fail_reason: null,
     redacted_count: redacted.count,
   });
+  await notifyRedactWritten(input.userId, row.id, 'ok');
   return { status: 201, body: row };
 }
