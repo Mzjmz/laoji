@@ -105,9 +105,6 @@ export function CardColumn({
                 <span className="text-xs text-fg-3">
                   {c.company || '未填公司'} · {c.has_resume ? '有简历' : '无简历'}
                 </span>
-                {c.jd_text && (
-                  <span className="mt-1 line-clamp-2 block text-xs text-fg-2">JD：{c.jd_text}</span>
-                )}
               </button>
               <button
                 type="button"

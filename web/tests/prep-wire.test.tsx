@@ -196,10 +196,23 @@ describe('prep 调用层', () => {
     expect((await prep.listJobCards()).items ?? []).toHaveLength(0);
   });
 
-  it.fails('AC-09-1 DEFECT: 卡片列从列表项读 jd_text，openapi 列表没有这个字段', () => {
-    // DEFECT: JobCardSummary 与 GET /job-cards 都不返回 jd_text。CardColumn 仍渲染列表上的 jd_text。
+  it('AC-09-1 卡片列显示标题、公司和简历标记，列表响应没有 jd_text', async () => {
     const src = readFileSync(join(ROOT, 'src/components/prep/CardColumn.tsx'), 'utf8');
     expect(src).not.toMatch(/jd_text/);
+    const card = await prep.createJobCard({
+      title: '数仓开发',
+      company: '示例云',
+      jd_text: JD,
+    });
+    const items = (await prep.listJobCards()).items ?? [];
+    const row = items.find((item) => item.id === card.id);
+    expect(row).toMatchObject({ title: '数仓开发', company: '示例云', has_resume: false });
+    for (const item of items) expect(item).not.toHaveProperty('jd_text');
+    expect((await prep.getJobCard(card.id!)).jd_text).toBe(JD);
+    renderWithProviders(<PrepApp />);
+    expect(await screen.findByText('数仓开发')).toBeTruthy();
+    expect(screen.getByText('示例云 · 无简历')).toBeTruthy();
+    expect(screen.queryByText(/JD：/)).toBeNull();
   });
 
   it.fails('AC-09-17a DEFECT: 生产没有 POST /job-cards/{id}/retry', () => {

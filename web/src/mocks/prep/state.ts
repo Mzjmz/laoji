@@ -185,6 +185,7 @@ export function blankRec(over: Partial<PrepCard> = {}): Rec {
   };
 }
 
+/** GET /job-cards 的 JobCardSummary。jd_text 只在单卡详情里返回。 */
 export function summary(c: PrepCard) {
   return {
     id: c.id,
@@ -200,7 +201,6 @@ export function summary(c: PrepCard) {
     confidence: c.confidence,
     progress: c.progress,
     updated_at: c.updated_at,
-    jd_text: c.jd_text,
   };
 }
 
