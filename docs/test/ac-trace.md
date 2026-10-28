@@ -798,3 +798,7 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。PRD v2.7.12 §4.7 没有新的 AC 编号。
 
 `resolveProviders` 读 `LLM_PROVIDER` 与 `EMBEDDING_PROVIDER`（缺省 xai）。本批只注册 xai 和 mock；其它名字抛 `provider_not_available`。`EMBEDDING_PROVIDER` 为 deepseek 或 bridge 时直接拒绝。错误只含变量名。未设新变量时与原来的 `providerFromEnv` 一致。`embedProvider` 可选，未传则 embed 用 `provider`。用例：`web/tests/server/llm/registry.test.ts`。
+
+## Q32-02 OpenAI 适配器（未注册）
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。`OpenAIProvider`（`web/src/server/llm/providers/openai.ts`）用 fetch 调 `OPENAI_BASE_URL`（默认 `https://api.openai.com/v1`）的 `/chat/completions` 与 `/embeddings`。不注册，生产仍走 xAI，不改 `price_table`。grok-4.3 / grok-4.7 映射 `OPENAI_MODEL_STANDARD`（默认 gpt-4.1-mini）/ `OPENAI_MODEL_STRONG`（默认 gpt-4.1），显式参数优先。推理系列（o 系列、gpt-5 及以上）才发 `reasoning_effort`。向量为 `text-embedding-3-small`、`dimensions:1024`，按 `index` 排回。错误分类同 `XaiProvider`。密钥不进错误信息。`.env.example` 只追加 `OPENAI_*`，本分支会 rebase 到 Q32-05。用例：`web/tests/server/llm/openai-provider.test.ts`。
