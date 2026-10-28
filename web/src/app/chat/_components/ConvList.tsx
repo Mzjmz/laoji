@@ -1,12 +1,14 @@
 'use client';
-/** 会话栏：搜索、今天 / 更早、重命名、删除。对话和读书共用。 */
+/** 会话栏：搜索、今天 / 更早、重命名、删除。对话和读书共用。S29 加载中骨架 / 加载失败重试。 */
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { LoadFailed } from '@/app/knowledge/_components/LoadFailed';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Input } from '@/components/ui/Input';
+import { Skeleton } from '@/components/ui/Skeleton';
 import {
   deleteConversation,
   groupByDay,
@@ -17,6 +19,7 @@ import {
   type ConvType,
 } from '@/lib/chat/api';
 import { ApiError } from '@/lib/errors';
+import { t } from '@/lib/i18n';
 import { touchTarget } from '@/lib/responsive';
 
 const rootOf = (type: ConvType) => (type === 'reading' ? '/reading' : '/chat');
@@ -163,16 +166,31 @@ export function ConvList({
         value={q}
         onChange={(e) => setQ(e.target.value)}
       />
-      {list.isSuccess && items.length === 0 && q && (
-        <p className="text-xs text-fg-3">没有匹配的会话</p>
-      )}
-      {(['today', 'earlier'] as const).map((key) =>
-        groups[key].length ? (
-          <section key={key}>
-            <h2 className="mb-1 text-xs text-fg-3">{key === 'today' ? '今天' : '更早'}</h2>
-            <ul className="flex flex-col gap-1">{groups[key].map(row)}</ul>
-          </section>
-        ) : null,
+      {list.isPending ? (
+        <div data-testid="conv-list-skeleton" data-cell="S29" className="flex flex-col gap-2">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-11" />
+          ))}
+          <span data-copy-key="common.loading" className="text-sm text-fg-3">
+            {t('common.loading')}
+          </span>
+        </div>
+      ) : list.isError ? (
+        <LoadFailed testId="conv-list-failed" onRetry={() => void list.refetch()} />
+      ) : (
+        <>
+          {list.isSuccess && items.length === 0 && q && (
+            <p className="text-xs text-fg-3">没有匹配的会话</p>
+          )}
+          {(['today', 'earlier'] as const).map((key) =>
+            groups[key].length ? (
+              <section key={key}>
+                <h2 className="mb-1 text-xs text-fg-3">{key === 'today' ? '今天' : '更早'}</h2>
+                <ul className="flex flex-col gap-1">{groups[key].map(row)}</ul>
+              </section>
+            ) : null,
+          )}
+        </>
       )}
       <Dialog
         open={!!renaming}
