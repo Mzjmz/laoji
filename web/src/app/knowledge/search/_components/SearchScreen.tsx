@@ -20,6 +20,7 @@ import {
   mergeSearchFilters,
   type SearchFilterValue,
 } from './SearchFilters';
+import { HitScore, SearchSummary } from './SearchSummary';
 
 type Mode = NonNullable<SearchBody['mode']>;
 const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-ink ${narrowSelect} sm:w-auto`;
@@ -54,6 +55,7 @@ function Hit({ h }: { h: SearchHit }) {
             {MATCH_LABEL[h.match_type]}
           </span>
         )}
+        <HitScore score={h.score} />
       </div>
       <p data-testid="hit-snippet" className="mt-2 line-clamp-2 break-words text-xs text-fg-2">
         {snippet ? <Marked s={snippet} /> : e?.excerpt}
@@ -189,6 +191,7 @@ export function SearchScreen() {
                 共 {first?.total ?? hits.length} 条 ·{' '}
                 {MODE_LABEL[first?.mode_used ?? params.mode ?? 'hybrid']}
               </p>
+              <SearchSummary query={params.query} total={first?.total ?? hits.length} />
               <ul className="flex flex-col gap-4">
                 {hits.map((h) => (
                   <Hit key={h.entry?.id} h={h} />
