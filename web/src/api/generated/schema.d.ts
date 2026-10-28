@@ -342,7 +342,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * 列出当前用户仍可选用的共享简历
+         * @description 当前用户 purpose=resume、resume_deleted_at 为空且 redact_status=ok 的 upload_file。字段只有 id、filename、created_at，按 created_at 倒序。不含正文或快照。不看 resume_upload_enabled。purpose 不是 resume 时 400 VALIDATION_ERROR（details.field=purpose，details.reason=enum）。
+         */
+        get: operations["listSharedResumes"];
         put?: never;
         /** 上传 .md/.txt/.pdf（≤10MB）并提取文字 */
         post: operations["uploadFile"];
@@ -1089,6 +1093,14 @@ export interface components {
             file_deleted_at?: string | null;
             /** @description 脱敏替换数（不返回原文或脱敏前内容） */
             redacted_count?: number;
+        };
+        /** @description 新建岗位卡下拉里的一条共享简历。不含正文和快照。 */
+        SharedResume: {
+            /** Format: uuid */
+            id: string;
+            filename: string;
+            /** Format: date-time */
+            created_at: string;
         };
         OrganizeResult: {
             /** Format: uuid */
@@ -2118,6 +2130,32 @@ export interface operations {
                 };
             };
             409: components["responses"]["Error"];
+        };
+    };
+    listSharedResumes: {
+        parameters: {
+            query: {
+                purpose: "resume";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SharedResume"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
         };
     };
     uploadFile: {

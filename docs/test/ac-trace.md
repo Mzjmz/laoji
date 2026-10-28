@@ -632,3 +632,8 @@ DEFECT: `POST /job-cards/{id}/breakdown` 只跑 `generateBreakdown`（`job_analy
 Q27-03 把项目路由接到 `PPT_REPO` 后，POST /ppt/projects 与 PATCH /ppt/projects/{id} 先 `readJson` 再鉴权。非法 JSON 因此在未登录时返回 400。两条路由改为先鉴权：`PPT_REPO=supabase` 先 `requireUser`，默认仓库先 `authed`，然后再读请求体。未登录的非法 JSON 返回 401。已登录的非法 JSON 仍是 400，`details.reason` 为 `invalid_json`。不新增表、列或 RPC。
 
 用例：`web/tests/server/ppt/projects-auth-body.test.ts`。附录 E 的 AC-12-1 证据行仍指向原来的用例。
+## Q28-01 列出共享简历
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`GET /files?purpose=resume` 返回当前用户 purpose=resume、resume_deleted_at 为空、redact_status=ok 的 `upload_file`，字段只有 id、filename、created_at，按 created_at 倒序。不含正文或快照，不读 `resume_upload_enabled`。已有列和 `upload_file_user_idx` 够用，没有新迁移。用例：`web/tests/server/resume/list.test.ts`。附录 E 的 AC-09-48 证据行仍指向原来的建卡用例。

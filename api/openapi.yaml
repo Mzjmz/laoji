@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 老己 API
-  version: 2.3.10
+  version: 2.3.11
   description: |
     「老己」一期（封闭测试）后端接口。实现：Next.js Route Handlers（Vercel），数据层 Supabase。
     鉴权：除 /auth/*、/config/public、/events、/api/health（允许匿名，不校验 Bearer）外，均需 `Authorization: Bearer <Supabase access_token>`。
@@ -18,6 +18,7 @@ info:
     2.3.8 2026-10-28: getQuota.warn80 改为成功结算使已结算 used 达到 max(1, floor(0.8*limit)) 时为 true。预留不触发，释放不写也不撤回，按 user+kind+上海 quota_date 去重。limit≤0 不提醒。ppt_daily=3 时第 2 次成功结算为 true。
     2.3.9 2026-10-28: POST /job-cards/{jobCardId}/retry（retryJobCardStep）的 202 响应体是请求内跑完后的 JobCard，phase 为 done 或 awaiting_retry。
     2.3.10 2026-10-28: 新增 GET /api/health（本文件 path /health，server 为 /api，不在 /api/v1 下）。匿名，不鉴权。200 只返回 status=ok 与 version（NEXT_PUBLIC_APP_VERSION）。?deep=1 时对 public_config 做一次轻量查询，失败 503，响应只有 status=unavailable。不返回配置、环境变量或密钥。
+    2.3.11 2026-10-28: 新增 GET /files?purpose=resume（listSharedResumes）。当前用户 purpose=resume、resume_deleted_at 为空、redact_status=ok 的 upload_file，字段只有 id、filename、created_at，按 created_at 倒序。不返回正文或快照，不看 resume_upload_enabled。purpose 不是 resume 时 400 VALIDATION_ERROR。
     一期口径：仅邮箱验证码登录（微信按钮为前端占位，无接口）；面试板块一期为「面试前准备」（/job-cards）；模拟面试、面试辅助、复盘为二期，原接口见 x-phase2。
     时间均为 ISO 8601（UTC 存储），日限额按 Asia/Shanghai 0 点重置。
   x-error-codes:
@@ -671,6 +672,34 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
 
   /files:
+    get:
+      tags: [files]
+      summary: 列出当前用户仍可选用的共享简历
+      operationId: listSharedResumes
+      description: "当前用户 purpose=resume、resume_deleted_at 为空且 redact_status=ok 的 upload_file。字段只有 id、filename、created_at，按 created_at 倒序。不含正文或快照。不看 resume_upload_enabled。purpose 不是 resume 时 400 VALIDATION_ERROR（details.field=purpose，details.reason=enum）。"
+      parameters:
+        - name: purpose
+          in: query
+          required: true
+          schema: { type: string, enum: [resume] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                {
+                  type: object,
+                  additionalProperties: false,
+                  required: [items],
+                  properties:
+                    {
+                      items:
+                        { type: array, items: { $ref: "#/components/schemas/SharedResume" } },
+                    },
+                }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
     post:
       tags: [files]
       summary: 上传 .md/.txt/.pdf（≤10MB）并提取文字
@@ -1890,6 +1919,15 @@ components:
           }
         redacted_count:
           { type: integer, description: 脱敏替换数（不返回原文或脱敏前内容） }
+    SharedResume:
+      type: object
+      additionalProperties: false
+      required: [id, filename, created_at]
+      description: 新建岗位卡下拉里的一条共享简历。不含正文和快照。
+      properties:
+        id: { type: string, format: uuid }
+        filename: { type: string }
+        created_at: { type: string, format: date-time }
     OrganizeResult:
       type: object
       properties:

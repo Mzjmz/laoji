@@ -2,10 +2,19 @@ import { getDeps, requireUser } from '@/server/kb/context';
 import { handle, invalid, json, newRequestId } from '@/server/http/respond';
 import { getResumeDeps, handleUpload } from '@/server/resume';
 import { apiErrorResponse } from '@/server/resume/http';
+import { listSharedResumes } from '@/server/resume/list';
 import type { Purpose } from '@/server/resume/ports';
 
 export const runtime = 'nodejs';
 const PURPOSES: readonly Purpose[] = ['entry', 'reading', 'resume', 'jd'];
+
+/** GET /files?purpose=resume。当前用户未删除且脱敏成功的共享简历。不看上传开关。 */
+export const GET = handle(async (req: Request) => {
+  const ctx = await requireUser(req, getDeps(req));
+  const purpose = new URL(req.url).searchParams.get('purpose');
+  if (purpose !== 'resume') throw invalid('purpose', 'enum');
+  return json({ items: await listSharedResumes(ctx.userId) });
+});
 
 export const POST = handle(async (req: Request) => {
   // getDeps(req) 才会带上 RLS 用户客户端；不传 req 时 getProfile 抛错，登录用户会被收成 500
