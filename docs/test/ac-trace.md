@@ -159,7 +159,7 @@
 | AC-G-3 | automated | web/tests/chat-prompt.test.ts:AC-08-7 / AC-G-3 前提：注入样本不少于 10 条 |
 | AC-G-4 | automated | web/tests/server/kb/cite-invalid-log.test.ts:AC-08-9 AC-G-4 cite_invalid 路径的事件和 stdout 不含用户原文或条目正文 |
 | AC-G-5 | automated | web/tests/server/kb/routes-messages.test.ts:AC-G-5 用户 A 向用户 B 的会话发消息返回 404 |
-| AC-G-6 | not-implemented | whitelist |
+| AC-G-6 | automated | web/tests/security-runtime-net.test.tsx:AC-G-6 知识库主页面请求只走 /api/v1，不直连 *.supabase.co |
 | AC-G-7 | automated | web/tests/components/entry-detail-markdown.test.tsx:AC-G-7 P05 详解与编辑预览里的 script、onerror 与 javascript: 不进入 DOM |
 | AC-G-8 | automated | web/tests/components/a11y-dialogs.test.tsx:AC-G-8: delete-category confirm has no cancel button, focus is not on the safe button |
 | AC-G-9 | not-implemented | whitelist |
@@ -181,9 +181,9 @@
 
 | result | rows |
 |---|---|
-| automated | 144 |
+| automated | 145 |
 | manual | 9 |
-| not-implemented | 11 |
+| not-implemented | 10 |
 | total | 164 |
 
 ## Q13-03 entry delete
