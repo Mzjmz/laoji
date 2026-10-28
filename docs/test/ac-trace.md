@@ -762,3 +762,11 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 `POST /job-cards/{id}/retry` 已按 FIX-Q1210 与 Q24-05 返回 429 `RETRY_LIMIT`。本任务只改路由测试，不改 `src`。用例先在 `installMemDeps` 的 `st.repo` 上建一张失败步岗位卡（`analyze_status=partial`），再写入上海当日的 `jd_analyze_step_retry` 事件。条数达到 `job_step_retry_daily` 时 `details.scope=card`，文案 `prep.retry_limit_card`（J16a）。同一用户的另一张卡凑满 `job_step_retry_user_daily`、本卡未满时 `details.scope=user`，文案 `prep.retry_limit_user`（J16b）。这两次都不调用模型。未达这两个上限时不返回 429。
 
 用例：`web/tests/server/kb/routes-quota-429.test.ts` 的四条 `AC-16-8`。附录 E 的 AC-16-8 证据行仍指向日配额那条。
+
+## T34-03 分类重名改用 category.name_exists
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`CategoryActions` 收到 409 `CONFLICT_NAME_EXISTS` 时渲染 `<ErrorText copyKey="category.name_exists" />`。`Err` 加上这个 key，`{ text }` 分支没有别的用处，已删掉。`NAME_EXISTS` 字面量和过时 TODO 已去掉。屏幕上仍是附录 F 的「分类名已存在」。附录 F 这一行仍标【待 UI 确认】，本任务不改附录 F、不改 error-map、不改文案。字面量扫描不再豁免 `CategoryActions`。
+
+用例：`web/tests/copy-hardcoded-f.test.ts` 的 `CategoryActions 重名使用 category.name_exists，字面量不在`；`web/tests/static/copy-literal-scan.test.ts` 的 `web/src 的命中只剩带原因的白名单` 与 `t()、注释和点名白名单放行，换一个文件仍失败`。`web/tests/components/knowledge-p06.test.tsx` 的 `分类新建、重命名、重名提示` 仍看到「分类名已存在」。`web/tests/components/category-context-menu.test.tsx` 的重命名和删除仍走 `CategoryActions`，显示文字不变。

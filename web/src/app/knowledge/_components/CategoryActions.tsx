@@ -22,21 +22,12 @@ import {
   type Category,
 } from '@/lib/knowledge/api';
 
-/** TODO(FE-A): 附录 F 没有分类重名文案，先写死 */
-const NAME_EXISTS = '分类名已存在';
-type Err = { key: 'category.limit' | 'common.error' } | { text: string };
-const ErrLine = ({ e }: { e: Err }) =>
-  'key' in e ? (
-    <ErrorText copyKey={e.key} />
-  ) : (
-    <p role="alert" className="text-xs text-pink-deep">
-      {e.text}
-    </p>
-  );
+type Err = { key: 'category.limit' | 'common.error' | 'category.name_exists' };
+const ErrLine = ({ e }: { e: Err }) => <ErrorText copyKey={e.key} />;
 const nameTooLong = (name: string) => codePointLength(name.trim()) > CATEGORY_NAME_MAX;
 const toErr = (e: unknown): Err =>
   e instanceof ApiError && e.code === 'CONFLICT_NAME_EXISTS'
-    ? { text: NAME_EXISTS }
+    ? { key: 'category.name_exists' }
     : limitOf(e)?.resource === 'category'
       ? { key: 'category.limit' }
       : { key: 'common.error' };

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Q19-10：附录 F 的五句走 t(key)，可见文字逐字不变，并带 data-copy-key。
- * 分类重名仍是 CategoryActions 的字面量，不用 category.name_exists 或 entry.limit。
+ * 分类重名走 category.name_exists，源码不再写「分类名已存在」，也不使用 entry.limit。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -104,10 +104,14 @@ describe('Q19-10 附录 F 五句', () => {
     }
   });
 
-  it('CategoryActions 重名仍是字面量，不使用 category.name_exists', () => {
+  it('CategoryActions 重名使用 category.name_exists，字面量不在', () => {
     const src = read('src/app/knowledge/_components/CategoryActions.tsx');
-    expect(src).toContain("const NAME_EXISTS = '分类名已存在'");
-    expect(src).not.toContain('category.name_exists');
+    expect(src).toContain("key: 'category.name_exists'");
+    expect(src).toContain('<ErrorText copyKey={e.key} />');
+    expect(src).not.toContain('分类名已存在');
+    expect(src).not.toContain('const NAME_EXISTS');
+    expect(src).not.toContain('TODO(FE-A)');
+    expect(src).not.toContain('text: string');
     expect(src).not.toContain('entry.limit');
   });
 });
