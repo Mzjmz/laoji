@@ -111,7 +111,7 @@
 | AC-09-47 | automated | web/tests/prep-mock.test.ts:AC-09-47 删卡保留共享简历，删简历清空正文但保留各卡快照 |
 | AC-09-48 | automated | web/tests/prep-mock-contract.test.ts:AC-09-48: 简历上传关闭时 POST /job-cards 仍返回 201，不返回 RESUME_UPLOAD_DISABLED |
 | AC-09-49 | not-implemented | whitelist |
-| AC-09-50 | not-implemented | whitelist |
+| AC-09-50 | automated | web/tests/server/prep/partial-expiry-ag0950.test.ts:AC-09-50 上午 10:00 受理，步骤 2 失败后预留到受理日 24:00，再过 15 分钟清理 used 与 reserved 不变 |
 | AC-09-51 | automated | web/tests/mocks.test.ts:AC-09-51 409 TASK_IN_PROGRESS |
 | AC-09-52 | automated | web/tests/prep-mock-contract.test.ts:AC-09-52: RETRY_EXPIRED 与 AC-09-48 RESUME_UPLOAD_DISABLED 的错误体封闭匹配 Error |
 | AC-09-53 | automated | web/tests/mocks.test.ts:AC-09-53 J25 确认后额度已满 429 quota.exhausted |
@@ -181,9 +181,9 @@
 
 | result | rows |
 |---|---|
-| automated | 152 |
+| automated | 153 |
 | manual | 8 |
-| not-implemented | 4 |
+| not-implemented | 3 |
 | total | 164 |
 
 ## Q13-03 entry delete
