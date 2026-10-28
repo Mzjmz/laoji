@@ -63,7 +63,11 @@ const pptLinkLimit = () =>
   });
 
 // ---- 岗位卡内存状态机：每次 GET 推进一步，模拟服务端自动推进 1→2→3 ----
-const cards = new Map<string, { card: JobCard; scenario: Scenario; ticks: number }>();
+type CardRun = { card: JobCard; scenario: Scenario; ticks: number; charged?: boolean };
+const cards = new Map<string, CardRun>();
+/** fixtures 里 jobprep_daily.used。本文件只在步骤 1、2 都 ok 后往上加。 */
+const JOBPREP_BASE = STUB.getQuota?.items?.find((row) => row.key === 'jobprep_daily')?.used ?? 0;
+let jobprepUsed = JOBPREP_BASE;
 const resetHooks: (() => void)[] = [];
 /** 其他线的有状态 mock（如 FE-B 的 mockAuth）在 src/mocks/index.ts 里注册 reset。 */
 export const registerMockReset = (fn: () => void) => {
@@ -75,6 +79,7 @@ export const resetMockState = () => {
   events429Left = 0;
   eventsRetryAfter = 1;
   eventPosts.length = 0;
+  jobprepUsed = JOBPREP_BASE;
   resetHooks.forEach((f) => f());
 };
 const ORDER = ['breakdown', 'match', 'plan'] as const;
@@ -85,7 +90,7 @@ function applyPhase(c: JobCard) {
   else if (c.analyze_status === 'failed') c.phase = 'failed';
   else if (c.analyze_status === 'ready') c.phase = 'done';
 }
-function advance(st: { card: JobCard; scenario: Scenario; ticks: number }) {
+function advance(st: CardRun) {
   const c = st.card;
   const ss = c.step_status!;
   if (c.analyze_status !== 'generating') return;
@@ -120,6 +125,11 @@ function advance(st: { card: JobCard; scenario: Scenario; ticks: number }) {
     return;
   }
   ss[k] = 'ok';
+  // 步骤 1、2 都 ok 时本轮计 1 次。步骤 3 失败不退；已经计过的重试不再加。
+  if (k === 'match' && ss.breakdown === 'ok' && !st.charged) {
+    st.charged = true;
+    jobprepUsed += 1;
+  }
   c.progress = k === 'breakdown' ? 50 : k === 'plan' ? 100 : c.progress;
   if (k === 'plan') {
     c.analyze_status = 'ready';
@@ -132,6 +142,8 @@ function advance(st: { card: JobCard; scenario: Scenario; ticks: number }) {
 function startRun(id: string, s: Scenario, fromStep?: (typeof ORDER)[number]) {
   const st = cards.get(id) ?? { card: newJobCard({ id }), scenario: s, ticks: 0 };
   st.scenario = s;
+  // 整卡重跑是新的一轮。单步重试沿用本轮是否已计次。
+  if (!fromStep) st.charged = false;
   st.card.analyze_status = 'generating';
   applyPhase(st.card);
   const from = fromStep ? ORDER.indexOf(fromStep) : 0;
@@ -296,6 +308,27 @@ const special: HttpHandler[] = [
     });
   }),
   // 岗位卡测试桩：路径与 openapi 一致。生产调用走 lib/api/prep.ts，不进这里。
+  // 未结算时交给 fixtures。步骤 1、2 ok 后只改 jobprep_daily 的已用次数。
+  http.get(toMsw('/quota'), () => {
+    if (jobprepUsed === JOBPREP_BASE) return undefined;
+    const base = STUB.getQuota;
+    if (!base?.items) return undefined;
+    return HttpResponse.json({
+      ...base,
+      items: base.items.map((row) => {
+        if (row.key !== 'jobprep_daily') return row;
+        const reserved = row.reserved ?? 0;
+        const limit = row.limit ?? 0;
+        const remaining = Math.max(0, limit - (jobprepUsed + reserved));
+        return {
+          ...row,
+          used: jobprepUsed,
+          remaining,
+          warn80: limit > 0 && (jobprepUsed + reserved) / limit >= 0.8,
+        };
+      }),
+    });
+  }),
   http.get(toMsw('/job-cards'), () => {
     const items = [...cards.values()]
       .map((st) => jobCardSummary(st.card))
