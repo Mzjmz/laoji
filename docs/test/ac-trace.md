@@ -121,7 +121,7 @@
 | AC-10-4 | automated | web/tests/components/chat-p12.test.tsx:AC-10-4 没有对话时显示 S20、wave 和 3 条示例；新建对话不发送 |
 | AC-11-1 | automated | web/tests/chat-api.test.ts:AC-11-1 读书会话书名为空或超过 50 字、作者超过 50 字时拒绝 |
 | AC-11-2 | automated | web/tests/components/reading-p13.test.tsx:AC-11-2 发送笔记后返回观点、金句、章节、感悟，并计 1 次 qa |
-| AC-11-3 | automated | web/tests/components/reading-narrow.test.tsx:AC-11-3 宽度 ${width}：读书抽屉打开可见列表，关闭后主区可点 |
+| AC-11-3 | automated | web/tests/components/reading-p13.test.tsx:AC-11-3 没有读书会话时显示 S32 |
 | AC-12-1 | automated | web/tests/components/ppt-panel.test.tsx:AC-12-1 点击制作 PPT 后面板停在第 1 步 |
 | AC-12-2 | automated | web/tests/server/ppt/scope-outline.test.ts:AC-12-2/3 大纲顺序可保存，回到范围后内容还在 |
 | AC-12-3 | automated | web/tests/components/ppt-outline-regenerate.test.tsx:AC-12-3 已改的大纲留到点下一步确认，重新生成失败也不清掉 |

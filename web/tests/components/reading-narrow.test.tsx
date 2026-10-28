@@ -15,6 +15,7 @@ vi.mock('next/navigation', async () => {
   };
 });
 import { ReadingScreen } from '@/app/reading/_components/ReadingScreen';
+import { t } from '@/lib/i18n';
 
 beforeEach(() => {
   nav.pathname = '/reading';
@@ -27,7 +28,7 @@ describe('FE-7 P13 读书会话窄屏', () => {
     it(`AC-11-3 宽度 ${width}：读书抽屉打开可见列表，关闭后主区可点`, async () => {
       setViewport(width);
       renderWithProviders(<ReadingScreen />);
-      expect(await screen.findByText('还没有读书会话')).toBeTruthy();
+      expect(await screen.findByText(t('reading.empty'))).toBeTruthy();
       const fold = screen.getByTestId('narrow-reading');
       expect(fold.getAttribute('data-narrow-fold')).toBe('1');
       expect(screen.queryByTestId('conv-list')).toBeNull();

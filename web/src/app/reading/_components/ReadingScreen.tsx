@@ -148,7 +148,8 @@ export function ReadingScreen() {
             {/* 窄屏列表在抽屉里。收起后主区沿用列表上的新建文案，宽屏仍是「新建读书会话」。 */}
             <EmptyState
               pose="empty"
-              title="还没有读书会话"
+              copyKey="reading.empty"
+              title={t('reading.empty')}
               action={
                 <Button type="button" className="w-full max-w-full" onClick={() => setOpen(true)}>
                   {inShell ? '新建读书会话' : '+ 新建读书会话'}

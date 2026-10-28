@@ -10,6 +10,7 @@ import { runOrganize } from '@/lib/knowledge/organize';
 import { mockChat } from '@/mocks/fe-b-chat';
 import { mockKnowledge } from '@/mocks/fe-b-knowledge';
 import { nav } from '../chat-nav';
+import { setViewport } from '../narrow';
 import { renderWithProviders } from './render-with-providers';
 
 vi.mock('next/navigation', async () => {
@@ -22,6 +23,10 @@ vi.mock('next/navigation', async () => {
 });
 
 import { ReadingScreen } from '@/app/reading/_components/ReadingScreen';
+import { POSE_ASSET } from '@/components/ui/Xiaoji';
+import { t } from '@/lib/i18n';
+
+const READING_EMPTY = '还没有读书会话，新建一个开始读书吧';
 
 const readingEntries = () =>
   mockKnowledge.state.entries.filter((e) => e.source_type === 'reading' && !e.deleted);
@@ -32,11 +37,15 @@ beforeEach(() => {
   nav.push.mockClear();
   nav.replace.mockClear();
 });
-afterEach(() => cleanup());
+const DEFAULT_WIDTH = window.innerWidth;
+afterEach(() => {
+  cleanup();
+  setViewport(DEFAULT_WIDTH);
+});
 
 async function openNew() {
   renderWithProviders(<ReadingScreen />);
-  const s32 = (await screen.findByText('还没有读书会话')).closest(
+  const s32 = (await screen.findByText(READING_EMPTY)).closest(
     '[data-cell="S32"]',
   ) as HTMLElement;
   fireEvent.click(within(s32).getByRole('button', { name: '新建读书会话' }));
@@ -46,11 +55,25 @@ async function openNew() {
 describe('FE-4 P13 读书会话', () => {
   it('AC-11-3 没有读书会话时显示 S32', async () => {
     renderWithProviders(<ReadingScreen />);
-    const s32 = (await screen.findByText('还没有读书会话')).closest(
+    const copy = await screen.findByText(READING_EMPTY);
+    const s32 = copy.closest('[data-cell="S32"]') as HTMLElement;
+    expect(document.querySelector('[data-page="P13"]')).toBeTruthy();
+    expect(copy.getAttribute('data-copy-key')).toBe('reading.empty');
+    expect(copy.textContent).toBe(READING_EMPTY);
+    expect(copy.textContent).toBe(t('reading.empty'));
+    const pose = s32.querySelector('[data-pose="empty"]');
+    expect(pose?.getAttribute('src')).toBe(POSE_ASSET.empty);
+  });
+
+  it('AC-11-3 宽屏空态按钮仍是新建读书会话', async () => {
+    setViewport(1280);
+    renderWithProviders(<ReadingScreen />);
+    const s32 = (await screen.findByText(READING_EMPTY)).closest(
       '[data-cell="S32"]',
     ) as HTMLElement;
-    expect(document.querySelector('[data-page="P13"]')).toBeTruthy();
-    expect(s32.querySelector('[data-pose="empty"]')).toBeTruthy();
+    const create = within(s32).getByRole('button', { name: '新建读书会话' });
+    expect(create.textContent).toBe('新建读书会话');
+    expect(within(s32).queryByRole('button', { name: '+ 新建读书会话' })).toBeNull();
   });
 
   it('AC-11-1 书名为空不能创建；书名或作者超过 50 字时提示', async () => {
