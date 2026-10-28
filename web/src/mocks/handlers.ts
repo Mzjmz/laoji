@@ -483,7 +483,8 @@ const generic: HttpHandler[] = ROUTES.map((r) =>
     if (
       scenarioOf(request) === 'unauthorized' &&
       !r.path.startsWith('/auth') &&
-      r.path !== '/config/public'
+      r.path !== '/config/public' &&
+      r.path !== '/health'
     )
       return err(401, 'UNAUTHORIZED');
     await delay(0);
