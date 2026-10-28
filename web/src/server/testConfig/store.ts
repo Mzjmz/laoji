@@ -1,5 +1,8 @@
 import type { TestConfigKey } from './keys.js';
 import type { SqlExecutor } from '../llm/log.js';
+import { getServiceClient } from '../db/supabase.js';
+import type { Env } from './env.js';
+import { PgTestConfigStore as ServiceRoleTestConfigStore, type TestConfigDb } from './pg-store.js';
 
 export const USER_SCOPE_TTL_MS = 24 * 3600_000;
 export interface TestConfigOverride {
@@ -57,15 +60,31 @@ export class InMemoryTestConfigStore implements TestConfigStore {
 /** 进程内默认 store：测试钩子路由与额度读路径共用。测试可 setTestConfigStore 注入。 */
 let activeStore: TestConfigStore | undefined;
 
-export function getTestConfigStore(): TestConfigStore {
-  return (activeStore ??= new InMemoryTestConfigStore());
+function serviceRoleConfigured(env: Env): boolean {
+  return (
+    env['TEST_HOOKS_ENABLED'] === 'true' &&
+    Boolean(env['SUPABASE_URL']) &&
+    Boolean(env['SUPABASE_SERVICE_ROLE_KEY'])
+  );
+}
+
+/**
+ * TEST_HOOKS_ENABLED 正好是 true，且配了 SUPABASE_URL 与 SUPABASE_SERVICE_ROLE_KEY 时，
+ * 用 test_config_override。否则内存。第一次选定后留在本进程，setTestConfigStore(undefined) 后再按当时环境选。
+ */
+export function getTestConfigStore(env: Env = process.env): TestConfigStore {
+  if (activeStore) return activeStore;
+  activeStore = serviceRoleConfigured(env)
+    ? new ServiceRoleTestConfigStore(getServiceClient(env) as unknown as TestConfigDb)
+    : new InMemoryTestConfigStore();
+  return activeStore;
 }
 
 export function setTestConfigStore(store: TestConfigStore | undefined): void {
   activeStore = store;
 }
 
-/** Supabase/pg 实现（桩，service_role 连接）：表 test_config_override 见迁移 0008。 */
+/** 原始 SQL 形状（单测锁定）。运行时 service_role 走 pg-store.ts，不走这里。 */
 export class PgTestConfigStore implements TestConfigStore {
   constructor(private db: SqlExecutor) {}
   async upsert(o: TestConfigOverride) {

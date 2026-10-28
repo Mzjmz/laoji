@@ -613,3 +613,10 @@ P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_
 DEFECT: `POST /job-cards/{id}/breakdown` 只跑 `generateBreakdown`（`job_analyze`）。openapi 要求随后串行 `job_match` 和 `job_plan`。步骤 2 失败后 GET 应为 `analyze_status=partial`、`plan=skipped`。当前 GET 仍是 `generating`，`match=pending`，模型场景只有 `job_analyze`。卡不是 partial 时 POST /retry 是 409 `STATE_CONFLICT`（`reason=not_partial`）。勾选、押题、改状态和只扣 1 次都接在这条断链后面。没有改产品代码。建卡后直接删除时 GET /quota 前后相同，这条已通过。
 
 用例：`web/tests/server/prep/main-chain-routes.test.ts` 的 `不注入 set*Cards：建卡和删除不扣 jobprep_daily，GET /quota 前后一致`，以及 `DEFECT: POST /breakdown 不跑步骤 2，GET 不是 partial，主链到不了 ready 和只扣 1 次`。附录 E 的 AC-09-2、AC-09-40 证据行仍指向原来的用例。
+## Q28-02 staging 测试钩子配置
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`TEST_HOOKS_ENABLED` 正好是 `true`，且配置了 `SUPABASE_URL` 与 `SUPABASE_SERVICE_ROLE_KEY` 时，`getTestConfigStore` 用 `PgTestConfigStore` 读写已有的 `test_config_override`（迁移 0008，service_role，按 key 与 scope_user_id，过期行不返回）。否则仍用进程内内存。`PUT` / `DELETE /api/internal/test/config` 在生产（`APP_ENV=production` 或 `VERCEL_ENV=production`）以及钩子关闭时仍是 404。
+
+用例：`web/tests/server/testConfig/pg-store.test.ts`。附录 E 的 AC-16-1 证据行仍指向 `config-ttl.test.ts`。
