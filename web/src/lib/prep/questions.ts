@@ -13,10 +13,10 @@ export type QuestionCategory = (typeof QUESTION_CATEGORIES)[number];
 export const QUESTION_CATEGORY_LABEL: Record<QuestionCategory, string> = {
   self_awareness: '自我认知',
   project: '项目经历',
-  technical: '技术能力',
+  technical: '专业题型',
   behavioral: '行为面试',
   learning: '学习能力',
-  pressure: '抗压能力',
+  pressure: '压力面',
 };
 
 export const PRACTICE_STATUSES = ['unpracticed', 'viewed', 'mastered'] as const;

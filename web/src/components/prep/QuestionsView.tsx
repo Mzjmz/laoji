@@ -1,7 +1,9 @@
 'use client';
+import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { qk } from '@/lib/api/hooks';
-import { patchQuestion, type QuestionStatus } from '@/lib/api/prep';
+import { Button } from '@/components/ui/Button';
+import { qk, QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
+import { generateQuestions, patchQuestion, type QuestionStatus } from '@/lib/api/prep';
 import { t } from '@/lib/i18n';
 import {
   groupQuestions,
@@ -74,6 +76,41 @@ export function QuestionsView({ card }: { card: PrepCard }) {
           )}
         </section>
       ))}
+      <Regenerate card={card} />
+    </div>
+  );
+}
+
+/** questions_daily 用尽时再生成置灰（S36）。仍有次数才 POST。 */
+function Regenerate({ card }: { card: PrepCard }) {
+  const quota = useQuota();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const left = quota.item('questions_daily');
+  const exhausted = !!left && (left.remaining ?? 0) <= 0;
+  const again = (card.questions?.length ?? 0) > 0 || card.questions_status === 'ready';
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {exhausted && (
+        <p data-copy-key="quota.exhausted" className="text-sm text-pink-deep">
+          {t('quota.exhausted', { 功能: QUOTA_LABEL.questions_daily })}
+        </p>
+      )}
+      <Button
+        type="button"
+        data-testid="questions-generate"
+        data-cell={exhausted ? 'S36' : undefined}
+        disabled={exhausted || busy || card.questions_status === 'generating'}
+        onClick={() => {
+          if (exhausted || busy || !card.id) return;
+          setBusy(true);
+          void generateQuestions(card.id)
+            .then(() => qc.invalidateQueries({ queryKey: qk.jobCard(card.id!) }))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {again ? '重新生成' : '生成'}
+      </Button>
     </div>
   );
 }
@@ -85,26 +122,53 @@ function QuestionRow({
   item: Item;
   onMark: (questionId: string, status: QuestionStatus) => Promise<void>;
 }) {
+  const [open, setOpen] = useState(false);
   const status = item.status ?? 'unpracticed';
+  const points = item.points ?? [];
   const entryIds = item.basis === 'entry' ? (item.entry_ids ?? []) : [];
   return (
     <li data-testid={item.id ? `question-${item.id}` : undefined} className="text-sm text-ink">
       <p>{item.stem}</p>
-      {(item.points?.length ?? 0) > 0 && (
-        <ul className="mt-1 list-disc pl-5 text-xs text-fg-2">
-          {item.points?.map((point, index) => (
-            <li key={`${point}-${index}`}>{point}</li>
-          ))}
-        </ul>
+      {item.skill ? <p className="text-xs text-fg-2">{item.skill}</p> : null}
+      {item.id && (
+        <button
+          type="button"
+          data-testid={`expand-${item.id}`}
+          aria-expanded={open}
+          className="mt-1 text-xs text-primary-deep"
+          onClick={() => {
+            setOpen((prev) => {
+              const next = !prev;
+              if (next && item.category) track('question_expand', { category: item.category });
+              return next;
+            });
+          }}
+        >
+          {open ? '收起' : '展开'}
+        </button>
       )}
-      {entryIds.length > 0 && (
-        <ul data-testid={`entry-ids-${item.id}`} className="mt-1 text-xs text-fg-3">
-          {entryIds.map((id) => (
-            <li key={id} data-entry-id={id}>
-              条目 {id}
-            </li>
-          ))}
-        </ul>
+      {open && (
+        <div data-testid={item.id ? `focus-${item.id}` : undefined} className="mt-1">
+          {points.length > 0 && (
+            <div>
+              <p className="text-xs text-fg-3">考察点</p>
+              <ul className="list-disc pl-5 text-xs text-fg-2">
+                {points.map((point, index) => (
+                  <li key={`${point}-${index}`}>{point}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {entryIds.length > 0 && (
+            <ul data-testid={`entry-ids-${item.id}`} className="mt-1 text-xs text-fg-3">
+              {entryIds.map((id) => (
+                <li key={id} data-entry-id={id}>
+                  条目 {id}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       {item.id && (
         <label className="mt-2 flex items-center gap-2 text-xs text-fg-2">
