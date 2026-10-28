@@ -1,6 +1,6 @@
 import { invalid } from '@/server/http/respond';
 import type { EventRow, Repo } from '../repo/types';
-import { filterEventProps } from '../events/whitelist';
+import { filterEventProps, omitPrepSecrets } from '../events/whitelist';
 import { asObject, optStr, str } from '@/server/http/validate';
 
 const NAME_RE = /^[a-z][a-z0-9_]{1,63}$/;
@@ -77,6 +77,20 @@ export async function trackServerEvent(
     await repo.insertEvents([
       { user_id: userId, anon_id: null, name, props: kept, page: null, client_ts: null },
     ]);
+}
+
+/**
+ * 面试准备埋点。先丢掉调用方声明的 JD / 简历 / 自述原文，再走白名单。
+ * 未知事件与 trackServerEvent 一样忽略。
+ */
+export async function trackPrepEvent(
+  repo: Repo,
+  userId: string | null,
+  name: string,
+  props: Record<string, unknown>,
+  secrets: readonly string[] = [],
+): Promise<void> {
+  await trackServerEvent(repo, userId, name, omitPrepSecrets(props, secrets));
 }
 
 /** /events 限流（openapi 2.3.0）：每 IP 120 次/分钟；登录时另按用户 60 次/分钟，两者都要过。 */

@@ -1,7 +1,7 @@
 import 'server-only';
 import { readLimit } from '@/lib/prep/limits';
 import { getDeps, requireUser, type Ctx } from '@/server/kb/context';
-import { trackServerEvent } from '@/server/kb/services/events';
+import { trackPrepEvent } from '@/server/kb/services/events';
 import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { asObject, int, isUuid, str, uuid, type Obj } from '@/server/http/validate';
 import { residual } from '@/server/resume/redact';
@@ -309,13 +309,19 @@ export async function createJobCard(ctx: Ctx, db: PrepCardDb, body: unknown, gat
     redactStatus: resume.redactStatus,
     redactFailReason: resume.redactFailReason,
   });
-  await trackServerEvent(ctx.repo, ctx.userId, 'jobcard_create', {
-    job_card_id: row.id,
-    source: jd.fileId ? 'file' : 'paste',
-    has_resume: resume.redactStatus === 'ok',
-    has_self_intro: (texts.selfIntro ?? '') !== '',
-    jd_len_bucket: bucket([...jd.text].length),
-  });
+  await trackPrepEvent(
+    ctx.repo,
+    ctx.userId,
+    'jobcard_create',
+    {
+      job_card_id: row.id,
+      source: jd.fileId ? 'file' : 'paste',
+      has_resume: resume.redactStatus === 'ok',
+      has_self_intro: (texts.selfIntro ?? '') !== '',
+      jd_len_bucket: bucket([...jd.text].length),
+    },
+    [jd.text, resume.snapshot ?? '', texts.selfIntro ?? ''],
+  );
   return view(db.repo.rows.get(row.id) ?? row, db);
 }
 
