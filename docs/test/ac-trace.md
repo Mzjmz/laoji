@@ -577,3 +577,9 @@ P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_
 产品裁定 2026-10-28 20:41：`space_create` 与 `category_create` 只在成功时各写一条。重名、超上限、校验失败、空间不存在都不写。成功路径的调用和 props 不变，过滤后仍只有 `type`。分类的 `type` 是所在空间的 type。`entry_create`、`entry_ai_organize`、`entry_confirm` 仍在成功和失败时各写一条。白名单不改。
 
 用例：`web/tests/server/kb/routes-kb-events.test.ts` 的 `space_create 成功记一次 type，失败不记且不含名称`、`category_create 成功记一次所在空间的 type，空间不存在时失败不记且不含分类名`。
+
+## Q27-06 岗位卡 CRUD 切 Supabase
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`PREP_REPO=supabase` 时 `authed()` 使用 `getPrepDeps(req).repo`。list、create、get、PATCH、DELETE 走该仓库。有 `resume_file_id` 时 view 的 `redact_status` 从 `upload_file.redact_status` 推导，否则为 null。不写卡级 Meta。用例：`web/tests/server/prep/job-cards-repo-parity.test.ts` 的 `AC-09-1 AC-09-36 AC-09-37 AC-09-39 两种仓库 list/create/get/PATCH/DELETE 一致，满 50 张 409，跨用户 404，删卡释放预留`。附录 E 的 AC-09-1、AC-09-36、AC-09-37、AC-09-39 证据行仍指向原来的用例。

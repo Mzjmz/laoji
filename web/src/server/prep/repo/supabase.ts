@@ -1,5 +1,6 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { MemoryJobCardRepo } from './memory';
 import {
   JOB_CARDS_MAX,
   JobCardConstraintError,
@@ -71,6 +72,22 @@ function planWithChecklist(
   return { ...base, checklist: structuredClone(checklist ?? []) };
 }
 
+export const UPLOAD_FILE_CARD_COLS =
+  'id,user_id,purpose,parse_status,redact_status,redact_fail_reason,extracted_text,resume_text_redacted,resume_deleted_at,file_deleted_at';
+
+export interface UploadFileCardSource {
+  id: string;
+  user_id: string;
+  purpose: string;
+  parse_status: 'pending' | 'done' | 'failed' | 'scanned_pdf';
+  redact_status: 'pending' | 'ok' | 'failed' | null;
+  redact_fail_reason: 'timeout' | 'strong_rule_hit' | 'model_error' | null;
+  extracted_text: string | null;
+  resume_text_redacted: string | null;
+  resume_deleted_at: string | null;
+  file_deleted_at: string | null;
+}
+
 /** 用户客户端与 service_role 都显式带 user_id，并排除已软删行。张数先计后插，不加迁移。 */
 export class SupabaseJobCardRepo implements JobCardRepo {
   constructor(private readonly db: SupabaseClient) {}
@@ -114,6 +131,29 @@ export class SupabaseJobCardRepo implements JobCardRepo {
         .is('deleted_at', null)
         .maybeSingle(),
     ) as JobCardRow | null;
+  }
+
+  async readUploadFile(userId: string, id: string): Promise<UploadFileCardSource | null> {
+    return check(
+      await this.db
+        .from('upload_file')
+        .select(UPLOAD_FILE_CARD_COLS)
+        .eq('user_id', userId)
+        .eq('id', id)
+        .maybeSingle(),
+    ) as UploadFileCardSource | null;
+  }
+
+  /** PATCH 只写编辑列。updated_at 交给 0002 的 set_updated_at，不写 redact 列。 */
+  async writeEdit(
+    userId: string,
+    id: string,
+    patch: Parameters<MemoryJobCardRepo['writeEdit']>[2],
+  ): Promise<JobCardRow | null> {
+    const current = await this.get(userId, id);
+    if (!current) return null;
+    const cols = Object.fromEntries(Object.entries(patch).filter(([k]) => k !== 'updated_at'));
+    return this.writeOwned(userId, id, current, cols);
   }
 
   async list(userId: string): Promise<JobCardRow[]> {
