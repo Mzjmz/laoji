@@ -283,8 +283,13 @@ describe('解析链共用仓库', () => {
       params: { jobCardId: stepId },
     });
     expect(started.status).toBe(202);
-    expect((await repo.get(UID, stepId))?.step_status.breakdown).toBe('ok');
+    expect((await repo.get(UID, stepId))?.step_status).toEqual({
+      breakdown: 'ok',
+      match: 'ok',
+      plan: 'ok',
+    });
     expect(decoy.rows.size).toBe(0);
-    expect(settle).toHaveBeenCalledTimes(1);
+    expect(settle).toHaveBeenCalledTimes(2);
+    expect(usage(kb)).toEqual({ used: 2, reserved: 1 });
   });
 });

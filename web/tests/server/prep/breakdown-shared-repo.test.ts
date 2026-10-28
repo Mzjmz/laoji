@@ -28,14 +28,24 @@ const BREAKDOWN = {
     { track: 'general', desc: '数据质量可迁移' },
   ],
 };
-const ADVANCED = { breakdown: 'ok', match: 'pending', plan: 'pending' };
+const DONE = { breakdown: 'ok', match: 'ok', plan: 'ok' };
+const MATCH = {
+  skills: [
+    { name: 'Hive', level: 'gap', evidence: [] },
+    { name: 'Spark', level: 'partial', evidence: [] },
+    { name: '沟通', level: 'mastered', evidence: [] },
+  ],
+};
+const PLAN = { checklist: [{ text: '补一条指标口径笔记' }] };
 
 function llm(): Llm {
   return {
-    async chat(): Promise<GatewayResult> {
+    async chat(req): Promise<GatewayResult> {
+      const content =
+        req.scene === 'job_match' ? MATCH : req.scene === 'job_plan' ? PLAN : BREAKDOWN;
       return {
-        content: JSON.stringify(BREAKDOWN),
-        model: 'grok-4.7',
+        content: JSON.stringify(content),
+        model: req.scene === 'job_analyze' ? 'grok-4.7' : 'grok-4.3',
         attempts: 1,
         usage: { tokens_in: 0, tokens_cached: 0, tokens_out: 0 },
         cost_usd: 0,
@@ -83,7 +93,9 @@ describe('新建卡与解析共用同一份岗位卡', () => {
       params: { jobCardId: id },
     });
     expect(started.status).toBe(202);
-    expect(started.body?.step_status).toEqual(ADVANCED);
+    expect(started.body?.step_status).toEqual(DONE);
+    expect(started.body?.analyze_status).toBe('ready');
+    expect(started.body?.progress).toBe(100);
 
     const got = await call(cardR.GET, 'GET', {
       path: `/api/v1/job-cards/${id}`,
@@ -91,6 +103,7 @@ describe('新建卡与解析共用同一份岗位卡', () => {
     });
     expect(got.status).toBe(200);
     expect(got.body?.id).toBe(id);
-    expect(got.body?.step_status).toEqual(ADVANCED);
+    expect(got.body?.step_status).toEqual(DONE);
+    expect(got.body?.analyze_status).toBe('ready');
   });
 });

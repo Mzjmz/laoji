@@ -3,12 +3,9 @@
  * 只调用路由处理函数。本文件不设置 PREP_REPO。
  * 假 LLM 第一次 job_match 返回空对象，让步骤 2 失败；之后的 job_match 给齐档位。
  *
- * DEFECT: POST /job-cards/{id}/breakdown 只执行 generateBreakdown（scene=job_analyze）。
- * openapi 要求 202 之后串行 job_analyze → job_match → job_plan，步骤 2 失败则
+ * POST /breakdown 串行 job_analyze → job_match → job_plan。步骤 2 失败则
  * analyze_status=partial、plan=skipped，再由 POST /retry 跑到 ready。
- * 路由没有调用 runPrepPipeline。GET 仍是 generating，match=pending，模型场景只有 job_analyze。
- * 卡不是 partial 时 POST /retry 返回 409 STATE_CONFLICT（reason=not_partial）。
- * 勾选、押题、改状态，以及 jobprep_daily 只结算 1 次，都接在这条断链后面。不改产品代码。
+ * jobprep_daily 只结算 1 次。
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { POST as postBreakdown } from '@/app/api/v1/job-cards/[jobCardId]/breakdown/route';
@@ -173,111 +170,108 @@ describe('面试准备主链跨路由', () => {
     expect(after.items).toEqual(before.items);
   });
 
-  it.fails(
-    'DEFECT: POST /breakdown 不跑步骤 2，GET 不是 partial，主链到不了 ready 和只扣 1 次',
-    async () => {
-      const before = await quota();
-      expect(before.jobprep).toMatchObject({ used: 0, reserved: 0 });
-      const created = await call(postR.POST, 'POST', {
-        path: '/api/v1/job-cards',
-        body: { jd_text: JD, title: '主链' },
-      });
-      expect(created.status).toBe(201);
-      const id = created.body?.id as string;
+  it('POST /breakdown 步骤 2 失败为 partial，重试后 ready，jobprep 只结算 1 次', async () => {
+    const before = await quota();
+    expect(before.jobprep).toMatchObject({ used: 0, reserved: 0 });
+    const created = await call(postR.POST, 'POST', {
+      path: '/api/v1/job-cards',
+      body: { jd_text: JD, title: '主链' },
+    });
+    expect(created.status).toBe(201);
+    const id = created.body?.id as string;
 
-      const started = await call(postBreakdown, 'POST', {
-        path: `/api/v1/job-cards/${id}/breakdown`,
-        params: { jobCardId: id },
-      });
-      expect(started.status).toBe(202);
+    const started = await call(postBreakdown, 'POST', {
+      path: `/api/v1/job-cards/${id}/breakdown`,
+      params: { jobCardId: id },
+    });
+    expect(started.status).toBe(202);
 
-      let partial = await call(cardR.GET, 'GET', cardParams(id));
-      for (let i = 0; i < 8 && partial.body?.analyze_status === 'generating'; i += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        partial = await call(cardR.GET, 'GET', cardParams(id));
+    let partial = await call(cardR.GET, 'GET', cardParams(id));
+    for (let i = 0; i < 8 && partial.body?.analyze_status === 'generating'; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      partial = await call(cardR.GET, 'GET', cardParams(id));
+    }
+    expect(partial.status).toBe(200);
+    expect(
+      partial.body?.analyze_status,
+      `scenes=${scenes.join(',')} step=${JSON.stringify(partial.body?.step_status)}`,
+    ).toBe('partial');
+    expect(partial.body?.step_status).toEqual({
+      breakdown: 'ok',
+      match: 'failed',
+      plan: 'skipped',
+    });
+    const held = await quota();
+    expect(held.jobprep.used).toBe(before.jobprep.used);
+
+    const retried = await call(postRetry, 'POST', {
+      path: `/api/v1/job-cards/${id}/retry`,
+      params: { jobCardId: id },
+    });
+    expect(retried.status).toBe(202);
+
+    const ready = await call(cardR.GET, 'GET', cardParams(id));
+    expect(ready.status).toBe(200);
+    expect(ready.body?.analyze_status).toBe('ready');
+    expect(ready.body?.step_status).toEqual({ breakdown: 'ok', match: 'ok', plan: 'ok' });
+    const charged = await quota();
+    expect(charged.jobprep).toMatchObject({ used: before.jobprep.used + 1, reserved: 0 });
+
+    const plan = ready.body?.plan as { checklist?: CheckItem[] } | null;
+    const item = plan?.checklist?.[0];
+    expect(item?.id).toBeTruthy();
+    const ticked = await call(patchChecklist, 'PATCH', {
+      path: `/api/v1/job-cards/${id}/checklist`,
+      params: { jobCardId: id },
+      body: { items: [{ id: item?.id, text: item?.text, done: true }] },
+    });
+    expect(ticked.status).toBe(200);
+    const tickedItems = (ticked.body?.plan as { checklist?: CheckItem[] } | null)?.checklist;
+    expect(tickedItems?.find((row) => row.id === item?.id)?.done).toBe(true);
+    expect((await quota()).jobprep.used).toBe(before.jobprep.used + 1);
+
+    const asked = await call(postQuestions, 'POST', {
+      path: `/api/v1/job-cards/${id}/questions`,
+      params: { jobCardId: id },
+    });
+    expect(asked.status).toBe(202);
+    const questions = (asked.body?.questions ?? []) as QuestionItem[];
+    const questionId = questions[0]?.id;
+    expect(questionId).toBeTruthy();
+    expect((await quota()).jobprep.used).toBe(before.jobprep.used + 1);
+
+    const patched = await call(patchQuestion, 'PATCH', {
+      path: `/api/v1/job-cards/${id}/questions/${questionId}`,
+      params: { jobCardId: id, questionId },
+      body: { status: 'viewed' },
+    });
+    expect(patched.status).toBe(204);
+    const afterPatch = await call(cardR.GET, 'GET', cardParams(id));
+    const stored = (afterPatch.body?.questions ?? []) as QuestionItem[];
+    expect(stored.find((row) => row.id === questionId)?.status).toBe('viewed');
+    expect((await quota()).jobprep.used).toBe(before.jobprep.used + 1);
+
+    const removed = await call(cardR.DELETE, 'DELETE', cardParams(id));
+    expect(removed.status).toBe(204);
+    const gone = await call(cardR.GET, 'GET', cardParams(id));
+    expect(gone.status).toBe(404);
+
+    const after = await quota();
+    expect(after.jobprep).toMatchObject({ used: before.jobprep.used + 1, reserved: 0 });
+    for (const row of before.items) {
+      const now = after.items.find((itemRow) => itemRow.key === row.key);
+      expect(now?.limit).toBe(row.limit);
+      if (row.key === 'jobprep_daily') {
+        expect(now).toMatchObject({ used: row.used + 1, reserved: 0 });
+      } else if (row.key === 'questions_daily') {
+        expect(now).toMatchObject({ used: row.used + 1, reserved: 0 });
+      } else {
+        expect(now).toMatchObject({
+          used: row.used,
+          reserved: row.reserved,
+          remaining: row.remaining,
+        });
       }
-      expect(partial.status).toBe(200);
-      expect(
-        partial.body?.analyze_status,
-        `DEFECT scenes=${scenes.join(',')} step=${JSON.stringify(partial.body?.step_status)}`,
-      ).toBe('partial');
-      expect(partial.body?.step_status).toEqual({
-        breakdown: 'ok',
-        match: 'failed',
-        plan: 'skipped',
-      });
-      const held = await quota();
-      expect(held.jobprep.used).toBe(before.jobprep.used);
-
-      const retried = await call(postRetry, 'POST', {
-        path: `/api/v1/job-cards/${id}/retry`,
-        params: { jobCardId: id },
-      });
-      expect(retried.status).toBe(202);
-
-      const ready = await call(cardR.GET, 'GET', cardParams(id));
-      expect(ready.status).toBe(200);
-      expect(ready.body?.analyze_status).toBe('ready');
-      expect(ready.body?.step_status).toEqual({ breakdown: 'ok', match: 'ok', plan: 'ok' });
-      const charged = await quota();
-      expect(charged.jobprep).toMatchObject({ used: before.jobprep.used + 1, reserved: 0 });
-
-      const plan = ready.body?.plan as { checklist?: CheckItem[] } | null;
-      const item = plan?.checklist?.[0];
-      expect(item?.id).toBeTruthy();
-      const ticked = await call(patchChecklist, 'PATCH', {
-        path: `/api/v1/job-cards/${id}/checklist`,
-        params: { jobCardId: id },
-        body: { items: [{ id: item?.id, text: item?.text, done: true }] },
-      });
-      expect(ticked.status).toBe(200);
-      const tickedItems = (ticked.body?.plan as { checklist?: CheckItem[] } | null)?.checklist;
-      expect(tickedItems?.find((row) => row.id === item?.id)?.done).toBe(true);
-      expect((await quota()).jobprep.used).toBe(before.jobprep.used + 1);
-
-      const asked = await call(postQuestions, 'POST', {
-        path: `/api/v1/job-cards/${id}/questions`,
-        params: { jobCardId: id },
-      });
-      expect(asked.status).toBe(202);
-      const questions = (asked.body?.questions ?? []) as QuestionItem[];
-      const questionId = questions[0]?.id;
-      expect(questionId).toBeTruthy();
-      expect((await quota()).jobprep.used).toBe(before.jobprep.used + 1);
-
-      const patched = await call(patchQuestion, 'PATCH', {
-        path: `/api/v1/job-cards/${id}/questions/${questionId}`,
-        params: { jobCardId: id, questionId },
-        body: { status: 'viewed' },
-      });
-      expect(patched.status).toBe(204);
-      const afterPatch = await call(cardR.GET, 'GET', cardParams(id));
-      const stored = (afterPatch.body?.questions ?? []) as QuestionItem[];
-      expect(stored.find((row) => row.id === questionId)?.status).toBe('viewed');
-      expect((await quota()).jobprep.used).toBe(before.jobprep.used + 1);
-
-      const removed = await call(cardR.DELETE, 'DELETE', cardParams(id));
-      expect(removed.status).toBe(204);
-      const gone = await call(cardR.GET, 'GET', cardParams(id));
-      expect(gone.status).toBe(404);
-
-      const after = await quota();
-      expect(after.jobprep).toMatchObject({ used: before.jobprep.used + 1, reserved: 0 });
-      for (const row of before.items) {
-        const now = after.items.find((itemRow) => itemRow.key === row.key);
-        expect(now?.limit).toBe(row.limit);
-        if (row.key === 'jobprep_daily') {
-          expect(now).toMatchObject({ used: row.used + 1, reserved: 0 });
-        } else if (row.key === 'questions_daily') {
-          expect(now).toMatchObject({ used: row.used + 1, reserved: 0 });
-        } else {
-          expect(now).toMatchObject({
-            used: row.used,
-            reserved: row.reserved,
-            remaining: row.remaining,
-          });
-        }
-      }
-    },
-  );
+    }
+  });
 });

@@ -1,5 +1,5 @@
 /**
- * 步骤 1：拆解 + 真相局。JSON 合法保持 jobprep_daily 预留，失败释放。结算等步骤 2。
+ * POST /breakdown 走整段流水线。三步成功结算 1 次 jobprep_daily；步骤 1 失败释放。
  * 故障走 LLM 网关 MOCK_LLM_FAULT（timeout / malformed），不在服务里另写开关。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +23,7 @@ import {
   setBreakdownCircuitReader,
   setBreakdownFlagReader,
 } from '@/server/prep/breakdown';
+import { setPrepReservations } from '@/server/prep/pipeline';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { PrepFeatureSnapshot } from '@/server/prep/truth-strategy';
 import { memCtx, OTHER, UID } from '../kb/helpers';
@@ -53,6 +54,14 @@ const truth = {
   advice: '先写清指标定义',
 };
 const good = { summary: '这个岗位要做离线数仓和指标口径。', skills, career_paths, truth };
+const matchOk = {
+  skills: [
+    { name: 'Hive', level: 'gap', evidence: [] },
+    { name: 'Spark', level: 'partial', evidence: [] },
+    { name: '沟通', level: 'mastered', evidence: [] },
+  ],
+};
+const planOk = { checklist: [{ text: '补一条指标口径笔记' }] };
 
 function usage(repo: MemoryRepo, userId = UID) {
   const row = repo.usage.get(`${userId}:${DAY}`)?.find((item) => item.key === 'jobprep_daily');
@@ -70,7 +79,13 @@ function install(
   memCtx(repo);
   const cards = new MemoryJobCardRepo(() => new Date('2026-10-28T02:00:00.000Z'));
   let body: unknown = opts.body ?? good;
-  const provider = new MockProvider({ reply: () => JSON.stringify(body) });
+  const provider = new MockProvider({
+    reply: (req) => {
+      if (req.scene === 'job_match') return JSON.stringify(matchOk);
+      if (req.scene === 'job_plan') return JSON.stringify(planOk);
+      return JSON.stringify(body);
+    },
+  });
   const log = new InMemoryLogWriter();
   const env: Record<string, string> = { TEST_HOOKS_ENABLED: 'true', APP_ENV: 'dev' };
   if (opts.fault) env.MOCK_LLM_FAULT = opts.fault;
@@ -148,6 +163,7 @@ describe('岗位解析步骤 1', () => {
     setBreakdownCards(null);
     setBreakdownFlagReader(null);
     setBreakdownCircuitReader(null);
+    setPrepReservations(null);
     setDeps(null);
   });
   afterEach(() => {
@@ -157,10 +173,11 @@ describe('岗位解析步骤 1', () => {
     setBreakdownCards(null);
     setBreakdownFlagReader(null);
     setBreakdownCircuitReader(null);
+    setPrepReservations(null);
     setDeps(null);
   });
 
-  it('AC-09-2 有 JD 时生成核心解读、硬软技能和三条发展线，并预留 1 次 jobprep_daily', async () => {
+  it('AC-09-2 有 JD 时生成核心解读、硬软技能和三条发展线，并结算 1 次 jobprep_daily', async () => {
     const { repo, cards, provider } = install();
     const card = await createCard(cards);
     const res = await post(card.id);
@@ -178,12 +195,12 @@ describe('岗位解析步骤 1', () => {
       'tech_expert',
     ]);
     expect(res.body).toMatchObject({
-      analyze_status: 'generating',
-      progress: 0,
-      step_status: { breakdown: 'ok', match: 'pending', plan: 'pending' },
+      analyze_status: 'ready',
+      progress: 100,
+      step_status: { breakdown: 'ok', match: 'ok', plan: 'ok' },
       last_error: null,
     });
-    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
     const sent = provider.calls[0]!;
     expect(sent).toMatchObject({ scene: 'job_analyze', model: 'grok-4.7', reasoning: 'low' });
     expect(sent.messages[1]?.content).toContain('负责离线数仓');
@@ -195,7 +212,7 @@ describe('岗位解析步骤 1', () => {
     const res = await post(card.id);
     expect(res.status).toBe(202);
     expect(res.body?.breakdown).toMatchObject({ truth });
-    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
     const sys = provider.calls[0]!.messages[0]?.content ?? '';
     expect(sys).toMatch(/优势[\s\S]*挑战[\s\S]*避雷/);
     expect(JSON.stringify(provider.calls[0]!.json_schema)).toContain('"advice"');
@@ -208,12 +225,12 @@ describe('岗位解析步骤 1', () => {
     expect(res.status).toBe(202);
     expect(res.body?.breakdown).not.toHaveProperty('truth');
     expect(JSON.stringify(res.body?.breakdown)).not.toContain('有离线数仓经验');
-    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
     const sys = provider.calls[0]!.messages[0]?.content ?? '';
     expect(sys).not.toMatch(/岗位真相局|避雷/);
   });
 
-  it('AC-09-9 JSON 校验失败不扣次，修正后重试只预留 1 次', async () => {
+  it('AC-09-9 JSON 校验失败不扣次，修正后重试只结算 1 次', async () => {
     const { repo, cards, setBody } = install({ body: { summary: '只有一段' } });
     const card = await createCard(cards);
     const failed = await post(card.id);
@@ -229,8 +246,8 @@ describe('岗位解析步骤 1', () => {
     setBody(good);
     const again = await post(card.id);
     expect(again.status).toBe(202);
-    expect(again.body?.step_status).toMatchObject({ breakdown: 'ok' });
-    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    expect(again.body?.step_status).toMatchObject({ breakdown: 'ok', match: 'ok', plan: 'ok' });
+    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
   });
 
   it('AC-09-9 MOCK_LLM_FAULT=job_analyze:timeout 经测试钩子失败且不扣次', async () => {
@@ -285,7 +302,7 @@ describe('岗位解析步骤 1', () => {
     ];
     expect((await post(ids[0]!)).status).toBe(202);
     expect((await post(ids[1]!)).status).toBe(202);
-    expect(usage(repo)).toEqual({ used: 0, reserved: 2 });
+    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
     const untouched = await cards.get(UID, ids[2]!);
     const denied = await post(ids[2]!);
     expect(denied.status).toBe(429);
@@ -300,14 +317,14 @@ describe('岗位解析步骤 1', () => {
       text: '操作太频繁，请 1 分钟后再试',
     });
     expect(copyOf(denied.body, 'default').key).toBe('prep.too_fast');
-    expect(provider.calls).toHaveLength(2);
+    expect(provider.calls).toHaveLength(6);
     expect(reserve).toHaveBeenCalledTimes(2);
-    expect(usage(repo)).toEqual({ used: 0, reserved: 2 });
+    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
     expect(await cards.get(UID, ids[2]!)).toEqual(untouched);
     const again = await post(ids[2]!);
     expect(again.body).toMatchObject({ code: 'RATE_LIMITED', details: { scope: 'jobprep' } });
     expect(reserve).toHaveBeenCalledTimes(2);
-    expect(usage(repo)).toEqual({ used: 0, reserved: 2 });
+    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
   });
 
   it('AC-09-11 前两次校验失败不扣次，第 3 次频控不预留也不调用模型', async () => {
@@ -340,8 +357,8 @@ describe('岗位解析步骤 1', () => {
     const theirs = await createCard(cards, OTHER);
     const ok = await post(theirs.id, OTHER_TOKEN);
     expect(ok.status).toBe(202);
-    expect(usage(repo)).toEqual({ used: 0, reserved: 2 });
-    expect(usage(repo, OTHER)).toEqual({ used: 0, reserved: 1 });
+    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
+    expect(usage(repo, OTHER)).toEqual({ used: 1, reserved: 0 });
   });
 
   it('AC-09-11 额度已满时频控仍在预留之前，一分钟内第 3 次是 prep.too_fast', async () => {
@@ -375,7 +392,7 @@ describe('岗位解析步骤 1', () => {
       clearRateLimitMemory();
       const res = await post(card.id);
       expect(res.status, `第 ${n} 次`).toBe(202);
-      expect(usage(repo)).toEqual({ used: 0, reserved: n });
+      expect(usage(repo)).toEqual({ used: n, reserved: 0 });
     }
     clearRateLimitMemory();
     const denied = await post(card.id);
@@ -386,9 +403,9 @@ describe('岗位解析步骤 1', () => {
     });
     expect(copyOf(denied.body).key).toBe('quota.exhausted');
     expect(copyOf(denied.body, 'default').key).toBe('quota.exhausted');
-    expect(provider.calls).toHaveLength(10);
+    expect(provider.calls).toHaveLength(30);
     expect(reserve).toHaveBeenCalledTimes(10);
-    expect(usage(repo)).toEqual({ used: 0, reserved: 10 });
+    expect(usage(repo)).toEqual({ used: 10, reserved: 0 });
   });
 
   it('AC-09-9 别人的岗位卡返回 404，不预留也不调用模型', async () => {
@@ -445,12 +462,12 @@ describe('岗位解析步骤 1', () => {
     await expectJdPlaceholder('310115199506121234', '[证件号]');
   });
 
-  it('AC-09-2 步骤 1 成功后保持预留，等步骤 2 ok 才结算 jobprep_daily', async () => {
+  it('AC-09-2 三步完成后只结算 1 次 jobprep_daily', async () => {
     const { repo, cards } = install();
     const card = await createCard(cards);
     const res = await post(card.id);
     expect(res.status).toBe(202);
-    expect(res.body?.step_status).toMatchObject({ breakdown: 'ok' });
-    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    expect(res.body?.step_status).toMatchObject({ breakdown: 'ok', match: 'ok', plan: 'ok' });
+    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
   });
 });
