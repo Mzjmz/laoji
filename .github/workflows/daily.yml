@@ -13,7 +13,7 @@ jobs:
     steps:
       - name: 原文件删除兜底（L11）与解析失败文件清理
         run: |
-          for job in delete_originals cleanup_parse_failed; do
+          for job in delete_originals cleanup_parse_failed reembed; do
             curl -fsS --retry 3 -X POST "$APP_URL/api/internal/cron?job=$job" \
               -H "Authorization: Bearer $CRON_SECRET"
           done

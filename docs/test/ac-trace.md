@@ -275,3 +275,11 @@
 生产 `deps.ts` 的 chat 经 `GatewayChatLlm` 进入 `getLlmGateway()`。场景、reasoning、重试降级、调用日志和熔断仍由 `LLMGateway` 处理。`LLMError` 仍由 `toLlmHttpError` 映射。`stream` 仍委托 `MockLlm`。无 `XAI_API_KEY` 或 `LLM_MODE=mock` 时单例用 MockProvider。适配器用例在 `web/tests/server/llm/gateway-chat-adapter.test.ts`。
 
 AC-06-1、AC-06-3、AC-09-2、AC-09-3、AC-12-3、AC-16-5 的自动化证据仍是上表那几行（整理、三步准备、PPT、熔断）。blocker L4 的真实请求由运维在本变更合并后的 staging 执行，不在本任务。
+
+## Q21-01 internal cron
+
+`POST /api/internal/cron` 用 sha256 + 常量时间比较校验 `Authorization: Bearer CRON_SECRET`。未配置返回 503，缺失或错误返回 401，都不执行任务，也不记录请求头。不看 `TEST_HOOKS_ENABLED` / `TEST_HOOKS_SECRET`。
+
+`delete_originals` 与 `cleanup_parse_failed` 调用已合并的 `runResumeDailyCleanup`（AC-09-31 / F05：满 24h 删脱敏成功或解析失败的原文件；删除再失败记 L11，只累加 `delete_attempts`）。`reembed` 调用已合并的 `selectForDailyReembed` 与 `writeEntryEmbedding`（AC-G-12 每日补跑）。未知 job 返回 400。成功体为 `{job, swept}`。
+
+用例：`web/tests/server/cron/route.test.ts`。附录 E 的 AC-09-31、AC-G-12 证据行仍指向原来的用例。

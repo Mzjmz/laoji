@@ -175,7 +175,7 @@ export class SupabaseEntriesRepo extends SupabaseBase implements EntriesRepo {
     let embedding_retry: number | undefined;
     if (retryDelta) {
       const cur = check(
-        await this.db
+        await this.embedDb()
           .from('entry')
           .select('embedding_retry')
           .eq('user_id', u)
@@ -189,7 +189,7 @@ export class SupabaseEntriesRepo extends SupabaseBase implements EntriesRepo {
         ? { embedding_status: status }
         : { embedding_status: status, embedding_retry };
     return check(
-      await this.db
+      await this.embedDb()
         .from('entry')
         .update(patch)
         .eq('user_id', u)
@@ -201,7 +201,7 @@ export class SupabaseEntriesRepo extends SupabaseBase implements EntriesRepo {
   }
   async getEmbeddingRetry(u: string, id: string) {
     const cur = check(
-      await this.db
+      await this.embedDb()
         .from('entry')
         .select('embedding_retry')
         .eq('user_id', u)
