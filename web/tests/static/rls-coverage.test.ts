@@ -30,6 +30,10 @@ const SERVER_ONLY: readonly ServerOnlyTable[] = [
   { table: 'quota_warn_log', reason: '配额告警日志，0006 注明无策略，仅 service_role' },
   { table: 'test_config_override', reason: '测试配置覆盖，0008 注明不建策略，仅 service_role' },
   { table: 'rate_limit_counter', reason: '限流计数，0008 注明不建策略，仅 service_role' },
+  {
+    table: 'bridge_job',
+    reason: '桥接任务仅 service_role，0019 写明不建策略并 revoke anon/authenticated',
+  },
 ];
 
 const CREATE_TABLE =

@@ -68,6 +68,8 @@ GitHub Environment 按 staging、prod 分开，供 `daily.yml` 使用：
 
 期望版本：0001、0002、0003、0004、0005、0006、0007、0008、0009、0010、0011、0012、0013、0014、0015。文件在 `supabase/migrations/`。
 
+生产迁移清单不含 `0018_placeholder` 与 `0019_bridge_job`。`0019` 只允许在本地库和测试库执行，生产库不执行，部署不跑这份迁移。本机 worker 必须无窗口运行（不弹终端、不打开浏览器）；本任务不在生产启动 worker。
+
 在 Supabase SQL Editor 用数据库所有者执行：
 
 ```sql
