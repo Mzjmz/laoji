@@ -160,7 +160,7 @@ describe('SupabaseJobCardRepo', () => {
     expect(payload.match_basis).toBeNull();
     expect(payload.confidence).toBeNull();
     expect(payload.last_error).toBeNull();
-    expect(payload).not.toHaveProperty('jd_text');
+    expect(payload.jd_text).toBeNull();
     expect(payload).not.toHaveProperty('title');
     expect(argsOf(removed.log, 'eq')).toEqual([
       ['user_id', USER],
@@ -194,9 +194,7 @@ describe('SupabaseJobCardRepo', () => {
     }
   });
 
-  // DEFECT: PRD AC-09-39 要求删卡时 JD 一并删除。0002 jd_text 非空且长度为 50–20000，
-  // 软删行不能把 JD 写成空。本库按 schema 保留 jd_text，与 MemoryJobCardRepo 一致。
-  it.fails('DEFECT: AC-09-39 软删更新应把 jd_text 写成空', async () => {
+  it('AC-09-39 软删更新应把 jd_text 写成空', async () => {
     const { db, log } = repo({ data: null });
     await db.delete(USER, CARD);
     const payload = argsOf(log, 'update')[0][0] as Record<string, unknown>;

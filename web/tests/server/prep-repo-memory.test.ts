@@ -48,10 +48,10 @@ describe('job_card 内存仓库', () => {
         self_intro: '我'.repeat(500),
       }),
     );
-    expect([...row.jd_text].length).toBe(20_000);
+    expect([...(row.jd_text ?? '')].length).toBe(20_000);
     expect(row.title).toHaveLength(50);
     const byPoint = await db.create(insert({ jd_text: '😀'.repeat(50), title: '码点' }));
-    expect([...byPoint.jd_text].length).toBe(50);
+    expect([...(byPoint.jd_text ?? '')].length).toBe(50);
     await expect(db.create(insert({ jd_text: 'x'.repeat(49) }))).rejects.toBeInstanceOf(
       JobCardConstraintError,
     );
@@ -212,9 +212,7 @@ describe('job_card 内存仓库', () => {
     expect((await db.list(USER)).map((row) => row.title)).toEqual(['丁', '甲']);
   });
 
-  // DEFECT: PRD AC-09-39 要求删卡时 JD 一并删除。0002 jd_text 非空且长度为 50–20000，
-  // 软删行不能把 JD 写成空。本库按 schema 保留 jd_text，get/list 不再返回该行。
-  it.fails('DEFECT: AC-09-39 软删后行内 jd_text 应被清空', async () => {
+  it('AC-09-39 软删后行内 jd_text 应被清空', async () => {
     const db = repo();
     const card = await db.create(insert());
     expect((await db.delete(USER, card.id))!.jd_text).toBeNull();

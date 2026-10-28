@@ -247,7 +247,8 @@ export class MemoryJobCardRepo implements JobCardRepo {
     const at = this.stamp();
     row.deleted_at = at;
     row.updated_at = at;
-    // 简历副本随卡删除（0003）。jd_text/title 受 0002 check 不能写成空，软删行里保留。
+    // 简历副本随卡删除（0003）。软删同时清空 jd_text（AC-09-39）。title 仍保留。
+    row.jd_text = null;
     row.resume_snapshot = null;
     row.self_intro = null;
     row.breakdown_json = null;
