@@ -555,3 +555,11 @@ PRD v2.7.11：服务端 `storage.from('ppt').createSignedUrl(fileKey, 600)`，`e
 P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_step_enter', {step})`。效果只在步骤变化时上报。同一步骤再次渲染不再上报。props 只有 `step`。
 
 用例：`web/tests/components/ppt-step-enter.test.tsx`。附录 E 的 AC-12-1、AC-12-3 证据行仍指向原来的用例。
+
+## Q26-04 job_card check constraints
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+切到 Supabase 之前，用纯函数重写 0002 `job_card` 的 check：`job_card_status_chk`、`job_card_score_basis_chk`、`job_card_json_chk`、title / jd_text 的 char_length、progress 只允许 0、50、100。`MemoryJobCardRepo` 的 create、applyBreakdown、applyMatch（basis 为 resume、kb、self、none）、applyPlan、applyQuestions 的典型路径和边界路径，每次写入后的行都要满足这些 check，避免 23514。没有改产品代码。
+
+用例：`web/tests/server/prep/job-card-check-constraints.test.ts`。
