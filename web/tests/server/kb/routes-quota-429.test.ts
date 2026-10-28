@@ -56,8 +56,8 @@ async function postAction(action: Action, jobCardId: string) {
 }
 
 describe('AC-16-8 三种 429', () => {
-  it.fails(
-    'AC-16-8: 日配额用尽应返回 429 QUOTA_EXCEEDED，details 让前端选 S36（quota.exhausted）。BASE 没有 POST /job-cards/{jobCardId}/breakdown',
+  it(
+    'AC-16-8: 日配额用尽应返回 429 QUOTA_EXCEEDED，details 让前端选 S36（quota.exhausted）',
     async () => {
       exhaustJobprep();
       const before = st.llm.calls;

@@ -151,7 +151,7 @@
 | AC-16-5 | automated | web/tests/server/prep/breakdown.test.ts:AC-16-5 熔断打开时三次调用都返回 503，不占每分钟名额也不预留 |
 | AC-16-6 | automated | web/tests/server/kb/svc-quota-warn80.test.ts:AC-16-6 六项默认上限的 80% 阈值 |
 | AC-16-7 | automated | web/tests/server/llm/reasoning-effort-callsites.test.ts:AC-16-7 源码里的网关调用点都必须有对应用例 |
-| AC-16-8 | automated | web/tests/server/kb/routes-quota-429.test.ts:AC-16-8: 日配额用尽应返回 429 QUOTA_EXCEEDED，details 让前端选 S36（quota.exhausted）。BASE 没有 POST /job-cards/{jobCardId}/breakdown |
+| AC-16-8 | automated | web/tests/server/kb/routes-quota-429.test.ts:AC-16-8: 日配额用尽应返回 429 QUOTA_EXCEEDED，details 让前端选 S36（quota.exhausted） |
 | AC-16-9 | manual | 人工 |
 | AC-16-10 | automated | web/tests/server/kb/routes-quota.test.ts:AC-16-10 jobprep 已结算 7、预留 1、上限 10 时 GET /quota 剩余为 2 |
 | AC-G-1 | automated | web/tests/static/ac-g1-scope.test.ts:AC-G-1 违规样本打印 file:line：可用面试入口、禁入入口/路由、微信域名 |
