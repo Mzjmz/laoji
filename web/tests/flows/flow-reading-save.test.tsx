@@ -94,8 +94,10 @@ function clickHref(href: string) {
   fireEvent.click(link);
 }
 
+const MAIN_EMPTY = '[data-cell="S32"] [data-copy-key="reading.empty"]';
+
 async function openCreate() {
-  const copy = await screen.findByText(t('reading.empty'));
+  const copy = await screen.findByText(t('reading.empty'), { selector: MAIN_EMPTY });
   const s32 = copy.closest('[data-cell="S32"]') as HTMLElement;
   fireEvent.click(within(s32).getByRole('button', { name: '新建读书会话' }));
   return screen.findByRole('dialog', { name: '新建读书会话' });
@@ -186,7 +188,7 @@ afterEach(() => {
 describe('读书存入知识库主流程', () => {
   it('AC-11-3 没有读书会话时显示 reading.empty', async () => {
     renderFlow();
-    const copy = await screen.findByText(t('reading.empty'));
+    const copy = await screen.findByText(t('reading.empty'), { selector: MAIN_EMPTY });
     const s32 = copy.closest('[data-cell="S32"]') as HTMLElement;
     expect(document.querySelector('[data-page="P13"]')).toBeTruthy();
     expect(s32).toBeTruthy();
@@ -214,7 +216,7 @@ describe('读书存入知识库主流程', () => {
     expect(longAlert?.getAttribute('data-copy-key')).toBe('conversation.book_title_too_long');
     expect(mockChat.state.convs).toHaveLength(0);
     expect(nav.replace).not.toHaveBeenCalled();
-    expect(screen.getByText(t('reading.empty'))).toBeTruthy();
+    expect(screen.getByText(t('reading.empty'), { selector: MAIN_EMPTY })).toBeTruthy();
   });
 
   it('AC-13-1 确认前没有该书分类，确认后读书空间显示书名分类且条目 source=reading', async () => {
