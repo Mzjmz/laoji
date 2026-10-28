@@ -22,6 +22,7 @@ import type {
   SpaceRow,
   UploadTextRow,
 } from './types';
+import { shouldLogWarn80 } from '@/lib/quota-warn';
 import { resolveQaDailyLimit } from '../../testConfig/resolve.js';
 import { UniqueViolation } from './types';
 
@@ -449,16 +450,13 @@ export class MemoryRepo implements Repo {
     }
     row.reserved = Math.max(0, row.reserved - 1);
     row.used += 1;
-    const threshold = Math.max(1, Math.floor((limit * 8) / 10));
+    const wk = `${u}:${date}`;
+    const kinds = this.warns.get(wk) ?? [];
     let warn80 = false;
-    if (limit > 0 && row.used >= threshold) {
-      const wk = `${u}:${date}`;
-      const kinds = this.warns.get(wk) ?? [];
-      if (!kinds.includes(key)) {
-        kinds.push(key);
-        this.warns.set(wk, kinds);
-        warn80 = true;
-      }
+    if (shouldLogWarn80(row.used, limit, kinds.includes(key))) {
+      kinds.push(key);
+      this.warns.set(wk, kinds);
+      warn80 = true;
     }
     return { remaining: Math.max(0, limit - row.used - row.reserved), warn80 };
   }

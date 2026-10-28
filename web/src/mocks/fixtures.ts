@@ -80,7 +80,7 @@ export const STUB: { [O in keyof Ops]?: Res<O> } = {
     items: [
       { key: 'jobprep_daily', used: 2, reserved: 0, limit: 10, remaining: 8, warn80: false },
       { key: 'questions_daily', used: 0, reserved: 0, limit: 5, remaining: 5, warn80: false },
-      { key: 'qa_daily', used: 15, reserved: 1, limit: 20, remaining: 4, warn80: true },
+      { key: 'qa_daily', used: 15, reserved: 1, limit: 20, remaining: 4, warn80: false },
       { key: 'organize_daily', used: 4, reserved: 0, limit: 30, remaining: 26, warn80: false },
       { key: 'ppt_daily', used: 1, reserved: 0, limit: 3, remaining: 2, warn80: false },
       { key: 'export_daily', used: 1, reserved: 0, limit: 5, remaining: 4, warn80: false },

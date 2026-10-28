@@ -37,6 +37,7 @@ export const mockPrep = {
     st.limit = 10;
     st.used = 0;
     st.reserved = 0;
+    st.warnDays = [];
     st.userRetries = 0;
     st.cardRetryMax = 3;
     st.userRetryMax = 10;
@@ -123,6 +124,7 @@ export const mockPrep = {
     }
   },
   quota: () => ({ used: st.used, reserved: st.reserved, limit: st.limit }),
+  warnDays: () => [...st.warnDays],
   reservation: (id: string) => cards.get(id)?.reservation ?? null,
   history: (id: string) => cards.get(id)?.history ?? [],
   snapshot: (id: string) => cards.get(id)?.snapshot ?? null,

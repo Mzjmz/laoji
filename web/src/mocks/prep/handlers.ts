@@ -5,6 +5,7 @@
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import type { PrepChecklistItem } from '@/lib/prep/types';
+import { stickyWarn80 } from '@/lib/quota-warn';
 import { STUB } from '../fixtures';
 import { err, MOCK_BASE } from '../utils';
 import { applyInput } from './card-write';
@@ -23,6 +24,7 @@ import {
   st,
   summary,
   validate,
+  jobprepWarn80,
   lenBucket,
 } from './state';
 import { upload } from './upload';
@@ -137,10 +139,17 @@ export const prepHandlers: HttpHandler[] = [
           reserved: st.reserved,
           limit: st.limit,
           remaining: Math.max(0, st.limit - st.used - st.reserved),
-          warn80: st.limit > 0 && (st.used + st.reserved) / st.limit >= 0.8,
+          warn80: jobprepWarn80(),
         },
         { key: 'questions_daily', used: 0, reserved: 0, limit: 5, remaining: 5, warn80: false },
-        { key: 'qa_daily', used: 15, reserved: 1, limit: 20, remaining: 4, warn80: true },
+        {
+          key: 'qa_daily',
+          used: 15,
+          reserved: 1,
+          limit: 20,
+          remaining: 4,
+          warn80: stickyWarn80(15, 20, false),
+        },
         fixtureQuota('organize_daily'),
         fixtureQuota('ppt_daily'),
         fixtureQuota('export_daily'),

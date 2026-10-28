@@ -7,14 +7,14 @@
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import { MOCK_BASE, err } from './utils';
 import { STUB } from './fixtures';
-import { mockKnowledge } from './fe-b-knowledge';
+import { shouldLogWarn80, stickyWarn80 } from '@/lib/quota-warn';
+import { mockKnowledge, settleOrganize, bindOrganizeDay, ORGANIZE_DAILY } from './fe-b-knowledge';
 import {
   BOOK_MAX,
   CHAT_MAX,
   CTX_ROUNDS,
   NOTE_MAX,
   QA_DAILY_LIMIT,
-  QA_WARN_AT,
   SYSTEM_PROMPT,
   citationVerdict,
   hasKbEvidence,
@@ -172,7 +172,7 @@ function quotaBody() {
     reserved: 0,
     limit: QA_DAILY_LIMIT,
     remaining,
-    warn80: st.warnLogged,
+    warn80: stickyWarn80(st.qaUsed, QA_DAILY_LIMIT, st.warnLogged),
   };
   const items = (STUB.getQuota?.items ?? []).map((i) => (i.key === 'qa_daily' ? qa : i));
   if (!items.some((i) => i.key === 'qa_daily')) items.push(qa);
@@ -458,7 +458,7 @@ export const chatHandlers: HttpHandler[] = [
     let warn80 = false;
     if (assistant.status === 'ok') {
       st.qaUsed += 1;
-      warn80 = st.qaUsed === QA_WARN_AT && !st.warnLogged;
+      warn80 = shouldLogWarn80(st.qaUsed, QA_DAILY_LIMIT, st.warnLogged);
       if (warn80) st.warnLogged = true;
     }
     const frames = [frame('delta', { text })];
@@ -496,7 +496,8 @@ export const chatHandlers: HttpHandler[] = [
     if (!id) return undefined;
     const c = findConv(id);
     if (!c || c.type !== 'reading') return err(404, 'NOT_FOUND');
-    if (mockKnowledge.state.organizeUsed >= 30)
+    bindOrganizeDay();
+    if (mockKnowledge.state.organizeUsed >= ORGANIZE_DAILY)
       return err(429, 'QUOTA_EXCEEDED', { key: 'organize_daily' });
     const book = c.book_title || '未命名';
     const space0 = mockKnowledge.state.spaces.find((s) => s.type === 'reading');
@@ -509,7 +510,7 @@ export const chatHandlers: HttpHandler[] = [
       content_md: `${part}来自《${book}》`,
       source_type: 'reading',
     }));
-    mockKnowledge.state.organizeUsed += 1;
+    const settled = settleOrganize();
     const task_id = uuid();
     st.tasks.set(task_id, { book: c.book_title || '未命名', items });
     return HttpResponse.json({
@@ -517,8 +518,8 @@ export const chatHandlers: HttpHandler[] = [
       original_text: c.book_title,
       items,
       hint: n > 0 ? `这本书已经有 ${n} 条笔记` : undefined,
-      quota_remaining: 30 - mockKnowledge.state.organizeUsed,
-      warn80: false,
+      quota_remaining: settled.remaining,
+      warn80: settled.warn80,
     });
   }),
   http.post(p('/organize/:taskId/confirm'), async ({ params, request }) => {
