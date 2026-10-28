@@ -3,7 +3,7 @@
  * warn80 只在成功结算使 used 达到 max(1, floor(limit*0.8)) 时为 true。
  * 按用户 + kind + 上海日去重，不撤回。预留、挂起、释放、失败不写日志。
  * limit ≤ 0 不提醒。atWarnLine 不计 reserved。
- * 0003 quota_reserve 与 openapi 仍是旧口径，用 it.fails 锁住，本任务不迁移、不改契约。
+ * 0015 把写入从 quota_reserve 挪到 quota_settle。openapi 2.3.8 写结算口径。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,12 @@ import { holdQuota, type QuotaKey } from '@/server/kb/services/quota-hold';
 import { OTHER, UID, err, memCtx } from './kb/helpers';
 
 const DAY = '2026-10-28';
-const SQL = path.resolve(__dirname, '../../../supabase/migrations/0003_quota_lifecycle.sql');
+const SQL = path.resolve(__dirname, '../../../supabase/migrations/0015_warn80_on_settle.sql');
+const DOWN = path.resolve(
+  __dirname,
+  '../../../supabase/migrations/down/0015_warn80_on_settle.down.sql',
+);
+const LEGACY = path.resolve(__dirname, '../../../supabase/migrations/0003_quota_lifecycle.sql');
 const OPENAPI = path.resolve(__dirname, '../../../api/openapi.yaml');
 
 type Mem = ReturnType<typeof memCtx>;
@@ -217,25 +222,35 @@ describe('AC-16-6 AC-08-5 AC-G-15 warn80 v2.7.7', () => {
     expect(warnEvents(ctx)).toEqual([]);
   });
 
-  it.fails('AC-16-6 DEFECT: 0003 quota_reserve 仍在预留时写入 quota_warn_log', () => {
-    // DEFECT: 0003 quota_reserve 在预留成功时按 (v_cnt+1)*10 >= v_limit*8 插入 quota_warn_log。
-    // v2.7.7 只允许成功结算写入。本任务禁止迁移，留给后续迁移。
+  it('AC-16-6 0015 quota_reserve 不写 quota_warn_log，quota_settle 在结算时写', () => {
     const sql = fs.readFileSync(SQL, 'utf8');
     const start = sql.indexOf('function quota_reserve');
-    const end = sql.indexOf('function quota_finish', start + 1);
+    const end = sql.indexOf('function quota_settle', start + 1);
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
     const fn = sql.slice(start, end);
     expect(fn.includes('quota_warn_log')).toBe(false);
     expect(fn.includes('(v_cnt + 1) * 10 >= v_limit * 8')).toBe(false);
+    const settle = sql.slice(end);
+    expect(settle.includes('quota_warn_log')).toBe(true);
+    expect(settle.includes('v_limit <= 0')).toBe(true);
+    expect(settle.includes('greatest(1, floor(v_limit * 0.8)')).toBe(true);
+
+    const legacy = fs.readFileSync(LEGACY, 'utf8');
+    const legacyStart = legacy.indexOf('create or replace function quota_settle');
+    const legacyEnd = legacy.indexOf('create or replace function quota_release', legacyStart + 1);
+    const legacySettle = legacy.slice(legacyStart, legacyEnd).trim();
+    const down = fs.readFileSync(DOWN, 'utf8');
+    expect(down.includes(legacySettle)).toBe(true);
+    const downReserveEnd = down.indexOf('create or replace function quota_settle');
+    expect(downReserveEnd).toBeGreaterThan(0);
+    expect(down.slice(0, downReserveEnd).includes('quota_warn_log')).toBe(true);
+    expect(down.slice(0, downReserveEnd).includes('export_daily')).toBe(true);
   });
 
-  it.fails('AC-16-6 DEFECT: openapi getQuota.warn80 仍写预留时 (settled+reserved) 触发', () => {
-    // DEFECT: api/openapi.yaml QuotaItem.warn80 仍写
-    // 「预留时 (settled+reserved)/limit ≥80% 触发，释放后不撤回」。
-    // 这就是 (used+reserved) 口径。v2.7.7 只在成功结算 used 达线时触发。
-    // 禁止改契约，留给后续 openapi bump。schema.d.ts 随 bump 再生，不手改。
+  it('AC-16-6 openapi getQuota.warn80 不写预留时 (settled+reserved) 触发', () => {
     const spec = fs.readFileSync(OPENAPI, 'utf8');
     expect(spec.includes('预留时 (settled+reserved)/limit ≥80% 触发')).toBe(false);
+    expect(spec).toMatch(/version: 2\.3\.8/);
   });
 });

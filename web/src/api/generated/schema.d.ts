@@ -3064,7 +3064,7 @@ export interface operations {
                             limit?: number;
                             /** @description limit −（used + reserved）；quota.warn80 / quota.exhausted 与受理判定同口径 */
                             remaining?: number;
-                            /** @description 六项配额均适用（FE2-疑问裁定 A10；ppt_daily=3 时用到第 2 次即 true，PRD F16）；预留时 (settled+reserved)/limit ≥80% 触发，释放后不撤回，按 user+kind+quota_date 去重（quota_warn_log） */
+                            /** @description 六项配额均适用（FE2-疑问裁定 A10；ppt_daily=3 时第 2 次成功结算即 true，PRD F16）；成功结算使已结算 used 达到 max(1, floor(0.8*limit)) 时触发，预留不写，释放不写也不撤回，按 user+kind+上海 quota_date 去重（quota_warn_log）。limit≤0 不提醒。 */
                             warn80?: boolean;
                         }[];
                     };
