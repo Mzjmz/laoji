@@ -88,7 +88,7 @@
 | AC-09-23 | automated | web/tests/prep-states-assertions.test.tsx:AC-09-23 J10 文案 prep.step_failed、进度 0%、无小己 |
 | AC-09-24 | automated | web/tests/prep-states-assertions.test.tsx:AC-09-24 失败态与引导态不渲染小己 |
 | AC-09-25 | automated | web/tests/prep-mock.test.ts:AC-09-25 第 4 次重试此步达卡上限，重新生成仍计 1 次 |
-| AC-09-26 | not-implemented | whitelist |
+| AC-09-26 | automated | web/tests/server/prep/breakdown.test.ts:AC-09-26 JD 中的手机号应在调用模型前换成占位符 |
 | AC-09-27 | automated | web/tests/server/resume/redact.test.ts:AC-09-27 MOCK_REDACT_SKIP 跳过后兜底命中 |
 | AC-09-28 | manual | 人工，真实，Phase 1 |
 | AC-09-29 | automated | web/tests/server/resume/redact.test.ts:AC-09-29 样本输出与 expected 完全一致 |
@@ -181,9 +181,9 @@
 
 | result | rows |
 |---|---|
-| automated | 147 |
+| automated | 148 |
 | manual | 9 |
-| not-implemented | 8 |
+| not-implemented | 7 |
 | total | 164 |
 
 ## Q13-03 entry delete
