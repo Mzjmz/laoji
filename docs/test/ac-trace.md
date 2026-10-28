@@ -379,3 +379,7 @@ PRD §5 要求文字对比度达到 WCAG AA。`--fg-3` 从 `#6e6489` 调到 `#6e
 openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 JobCard，phase 为 done 或 awaiting_retry。与 POST /breakdown 一样在请求内完成模型调用再返回。路由行为未改。
 
 用例：`web/tests/server/prep/retry.test.ts` 的 `AC-09-17a POST /retry 202 返回跑完后的岗位卡，phase 为 done 或 awaiting_retry`。附录 E 的 AC-09-17a 证据行仍指向原来的用例。
+
+## Q24-01 job card step writes
+
+`applyBreakdown` / `applyMatch` / `applyPlan` / `applyQuestions` 进入 `JobCardRepo`。Supabase 只写 0002 `job_card` 已有列，每条查询都带 `user_id`。`checklist` 并进 `plan_json`，不是新列。用例：`web/tests/server/prep-repo-contract.test.ts`。附录 E 的 AC-09-2、AC-09-8、AC-09-9、AC-09-15、AC-09-40 证据行仍指向原来的流程用例。
