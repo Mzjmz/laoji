@@ -651,3 +651,10 @@ Q27-03 把项目路由接到 `PPT_REPO` 后，POST /ppt/projects 与 PATCH /ppt/
 `confirmOrganize` 在整理任务 `type=reading_to_entry` 且入库成功后，经已有的 `trackServerEvent` 再写一条 `reading_to_kb`。`entry_count` 是本次确认的条数。props 只有附录 D 白名单里的 `entry_count`。标题和正文不进 props。`organize` 与 `split` 不写这个事件。任务不存在、尚未完成、校验失败、超上限、标记已确认失败、再次确认，都不写。`entry_confirm` 仍按原来的成功和失败各写一条。埋点写入失败不改变入库结果。白名单不改。没有新迁移。
 
 用例：`web/tests/server/kb/svc-reading-to-kb.test.ts`。
+## Q28-04 jobprep 预留 Supabase 仓储
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`SupabasePrepReservationRepo` 不接 pipeline。同一组契约跑内存实现和假 client。同卡第二条 reserved 映射为 `quota_reservation_active_uq`。lease 不符、已过期或跨用户时 settle 返回 false，行仍是 reserved（AC-09-49）。跨用户 `readReserved` 得到 null。用 0002 已有的 `quota_reservation` 与唯一索引，没有新迁移。
+
+用例：`web/tests/server/prep/reservation-supabase.test.ts` 的 `AC-09-49 同卡第二次受理触发 active_uq，lease 不符 settle 为 false，跨用户读不到`。附录 E 的 AC-09-49 证据行仍指向原来的围栏用例。
