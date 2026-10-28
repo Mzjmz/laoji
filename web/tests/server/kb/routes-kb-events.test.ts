@@ -26,7 +26,7 @@ describe('知识库写入埋点', () => {
     vi.restoreAllMocks();
   });
 
-  it('space_create 成功记一次 type 与 success，失败再记一次且不含名称', async () => {
+  it('space_create 成功记一次 type，失败不记且不含名称', async () => {
     const ok = await call(spacesR.POST, 'POST', {
       body: { name: SECRET, type: 'role', description: SECRET },
     });
@@ -41,13 +41,11 @@ describe('知识库写入埋点', () => {
     wipe();
     const again = await call(spacesR.POST, 'POST', { body: { name: SECRET, type: 'role' } });
     expect(again.status).toBe(409);
-    expect(of('space_create')).toEqual([
-      expect.objectContaining({ props: { type: 'role' } }),
-    ]);
+    expect(st.repo.events).toEqual([]);
     noSecret();
   });
 
-  it('category_create 记所在空间的 type；空间不存在时失败记一条且不含分类名', async () => {
+  it('category_create 成功记一次所在空间的 type，空间不存在时失败不记且不含分类名', async () => {
     const sp = await call(spacesR.POST, 'POST', { body: { name: '库', type: 'custom' } });
     wipe();
     const ok = await call(catR.POST, 'POST', {
@@ -67,7 +65,7 @@ describe('知识库写入埋点', () => {
       body: { name: SECRET },
     });
     expect(missing.status).toBe(404);
-    expect(of('category_create')).toEqual([expect.objectContaining({ props: {} })]);
+    expect(st.repo.events).toEqual([]);
     noSecret();
   });
 

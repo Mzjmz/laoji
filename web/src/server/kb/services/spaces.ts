@@ -3,7 +3,7 @@ import type { Ctx } from '../context';
 import type { CategoryRow, SpaceRow } from '../repo/types';
 import { UniqueViolation } from '../repo/types';
 import { asObject, oneOf, optStr, str, uuid } from '@/server/http/validate';
-import { runTracked } from './events';
+import { emitServerEvent } from './events';
 
 export const MAX_SPACES = 20;
 export const MAX_CATEGORIES = 50;
@@ -79,8 +79,27 @@ function parseSpaceInput(body: unknown) {
   };
 }
 
+/**
+ * space_create / category_create 只在成功时写一条（裁定 2026-10-28 20:41）。
+ * 成功路径的 props 与原来的 runTracked 相同：业务字段，再加上 success 与 duration_ms。
+ * 失败不调用 trackServerEvent。写入失败仍由 emitServerEvent 吞掉。
+ */
+async function trackCreated<T>(
+  ctx: Ctx,
+  name: 'space_create' | 'category_create',
+  run: (props: Record<string, unknown>) => Promise<T>,
+): Promise<T> {
+  const props: Record<string, unknown> = {};
+  const started = ctx.clock.now().getTime();
+  const result = await run(props);
+  props.success = true;
+  props.duration_ms = Math.max(0, ctx.clock.now().getTime() - started);
+  await emitServerEvent(ctx.repo, ctx.userId, name, props);
+  return result;
+}
+
 export async function createSpace(ctx: Ctx, body: unknown) {
-  return runTracked(ctx, 'space_create', (props) => createSpaceBody(ctx, body, props));
+  return trackCreated(ctx, 'space_create', (props) => createSpaceBody(ctx, body, props));
 }
 
 async function createSpaceBody(ctx: Ctx, body: unknown, props: Record<string, unknown>) {
@@ -140,7 +159,7 @@ export async function listCategories(ctx: Ctx, spaceId: string) {
 }
 
 export async function createCategory(ctx: Ctx, spaceId: string, body: unknown) {
-  return runTracked(ctx, 'category_create', (props) =>
+  return trackCreated(ctx, 'category_create', (props) =>
     createCategoryBody(ctx, spaceId, body, props),
   );
 }

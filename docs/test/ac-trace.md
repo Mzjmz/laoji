@@ -482,7 +482,7 @@ PRD v2.7.10：prep-03 展开后「考察点」显示该题 `skill`，「回答�
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
-`createSpace`、`createCategory`、`createEntry`、`createOrganize`、`confirmOrganize` 在成功和失败时各调用一次 `trackServerEvent`。事件名是 `space_create`、`category_create`、`entry_create`、`entry_ai_organize`、`entry_confirm`。props 只有附录 D 白名单里的 `type`、`source_type`、`split_count`、`confirmed_count`、`duration_ms`、`success`。分类的 `type` 是所在空间的 type。正文、标题、空间名不进 props。埋点写入失败只记 `EVENT_WRITE_FAILED` 和事件名，请求结果不变。
+`createEntry`、`createOrganize`、`confirmOrganize` 在成功和失败时各调用一次 `trackServerEvent`。事件名是 `entry_create`、`entry_ai_organize`、`entry_confirm`。`createSpace` 与 `createCategory` 只在成功时各调用一次（FIX-Q2502），事件名是 `space_create`、`category_create`；失败不写这两条。props 只有附录 D 白名单里的 `type`、`source_type`、`split_count`、`confirmed_count`、`duration_ms`、`success`。分类的 `type` 是所在空间的 type。正文、标题、空间名不进 props。埋点写入失败只记 `EVENT_WRITE_FAILED` 和事件名，请求结果不变。
 
 用例：`web/tests/server/kb/routes-kb-events.test.ts`。引导完成仍走 `completeOnboarding`，不经过这五个函数，不另记这五个事件。
 
@@ -569,3 +569,11 @@ P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 `PPT_REPO` 未设置时，POST /ppt/projects/{id}/outline 仍走 `generatePptOutline` 和内存 `pptDb`。`PPT_REPO=supabase` 时，路由用 `SupabasePptProjectRepo(getUserClient(req))` 调 `generatePptOutlineFromRepo`（测试可注入）。不新增表、列或 RPC。页数仍是 3–30：越界在预扣前返回 400；否则预扣 `qa_daily`，成功结算一次并把 step 设为 outline、清掉 `stale_flags.outline`；模型错误释放预扣并保留旧大纲。同一组用例在 `MemoryPptProjectRepo` 和假 Supabase 上一致。用例：`web/tests/server/ppt/outline-repo-parity.test.ts`。附录 E 的 AC-12-4 证据行仍指向原来的页数用例。
+
+## FIX-Q2502 空间与分类埋点只记成功
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+产品裁定 2026-10-28 20:41：`space_create` 与 `category_create` 只在成功时各写一条。重名、超上限、校验失败、空间不存在都不写。成功路径的调用和 props 不变，过滤后仍只有 `type`。分类的 `type` 是所在空间的 type。`entry_create`、`entry_ai_organize`、`entry_confirm` 仍在成功和失败时各写一条。白名单不改。
+
+用例：`web/tests/server/kb/routes-kb-events.test.ts` 的 `space_create 成功记一次 type，失败不记且不含名称`、`category_create 成功记一次所在空间的 type，空间不存在时失败不记且不含分类名`。
