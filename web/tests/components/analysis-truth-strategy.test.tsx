@@ -5,7 +5,7 @@
  * MatchView 渲染策略卡（标题、为何、行动、追问）。
  * 附录 F 没有这两段的 key，标题沿用「岗位拆解 / 匹配优势」这种可见文案，不新增 copy key。
  * feature_p1_1b_enabled 不在 GET /config/public（openapi）。开关关闭时接口不返回真相局，
- * 本文件只渲染视图，不测后端生成。和 PRD 不一致时用 it.fails 锁住，不改产品代码。
+ * 本文件只渲染视图，不测后端生成。缺字段或开关关闭时不画空标题。
  */
 import { cleanup, within, type RenderResult } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -137,8 +137,7 @@ function expectTruthCopy(view: RenderResult, card: PrepCard) {
 }
 
 describe('AC-09-14 真相局与策略卡', () => {
-  it.fails('AC-09-14 岗位解析完成时真相局含优势、挑战和避雷建议', async () => {
-    // DEFECT: AnalysisView 拿到 breakdown.truth 后不渲染真相局的优势、挑战、避雷建议（PRD v2.7 §3 F09 1b，prep-01）。
+  it('AC-09-14 岗位解析完成时真相局含优势、挑战和避雷建议', async () => {
     const card = await ready({ p1b: true, p1d: true });
     const truth = card.breakdown?.truth;
     expect(truth?.strengths?.length).toBeGreaterThan(0);
@@ -147,8 +146,7 @@ describe('AC-09-14 真相局与策略卡', () => {
     expectTruthCopy(renderAnalysis(card), card);
   });
 
-  it.fails('AC-09-14 策略卡含标题、为何、行动和追问', async () => {
-    // DEFECT: MatchView 拿到 plan.strategy 后不渲染策略卡的标题、为何、行动、追问（PRD v2.7 §3 F09 1d，prep-02）。
+  it('AC-09-14 策略卡含标题、为何、行动和追问', async () => {
     const card = await ready({ p1b: true, p1d: true });
     const items = card.plan?.strategy ?? [];
     expect(items.length).toBeGreaterThan(0);
@@ -216,8 +214,7 @@ describe('AC-09-14 真相局与策略卡', () => {
     expect(emptyLabels(root)).toEqual([]);
   });
 
-  it.fails('AC-09-14 只带回部分字段时显示已有内容且不渲染空标题', () => {
-    // DEFECT: 只带回优势、标题、为何时，AnalysisView / MatchView 不显示这些已有内容（空的挑战、避雷、行动、追问本来就不该出标题）。
+  it('AC-09-14 只带回部分字段时显示已有内容且不渲染空标题', () => {
     const card = shell({
       breakdown: {
         summary: '这个岗位要做离线数仓、任务开发和指标口径。',

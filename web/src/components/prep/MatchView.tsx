@@ -10,6 +10,53 @@ import type { PrepCard, PrepChecklistItem } from '@/lib/prep/types';
 import { track } from '@/lib/track';
 import { EVIDENCE, LEVEL } from './model';
 
+type StrategyItem = NonNullable<NonNullable<NonNullable<PrepCard['plan']>['strategy']>[number]>;
+
+function shown(value: string | undefined) {
+  const text = value?.trim() ?? '';
+  return text.length > 0 ? text : null;
+}
+
+/** 缺字段不画空标题。开关关闭时接口不带回 strategy。 */
+function StrategyCards({ items }: { items: StrategyItem[] | undefined }) {
+  const cards = (items ?? [])
+    .map((item) => ({
+      title: shown(item.title),
+      why: shown(item.why),
+      action: shown(item.action),
+      followUp: shown(item.follow_up),
+    }))
+    .filter((item) => item.title || item.why || item.action || item.followUp);
+  if (cards.length === 0) return null;
+  return (
+    <section className="mt-4" data-testid="strategy">
+      <h3 className="mb-2 text-sm text-ink">面试策略</h3>
+      <div>
+        {cards.map((item, index) => (
+          <article key={`${item.title ?? 'card'}-${index}`}>
+            {item.title && <p className="text-sm text-ink">{item.title}</p>}
+            {item.why && (
+              <p>
+                <span>为何</span> {item.why}
+              </p>
+            )}
+            {item.action && (
+              <p>
+                <span>行动</span> {item.action}
+              </p>
+            )}
+            {item.followUp && (
+              <p>
+                <span>追问</span> {item.followUp}
+              </p>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function MatchView({
   card,
   onUpload,
@@ -167,6 +214,7 @@ export function MatchView({
           </ul>
         </section>
       )}
+      <StrategyCards items={card.plan?.strategy} />
       {hasMatchReport && (
         <p data-copy-key="ai.disclaimer" className="mt-3 text-xs text-fg-3">
           {t('ai.disclaimer')}

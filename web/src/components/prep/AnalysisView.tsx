@@ -4,6 +4,54 @@ import { t } from '@/lib/i18n';
 import type { PrepCard } from '@/lib/prep/types';
 import { TRACK } from './model';
 
+type Truth = NonNullable<NonNullable<PrepCard['breakdown']>['truth']>;
+
+function filled(lines: string[] | undefined) {
+  return (lines ?? []).map((line) => line.trim()).filter((line) => line.length > 0);
+}
+
+/** 缺字段或整段为空时不画标题。开关关闭时接口不带回 truth。 */
+function TruthBoard({ truth }: { truth: Truth | undefined }) {
+  if (!truth) return null;
+  const strengths = filled(truth.strengths);
+  const challenges = filled(truth.challenges);
+  const advice = truth.advice?.trim() ?? '';
+  if (strengths.length === 0 && challenges.length === 0 && advice.length === 0) return null;
+  return (
+    <section className="mt-3" data-testid="truth">
+      <h3 className="mb-2 text-sm text-ink">岗位真相局</h3>
+      <div>
+        {strengths.length > 0 && (
+          <div>
+            <h4 className="text-sm text-ink">优势</h4>
+            <ul>
+              {strengths.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {challenges.length > 0 && (
+          <div>
+            <h4 className="text-sm text-ink">挑战</h4>
+            <ul>
+              {challenges.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {advice.length > 0 && (
+          <div>
+            <h4 className="text-sm text-ink">避雷建议</h4>
+            <p>{advice}</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function AnalysisView({ card }: { card: PrepCard }) {
   const running = card.phase === 'running' || card.analyze_status === 'generating';
   const hard = card.breakdown?.skills?.filter((s) => s.kind === 'hard') ?? [];
@@ -62,6 +110,7 @@ export function AnalysisView({ card }: { card: PrepCard }) {
               </li>
             ))}
           </ol>
+          <TruthBoard truth={card.breakdown.truth} />
           {card.analyze_status !== 'failed' && (
             <p data-copy-key="ai.disclaimer" className="mt-3 text-xs text-fg-3">
               {t('ai.disclaimer')}
