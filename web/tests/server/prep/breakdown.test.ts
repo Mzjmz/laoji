@@ -1,5 +1,5 @@
 /**
- * 步骤 1：拆解 + 真相局。jobprep_daily 预留，JSON 合法才结算，失败释放。
+ * 步骤 1：拆解 + 真相局。JSON 合法保持 jobprep_daily 预留，失败释放。结算等步骤 2。
  * 故障走 LLM 网关 MOCK_LLM_FAULT（timeout / malformed），不在服务里另写开关。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -145,7 +145,7 @@ describe('岗位解析步骤 1', () => {
     setDeps(null);
   });
 
-  it('AC-09-2 有 JD 时生成核心解读、硬软技能和三条发展线，并结算 1 次 jobprep_daily', async () => {
+  it('AC-09-2 有 JD 时生成核心解读、硬软技能和三条发展线，并预留 1 次 jobprep_daily', async () => {
     const { repo, cards, provider } = install();
     const card = await createCard(cards);
     const res = await post(card.id);
@@ -168,7 +168,7 @@ describe('岗位解析步骤 1', () => {
       step_status: { breakdown: 'ok', match: 'pending', plan: 'pending' },
       last_error: null,
     });
-    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
     const sent = provider.calls[0]!;
     expect(sent).toMatchObject({ scene: 'job_analyze', model: 'grok-4.7', reasoning: 'low' });
     expect(sent.messages[1]?.content).toContain('负责离线数仓');
@@ -180,7 +180,7 @@ describe('岗位解析步骤 1', () => {
     const res = await post(card.id);
     expect(res.status).toBe(202);
     expect(res.body?.breakdown).toMatchObject({ truth });
-    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
     const sys = provider.calls[0]!.messages[0]?.content ?? '';
     expect(sys).toMatch(/优势[\s\S]*挑战[\s\S]*避雷/);
     expect(JSON.stringify(provider.calls[0]!.json_schema)).toContain('"advice"');
@@ -193,12 +193,12 @@ describe('岗位解析步骤 1', () => {
     expect(res.status).toBe(202);
     expect(res.body?.breakdown).not.toHaveProperty('truth');
     expect(JSON.stringify(res.body?.breakdown)).not.toContain('有离线数仓经验');
-    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
     const sys = provider.calls[0]!.messages[0]?.content ?? '';
     expect(sys).not.toMatch(/岗位真相局|避雷/);
   });
 
-  it('AC-09-9 JSON 校验失败不扣次，修正后重试只结算 1 次', async () => {
+  it('AC-09-9 JSON 校验失败不扣次，修正后重试只预留 1 次', async () => {
     const { repo, cards, setBody } = install({ body: { summary: '只有一段' } });
     const card = await createCard(cards);
     const failed = await post(card.id);
@@ -215,7 +215,7 @@ describe('岗位解析步骤 1', () => {
     const again = await post(card.id);
     expect(again.status).toBe(202);
     expect(again.body?.step_status).toMatchObject({ breakdown: 'ok' });
-    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
   });
 
   it('AC-09-9 MOCK_LLM_FAULT=job_analyze:timeout 经测试钩子失败且不扣次', async () => {
@@ -270,7 +270,7 @@ describe('岗位解析步骤 1', () => {
     ];
     expect((await post(ids[0]!)).status).toBe(202);
     expect((await post(ids[1]!)).status).toBe(202);
-    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
+    expect(usage(repo)).toEqual({ used: 0, reserved: 2 });
     const untouched = await cards.get(UID, ids[2]!);
     const denied = await post(ids[2]!);
     expect(denied.status).toBe(429);
@@ -287,12 +287,12 @@ describe('岗位解析步骤 1', () => {
     expect(copyOf(denied.body, 'default').key).toBe('prep.too_fast');
     expect(provider.calls).toHaveLength(2);
     expect(reserve).toHaveBeenCalledTimes(2);
-    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
+    expect(usage(repo)).toEqual({ used: 0, reserved: 2 });
     expect(await cards.get(UID, ids[2]!)).toEqual(untouched);
     const again = await post(ids[2]!);
     expect(again.body).toMatchObject({ code: 'RATE_LIMITED', details: { scope: 'jobprep' } });
     expect(reserve).toHaveBeenCalledTimes(2);
-    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
+    expect(usage(repo)).toEqual({ used: 0, reserved: 2 });
   });
 
   it('AC-09-11 前两次校验失败不扣次，第 3 次频控不预留也不调用模型', async () => {
@@ -314,7 +314,7 @@ describe('岗位解析步骤 1', () => {
     expect(stored?.last_error).toBe('prep.failed');
   });
 
-  it('AC-09-11 频控按用户计算，另一用户在同一分钟仍可生成并结算', async () => {
+  it('AC-09-11 频控按用户计算，另一用户在同一分钟仍可生成并预留', async () => {
     const { repo, cards } = install();
     const mine = await createCard(cards);
     expect((await post(mine.id)).status).toBe(202);
@@ -325,8 +325,8 @@ describe('岗位解析步骤 1', () => {
     const theirs = await createCard(cards, OTHER);
     const ok = await post(theirs.id, OTHER_TOKEN);
     expect(ok.status).toBe(202);
-    expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
-    expect(usage(repo, OTHER)).toEqual({ used: 1, reserved: 0 });
+    expect(usage(repo)).toEqual({ used: 0, reserved: 2 });
+    expect(usage(repo, OTHER)).toEqual({ used: 0, reserved: 1 });
   });
 
   it('AC-09-11 额度已满时频控仍在预留之前，一分钟内第 3 次是 prep.too_fast', async () => {
@@ -360,7 +360,7 @@ describe('岗位解析步骤 1', () => {
       clearRateLimitMemory();
       const res = await post(card.id);
       expect(res.status, `第 ${n} 次`).toBe(202);
-      expect(usage(repo)).toEqual({ used: n, reserved: 0 });
+      expect(usage(repo)).toEqual({ used: 0, reserved: n });
     }
     clearRateLimitMemory();
     const denied = await post(card.id);
@@ -373,7 +373,7 @@ describe('岗位解析步骤 1', () => {
     expect(copyOf(denied.body, 'default').key).toBe('quota.exhausted');
     expect(provider.calls).toHaveLength(10);
     expect(reserve).toHaveBeenCalledTimes(10);
-    expect(usage(repo)).toEqual({ used: 10, reserved: 0 });
+    expect(usage(repo)).toEqual({ used: 0, reserved: 10 });
   });
 
   it('AC-09-9 别人的岗位卡返回 404，不预留也不调用模型', async () => {
@@ -421,9 +421,7 @@ describe('岗位解析步骤 1', () => {
     expect(sent).toContain('[手机]');
   });
 
-  it.fails('AC-09-2 步骤 1 成功后保持预留，等步骤 2 ok 才结算 jobprep_daily', async () => {
-    // DEFECT: openapi 与 0002 是步骤 1、2 都 ok 才 settle，步骤 2 失败保持预留。
-    // 本任务只有步骤 1，成功即 settle、失败 release。Q12-09 整轮结算时不能再 settle 一次。
+  it('AC-09-2 步骤 1 成功后保持预留，等步骤 2 ok 才结算 jobprep_daily', async () => {
     const { repo, cards } = install();
     const card = await createCard(cards);
     const res = await post(card.id);

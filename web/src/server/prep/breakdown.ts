@@ -24,15 +24,21 @@ type JobCard = components['schemas']['JobCard'];
 const TRACKS = ['tech_expert', 'biz_expert', 'general'] as const;
 
 /**
- * 步骤 1 成功就 settle，失败（含 JSON 校验不通过）就 release，不扣次。
- * DEFECT: openapi 与 0002 注释是步骤 1、2 都 ok 才 settle，步骤 2 失败保持预留。
- * 匹配和流水线不在本任务。Q12-09 要把结算挪到整轮，不能再 settle 一次。
+ * 步骤 1 成功保持预留，失败（含 JSON 校验不通过）释放，不扣次。
+ * 结算只在步骤 2 成功时由流水线做一次。本步不再 settle。
  */
 let cards: MemoryJobCardRepo | null = null;
 let readFlags: ((ctx: Ctx) => Promise<PrepFeatureSnapshot>) | null = null;
+const holds = new Map<string, { settle: () => Promise<unknown>; release: () => Promise<void> }>();
+
+/** 本卡这一轮的预留。步骤 2 成功时 settle；已结算后再调不会多扣。 */
+export function breakdownHold(jobCardId: string) {
+  return holds.get(jobCardId);
+}
 
 export function setBreakdownCards(repo: MemoryJobCardRepo | null): void {
   cards = repo;
+  if (!repo) holds.clear();
 }
 export function breakdownCards(): MemoryJobCardRepo {
   return (cards ??= new MemoryJobCardRepo());
@@ -213,13 +219,13 @@ export async function generateBreakdown(ctx: Ctx, jobCardId: string): Promise<Jo
       counted: false,
     });
     const accepted = assertBreakdownCore(acceptBreakdown(result.content, flags));
-    await hold.settle();
     const saved = await repo.applyBreakdown(ctx.userId, jobCardId, {
       step_status: { ...row.step_status, breakdown: 'ok' },
       breakdown_json: accepted as unknown as Record<string, unknown>,
       last_error: null,
     });
     if (!saved) throw notFound();
+    holds.set(jobCardId, hold);
     return toJobCard(saved);
   } catch (e) {
     await hold.release();
