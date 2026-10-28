@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { MockProvider, XaiProvider, providerFromEnv } from '../../../src/server/llm/providers.js';
 import { faultFromEnv } from '../../../src/server/llm/testHooks.js';
 import { UpstreamError } from '../../../src/server/llm/types.js';
@@ -87,11 +87,54 @@ describe('测试钩子 faultFromEnv', () => {
 });
 
 describe('provider 选择与密钥', () => {
-  it('无 key 或 LLM_MODE=mock 走 mock', () => {
-    expect(providerFromEnv({}).name).toBe('mock');
-    expect(providerFromEnv({ XAI_API_KEY: 'k', LLM_MODE: 'mock' }).name).toBe('mock');
-    expect(providerFromEnv({ XAI_API_KEY: 'k', LLM: 'mock' }).name).not.toBe('mock');
-    expect(providerFromEnv({ XAI_API_KEY: 'k' }).name).toBe('xai');
+  it('生产缺 XAI_API_KEY 时抛错，日志不含密钥', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const probe = 'probe-not-a-key';
+    const prod = [
+      {},
+      { APP_ENV: 'prod' },
+      { APP_ENV: 'production' },
+      { APP_ENV: '' },
+      { APP_ENV: 'Staging' },
+      { APP_ENV: 'prod', LLM_MODE: 'mock' },
+      { APP_ENV: 'prod', XAI_API_KEY: '   ' },
+      { APP_ENV: 'dev', VERCEL_ENV: 'production' },
+      { NODE_ENV: 'production' },
+      { APP_ENV: 'prod', NODE_ENV: 'test', UNRELATED: probe },
+    ];
+    for (const env of prod) {
+      expect(() => providerFromEnv(env)).toThrow(/^生产环境必须设置 XAI_API_KEY$/);
+    }
+    expect(log).toHaveBeenCalledTimes(prod.length);
+    for (const call of log.mock.calls) {
+      const line = String(call[0]);
+      expect(line).toContain('xai_api_key_missing');
+      expect(line).not.toContain(probe);
+      expect(line).not.toContain('XAI_API_KEY');
+      expect(line).not.toMatch(/Bearer /);
+    }
+    log.mockRestore();
+  });
+  it('生产有 XAI_API_KEY 时用 XaiProvider', () => {
+    const prodKey = { XAI_API_KEY: 'k' };
+    expect(providerFromEnv({ APP_ENV: 'prod', ...prodKey })).toBeInstanceOf(XaiProvider);
+    expect(providerFromEnv({ APP_ENV: 'prod', ...prodKey }).name).toBe('xai');
+    expect(providerFromEnv({ APP_ENV: 'production', ...prodKey }).name).toBe('xai');
+    expect(providerFromEnv(prodKey).name).toBe('xai');
+    expect(providerFromEnv({ APP_ENV: 'prod', ...prodKey, LLM: 'mock' }).name).toBe('xai');
+  });
+  it('dev 无 key 或 LLM_MODE=mock 走 MockProvider', () => {
+    expect(providerFromEnv({ APP_ENV: 'dev' })).toBeInstanceOf(MockProvider);
+    expect(providerFromEnv({ APP_ENV: 'dev' }).name).toBe('mock');
+    expect(providerFromEnv({ APP_ENV: 'staging' }).name).toBe('mock');
+    expect(providerFromEnv({ APP_ENV: 'dev', NODE_ENV: 'production' }).name).toBe('mock');
+    expect(providerFromEnv({ APP_ENV: 'dev', LLM_MODE: 'mock' }).name).toBe('mock');
+    expect(providerFromEnv({ APP_ENV: 'dev', XAI_API_KEY: 'k', LLM_MODE: 'mock' }).name).toBe(
+      'mock',
+    );
+    expect(providerFromEnv({ APP_ENV: 'prod', XAI_API_KEY: 'k', LLM_MODE: 'mock' }).name).toBe(
+      'mock',
+    );
   });
   it('XaiProvider 发 OpenAI 兼容请求，错误信息不含密钥（假 fetch，不出网）', async () => {
     let captured: { url: string; body: string } | undefined;

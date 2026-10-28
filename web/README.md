@@ -75,4 +75,4 @@ ctx 取 `default|prep|resume|qa|ppt|organize|export|space|job_cards`，用来在
 
 ## 环境变量 APP_ENV
 
-不设 `APP_ENV` 一律按生产处理（白名单 `isNonProdAppEnv`：只有 `staging`、`dev` 且 `VERCEL_ENV` 不是 `production` 才算非生产）。本地开发请在 `.env.local` 里设 `APP_ENV=dev`，参照 `web/.env.example`。
+不设 `APP_ENV` 一律按生产处理（白名单 `isNonProdAppEnv`：只有 `staging`、`dev` 且 `VERCEL_ENV` 不是 `production` 才算非生产）。本地开发请在 `.env.local` 里设 `APP_ENV=dev`，参照 `web/.env.example`。生产必须设置 `XAI_API_KEY`，否则网关加载时失败；dev/test 不设密钥仍走 MockProvider。

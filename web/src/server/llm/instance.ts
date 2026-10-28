@@ -110,8 +110,9 @@ class ServiceEventWriter implements EventWriter {
 let singleton: LLMGateway | undefined;
 
 /**
- * 进程内唯一 LLMGateway。providerFromEnv：无 XAI_API_KEY 或 LLM_MODE=mock → MockProvider；
- * 有密钥且非 mock → XaiProvider。密钥只留在 provider 里，不进代码、日志或测试。
+ * 进程内唯一 LLMGateway。providerFromEnv：生产缺 XAI_API_KEY 时在此抛错，不退回 Mock；
+ * dev/test 无密钥，或 LLM_MODE=mock，用 MockProvider；有密钥且非 mock 用 XaiProvider。
+ * 密钥只留在 provider 里，不进代码、日志或测试。
  * Q20-02 / Q20-03 复用本单例，不要再 new 一份。
  */
 export function getLlmGateway(): LLMGateway {

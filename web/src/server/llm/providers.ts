@@ -1,3 +1,4 @@
+import { isNonProdAppEnv } from '../testConfig/env.js';
 import { embeddingUpstream } from './config.js';
 import {
   UpstreamError,
@@ -254,12 +255,22 @@ export class XaiProvider implements LLMProvider {
   }
 }
 
-/** 环境变量选 provider：无 XAI_API_KEY 或 LLM_MODE=mock → Mock（旧变量 LLM=mock 已按架构师决定删除）。 */
+/**
+ * 环境变量选 provider。生产判定用 isNonProdAppEnv（APP_ENV 恰好 staging/dev 且 VERCEL_ENV 不是 production
+ * 才算非生产；未设、prod、production、拼错一律按生产）。NODE_ENV 不参与。
+ * 生产缺少可用的 XAI_API_KEY（空串或空白也算缺）时立即抛错，不退回 Mock。
+ * dev/test/CI 无 key，或显式 LLM_MODE=mock，走 Mock。旧变量 LLM=mock 已删除。
+ * 密钥只放在 XaiProvider 请求头，不进日志、错误信息或测试。
+ */
 export function providerFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): LLMProvider {
-  const mode = env['LLM_MODE'];
-  const key = env['XAI_API_KEY'];
-  if (!key || mode === 'mock') return new MockProvider();
+  const raw = env['XAI_API_KEY'];
+  const key = typeof raw === 'string' && raw.trim() !== '' ? raw : undefined;
+  if (!isNonProdAppEnv(env) && !key) {
+    console.error(JSON.stringify({ code: 'INTERNAL_ERROR', reason: 'xai_api_key_missing' }));
+    throw new Error('生产环境必须设置 XAI_API_KEY');
+  }
+  if (!key || env['LLM_MODE'] === 'mock') return new MockProvider();
   return new XaiProvider(key, env['XAI_BASE_URL'] || undefined);
 }
