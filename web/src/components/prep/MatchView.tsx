@@ -206,6 +206,7 @@ export function MatchView({
                   checked={!!item.done}
                   data-testid={`check-${item.id}`}
                   label={item.text}
+                  className="focus-within:outline focus-within:outline-2 focus-within:outline-primary focus-within:-outline-offset-2"
                   onChange={(e) => void onToggle(item, e.target.checked)}
                 />
                 <Link

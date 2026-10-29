@@ -1261,7 +1261,6 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 
 用例：`web/e2e/a11y-knowledge.spec.ts`；`web/tests/components/category-context-menu.test.tsx` 的 `P04 分类栏方向键移动菜单项，Esc 把焦点还回分类链接`。附录 E 的证据行不改。
 
-
 ## T41-07 四页错误态 e2e
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
@@ -1303,3 +1302,14 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 编辑 JD：再次打开编辑框，JD 文本框是新建时的正文。改成另一段并保存后，`PATCH /job-cards/{id}` 的请求和响应都是新 `jd_text`，`stale` 为 true，标题不变，列表仍是 1 张。再打开时 `GET /job-cards/{id}` 带回新 `jd_text`，文本框显示这段新 JD。右栏不渲染 `jd_text`（列表接口也不返回），岗位名仍是原来的。
 
 用例：`web/e2e/prep-cards.spec.ts`。附录 E 的证据行不改。
+
+## T41-11 岗位准备页无障碍
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改 `/prep/states`，不改基线 PNG，不改 `a11y-viewport.spec.ts`。没有新迁移。
+
+`web/e2e/a11y-prep.spec.ts` 只在 Chromium 上跑，登录复用 `web/e2e/helpers/login.ts`。登录后从主导航进 `/prep`。押题开关用已有请求头 `x-mock-feature: questions`，与 T39-03 相同，没有这个头时 mock 不变。
+
+新建岗位卡里，JD 输入框的 `<label>` 用 `htmlFor` 指到文本框，可访问名称仍是已有的「JD」。`/prep/questions` 在开关未打开时的等待句是 `role=status`。题目「展开 / 收起」是按钮，`aria-expanded` 跟着开合，展开时 `aria-controls` 指向要点区域；Space 展开，Enter 收起。焦点是主色内描边。`/prep/match` 的备战清单是原生 `input type=checkbox`，名称是清单原文，Space 勾选。选择器用 `getByRole` / `getByLabel`。
+
+用例：`web/e2e/a11y-prep.spec.ts`。附录 E 的证据行不改。
+

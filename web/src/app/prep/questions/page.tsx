@@ -22,6 +22,7 @@ export default function PrepQuestionsPage() {
   if (!open) {
     return (
       <p
+        role="status"
         data-testid="questions-loading"
         data-copy-key="common.loading"
         className="text-sm text-fg-2"
