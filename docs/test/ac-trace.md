@@ -2176,3 +2176,14 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 `scripts/staging/deploy.sh` 按 `docs/ops/上线runbook.md` 第 1 节的顺序打印命令，最后是第 8 节的健康检查。默认 dry-run，只打印。`--apply` 才执行。`APP_ENV` 必须恰好是 `staging`，`VERCEL_ENV` 不能是 `production`。`SUPABASE_URL`、`APP_URL`、`SUPABASE_DB_URL` 都不能包含 `PROD_PROJECT_REF`（从环境读取，20 位小写字母或数字，不写死）。未设置 `APP_ENV`、值不是 `staging`、或目标 URL 含生产 project ref 时退出非 0，不执行命令。迁移步骤只调用 `scripts/check-migrations.sh`。不执行数据库迁移。第 2 到第 7 节不是这次部署，脚本里没有。AC-OPS-1 仍是人工，staging。本脚本是部署准备。
 
 用例：`scripts/staging/deploy.test.sh`。附录 E 的 AC-OPS-1 证据行仍是「人工，staging」。
+
+
+## T51-02 staging 配置模板与检查
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。
+
+`web/.env.staging.example` 覆盖 `docs/ops/环境配置.md` 里列出的环境变量名。除 `APP_ENV=staging` 外，赋值都是 `<变量名>` 占位。`PREP_REPO` / `PPT_REPO` 的说明写明：只能在 Q27-09、Q28-07、Q30-02 都已合入，并且 staging 已按 `docs/ops/岗位卡切Supabase.md` 验证通过之后，才在生产设为 supabase。启动必填的 `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`、`CRON_SECRET`、`PPT_DOWNLOAD_SIGN_SECRET` 同样只放占位。`.gitignore` 放行这一个模板文件。
+
+`scripts/staging/check-env.mjs` 只用 Node 自带模块。它核对上述键都有非空赋值，`APP_ENV` 恰好为 staging，并拒绝疑似真密钥（长 JWT、`sk-` 前缀，以及同类前缀）。报错只写变量名和种类，不写值。对模板运行时退出码为 0。
+
+用例：`web/tests/static/env-staging-example.test.ts`。附录 E 的证据行不改。
