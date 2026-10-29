@@ -1817,3 +1817,15 @@ P05 恢复草稿时，若草稿 `baseVersion` 小于服务端 `version`，不再
 
 用例：`web/tests/db/prep-retry.test.ts`。附录 E 的证据行不改。
 
+
+## T47-09 导出空态与帮助页入口
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/e2e/export-empty-help.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。不重复 `export.spec` 的进行中、过期和配额，也不重复 `a11y-onboarding-help` 的 axe。
+
+AC-14-3：老用户登录后，给 `GET /entries` 加 `x-mock-scenario: export_empty`。`web/src/mocks/export-handlers.ts` 只在这个场景返回 `{ items: [], next_cursor: null }`，其它场景仍交给知识库 mock。打开数据导出后，列表是空的，导出按钮禁用，行内提示是附录 F `export.empty`（还没有可导出的条目），没有下载链接，强制点击也不发 `POST /exports`。
+
+AC-16-9：登录页页脚「帮助」和新建岗位卡弹窗「了解更多」的 href 都是 `/help`。点进去是简历隐私正文（`#help-title`），6 个问题标题和答案都在。`/help/resume-privacy` 渲染同一篇 `ResumePrivacyView`，入口不改到那条路径。第 1 问的「最多保留 24 小时」与附录 F `prep.upload_hint` 一致，上传弹窗里同一句也看得见。第 5 问有「文件保留 30 天」，并整句包含附录 F `ppt.link_expired`（下载入口已关闭（生成超过 7 天），请重新生成）。第 3 问与 J14 的 `prep.resume_redact_failed` 共用「没有简历」、重新上传、上传不扣次数、免费重新生成一次。
+
+用例：`web/e2e/export-empty-help.spec.ts`。附录 E 的 AC-14-3、AC-16-9 证据行仍指向原来的 `web/tests` 用例。

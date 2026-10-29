@@ -1,6 +1,7 @@
 /**
  * 设置页导出的浏览器 MSW。挂在 allHandlers 里，盖住 generated 的空桩。
  * 场景只看 x-mock-scenario 或 ?mock=：export_quota、export_expired。
+ * export_empty 只作用在 GET /entries，返回空列表，让设置页走空态。不改导出任务。
  * 其它场景返回 undefined，交给后面的 handler。不改业务请求。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
@@ -72,6 +73,10 @@ function view(
 }
 
 export const exportHandlers: HttpHandler[] = [
+  http.get(`${MOCK_BASE}/entries`, ({ request }) => {
+    if (scenarioOf(request) !== 'export_empty') return undefined;
+    return HttpResponse.json({ items: [], next_cursor: null });
+  }),
   http.post(`${MOCK_BASE}/exports`, async ({ request }) => {
     const scenario = scenarioOf(request);
     if (!OURS.has(scenario)) return undefined;
