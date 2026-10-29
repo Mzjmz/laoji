@@ -1179,3 +1179,13 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 | S36 | 0.0314 | 0.022232 |
 
 用例：`web/tests/visual/prep-states-pixel.test.ts`（29 格仍是 `it.fails`）。附录 E 的证据行不改。
+
+## T41-01 会话与消息仓储真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/chat-conversation.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`SupabaseChatRepo`（经 `SupabaseCoreRepo`）覆盖：`insertConversation` 后 `getConversation` 读回；`listConversations` 按 type 过滤，按 `updated_at`、`id` 降序，`limit=2` 的游标翻页与一次查完一致、不丢不重；`updateConversation` 改标题；`softDeleteConversation` 后 list 与 get 不再返回，再删返回 false，行上 `deleted_at` 仍有值。`insertMessage` 后 `listMessages` 按写入顺序，`getMessage` 对得上。用户 A 读、改、软删用户 B 的会话和消息得到 null 或 false；用 B 的 `user_id` 插入会话或消息返回 42501。A 的 JWT 直接读写 B 的行同样被拒绝，B 的行不变。
+
+DEFECT：`message` 的 RLS 只核对 `message.user_id = auth.uid()`。用户 A 用自己的 `user_id` 把消息插入用户 B 的会话时成功，不返回 42501。这条标 `it.fails`，不改 src。没有新迁移。
+
+用例：`web/tests/db/chat-conversation.test.ts`。附录 E 的 AC-10-1、AC-G-5 证据行仍指向原来的用例。
