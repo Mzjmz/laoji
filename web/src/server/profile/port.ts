@@ -64,7 +64,8 @@ export interface AvatarRecords {
   boundFileId(userId: string): Promise<string | null>;
   /**
    * 把 profile.avatar_file_id 设为 fileId。不写 avatar_url。
-   * profile 不存在时返回 false。不软删旧行。
+   * profile 不存在时返回 false。
+   * 生产实现在成功后软删不同的旧行，并尽力删除 avatars 对象。
    */
   bindFile(userId: string, fileId: string): Promise<boolean>;
   /**

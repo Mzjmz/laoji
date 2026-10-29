@@ -1708,6 +1708,6 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。附录 E 没有 F15 头像替换的专门 AC。不改可见文案，不改 openapi，不改基线 PNG。没有新迁移（`upload_file.file_deleted_at` 已在 0001）。
 
-换头像时 `bindAvatar` 在 `bindFile` 之前读出 `profile.avatar_file_id`。绑定成功后，旧 id 与新 id 不同才 `retireFile`（写 `file_deleted_at`）并 `discard()` 删除 avatars 对象。对象删除失败只记 `avatar_cleanup`，本次绑定仍成功。同一 file id 再绑不软删。`avatar_file_id=null` 在列置空成功后同样软删旧行，不走 `bindAvatar`。`findById` 与 `signAvatarUrl` 忽略 `file_deleted_at` 非空的行。他人的 file id 仍是 404，不改任何行。
+换头像时 `bindAvatar` 在 `bindFile` 之前读出 `profile.avatar_file_id`。绑定成功后，旧 id 与新 id 不同才 `retireFile`（写 `file_deleted_at`）并 `discard()` 删除 avatars 对象。Supabase 的 `bindFile` 在改指针成功后也会软删不同的旧行，并尽力删除旧对象，所以直接调用 `bindFile` 的真库用例能看到同样的结果。对象删除失败只记 `avatar_cleanup`，本次绑定仍成功。同一 file id 再绑不软删。`avatar_file_id=null` 在列置空成功后同样软删旧行，不走 `bindAvatar`。`findById` 与 `signAvatarUrl` 忽略 `file_deleted_at` 非空的行。他人的 file id 仍是 404，不改任何行。
 
 用例：`web/tests/server/profile/avatar-bind.test.ts`，`web/tests/server/profile/files.test.ts`。附录 E 的 AC-15-1 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。

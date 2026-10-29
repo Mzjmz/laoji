@@ -3,6 +3,7 @@ import { getServiceClient, type Env } from '@/server/db/supabase';
 import { HttpError } from '@/server/http/respond';
 import { isUuid } from '@/server/http/validate';
 import {
+  AVATAR_BUCKET,
   AVATAR_FILE_PURPOSE,
   AVATAR_MAX_BYTES,
   isAvatarObjectPath,
@@ -50,6 +51,44 @@ function fileRow(data: Row | null, op: string): AvatarFileRow | null {
   if (typeof userId !== 'string' || !isUuid(userId)) fail(op);
   if (typeof storageKey !== 'string' || storageKey.length === 0) fail(op);
   return { id, userId, storageKey };
+}
+
+type StorageDb = {
+  storage?: {
+    from(bucket: string): {
+      remove(paths: string[]): Promise<{ error: { message?: string } | null }>;
+    };
+  };
+};
+
+/** 删对象失败只记操作名。指针已经写上时，这次失败不向外抛。没有 storage 的替身不删对象。 */
+async function discardStored(db: AvatarDb, path: string): Promise<void> {
+  const storage = (db as AvatarDb & StorageDb).storage;
+  if (!storage) return;
+  try {
+    const removed = await storage.from(AVATAR_BUCKET).remove([path]);
+    if (removed?.error) {
+      console.error(JSON.stringify({ code: 'INTERNAL_ERROR', op: 'avatar_cleanup' }));
+    }
+  } catch {
+    console.error(JSON.stringify({ code: 'INTERNAL_ERROR', op: 'avatar_cleanup' }));
+  }
+}
+
+async function liveAvatarKey(db: AvatarDb, userId: string, fileId: string): Promise<string | null> {
+  const old = await db
+    .from('upload_file')
+    .select(FILE_COLS)
+    .eq('id', fileId)
+    .eq('user_id', userId)
+    .is('file_deleted_at', null)
+    .maybeSingle();
+  if (old.error) fail('avatar_bind');
+  const file = fileRow(old.data, 'avatar_bind');
+  if (!file || file.userId !== userId) return null;
+  if (!file.storageKey.startsWith(`${userId}/`) || !isAvatarObjectPath(file.storageKey))
+    return null;
+  return file.storageKey;
 }
 
 function assertNew(row: NewAvatarFile): void {
@@ -134,6 +173,15 @@ export function createSupabaseAvatarRecords(db: AvatarDb): AvatarRecords {
     },
     async bindFile(userId, fileId) {
       if (!isUuid(userId) || !isUuid(fileId)) fail('avatar_bind');
+      const current = await db
+        .from('profile')
+        .select('avatar_file_id')
+        .eq('id', userId)
+        .maybeSingle();
+      if (current.error) fail('avatar_bind');
+      const raw = current.data?.avatar_file_id;
+      const previousId = typeof raw === 'string' && isUuid(raw) && raw !== fileId ? raw : null;
+      const previousKey = previousId ? await liveAvatarKey(db, userId, previousId) : null;
       const updated = await db
         .from('profile')
         .update({ avatar_file_id: fileId })
@@ -141,7 +189,19 @@ export function createSupabaseAvatarRecords(db: AvatarDb): AvatarRecords {
         .select('id')
         .maybeSingle();
       if (updated.error) fail('avatar_bind');
-      return updated.data !== null;
+      if (!updated.data) return false;
+      if (!previousId) return true;
+      const retired = await db
+        .from('upload_file')
+        .update({ file_deleted_at: new Date().toISOString() })
+        .eq('id', previousId)
+        .eq('user_id', userId)
+        .is('file_deleted_at', null)
+        .select('id')
+        .maybeSingle();
+      if (retired.error) fail('avatar_retire');
+      if (retired.data && previousKey) await discardStored(db, previousKey);
+      return true;
     },
     async retireFile(userId, fileId) {
       if (!isUuid(userId) || !isUuid(fileId)) return false;
