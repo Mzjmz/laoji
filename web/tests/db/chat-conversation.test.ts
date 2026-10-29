@@ -10,7 +10,8 @@ import { gate, withUsers, type LocalDb } from './local';
  * updateConversation 改标题；softDeleteConversation 后 list/get 不再返回，再删返回 false；
  * insertMessage / listMessages 顺序、getMessage；
  * 用户 A 读写用户 B 的会话和消息被拒绝（RLS 或 null）。
- * 本人 user_id 写入别人的会话是 DEFECT，标 it.fails，不改 src。
+ * 本人 user_id 写入别人的会话被拒绝（应用层核对会话归属，抛 db error 42501）。
+ * setMessageFeedback：本人可设，他人调用不改行。
  * 没有本机 URL 时 gate() 跳过，不连接远程库。只清理本次创建的用户。
  */
 const opened = gate();
@@ -321,29 +322,58 @@ describe('会话与消息真库', () => {
     });
   }, 60_000);
 
-  // DEFECT: message 的 RLS 只核对 message.user_id = auth.uid()。
-  // 用户 A 用自己的 user_id 调用 insertMessage，conversation_id 指向用户 B 的会话时插入成功。
-  // 不返回 42501，也不返回 null。不改 src。
-  it.fails(
-    'DEFECT: 用户 A 能把本人消息写入用户 B 的会话',
-    async () => {
-      await withUsers(db, async ({ admin, a, b }) => {
-        const repoA = new SupabaseCoreRepo(a.client, admin);
-        const repoB = new SupabaseCoreRepo(b.client, admin);
-        const bConv = await repoB.insertConversation(convInput(b.id, 'chat', '乙的', null));
-        await expect(
-          repoA.insertMessage(msgInput(a.id, bConv.id, '挂到别人会话', 'user')),
-        ).rejects.toThrow(/^db error 42501$/);
-        const leaked = await admin
-          .from('message')
-          .select('id')
-          .eq('conversation_id', bConv.id)
-          .eq('content', '挂到别人会话');
-        expect(leaked.error).toBeNull();
-        expect(leaked.data).toEqual([]);
-        expect(await repoB.getConversation(b.id, bConv.id)).toMatchObject({ title: '乙的' });
-      });
-    },
-    60_000,
-  );
+  it('用户 A 不能把本人消息写入用户 B 的会话', async () => {
+    await withUsers(db, async ({ admin, a, b }) => {
+      const repoA = new SupabaseCoreRepo(a.client, admin);
+      const repoB = new SupabaseCoreRepo(b.client, admin);
+      const bConv = await repoB.insertConversation(convInput(b.id, 'chat', '乙的', null));
+      await expect(
+        repoA.insertMessage(msgInput(a.id, bConv.id, '挂到别人会话', 'user')),
+      ).rejects.toThrow(/^db error 42501$/);
+      const leaked = await admin
+        .from('message')
+        .select('id')
+        .eq('conversation_id', bConv.id)
+        .eq('content', '挂到别人会话');
+      expect(leaked.error).toBeNull();
+      expect(leaked.data).toEqual([]);
+      expect(await repoB.listMessages(b.id, bConv.id)).toEqual([]);
+      expect(await repoB.getConversation(b.id, bConv.id)).toMatchObject({ title: '乙的' });
+    });
+  }, 60_000);
+
+  it('本人可以设置消息反馈，他人设置不改行', async () => {
+    await withUsers(db, async ({ admin, a, b }) => {
+      const repoA = new SupabaseCoreRepo(a.client, admin);
+      const repoB = new SupabaseCoreRepo(b.client, admin);
+      const conv = await repoA.insertConversation(convInput(a.id, 'chat', '甲的', null));
+      const msg = await repoA.insertMessage(msgInput(a.id, conv.id, '甲的回答', 'assistant'));
+      expect(await repoA.setMessageFeedback(a.id, msg.id, 'up')).toBe(true);
+      expect(await repoA.getMessage(a.id, msg.id)).toMatchObject({ feedback: 'up' });
+      const storedUp = await admin.from('message').select('feedback').eq('id', msg.id).single();
+      expect(storedUp.error).toBeNull();
+      expect(storedUp.data?.feedback).toBe('up');
+
+      expect(await repoB.setMessageFeedback(b.id, msg.id, 'down')).toBe(false);
+      expect(await repoA.setMessageFeedback(b.id, msg.id, 'down')).toBe(false);
+      const direct = await b.client
+        .from('message')
+        .update({ feedback: 'down' })
+        .eq('id', msg.id)
+        .select('id');
+      expect(direct.error).toBeNull();
+      expect(direct.data).toEqual([]);
+      const storedStill = await admin.from('message').select('feedback').eq('id', msg.id).single();
+      expect(storedStill.error).toBeNull();
+      expect(storedStill.data?.feedback).toBe('up');
+
+      expect(await repoA.setMessageFeedback(a.id, msg.id, 'down')).toBe(true);
+      expect(await repoA.getMessage(a.id, msg.id)).toMatchObject({ feedback: 'down' });
+      expect(await repoA.setMessageFeedback(a.id, msg.id, null)).toBe(true);
+      const cleared = await admin.from('message').select('feedback').eq('id', msg.id).single();
+      expect(cleared.error).toBeNull();
+      expect(cleared.data?.feedback).toBeNull();
+      expect(await repoA.setMessageFeedback(a.id, crypto.randomUUID(), 'up')).toBe(false);
+    });
+  }, 60_000);
 });
