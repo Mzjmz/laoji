@@ -1240,3 +1240,12 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 `web/tests/db/organize-task.test.ts` 只在本机 Supabase 上跑。`gate()` 见到非本机 URL 或缺少密钥就跳过，不连接远程库。`SupabaseCoreRepo.insertOrganizeTask` 写入 `ai_task` 后，`getOrganizeTask` 读回 id、user_id、type、input_ref、output、status、error、model、created_at、finished_at。`markOrganizeConfirmed` 第一次返回 true，并把 `output.confirmed` 写成 true；第二次返回 false，确认标记保持 true。用户 B 对用户 A 的任务 get 得到 null，confirm 返回 false，即使用户 A 的客户端带上用户 B 的 id 也不确认，服务端读到的行仍是未确认。`getUploadTexts` 只返回调用者自己的 `upload_file`，并且只含传入的 id；空数组返回空数组。不改业务源码，不改岗位卡删除，没有新迁移。
 
 用例：`web/tests/db/organize-task.test.ts`。附录 E 的 AC-06 证据行仍指向原来的整理界面用例。
+
+## T41-08 登录页无障碍
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改基线 PNG，不改 `a11y-viewport.spec.ts`。没有新迁移。
+
+`/login` 首屏和邮箱弹层用 axe 的 label、button-name、link-name、aria-* 规则，serious 与 critical 为 0。弹层里 Tab 顺序是邮箱、协议勾选、获取验证码、验证码输入（协议链接夹在勾选和获取验证码之间）。协议勾选的 Space 切换，Enter 也切换且不提交表单。获取验证码是按钮，Enter 和 Space 都会发码。邮箱是 `type=email`，浏览器不写入空格，字母可以键入，Enter 在验证码不足时不离开弹层。验证码框只留下数字，Space 不改变内容，六位后 Enter 提交。焦点用主色内描边，避免被弹层的 `overflow-x-hidden` 裁掉。
+
+打开弹层复用 `web/e2e/helpers/login.ts` 的 `openEmailDialog`。用例：`web/e2e/a11y-login.spec.ts`。附录 E 的证据行不改。
+
