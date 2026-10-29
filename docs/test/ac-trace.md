@@ -1642,3 +1642,15 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 29 格像素比较仍是 `it.fails`。J14 仍排除。格子盒 dx/dy/dw/dh 仍为 0。J11、J24 的整宽红线消失。其余格的比值与修前同一量级。
 
 用例：`web/tests/visual/prep-states-pixel.test.ts` 的 `CELL_GEOMETRY is keyed by cell and selector with 0px tolerance` 与 `J9, J10, J11, and J24 live geometry matches CELL_GEOMETRY`。附录 E 的证据行不改。
+
+## T43-11 共享 UI 组件无障碍
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改基线 PNG，不改 openapi。没有新迁移。
+
+`Dialog` 与 `Drawer` 是同一套：`role=dialog`、`aria-modal=true`，`aria-labelledby` 指向标题，没有标题时用调用方传入的 `labelId`。Tab 与 Shift+Tab 在当前最上层对话框里循环；焦点在外面时拉回框内。Esc 只关闭最上层，焦点回到打开前的触发元素。
+
+`Checkbox` 是原生 `input type=checkbox`。选中状态用控件自己的 `checked`。传入的 `aria-checked` 会盖住这个状态，组件把它丢掉。
+
+`Countdown` 的秒数在按钮上，`aria-live=off`，逐秒改文案不播报。归零时旁边的 `aria-live=polite` 区域说一次调用方传入的 `label`，之后再跳秒也不改这段文字。没有新句子。
+
+用例：`web/tests/a11y/ui-primitives.test.tsx`。全量 `a11y-*.spec.ts` 保持通过。附录 E 的证据行不改。
