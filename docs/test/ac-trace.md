@@ -884,3 +884,9 @@ P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('searc
 `job_card.redact_status` 与 `redact_fail_reason` 由迁移 0017 增加（Q27-10a，#543，已在 origin/main）。取值只有 `ok` / `failed` / null，没有 `pending`（文件仍 pending 时建卡 409）。`JobCardRepo` 的建卡和 PATCH 读写这两列。`cards.ts` 的详情和列表只读行上的列，不再用进程内 Meta，也不再从 `upload_file` 现推。删简历后 `resume_file_id` 清空，卡上的脱敏状态还在。J14 免费重新生成仍用 `j14_free_regen_used`。本任务不改 0017，也不对任何库执行迁移。J14 / J17 等 0017 的用例已改为在内存仓库和假 Supabase 上跑。
 
 用例：`web/tests/server/prep/job-cards-repo-parity.test.ts` 的 `J14 leaked resume keeps card redact_status failed in supabase mode`、`J17 pending resume is 409 in supabase mode and does not store pending`、`card redact_status survives resume deletion and a later title edit`，以及 `web/tests/static/migration-0017-redact.test.ts`。附录 E 的 AC-09-30、AC-09-41 证据行仍指向原来的用例。
+
+## Q23-07 local docker postgres
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+本地库是根目录 `docker-compose.yml` 的 `pgvector/pgvector:pg15`，端口 `54329`。`scripts/db-docker.sh` 只操作这个 compose 项目，经 `PSQL_URL` 调用已有的 `run_empty_db.sh`（stub、已有迁移、pg_cron 桩、冒烟）。没有新的 AC 标签，也没有新迁移。

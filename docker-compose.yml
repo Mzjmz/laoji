@@ -1,0 +1,22 @@
+# Local/test Postgres only. Host port 54329. Do not point this file at another machine.
+services:
+  db:
+    image: pgvector/pgvector:pg15
+    ports:
+      - "127.0.0.1:54329:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    volumes:
+      - laoji_pgdata:/var/lib/postgresql/data
+      - ./supabase:/workspace/supabase:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+volumes:
+  laoji_pgdata:

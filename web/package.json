@@ -15,6 +15,7 @@
     "lint:tokens": "node scripts/check-tokens.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
+    "test:db": "bash ../scripts/db-docker.sh up",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

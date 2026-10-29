@@ -6,15 +6,45 @@
 # 本机无 pg_cron 时：先建最小 cron 桩（cron.job + schedule/unschedule），再去掉 0007 的 create extension 行后照常执行，
 # 这样 0007 的 SQL 本身也被执行过；smoke_0007.sql 直接以 service_role 调 quota_release_expired() 断言释放逻辑。
 # 第二轮：在同一个库上重放 0006/0008/0009/0010/0011，任何报错即失败，锁住幂等性。
+# PSQL_URL：若设置，用该 URI 代替 sudo -u postgres。URI 的主机只能是 127.0.0.1 或 localhost，
+# 且必须带维护库名（通常是 /postgres）。脚本仍会在该实例上删掉并重建 be1test。未设置时走原来的 sudo 路径。
 set -euo pipefail
 
 D="$(cd "$(dirname "$0")" && pwd)"
 M="$D/../migrations"
 DB=be1test
-PSQL=(sudo -u postgres psql -q -X -v ON_ERROR_STOP=1 -d "$DB")
 
-sudo -u postgres dropdb --if-exists "$DB"
-sudo -u postgres createdb "$DB"
+if [ -n "${PSQL_URL:-}" ]; then
+  case "$PSQL_URL" in
+    postgresql://*|postgres://*) ;;
+    *) echo "STOP: PSQL_URL must be a postgresql:// URI" >&2; exit 2 ;;
+  esac
+  _rest="${PSQL_URL#*://}"
+  _rest="${_rest#*@}"
+  _rest="${_rest%%\?*}"
+  _host="${_rest%%[:/]*}"
+  case "$_host" in
+    127.0.0.1|localhost) ;;
+    *) echo "STOP: PSQL_URL host must be 127.0.0.1 or localhost" >&2; exit 2 ;;
+  esac
+  case "$PSQL_URL" in
+    postgresql://*/*|postgres://*/*) ;;
+    *) echo "STOP: PSQL_URL must include a database name" >&2; exit 2 ;;
+  esac
+  _noq="${PSQL_URL%%\?*}"
+  _q=""
+  if [ "$PSQL_URL" != "$_noq" ]; then
+    _q="?${PSQL_URL#*\?}"
+  fi
+  PSQL=(psql -q -X -v ON_ERROR_STOP=1 -d "${_noq%/*}/${DB}${_q}")
+  psql -q -X -v ON_ERROR_STOP=1 -d "$PSQL_URL" -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '${DB}' and pid <> pg_backend_pid();" >/dev/null
+  psql -q -X -v ON_ERROR_STOP=1 -d "$PSQL_URL" -c "drop database if exists ${DB};"
+  psql -q -X -v ON_ERROR_STOP=1 -d "$PSQL_URL" -c "create database ${DB};"
+else
+  PSQL=(sudo -u postgres psql -q -X -v ON_ERROR_STOP=1 -d "$DB")
+  sudo -u postgres dropdb --if-exists "$DB"
+  sudo -u postgres createdb "$DB"
+fi
 "${PSQL[@]}" -f "$D/supabase_stub.sql"
 
 has_pg_cron=0
