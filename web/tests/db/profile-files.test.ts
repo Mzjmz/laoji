@@ -1,7 +1,7 @@
 /**
  * 真库：头像文件。经 createSupabaseAvatarRecords（src/server/profile/files.ts）。
  * 上传并绑定后，upload_file 与 profile.avatar_file_id 指向同一行，avatar_url 仍为空。
- * 再次绑定后 profile 指向新行。旧行软删和旧对象清理目前没有发生，标 it.fails。
+ * 再次绑定后 profile 指向新行。旧行写入 file_deleted_at，旧对象从 avatars 桶删除。
  * 别的登录用户不能读写这行，也不能把 user_id 写成对方。
  * 超过 2MB 或非 jpeg/png 以既有 INTERNAL_ERROR 拒绝，真库不落行。
  * 不重复 tests/server/profile/files.test.ts 的假库分支。没有本机 URL 时 gate() 跳过。
@@ -192,10 +192,8 @@ describe('头像文件真库', () => {
     });
   }, 60_000);
 
-  // DEFECT: bindFile 只更新 profile.avatar_file_id。
-  // 旧 upload_file.file_deleted_at 仍是 null，avatars 桶里的旧对象还在。不改 src。
-  it.fails(
-    'DEFECT: 替换头像后旧行未软删，旧对象仍在',
+  it(
+    'F15 头像替换：替换头像后旧行软删，旧对象不在',
     async () => {
       await withAvatarUsers(db, async ({ admin, a, paths }) => {
         const records = recordsOf(admin);
