@@ -1711,3 +1711,11 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 换头像时 `bindAvatar` 在 `bindFile` 之前读出 `profile.avatar_file_id`。绑定成功后，旧 id 与新 id 不同才 `retireFile`（写 `file_deleted_at`）并 `discard()` 删除 avatars 对象。Supabase 的 `bindFile` 在改指针成功后也会软删不同的旧行，并尽力删除旧对象，所以直接调用 `bindFile` 的真库用例能看到同样的结果。对象删除失败只记 `avatar_cleanup`，本次绑定仍成功。同一 file id 再绑不软删。`avatar_file_id=null` 在列置空成功后同样软删旧行，不走 `bindAvatar`。`findById` 与 `signAvatarUrl` 忽略 `file_deleted_at` 非空的行。他人的 file id 仍是 404，不改任何行。
 
 用例：`web/tests/server/profile/avatar-bind.test.ts`，`web/tests/server/profile/files.test.ts`，`web/tests/db/profile-files.test.ts`。附录 E 的 AC-15-1 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。`profile-files.test.ts` 里「F15 头像替换：替换头像后旧行软删，旧对象不在」已从 `it.fails` 改为 `it`。
+
+## T47-02 旧版本草稿不覆盖
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+P05 恢复草稿时，若草稿 `baseVersion` 小于服务端 `version`，不再弹出自写确认框，也不再用服务端新版本去 PATCH。编辑区顶部走已有的 S41：红字 `entry.version_conflict`（这条内容在别处改过了，你的草稿已保留。刷新后可以重新编辑。）和「刷新」。localStorage 里的草稿原文留下。点「刷新」后冲突红字消失，标题框可以继续改，仍然不发 PATCH。`baseVersion` 与服务端一致时仍直接填回编辑区。页面源码不再含 `stale-text` 和「服务端已有更新…继续将覆盖」。不新增文案，不改 openapi，没有新迁移。
+
+用例：`web/tests/components/entry-stale-draft.test.tsx`。附录 E 的 AC-05-4 证据行仍指向 `web/tests/components/entry-p05.test.tsx` 的自动保存用例。
