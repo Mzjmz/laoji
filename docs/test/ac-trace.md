@@ -1113,3 +1113,15 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 
 用例：`web/tests/db/events.test.ts`。附录 E 的证据行不改。
 
+
+## T39-07 resume/list 与知识库查询 hooks
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。没有新迁移，不改可见文案。
+
+`listSharedResumes` 用注入的假 `ResumeListDb` 测。只留下当前用户 `purpose=resume`、`redact_status=ok`、`resume_deleted_at` 为空的行，按 `created_at` 倒序，返回字段只有 `id`、`filename`、`created_at`。别的用户、已删除、`redact_status` 不是 `ok`、`purpose` 不是 resume 都不返回。数据库 `error`（即使同时带了行）、`data` 为 null、以及 `id` / `filename` / `created_at` 不是字符串，都映射为 `INTERNAL_ERROR`，响应文案是「服务暂时不可用，请稍后再试」。日志只有 `{"code":"INTERNAL_ERROR","op":"resume_list"}`，不带库返回的原文。同一文件里的路由用例仍覆盖 `GET /files?purpose=resume`。
+
+`useSearch` 用 RTL `renderHook` 和 MSW。参数为 null，或检索词 trim 后为空，不发 `POST /search`。有词时每页 `limit` 是 `SEARCH_PAGE`（20）。下一页 `offset` 是已返回条数之和：首页 20 条后再要一页是 20，该页只回 5 条且 `has_more` 时再下一页是 25。queryKey 是 `['search', query, mode, space_ids 逗号拼接, difficulty, sort]`。缺省 mode 为 hybrid、sort 为 relevance。请求体里的 query 会 trim，key 保留调用方原文。同一组参数再次渲染不额外请求。search 事件仍由 Q35-01 覆盖，这里不断言 `track`。
+
+`queries.ts` 的五个 hook：`useMe` 的 key 是 `qk.me`，`useSpaces` 是 `kqk.spaces`，`useCategories` 是 `kqk.categories(spaceId)`，`useEntries` 是 `kqk.entries(filter)`，`useEntry` 是 `kqk.entry(id)`。没有 spaceId 不请求分类；没有 `space_id` 不请求条目。分类结果按 `sort` 升序。换空间或换条目 id 就换 key 并请求新的资源。条目每页 `limit` 是 `PAGE_SIZE`（20），下一页带服务端 `next_cursor`。difficulty / sort 变更后的第一次请求不带上一档 cursor。`useEntries` 的 `staleTime` 是 0，切回同一筛选会再请求第 1 页。`invalidateQueries({ queryKey: ['me'] })` 只刷新 `useMe`。`['spaces']` 刷新空间和分类（分类 key 以 `spaces` 开头）。`['entries']` 刷新条目列表，不刷新 `['entry', id]`。`kqk.entry(id)` 只刷新该详情。
+
+用例：`web/tests/server/resume/list.test.ts`，`web/tests/lib/knowledge/queries.test.tsx`。附录 E 的 AC-09-48、AC-07-1 证据行仍指向原来的用例。
