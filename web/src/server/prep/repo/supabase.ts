@@ -6,6 +6,7 @@ import {
   JobCardConstraintError,
   JobCardLimitError,
   assertStepStatus,
+  cardRedact,
   deriveAnalyzeStatus,
   type JobCardInsert,
   type JobCardRepo,
@@ -16,7 +17,7 @@ import {
 
 /** 0002 列清单，顺序与 JOB_CARD_COLUMNS 一致。select 用这份字面量，不写 *。 */
 export const JOB_CARD_COLS =
-  'id,user_id,title,company,jd_text,jd_file_id,resume_file_id,self_intro,resume_snapshot,j14_free_regen_used,config_snapshot,step_status,analyze_status,questions_status,match_score,match_basis,confidence,breakdown_json,match_json,plan_json,questions_json,generic_questions,progress,stale,last_error,created_at,updated_at,deleted_at';
+  'id,user_id,title,company,jd_text,jd_file_id,resume_file_id,self_intro,resume_snapshot,j14_free_regen_used,config_snapshot,step_status,analyze_status,questions_status,match_score,match_basis,confidence,breakdown_json,match_json,plan_json,questions_json,generic_questions,progress,stale,last_error,created_at,updated_at,deleted_at,redact_status,redact_fail_reason';
 
 type DbError = { code?: string; message?: string } | null;
 type R<T> = { data: T | null; error: DbError };
@@ -95,6 +96,7 @@ export class SupabaseJobCardRepo implements JobCardRepo {
   async create(input: JobCardInsert, cardsMax: number = JOB_CARDS_MAX): Promise<JobCardRow> {
     assertInsert(input);
     const snapshot = snapshotOf(input);
+    const redact = cardRedact(input.redact_status, input.redact_fail_reason);
     const counted = await this.db
       .from('job_card')
       .select('id', { count: 'exact', head: true })
@@ -115,6 +117,8 @@ export class SupabaseJobCardRepo implements JobCardRepo {
           self_intro: input.self_intro ?? null,
           resume_snapshot: input.resume_snapshot ?? null,
           config_snapshot: snapshot,
+          redact_status: redact.redact_status,
+          redact_fail_reason: redact.redact_fail_reason,
         })
         .select(JOB_CARD_COLS)
         .single(),
@@ -144,7 +148,7 @@ export class SupabaseJobCardRepo implements JobCardRepo {
     ) as UploadFileCardSource | null;
   }
 
-  /** PATCH 只写编辑列。updated_at 交给 0002 的 set_updated_at，不写 redact 列。 */
+  /** PATCH 写编辑列和卡级脱敏。updated_at 交给 0002 的 set_updated_at。不改 j14_free_regen_used。 */
   async writeEdit(
     userId: string,
     id: string,
@@ -152,7 +156,10 @@ export class SupabaseJobCardRepo implements JobCardRepo {
   ): Promise<JobCardRow | null> {
     const current = await this.get(userId, id);
     if (!current) return null;
-    const cols = Object.fromEntries(Object.entries(patch).filter(([k]) => k !== 'updated_at'));
+    const redact = cardRedact(patch.redact_status, patch.redact_fail_reason);
+    const cols = Object.fromEntries(
+      Object.entries({ ...patch, ...redact }).filter(([k]) => k !== 'updated_at'),
+    );
     return this.writeOwned(userId, id, current, cols);
   }
 

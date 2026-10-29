@@ -170,6 +170,8 @@ function blank(id: string, kind: Kind): JobCardRow {
     created_at: AT,
     updated_at: AT,
     deleted_at: null,
+    redact_status: null,
+    redact_fail_reason: null,
   };
 }
 

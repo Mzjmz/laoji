@@ -9,7 +9,12 @@ import { getPrepDeps } from './deps';
 import { MemoryJobCardRepo } from './repo/memory';
 import type { UploadFileCardSource } from './repo/supabase';
 import type { JobCardRepo } from './repo/types';
-import { JobCardConstraintError, JobCardLimitError, type JobCardRow } from './repo/types';
+import {
+  JobCardConstraintError,
+  JobCardLimitError,
+  cardRedact,
+  type JobCardRow,
+} from './repo/types';
 import { boundReservationRepo } from './reservation-supabase';
 import { prepFeaturesFromSnapshot, projectJobCard } from './truth-strategy';
 
@@ -30,10 +35,6 @@ export interface PrepFile {
   deleted: boolean;
 }
 
-interface Meta {
-  redactStatus: RedactStatus;
-  redactFailReason: RedactFailReason | null;
-}
 interface ResumePick {
   fileId: string | null;
   snapshot: string | null;
@@ -53,7 +54,7 @@ export interface JobprepHold {
 }
 
 /**
- * 岗位卡进程内存储。redact_status 不在 0002 列上，放 meta。
+ * 岗位卡进程内存储。卡级 redact_status / redact_fail_reason 写在行上（0017）。
  * cross_border_consent* 已从 PRD v2.3 删除，openapi 无此字段，读请求时忽略，响应不回传。
  */
 export class PrepCardDb {
@@ -62,7 +63,6 @@ export class PrepCardDb {
   remote = false;
   readonly repo: MemoryJobCardRepo;
   files = new Map<string, PrepFile>();
-  meta = new Map<string, Meta>();
   /** 本卡尚未结束的 jobprep hold。删卡只 release 这一笔。 */
   jobprepHolds = new Map<string, JobprepHold>();
   /** 传入仓库时步骤 3 与步骤 1、2 写同一份卡。 */
@@ -77,7 +77,6 @@ export class PrepCardDb {
   bind(repo: JobCardRepo): PrepCardDb {
     const db = new PrepCardDb(repo as unknown as MemoryJobCardRepo);
     db.files = this.files;
-    db.meta = this.meta;
     db.jobprepHolds = this.jobprepHolds;
     db.clock = () => this.now();
     db.remote = true;
@@ -129,23 +128,19 @@ function phaseOf(row: JobCardRow): 'running' | 'awaiting_retry' | 'done' | 'fail
   return 'done';
 }
 
-function metaOf(db: PrepCardDb, id: string): Meta {
-  return db.meta.get(id) ?? { redactStatus: null, redactFailReason: null };
-}
-
-async function metaFor(db: PrepCardDb, row: JobCardRow): Promise<Meta> {
-  if (!db.remote) return metaOf(db, row.id);
-  const file = row.resume_file_id ? await loadFile(db, row.user_id, row.resume_file_id) : undefined;
-  if (!file || file.purpose !== 'resume' || file.deleted)
-    return { redactStatus: null, redactFailReason: null };
+/** 只读行上的卡级列。删简历后文件没了，这两列还在。 */
+function redactFrom(row: JobCardRow): ResumePick {
+  const stored = cardRedact(row.redact_status, row.redact_fail_reason);
   return {
-    redactStatus: file.redactStatus,
-    redactFailReason: file.redactStatus === 'failed' ? file.redactFailReason : null,
+    fileId: row.resume_file_id,
+    snapshot: row.resume_snapshot,
+    redactStatus: stored.redact_status,
+    redactFailReason: stored.redact_fail_reason,
   };
 }
 
-async function summary(row: JobCardRow, db: PrepCardDb) {
-  const meta = await metaFor(db, row);
+function summary(row: JobCardRow) {
+  const meta = redactFrom(row);
   return {
     id: row.id,
     phase: phaseOf(row),
@@ -163,15 +158,15 @@ async function summary(row: JobCardRow, db: PrepCardDb) {
   };
 }
 
-async function view(row: JobCardRow, db: PrepCardDb) {
-  const meta = await metaFor(db, row);
+function view(row: JobCardRow) {
+  const meta = redactFrom(row);
   const failed = meta.redactStatus === 'failed';
   const shown = projectJobCard(
     { breakdown: row.breakdown_json, plan: row.plan_json },
     prepFeaturesFromSnapshot(row.config_snapshot),
   );
   return {
-    ...(await summary(row, db)),
+    ...summary(row),
     jd_text: row.jd_text,
     jd_file_id: row.jd_file_id,
     resume_file_id: row.resume_file_id,
@@ -341,7 +336,7 @@ export async function listJobCards(ctx: Ctx, db: PrepCardDb, params: URLSearchPa
   }
   const page = rows.slice(start, start + limit);
   return {
-    items: await Promise.all(page.map((r) => summary(r, db))),
+    items: page.map((r) => summary(r)),
     next_cursor: rows.length > start + limit ? encodeCursor(page[page.length - 1]!) : null,
   };
 }
@@ -364,17 +359,13 @@ export async function createJobCard(ctx: Ctx, db: PrepCardDb, body: unknown, gat
         resume_file_id: resume.fileId,
         self_intro: texts.selfIntro ?? null,
         resume_snapshot: resume.snapshot,
+        ...cardRedact(resume.redactStatus, resume.redactFailReason),
       },
       gate.cardsMax,
     );
   } catch (e) {
     raiseRepo(e);
   }
-  if (!db.remote)
-    db.meta.set(row.id, {
-      redactStatus: resume.redactStatus,
-      redactFailReason: resume.redactFailReason,
-    });
   await trackPrepEvent(
     ctx.repo,
     ctx.userId,
@@ -388,12 +379,12 @@ export async function createJobCard(ctx: Ctx, db: PrepCardDb, body: unknown, gat
     },
     [jd.text, resume.snapshot ?? '', texts.selfIntro ?? ''],
   );
-  return view((await db.repo.get(ctx.userId, row.id)) ?? row, db);
+  return view((await db.repo.get(ctx.userId, row.id)) ?? row);
 }
 
 /** GET /job-cards/{id}。轮询 step_status 与 phase。 */
 export async function getJobCard(ctx: Ctx, db: PrepCardDb, id: string) {
-  return view(await own(db, ctx.userId, id), db);
+  return view(await own(db, ctx.userId, id));
 }
 
 /** PATCH。改 JD、简历或自述后 stale=true。已有快照不因开关关闭而丢。重传只换快照，不预留、不跑匹配。 */
@@ -411,12 +402,7 @@ export async function updateJobCard(
     text: row.jd_text ?? '',
     fileId: row.jd_file_id,
   });
-  const prev = {
-    ...EMPTY_RESUME,
-    fileId: row.resume_file_id,
-    snapshot: row.resume_snapshot,
-    ...metaOf(db, row.id),
-  };
+  const prev = redactFrom(row);
   const resume = await resolveResume(db, ctx.userId, b, prev, gate.uploadEnabled);
   const selfIntro = texts.selfIntro === undefined ? row.self_intro : texts.selfIntro;
   const changed =
@@ -435,14 +421,10 @@ export async function updateJobCard(
     self_intro: selfIntro,
     stale: changed ? true : row.stale,
     updated_at: db.now().toISOString(),
+    ...cardRedact(resume.redactStatus, resume.redactFailReason),
   });
   if (!saved) throw notFound();
-  if (!db.remote)
-    db.meta.set(saved.id, {
-      redactStatus: resume.redactStatus,
-      redactFailReason: resume.redactFailReason,
-    });
-  return view(saved, db);
+  return view(saved);
 }
 
 /** 流水线把本卡的 holdQuota 句柄挂上。换一轮时覆盖上一笔。 */
@@ -461,7 +443,6 @@ export async function deleteJobCard(ctx: Ctx, db: PrepCardDb, id: string): Promi
   if (!deleted) throw notFound();
   const hold = db.jobprepHolds.get(row.id);
   db.jobprepHolds.delete(row.id);
-  db.meta.delete(row.id);
   if (hold) await hold.release();
   const repo = boundReservationRepo();
   if (!repo) return;

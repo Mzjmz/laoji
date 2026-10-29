@@ -5,6 +5,7 @@ import {
   JobCardConstraintError,
   JobCardLimitError,
   assertStepStatus,
+  cardRedact,
   deriveAnalyzeStatus,
   type JobCardInsert,
   type JobCardRepo,
@@ -58,6 +59,7 @@ export class MemoryJobCardRepo implements JobCardRepo {
       throw new JobCardConstraintError('config_snapshot', 'invalid');
     }
     if (this.activeCount(input.user_id) >= cardsMax) throw new JobCardLimitError(cardsMax);
+    const redact = cardRedact(input.redact_status, input.redact_fail_reason);
     const at = this.stamp();
     const row: JobCardRow = {
       id: crypto.randomUUID(),
@@ -88,6 +90,8 @@ export class MemoryJobCardRepo implements JobCardRepo {
       created_at: at,
       updated_at: at,
       deleted_at: null,
+      redact_status: redact.redact_status,
+      redact_fail_reason: redact.redact_fail_reason,
     };
     this.rows.set(row.id, row);
     return clone(row);
@@ -115,10 +119,13 @@ export class MemoryJobCardRepo implements JobCardRepo {
       self_intro: string | null;
       stale: boolean;
       updated_at: string;
+      redact_status: JobCardRow['redact_status'];
+      redact_fail_reason: JobCardRow['redact_fail_reason'];
     },
   ): JobCardRow | null {
     const row = this.visible(userId, id);
     if (!row) return null;
+    const redact = cardRedact(patch.redact_status, patch.redact_fail_reason);
     row.title = patch.title;
     row.company = patch.company;
     row.jd_text = patch.jd_text;
@@ -128,6 +135,9 @@ export class MemoryJobCardRepo implements JobCardRepo {
     row.self_intro = patch.self_intro;
     row.stale = patch.stale;
     row.updated_at = patch.updated_at;
+    row.redact_status = redact.redact_status;
+    row.redact_fail_reason = redact.redact_fail_reason;
+    // j14_free_regen_used 不在这次编辑里，免费重新生成仍看那一列。
     return row;
   }
 

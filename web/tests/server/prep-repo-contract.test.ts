@@ -26,6 +26,7 @@ const BLANK: Omit<JobCardRow, 'id' | 'user_id' | 'jd_text'> = {
   match_score: null, match_basis: null, confidence: null, breakdown_json: null, match_json: null,
   plan_json: null, questions_json: null, generic_questions: false, progress: 0, stale: false,
   last_error: null, created_at: AT, updated_at: AT, deleted_at: null,
+  redact_status: null, redact_fail_reason: null,
 };
 
 type Filter = { op: 'eq' | 'is'; col: string; val: unknown };

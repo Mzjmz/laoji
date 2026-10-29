@@ -1,7 +1,10 @@
 /**
- * job_card 端口。列对齐 0002_jobcard_ppt_export.sql 的 job_card。
- * phase、redact_status 不在表上，不要加进本行。
+ * job_card 端口。列对齐 0002，外加 0017 的 redact_status 与 redact_fail_reason。
+ * phase 不在表上。卡级脱敏只有 ok / failed / null，没有 pending。
  */
+
+export type CardRedactStatus = 'ok' | 'failed' | null;
+export type CardRedactFailReason = 'timeout' | 'strong_rule_hit' | 'model_error' | null;
 
 export const JOB_CARDS_MAX = 50;
 
@@ -35,6 +38,8 @@ export const JOB_CARD_COLUMNS = [
   'created_at',
   'updated_at',
   'deleted_at',
+  'redact_status',
+  'redact_fail_reason',
 ] as const;
 
 export type BreakdownStep = 'pending' | 'running' | 'ok' | 'failed';
@@ -81,6 +86,9 @@ export interface JobCardRow {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  /** 0017。ok / failed / null。文件 pending 时建卡 409，不写 pending。 */
+  redact_status: CardRedactStatus;
+  redact_fail_reason: CardRedactFailReason;
 }
 
 /** 建卡可写列。其余列用 0002 的 default。 */
@@ -94,6 +102,8 @@ export interface JobCardInsert {
   self_intro?: string | null;
   resume_snapshot?: string | null;
   config_snapshot?: Record<string, unknown> | null;
+  redact_status?: CardRedactStatus;
+  redact_fail_reason?: CardRedactFailReason;
 }
 
 export type JobCardTextField = 'title' | 'company' | 'jd_text' | 'self_intro';
@@ -102,7 +112,12 @@ export type JobCardTextField = 'title' | 'company' | 'jd_text' | 'self_intro';
 export class JobCardConstraintError extends Error {
   readonly name = 'JobCardConstraintError';
   constructor(
-    readonly field: JobCardTextField | 'step_status' | 'config_snapshot',
+    readonly field:
+      | JobCardTextField
+      | 'step_status'
+      | 'config_snapshot'
+      | 'redact_status'
+      | 'redact_fail_reason',
     readonly reason: 'too_short' | 'too_long' | 'invalid',
   ) {
     super(`${field}:${reason}`);
@@ -210,4 +225,25 @@ export interface JobCardRepo {
   ): Promise<JobCardRow | null>;
   /** 软删。清空 JD 正文、简历副本、自述和生成结果。不持有配额，不退已结算次数。 */
   delete(userId: string, id: string): Promise<JobCardRow | null>;
+}
+
+const REDACT_FAIL: readonly CardRedactFailReason[] = ['timeout', 'strong_rule_hit', 'model_error'];
+
+/** 落库前收成 0017 的取值。pending 和其他非法值抛错，不写入。失败以外不留原因。 */
+export function cardRedact(
+  status: string | null | undefined,
+  reason: string | null | undefined,
+): { redact_status: CardRedactStatus; redact_fail_reason: CardRedactFailReason } {
+  if (status != null && status !== 'ok' && status !== 'failed') {
+    throw new JobCardConstraintError('redact_status', 'invalid');
+  }
+  if (reason != null && !REDACT_FAIL.includes(reason as CardRedactFailReason)) {
+    throw new JobCardConstraintError('redact_fail_reason', 'invalid');
+  }
+  const redact_status: CardRedactStatus = status === 'ok' || status === 'failed' ? status : null;
+  const redact_fail_reason: CardRedactFailReason =
+    redact_status === 'failed' && REDACT_FAIL.includes(reason as CardRedactFailReason)
+      ? (reason as CardRedactFailReason)
+      : null;
+  return { redact_status, redact_fail_reason };
 }

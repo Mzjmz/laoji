@@ -1,4 +1,4 @@
-/** 同一组岗位卡 CRUD 在内存仓库与假 Supabase 上结果一致。J14 卡级脱敏等 0017。 */
+/** 同一组岗位卡 CRUD 在内存仓库与假 Supabase 上结果一致。卡级脱敏写在行上。 */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as cardR from '@/app/api/v1/job-cards/[jobCardId]/route';
@@ -27,7 +27,7 @@ const EMPTY: Row = Object.assign(
   { analyze_status: 'none', questions_status: 'none', match_score: null, match_basis: null },
   { confidence: null, breakdown_json: null, match_json: null, plan_json: null },
   { questions_json: null, generic_questions: false, progress: 0, stale: false },
-  { last_error: null, deleted_at: null },
+  { last_error: null, deleted_at: null, redact_status: null, redact_fail_reason: null },
   { step_status: { breakdown: 'pending', match: 'pending', plan: 'pending' } },
 );
 
@@ -152,6 +152,7 @@ function open(mode: Mode) {
   }
   return {
     files,
+    cards,
     // prettier-ignore
     steal(id: string) { const row = mode === 'supabase' ? cards.find((item) => item.id === id) : prepCardDb().repo.rows.get(id); if (row) row.user_id = OTHER; },
   };
@@ -188,7 +189,13 @@ describe('岗位卡 CRUD 两种仓库', () => {
     attachJobprepHold(prepCardDb(), heldId, { release: async () => { released += 1; } });
     await push(one(heldId, 'DELETE'));
     await push(one(heldId, 'GET'));
-    const keptMeta = prepCardDb().meta.has(steps[5]?.body?.id as string);
+    const resumeId = steps[5]?.body?.id as string;
+    const stored =
+      mode === 'supabase'
+        ? backend.cards.find((item) => item.id === resumeId)
+        : prepCardDb().repo.rows.get(resumeId);
+    const storedRedact = stored?.redact_status ?? null;
+    const storedFree = stored?.j14_free_regen_used === true;
     open(mode);
     st.repo.publicConfig.job_cards_max = 1;
     await push(post({ jd_text: JD, title: '仅有' }));
@@ -202,15 +209,17 @@ describe('岗位卡 CRUD 两种仓库', () => {
     for (let i = 0; i < 50; i++)
       statuses.push((await post({ jd_text: JD, title: `满${i}` })).status);
     const blocked = view(await post({ jd_text: JD, title: '第五十一' }));
-    return { keptMeta, released, statuses, blocked, steps };
+    return { storedRedact, storedFree, released, statuses, blocked, steps };
   }
 
   it('AC-09-1 AC-09-36 AC-09-37 AC-09-39 两种仓库 list/create/get/PATCH/DELETE 一致，满 50 张 409，跨用户 404，删卡释放预留', async () => {
     const unset = await script('unset');
     vi.restoreAllMocks();
     const supabase = await script('supabase');
-    expect(unset.keptMeta).toBe(true);
-    expect(supabase.keptMeta).toBe(false);
+    expect(unset.storedRedact).toBe('ok');
+    expect(supabase.storedRedact).toBe('ok');
+    expect(unset.storedFree).toBe(false);
+    expect(supabase.storedFree).toBe(false);
     expect(unset.released).toBe(1);
     expect(supabase.released).toBe(1);
     expect(supabase.steps).toEqual(unset.steps);
@@ -224,12 +233,91 @@ describe('岗位卡 CRUD 两种仓库', () => {
     expect(JSON.stringify(unset.steps[5]?.body)).not.toContain(SNAP);
   });
 
-  it.skip('J14 leaked resume keeps card redact_status failed in supabase mode waits 0017', async () => {
+  it('J14 leaked resume keeps card redact_status failed in supabase mode', async () => {
     stubIds();
     const backend = open('supabase');
     backend.files.push(upFile(LEAKED, { resume_text_redacted: `熟悉 Java。电话 ${PHONE}` }));
     const leaked = view(await post({ jd_text: JD, resume_file_id: LEAKED }));
-    expect(leaked.body?.redact_status).toBe('failed');
+    const id = leaked.body?.id as string;
+    expect(leaked.body).toMatchObject({
+      redact_status: 'failed',
+      redact_fail_reason: 'strong_rule_hit',
+      j14_free_regen_used: false,
+      resume_file_id: null,
+    });
     expect(JSON.stringify(leaked.body)).not.toContain(PHONE);
+    const stored = backend.cards.find((item) => item.id === id);
+    expect(stored).toMatchObject({
+      redact_status: 'failed',
+      redact_fail_reason: 'strong_rule_hit',
+      j14_free_regen_used: false,
+    });
+    const file = backend.files.find((item) => item.id === LEAKED);
+    if (file) {
+      file.resume_deleted_at = '2026-10-28T01:00:00.000Z';
+      file.file_deleted_at = '2026-10-28T01:00:00.000Z';
+    }
+    const again = view(await one(id, 'GET'));
+    expect(again.body?.redact_status).toBe('failed');
+    expect(again.body?.j14_free_regen_used).toBe(false);
+    expect(JSON.stringify(again.body)).not.toContain(PHONE);
+  });
+
+  it('J17 pending resume is 409 in supabase mode and does not store pending', async () => {
+    stubIds();
+    const backend = open('supabase');
+    const pending = '88888888-8888-4888-8888-888888888888';
+    backend.files.push(
+      upFile(pending, { redact_status: 'pending', parse_status: 'pending', resume_text_redacted: null }),
+    );
+    const res = view(await post({ jd_text: JD, resume_file_id: pending }));
+    expect(res).toMatchObject({
+      status: 409,
+      body: { code: 'STATE_CONFLICT', details: { reason: 'redacting' } },
+    });
+    expect(backend.cards).toHaveLength(0);
+    expect(backend.cards.some((item) => item.redact_status === 'pending')).toBe(false);
+  });
+
+  it('card redact_status survives resume deletion and a later title edit', async () => {
+    for (const mode of ['unset', 'supabase'] as const) {
+      stubIds();
+      const backend = open(mode);
+      const created = view(await post({ jd_text: JD, title: '有简历', resume_file_id: RESUME }));
+      const id = created.body?.id as string;
+      expect(created.body).toMatchObject({
+        redact_status: 'ok',
+        j14_free_regen_used: false,
+        has_resume: true,
+      });
+      if (mode === 'supabase') {
+        const file = backend.files.find((item) => item.id === RESUME);
+        if (file) {
+          file.resume_deleted_at = '2026-10-28T01:00:00.000Z';
+          file.file_deleted_at = '2026-10-28T01:00:00.000Z';
+        }
+        const card = backend.cards.find((item) => item.id === id);
+        if (card) card.resume_file_id = null;
+      } else {
+        const file = prepCardDb().files.get(RESUME);
+        if (file) file.deleted = true;
+        const card = prepCardDb().repo.rows.get(id);
+        if (card) card.resume_file_id = null;
+      }
+      expect(view(await one(id, 'GET')).body).toMatchObject({
+        redact_status: 'ok',
+        redact_fail_reason: null,
+        resume_file_id: null,
+        has_resume: true,
+        j14_free_regen_used: false,
+      });
+      expect(view(await one(id, 'PATCH', { title: '改标题' })).body).toMatchObject({
+        title: '改标题',
+        redact_status: 'ok',
+        j14_free_regen_used: false,
+        has_resume: true,
+      });
+      vi.restoreAllMocks();
+    }
   });
 });

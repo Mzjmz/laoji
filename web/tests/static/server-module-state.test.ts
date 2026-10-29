@@ -56,7 +56,7 @@ const ALLOWLIST_LINES = [
   'ppt/render.ts|shapeId|keep|pptx 形状自增 id，跨请求只变大、不重复',
   'prep/questions-service.ts|cards|keep|押题仓库测试注入，生产为 null 时走 prepCardDb',
   '*|*|keep|各处常量 Set（白名单、错误码、类型集合），只读',
-  'prep/cards.ts|current|Q27-06|PrepCardDb 单例，实例上有 rows、files、meta、jobprepHolds。Q27-10 同删',
+  'prep/cards.ts|current|Q27-06|PrepCardDb 单例，实例上有 files 与 jobprepHolds。Q27-10 已去掉内存 meta',
   'prep/breakdown.ts|cards|Q27-08|解析链进程内岗位卡仓库',
   'prep/match-service.ts|cards|Q27-08|pipeline 的 cards() 写入的匹配链仓库',
   'ppt/projects.ts|current|Q27-03|PptDb 单例，实例上有 project、status、bytes。Q28-06 同删',
