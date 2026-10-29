@@ -1980,3 +1980,20 @@ AC-09-24：新建和编辑弹窗里的小己是 `data-role="mini"`，没有 `dat
 `web/e2e/settings-profile.spec.ts` 不在 origin/main（T43-08 未合入，main 仍是 a23733c）。21 个码点那条 `test.fail` 留到 T43-08 合入后再单独改成 `test`。
 
 用例：`web/tests/components/nickname-form.test.tsx`。附录 E 的 AC-15-4 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。
+
+
+## T49-01 岗位卡建卡校验 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `web/src/mocks/fe-a-prep.ts`，不加可见文案，不改 openapi。没有新迁移。
+
+`web/e2e/prep-create-guards.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。老用户从主导航进 `/prep`。选择器用 `getByRole` / `getByLabel`，附录 F 用 `data-copy-key`。
+
+AC-09-1：JD 49 个码点点「保存并解析」出现 `prep.jd_too_short`，不发 `POST /job-cards`。改成 50 个码点后对话框关闭，详情里的 `jd_text` 是这 50 个字。之后的 `GET /job-cards` 列表体没有 `jd_text`，也没有这 50 个字。
+
+AC-09-16：新建弹窗的简历区选 `.docx` 显示 `upload.bad_type`（不支持 .docx 格式）。再选 12MB 的 PDF 显示 `upload.too_large`（文件不能超过 10MB）。两次都不发 `POST /files`。
+
+AC-09-21：新建弹窗和编辑弹窗都显示 `prep.cross_border`，其中「了解更多」链到 `/help`。编辑框里的 JD 仍是刚保存的 50 个字。
+
+AC-09-36：MSW 在 service worker 里直接回应，`page.route` 看不到 `/api/v1/job-cards`。这条用例在页面 fetch 里把列表、单卡 GET 和建卡 POST 改写成没有 handler 的 `/__e2e/job-cards`，worker 放行后由 `page.route` 与 `context.route` 返回 50 张不含 `jd_text` 的列表（单卡详情另含 `jd_text`）。页面显示「我的岗位卡 50 张」和附录 F `prep.job_cards_full`（J15），列上的「新建岗位卡」和切换器里的「新建岗位卡」都禁用。点这两处都不打开弹窗，不发建卡请求，也不发 breakdown / match / retry / questions。
+
+用例：`web/e2e/prep-create-guards.spec.ts`。附录 E 的 AC-09-1、AC-09-16、AC-09-21、AC-09-36 证据行仍指向原来的 `web/tests` 用例。
