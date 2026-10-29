@@ -4,7 +4,7 @@
  * 接口失败同样清本地。注销区仍然没有自助按钮。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '@/mocks/node';
 import { getAccessToken, setAccessToken } from '@/lib/api/session';
@@ -44,6 +44,13 @@ function renderPage() {
   return renderWithProviders(<SettingsPage />);
 }
 
+/** 第一下打开确认框，第二下在框里确认。取消不在这里点。 */
+async function confirmLogout() {
+  fireEvent.click(await screen.findByRole('button', { name: '退出登录' }));
+  const dialog = await screen.findByRole('dialog', { name: '退出登录' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '退出登录' }));
+}
+
 function isSelfServiceDelete(el: HTMLElement): boolean {
   const blob = `${el.textContent ?? ''} ${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('data-testid') ?? ''}`;
   return /注销|删除账号|delete[-_ ]?account/i.test(blob);
@@ -79,7 +86,7 @@ describe('AC-15-2 F15 设置页退出登录', () => {
       order.push('login');
     });
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: '退出登录' }));
+    await confirmLogout();
     await waitFor(() => {
       expect(replace).toHaveBeenCalledWith('/login');
     });
@@ -98,7 +105,7 @@ describe('AC-15-2 F15 设置页退出登录', () => {
       ),
     );
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: '退出登录' }));
+    await confirmLogout();
     await waitFor(() => {
       expect(replace).toHaveBeenCalledWith('/login');
     });
@@ -129,7 +136,7 @@ describe('AC-15-2 F15 设置页退出登录', () => {
   it('AC-15-2 退出登录只清除 laoji:draft 前缀，其他本地数据保留', async () => {
     seedLocal();
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: '退出登录' }));
+    await confirmLogout();
     await waitFor(() => {
       expect(localStorage.getItem('laoji:draft:u1:entry:e1')).toBeNull();
     });
@@ -137,5 +144,35 @@ describe('AC-15-2 F15 设置页退出登录', () => {
     expect(localStorage.getItem('laoji:pref:theme')).toBe('keep');
     expect(getAccessToken()).toBeNull();
     expect(replace).toHaveBeenCalledWith('/login');
+  });
+
+  it('确认框打开时焦点在取消，Esc 关闭并回到退出登录，取消不发请求', async () => {
+    renderPage();
+    const trigger = await screen.findByRole('button', { name: '退出登录' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: '退出登录' });
+    const cancel = within(dialog).getByRole('button', { name: '取消' });
+    const confirm = within(dialog).getByRole('button', { name: '退出登录' });
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+
+    // jsdom 不执行 Tab 的默认移动。陷阱只在两端折返：Shift+Tab 从取消到确认，Tab 再回到取消。
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(confirm);
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(cancel);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+    expect(replace).not.toHaveBeenCalled();
+
+    trigger.focus();
+    fireEvent.click(trigger);
+    const again = await screen.findByRole('dialog', { name: '退出登录' });
+    fireEvent.click(within(again).getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(replace).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
   });
 });
