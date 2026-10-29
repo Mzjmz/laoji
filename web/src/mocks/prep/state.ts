@@ -118,6 +118,20 @@ export function scenarioOf(req: Request) {
   );
 }
 
+/**
+ * 浏览器 e2e 没有 mockPrep.setQuestionsEnabled。
+ * 请求头 x-mock-feature 含 questions 时，本 worker 内打开押题开关。
+ * 没有这个头时行为与原来一样。
+ */
+export function noteBrowserFeatures(req: Request) {
+  if (browserFeature(req, 'questions')) st.questions = true;
+}
+
+export function browserFeature(req: Request, name: string) {
+  const raw = req.headers.get('x-mock-feature') ?? '';
+  return raw.split(',').some((part) => part.trim() === name);
+}
+
 export function pushEvent(name: string, props: PrepServerEvent['props']) {
   st.events.push({ name, props });
 }

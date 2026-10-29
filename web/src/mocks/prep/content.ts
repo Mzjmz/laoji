@@ -146,6 +146,24 @@ export function checklistItem(text: string): PrepChecklistItem {
   };
 }
 
+/** 浏览器 e2e 点「生成」押题时写入一题。单测不走这条，不改已种下的题目。 */
+export function fillQuestions(rec: Rec) {
+  if ((rec.card.questions?.length ?? 0) > 0) return;
+  rec.card.questions = [
+    {
+      id: '00000000-0000-4000-8000-0000000000c1',
+      category: 'technical',
+      stem: '分区表为什么要指定分区字段',
+      skill: 'Hive',
+      basis: 'jd',
+      entry_ids: [],
+      points: ['先写清分区字段再举例'],
+      status: 'unpracticed',
+    },
+  ];
+  rec.card.generic_questions = false;
+}
+
 export function fillPlan(rec: Rec) {
   const checklist = [checklistItem('补一条 Hive 分区笔记'), checklistItem('整理 Spark 调优要点')];
   const plan: NonNullable<Rec['card']['plan']> = {
