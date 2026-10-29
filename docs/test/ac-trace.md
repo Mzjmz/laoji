@@ -1055,3 +1055,14 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 `web/e2e/search.spec.ts` 走浏览器 MSW，只在 chromium 上跑。登录 OTP 从 `web/e2e/smoke.spec.ts` 抽到 `web/e2e/helpers/login.ts`。老用户从 P04 的搜索链接进入 `/knowledge/search`（登录后的 access token 在内存里，不用整页跳转）。输入「星型」出现 1 条结果、高亮和总数，点结果进入条目详情。检索模式在再次点搜索后生效，难度筛选立刻重跑：初级无结果，中级回到那一条。无匹配显示 S9、`search.empty` 和「去问 AI」。先写入 21 条再搜，首页 20 条，点「加载更多」后共 21 条且按钮消失。错误场景只给 POST `/search` 加 `x-mock-error: NOT_FOUND`，页面显示附录 F `common.load_failed`（S29，无小己）。不改业务源码，不加可见文案。
 
 用例：`web/e2e/search.spec.ts`。附录 E 的 AC-07 证据行仍指向原来的单测。
+
+## T39-04 PPT 生成与下载 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/ppt.spec.ts` 只用 chromium 和浏览器 MSW。读书页选模板、建项目、生成大纲、改一页标题、再生成。完成后出现「下载」。点击后 `page.waitForEvent('download')` 的文件名以 `.pptx` 结尾。POST generate 失败时面板显示附录 F `ppt.failed`（生成失败，已退回次数）。`ppt_step_enter` 按 scope、outline、template、generate 发出。登录步骤写在本文件里，等 T39-01 的 `e2e/helpers/login.ts` 合入后再改用。
+
+`pptHandlers` 仍不进 `handlers.ts`，单测默认桩不变。`browser.ts` 在通用桩之前挂上它们。`x-ppt-e2e: fail` 或 `mockPpt.e2e = 'fail'` 让 POST generate 返回 502 `AI_UPSTREAM_ERROR`。`complete` 让 status 为 generating 的 GET 变成 succeeded，并带未过期的 `download_url_expires_at`。下载链接仍是现有 download-link 桩的 `https://example.invalid/mock.pptx`，用例把它应答成附件。不改业务界面，不加文案，不改 openapi。
+
+用例：`web/e2e/ppt.spec.ts`，`web/tests/ppt-api.test.ts` 的 `x-ppt-e2e：fail 时 generate 为 502 ppt.failed；complete 时下一次 GET 为 succeeded`。附录 E 的证据行不改。
+

@@ -1,6 +1,8 @@
 /**
- * PPT 有状态 mock。不要注册进 handlers.ts；测试里 server.use(...pptHandlers)。
+ * PPT 有状态 mock。不要注册进 handlers.ts；单测里 server.use(...pptHandlers)。
+ * 浏览器 worker 在 browser.ts 里前置这些 handler，e2e 才走 templates/projects/outline/generate。
  * 没有 GET /download，也没有 POST /download-link。
+ * x-ppt-e2e 或 mockPpt.e2e：fail 让 generate 返回 502；complete 让 generating 的 GET 变为 succeeded。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import type { components } from '@/api/generated/schema';
@@ -33,15 +35,35 @@ let fault: 'upstream' | 'quota' | null = null;
 
 export const mockPpt = {
   calls,
+  /** 浏览器 e2e 与请求头 x-ppt-e2e 共用。单测 reset 会清掉。 */
+  e2e: null as null | 'complete' | 'fail',
   reset() {
     projects.clear();
     calls.length = 0;
     fault = null;
+    this.e2e = null;
   },
   fail(next: 'upstream' | 'quota' | null) {
     fault = next;
   },
 };
+
+function e2eMode(request: Request): string {
+  return request.headers.get('x-ppt-e2e') || mockPpt.e2e || '';
+}
+
+/** 入口未过期，完成页才会画出下载按钮。 */
+function succeeded(project: Project): Project {
+  const at = Date.now();
+  return {
+    ...project,
+    status: 'succeeded',
+    step: 'generate',
+    error: null,
+    file_expires_at: new Date(at + 30 * 86_400_000).toISOString(),
+    download_url_expires_at: new Date(at + 7 * 86_400_000).toISOString(),
+  };
+}
 
 const takeFault = () => {
   const current = fault;
@@ -109,13 +131,14 @@ export const pptHandlers: HttpHandler[] = [
     projects.set(id, updated);
     return HttpResponse.json(updated);
   }),
-  http.post(`${MOCK_BASE}/ppt/projects/:projectId/generate`, ({ params }) => {
+  http.post(`${MOCK_BASE}/ppt/projects/:projectId/generate`, ({ params, request }) => {
     const id = String(params.projectId);
     record('POST', `/ppt/projects/${id}/generate`);
     const project = projects.get(id);
     if (!project) return err(404, 'NOT_FOUND');
     const count = project.outline?.length ?? 0;
     if (outOfRange(count)) return pagesRange('outline');
+    if (e2eMode(request) === 'fail') return err(502, 'AI_UPSTREAM_ERROR');
     if (takeFault() === 'quota') {
       return err(429, 'QUOTA_EXCEEDED', { key: 'ppt_daily', limit: 3, remaining: 0 });
     }
@@ -123,11 +146,17 @@ export const pptHandlers: HttpHandler[] = [
     projects.set(id, updated);
     return HttpResponse.json(updated, { status: 202 });
   }),
-  http.get(`${MOCK_BASE}/ppt/projects/:projectId`, ({ params }) => {
+  http.get(`${MOCK_BASE}/ppt/projects/:projectId`, ({ params, request }) => {
     const id = String(params.projectId);
     record('GET', `/ppt/projects/${id}`);
     const project = projects.get(id);
-    return project ? HttpResponse.json(project) : err(404, 'NOT_FOUND');
+    if (!project) return err(404, 'NOT_FOUND');
+    if (project.status === 'generating' && e2eMode(request) === 'complete') {
+      const done = succeeded(project);
+      projects.set(id, done);
+      return HttpResponse.json(done);
+    }
+    return HttpResponse.json(project);
   }),
   http.patch(`${MOCK_BASE}/ppt/projects/:projectId`, async ({ request, params }) => {
     const id = String(params.projectId);
@@ -149,3 +178,9 @@ export const pptHandlers: HttpHandler[] = [
     return HttpResponse.json(updated);
   }),
 ];
+
+type PptE2eWindow = Window & { __laojiMockPpt?: typeof mockPpt };
+
+if (typeof window !== 'undefined') {
+  (window as PptE2eWindow).__laojiMockPpt = mockPpt;
+}
