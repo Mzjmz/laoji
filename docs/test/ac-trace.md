@@ -1574,3 +1574,13 @@ DEFECT：`bindFile` 只更新 `profile.avatar_file_id`。替换后旧 `upload_fi
 `web/tests/db/llm-call-log.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`LLMGateway` 用 `MockProvider`（不出网）发一次 chat、一次 embed。`llm_call_log` 各写一行。行上的 tokens 与用真库 `price_table` 算出的 `calcCost` / `calcEmbedCost` 一致。测试把读到的 `circuit_enabled` 关掉、`llm_max_retries` 设为 0，避免熔断挡住写入，也让一次调用只落一行；价格仍用库里的表。失败的 chat 与 embed 也各落一行，`ok` 为 false，`error` 为 `5xx`，不写上游原文。anon 与普通用户 JWT 读 `llm_call_log` 返回 42501。不改 `payload-pii-audit`。没有新迁移，不改源码。
 
 用例：`web/tests/db/llm-call-log.test.ts`。附录 E 的证据行不改。
+
+## T44-04 J4 / J17 加载珠按组件遮罩
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `src`，不改基线 PNG，不改 `BASELINE_SHA256`，不把像素用例的 `it.fails` 改成 `it`。没有新迁移。
+
+`MASK_SELECTORS` 增加 `[data-loading-dots]`（`LOADING_DOTS_SELECTOR`）。J4、J17 的三颗珠已经包在这个组件里（`StateCells.tsx` 的 `LoadingBeads`）。遮罩盒取实时 DOM 的 `getBoundingClientRect`，不用固定坐标。`web/tests/visual/prep-states-pixel.test.ts` 断言这两格各命中 1 个该遮罩，遮罩盒包住蓝、粉、橙三颗珠，其余格的 mask 数与去掉该选择器时相同。
+
+同一轮截图里，不遮珠时 J4 的 diffRatio 是 0.019771、J17 是 0.016988（与 T40-05 重跑的 6 位小数一致）。加上组件遮罩后 J4 为 0.018462，J17 为 0.015667。珠区在未遮罩的 diff 里有色差（J4 99 像素、J17 115 像素），遮罩后这些像素是 pixelmatch 忽略后的灰度，色差像素为 0。J9 为 0.034156、J10 为 0.045817（T44-01 收掉整宽红线之后），其余 25 格的 diffRatio 与 T40-05 重跑相同。J4 的 mask 数是 2（原有 `xj-think.png` 加这一处），J17 是 1；S30、J7、J9、J13 的 mask 数仍是插图原来的 1、1、4、1，其它格仍是 0。29 格仍高于 `REGION_MAX_DIFF` 0.005，继续 `it.fails`。
+
+用例：`web/tests/visual/prep-states-pixel.test.ts` 的 `J4 与 J17 的加载珠各命中 1 个组件遮罩`。附录 E 的证据行不改。

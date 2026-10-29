@@ -23,7 +23,15 @@ export const ROW_Y = [
   [2465, 2833],
 ] as const;
 
-export const MASK_SELECTORS = ['.animate-pulse', '[data-dynamic]', '[role="status"]'] as const;
+/** J4 / J17 三颗加载珠的组件盒。不用固定坐标。 */
+export const LOADING_DOTS_SELECTOR = '[data-loading-dots]';
+
+export const MASK_SELECTORS = [
+  '.animate-pulse',
+  '[data-dynamic]',
+  '[role="status"]',
+  LOADING_DOTS_SELECTOR,
+] as const;
 
 /** Mascot and illustration pixels are masked. Asset id + size are checked instead. */
 export const ILLUSTRATION_SELECTOR = 'img[data-pose], img[data-role], img[src*="/assets/"]';
