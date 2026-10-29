@@ -2128,3 +2128,16 @@ PRD v2.7.15 勘误：兜底命中后分析成功仍计 1 次岗位解析，重�
 额度卡读的是 GET `/quota`，不是公开配置。默认问答上限是 50。刷新前用 route 把公开配置注入为 `qa_daily=5`，并把同一份热值注入 GET `/quota`。MSW 的 service worker 会直接应答页面请求，`page.route` 看不到。刷新后只给这两个 GET 加上 `accept: msw/passthrough`，请求落到网络，再由 `page.route` 和 context 的 route 注入。刷新后问答行 `data-limit` 为 5，其余上限仍是 30、10、5、3。页面里再读这两个接口，公开配置 `qa_daily` 为 5，额度 `qa_daily.limit` 为 5。
 
 用例：`web/e2e/flags-config.spec.ts`。附录 E 的 AC-09-42、AC-09-44、AC-16-1 证据行仍指向原来的 `web/tests` 用例。
+
+
+## T50-04 匹配边界展示 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `web/src`（含 mocks），不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/e2e/prep-match-edge.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。建卡、清空条目、轮询解析都用页面里的 `fetch`，不走 Playwright 的 request。MSW 的 service worker 会先回答 `/api/v1`，`page.route` 看不到这些响应。AC-09-18 的详情 GET 带上 `Accept: msw/passthrough`，worker 把这条放行到网络。放行后的请求来自 service worker，由 `context.route` 注入。同一份处理也挂在 `page.route` 上，给没被 worker 接住的请求。
+
+AC-09-4：删光知识库条目后，空间 `entry_count` 为 0。有简历的岗位卡仍解析完成，`match.basis=resume`，分数 86。匹配页显示 `86/100`，三条证据都以来源「简历」开头，含「熟悉 Hive SQL」。没有「条目」或「自述」证据，没有 `prep.no_evidence`、`prep.match_guide`、`prep.match_no_resume` 或 J1，也没有种子条目标题和条目链接。
+
+AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：分数 52（Hive 保留简历原文里的 quote，Spark 的 quote 不在原文所以证据为空、档位是 gap，沟通保留自述原文里的 quote）。页面显示 `52/100`，不显示编造的 quote，也不显示默认的「Spark 离线开发」。Spark 一行是「缺口」和附录 F `prep.no_evidence`。Hive、沟通仍显示留下的证据。分数来自这份响应，页面不自己按技能重算。`confidence=low` 时显示附录 F `prep.match_low_conf`。
+
+用例：`web/e2e/prep-match-edge.spec.ts`。附录 E 的 AC-09-4 证据行仍指向 `web/tests/components/prep-match-empty-kb.test.tsx`，AC-09-18 证据行仍指向 `web/tests/server/prep/match.test.ts`。
