@@ -1279,3 +1279,11 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 四处的可见文字都不含裸错误码或英文堆栈（`INTERNAL_ERROR`、`TypeError`、`Failed to fetch` 等）。
 
 用例：`web/e2e/error-states.spec.ts`。附录 E 的证据行不改。
+
+## T42-01 登录回跳 next
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+未登录跳转带上当前 pathname 和 search。`loginHref` 只把 `safeNext` 接受的站内路径放进 `next`。三处写死的 `/login` 改为这个地址：路由守卫、`UNAUTHORIZED` 的 `toLogin`、refresh 失败的 `onSessionExpired`。登录成功时，老用户且已引导走 `safeNext(next)`，不合格回 `/knowledge`。新用户或未引导仍去 `/onboarding`（AC-01-7 优先于 next）。`safeNext` 只收单个 `/` 开头的路径，拒绝 `//`、反斜杠、`http(s):`、`javascript:`、控制字符和 `/login` 前缀；每一轮解码后再判一次。不合格回默认页。退出登录仍去裸 `/login`。
+
+用例：`web/tests/auth-next.test.ts`。附录 E 的 AC-01-7、AC-01-8 证据行仍指向原来的用例。
