@@ -62,6 +62,8 @@ export interface BridgeRepo {
   complete(input: BridgeComplete): Promise<BridgeJob | null>;
   cancel(id: string): Promise<BridgeJob | null>;
   purge(): Promise<number>;
+  /** 只读。不新增表、列或 RPC。 */
+  get(id: string): Promise<BridgeJob | null>;
 }
 
 const KINDS: readonly BridgeKind[] = ['jobprep', 'ppt', 'organize'];
@@ -116,6 +118,12 @@ export class MemoryBridgeRepo implements BridgeRepo {
   }
   purge(): Promise<number> {
     return this.lock(() => this.purgeSync());
+  }
+  get(id: string): Promise<BridgeJob | null> {
+    return this.lock(() => {
+      const row = this.rows.find((item) => item.id === id);
+      return row ? copy(row) : null;
+    });
   }
   private lock<T>(fn: () => T): Promise<T> {
     const run = this.gate.then(() => fn());
@@ -305,6 +313,9 @@ export class SupabaseBridgeRepo implements BridgeRepo {
   async purge(): Promise<number> {
     const res = await this.rpc('bridge_purge', {});
     return typeof res === 'number' ? res : 0;
+  }
+  get(id: string): Promise<BridgeJob | null> {
+    return this.one('id', id);
   }
   private byKey(key: string): Promise<BridgeJob | null> {
     return this.one('idempotency_key', key);
