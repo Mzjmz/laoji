@@ -186,6 +186,20 @@
 | not-implemented | 2 |
 | total | 164 |
 
+## T43-06 条目详情、删除与版本 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/kb-entry.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。选择器与 T42-06（整理对比）和 T42-07（问老己）同页，一律 `getByRole`。不改业务 src，不加可见文案。
+
+从 `/knowledge` 点种子条目进入详情，再进编辑。保存一次后 PATCH 带上打开详情时读到的 version，响应 version 加 1。详情标题、问题和详解换成刚保存的内容。刷新后再读，version 和正文仍是这一版。
+
+删除：详情上的「删除」打开确认框，框里是条目标题和「删除」「取消」。确认后 DELETE 返回 204，回到列表后该条目不在，空态是「当前分类还没有条目」。刷新后仍不在。
+
+「AI 整理此条目」在详情上可见且可点。不点它，不打开对比，不重复 T42-06 的录入整理流程，也不覆盖 smoke 里未保存离开的草稿。
+
+用例：`web/e2e/kb-entry.spec.ts`。附录 E 的 AC-05-4、AC-06-1、AC-06-4 证据行仍指向原来的 `web/tests` 用例。
+
 ## Q13-03 entry delete
 
 这些编号不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。
