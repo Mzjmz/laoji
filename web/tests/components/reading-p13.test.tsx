@@ -6,6 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '@/mocks/node';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { createConversation, sendStream } from '@/lib/chat/api';
+import { t } from '@/lib/i18n';
 import { confirmOrganize } from '@/lib/knowledge/api';
 import { runOrganize } from '@/lib/knowledge/organize';
 import { mockChat } from '@/mocks/fe-b-chat';
@@ -25,7 +26,6 @@ vi.mock('next/navigation', async () => {
 
 import { ReadingScreen } from '@/app/reading/_components/ReadingScreen';
 import { POSE_ASSET } from '@/components/ui/Xiaoji';
-import { t } from '@/lib/i18n';
 
 const READING_EMPTY = '还没有读书会话，新建一个开始读书吧';
 
@@ -97,9 +97,9 @@ describe('FE-4 P13 读书会话', () => {
       target: { value: '人'.repeat(51) },
     });
     fireEvent.click(within(dlg).getByRole('button', { name: '创建' }));
-    expect(document.querySelector('[data-field="book_author"]')?.textContent).toBe(
-      '作者最多 50 个字',
-    );
+    const authorAlert = document.querySelector('[data-field="book_author"]');
+    expect(authorAlert?.textContent).toBe(t('conversation.book_author_too_long'));
+    expect(authorAlert?.getAttribute('data-copy-key')).toBe('conversation.book_author_too_long');
     expect(mockChat.state.convs).toHaveLength(0);
   });
 

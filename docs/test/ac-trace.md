@@ -1529,6 +1529,18 @@ GET `/quota` 仍由 `fe-b-chat` 返回 fixtures 里的 `organize_daily`（本任
 
 用例：`web/e2e/chat-conversations.spec.ts`。附录 E 的 AC-10-1、AC-10-3 证据行仍指向原来的 `web/tests` 用例。
 
+## T47-06 对话空态、读书空态与作者长度
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/chat-reading-empty.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。老用户从主导航进 `/chat` 或 `/reading`。选择器用 `getByRole` 和已有的 `data-cell` / `data-copy-key`。不新建对话列表、不搜索、不重命名、不删除，也不点存入知识库。
+
+没有对话时主区是 S20：`data-pose=wave`，三颗示例按钮的文案和 `data-copy-key` 是 `chat.example_1`、`chat.example_2`、`chat.example_3`。没有读书会话时主区是 S32，文案键是 `reading.empty`。书名为空点创建不发 `POST /conversations`，对话框留着。作者 51 个码点时字段下红字是附录 F `conversation.book_author_too_long`（作者名最多 50 个字），同样不创建会话。
+
+这个 key 原来不在 `docs/spec/error-codes.json`，页面写死「作者最多 50 个字」且没有 `data-copy-key`。现已补进文案表和 `field=book_author；reason=max_length*` 行。`ReadingScreen` 与书名一样走 `t()`。mock 的作者超长补上 `reason=max_length_50`，与服务端一致。没有新迁移，不改 openapi，不改基线 PNG。
+
+用例：`web/e2e/chat-reading-empty.spec.ts`。附录 E 的 AC-10-4、AC-11-1、AC-11-3 证据行仍指向原来的 `web/tests` 用例。AC-G-11 仍指向导出重名那一条。
+
 ## T43-01 公共配置白名单
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。

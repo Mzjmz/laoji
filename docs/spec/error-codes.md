@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、48 行映射、103 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、104 条文案。
 
 ## 文案
 
@@ -104,6 +104,7 @@
 | reading.kb_dup | 这本书已经有 {n} 条笔记 |
 | reading.empty | 还没有读书会话，新建一个开始读书吧 |
 | conversation.book_title_too_long | 书名最多 50 个字 |
+| conversation.book_author_too_long | 作者名最多 50 个字 |
 | entry.embedding_pending | 语义索引生成中，暂时只能被关键词搜到 |
 | entry.embedding_failed | 语义索引失败，可关键词检索 |
 | chat.example_1 | 项目经历怎么讲才不像流水账？ |
@@ -123,6 +124,7 @@
 | VALIDATION_ERROR | 400 | field=jd_text；reason=max_length* | prep.jd_too_long | 输入框下红字 | 岗位卡 · JD 过长 |
 | VALIDATION_ERROR | 400 | field=title；reason=max_length* | prep.title_too_long | 输入框下红字 | 岗位卡 · 岗位名称 |
 | VALIDATION_ERROR | 400 | field=book_title；reason=max_length* | conversation.book_title_too_long | 输入框下红字 | 读书会话 · 书名 |
+| VALIDATION_ERROR | 400 | field=book_author；reason=max_length* | conversation.book_author_too_long | 输入框下红字 | 读书会话 · 作者 |
 | VALIDATION_ERROR | 400 | reason=max_length* | common.too_long | 输入框下红字 | 各表单 · 超长 |
 | TERMS_NOT_AGREED | 400 | — | auth.terms_required | 协议行下红字 | S1 / P01 |
 | UNAUTHORIZED | 401 | — | common.session_expired | toast，然后回登录页 | S39 |

@@ -384,6 +384,7 @@ describe('FE-4 会话列表与读书校验', () => {
       book_author: '人'.repeat(51),
     }).catch((e: unknown) => e);
     expect((author as ApiError).details.field).toBe('book_author');
+    expect((author as ApiError).details.reason).toBe('max_length_50');
     expect(mockChat.state.convs).toHaveLength(0);
   });
 

@@ -225,6 +225,12 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
       'default',
       'conversation.book_title_too_long',
     ],
+    [
+      'VALIDATION_ERROR',
+      { field: 'book_author', reason: 'max_length_50' },
+      'default',
+      'conversation.book_author_too_long',
+    ],
     // 无 resource：已知岗位卡字段仍走原行；其余超长走通用文案，不写死数字。
     ['VALIDATION_ERROR', { reason: 'max_length' }, 'default', 'common.too_long'],
     ['VALIDATION_ERROR', { reason: 'too_long' }, 'default', 'common.too_long'],
