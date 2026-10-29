@@ -1757,6 +1757,22 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 
 用例：`web/tests/server/export/markdown.test.ts`。附录 E 的 AC-14 证据行仍指向原来的用例。
 
+## T48-06 导出包结构与上海 0 点重置
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/export-zip-reset.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。不改可见文案，不改 openapi，没有新迁移。下载后的 zip 用 Node 的 `zlib` 与 `Buffer` 解开，不装包。
+
+两个空间各 5 条，共 10 条。导出全部后，zip 里 10 个路径是「空间/分类/标题.md」。每个文件以 YAML front matter 开头，里面有该条目的 id、标签、难度、来源、创建时间、更新时间。分隔线之后的正文含问题、要点、详解。
+
+标题 `二分/查找` 只占路径的最后一段，这一段是 `二分_查找.md`，不含 `/`。正文仍保留标题里的 `/`。
+
+`page.clock` 先停在 Asia/Shanghai 0 点前。设置页五项已用是 3。`setSystemTime` 跨过 0 点后，窗口焦点回来再请求额度，五项已用和预留归零。`export_daily` 仍不在额度卡上。页面时钟不进服务工作线程，所以额度请求带上当时的 `Date.now()`。
+
+`export_pack` 和带 `x-client-now` 的额度响应在 `web/src/mocks/export-handlers.ts`。没有这两个标记时，原来的导出和额度 handler 照旧。
+
+附录 E 的 AC-14-1、AC-14-2、AC-16-3 证据行仍指向原来的用例。
+
 ## T46-01 昵称按码点拦截超长
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
