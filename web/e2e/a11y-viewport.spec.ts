@@ -196,7 +196,7 @@ test.describe('C14 axe 与视口', () => {
     expect(routes.length).toBeGreaterThan(0);
   });
 
-  it.fails('AC-G-8 宽 1280 与 360：现有页面无严重 AA 对比度问题', async ({ page }) => {
+  it('AC-G-8 宽 1280 与 360：现有页面无严重 AA 对比度问题', async ({ page }) => {
     test.setTimeout(600_000);
     const problems = await scan(page, discoverRoutes(), WIDTHS, contrastHits);
     expect(problems, problems.join('\n')).toEqual([]);

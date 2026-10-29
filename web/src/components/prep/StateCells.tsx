@@ -971,10 +971,12 @@ export function PrepStateCell({ id }: { id: PrepCellId }) {
 
 export function PrepStateBoard() {
   return (
-    <div className="prep-states">
-      {PREP_CELL_IDS.map((id) => (
-        <PrepStateCell key={id} id={id} />
-      ))}
+    <div className="prep-states-fit">
+      <div className="prep-states">
+        {PREP_CELL_IDS.map((id) => (
+          <PrepStateCell key={id} id={id} />
+        ))}
+      </div>
     </div>
   );
 }
