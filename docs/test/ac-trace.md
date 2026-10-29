@@ -1034,11 +1034,11 @@ J4、J17 的加载指示是三颗珠（蓝、粉、橙），每颗 8px，间距 
 
 `web/e2e/chat-quota.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`（T39-01，后合改掉内联步骤）。老用户从知识库点「对话」进入 `/chat`。发问后断言 `POST /conversations/{id}/messages` 的响应是 `text/event-stream` 且含 `event: delta`，气泡出现同一段回复。点赞、点踩各等一次 `POST /events`，其中 `qa_feedback` 的 props 只有 `value`、`answer_id`、`job_card_id`，`job_card_id` 为 null。
 
-`/quota` 达 80%：请求头 `x-chat-used: 39` 让 fe-b-chat 把下一次成功结算计成第 40 次（上限 50，线为 40）。`done.warn80` 为 true，页面提示一次附录 F `quota.warn80`（今天的问答还剩 10 次），再成功一次不再出现「还剩 9 次」。不带头 `x-mock-scenario`，因为 fe-b-chat 见到该头会把 `POST messages` 让给 FE-A，已用次数不会增加。
+`/quota` 达 80%：请求头 `x-chat-used: 39` 让 fe-b-chat 把下一次成功结算计成第 40 次（上限 50，线为 40）。`done.warn80` 为 true，页面提示一次附录 F `quota.warn80`（今天的问答还剩 10 次），再成功一次不再出现「还剩 9 次」。不带头 `x-mock-scenario`。除 `quota_exhausted` 外，fe-b-chat 见到该头会把 `POST messages` 让给 FE-A，已用次数不会增加。
 
-配额 429：发问请求带头 `x-mock-scenario: quota_exhausted`，期望 429 `QUOTA_EXCEEDED`、附录 F `quota.exhausted`，以及发送按钮和输入框禁用。实测这条是 200 的 SSE（`done.warn80`），额度仍是 50/50，不出现 `quota.exhausted`，发送也不禁用。原因：`fe-b-chat` 见到 `x-mock-scenario` 就把 `POST /messages` 让给 FE-A，而 FE-A 的 `quota_exhausted` 只拦岗位卡生成。这条标 `test.fail`（DEFECT），不改业务 src。
+配额 429：发问请求带头 `x-mock-scenario: quota_exhausted`。`fe-b-chat` 在放行给 FE-A 之前返回 429 `QUOTA_EXCEEDED`（`details.key=qa_daily`、`limit=50`、`remaining=0`、`reset_at` 为上海次日 0 点），并把 `qaUsed` 置为上限，使随后的 `GET /quota` 剩余为 0。`useTurn` 在这条 429 后再请求一次 `GET /quota`，输入框按 `remaining=0` 禁用。页面显示附录 F `quota.exhausted`，发送按钮和输入框禁用。`x-chat-used: 50` 走同一条 429 体。其它 `x-mock-scenario`（例如 `circuit_open`）在 messages 上仍放行。这条是普通 `test`。
 
-用例：`web/e2e/chat-quota.spec.ts`。附录 E 的 AC-08-1、AC-08-3、AC-08-5 证据行仍指向原来的 `web/tests` 用例。
+用例：`web/e2e/chat-quota.spec.ts`，`web/tests/fe-b-chat-quota.test.ts`。附录 E 的 AC-08-1、AC-08-3、AC-08-5 证据行仍指向原来的 `web/tests` 用例。
 
 ## T40-04 J11 文件 chip 与 J6 输入框
 
@@ -1120,7 +1120,6 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 `web/tests/db/events.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`POST /events` 走已注册的 Supabase 仓库：匿名 1 条与 50 条返回 202 并落库；51 条与 props 超过 4KB 返回 400，不落库。白名单外的 props 经 `filterEventProps` 剔除后再写入。`trackPrepEvent` 经同一仓库的 `insertEvents`，`omitPrepSecrets` 去掉声明过的敏感字段。anon 角色可以插入 `user_id` 为空的事件，select 为空。没有新迁移，不改源码。
 
 用例：`web/tests/db/events.test.ts`。附录 E 的证据行不改。
-
 
 ## T39-07 resume/list 与知识库查询 hooks
 
@@ -1347,3 +1346,13 @@ P04 空间栏在删除旁边增加「重命名」。读书空间也可以改。�
 数据导出按钮旁有 `role=status`、`aria-live=polite` 的区域，视觉上隐藏。条目还在加载或导出进行中时播报附录 F `common.loading`（正在加载…）。按钮可点时播报「导出」。下载链接出现时播报「下载」。空态和错误仍由原来的 alert 播报，这个区域留空，避免说两遍。
 
 用例：`web/e2e/a11y-settings.spec.ts`；`web/tests/components/settings-logout.test.tsx` 的 `确认框打开时焦点在取消，Esc 关闭并回到退出登录，取消不发请求`；`web/tests/components/settings-export.test.tsx` 的 `导出按钮从可点到进行中再到下载，aria-live 依次播报`。附录 E 的证据行不改。
+
+## FIX-QUOTA429 聊天配额 429
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/src/mocks/fe-b-chat.ts` 的 `POST /conversations/:id/messages` 在把带 `x-mock-scenario` 或 `?mock` 的请求让给 FE-A 之前，单独识别 `quota_exhausted`。该场景返回 429 `QUOTA_EXCEEDED`，`details` 为 `key=qa_daily`、`limit=50`、`remaining=0`、`reset_at`（上海当日的次日 0 点，与 `shanghaiQuotaDay` 同一日界）。同时把 `qaUsed` 置为上限，随后 `GET /quota` 的 `qa_daily.remaining` 为 0。不写消息，不回 SSE。已用次数达到上限的原路径（含请求头 `x-chat-used: 50`）补上同一个 `reset_at`。其它场景仍放行。`web/src/app/chat/_components/turn.tsx` 在 `QUOTA_EXCEEDED` 后再拉一次 `GET /quota`，否则缓存仍是发送前的剩余，输入框不会禁用。不加文案，不改 openapi，没有新迁移。
+
+`web/e2e/chat-quota.spec.ts` 里这条从 `test.fail` 改为 `test`，删掉 DEFECT 注释。
+
+用例：`web/tests/fe-b-chat-quota.test.ts`。附录 E 的 AC-08-3 证据行仍指向 `web/tests/chat-api.test.ts`。

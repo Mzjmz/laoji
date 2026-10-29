@@ -163,30 +163,25 @@ test('AC-08-5 /quota 首次达到 80% 时提示一次 quota.warn80', async ({ pa
   await expect(page.getByText('还剩 9 次')).toHaveCount(0);
 });
 
-test.fail(
-  '配额 429（x-mock-scenario=quota_exhausted）显示 quota.exhausted 且发送按钮禁用',
-  async ({ page }) => {
-    // DEFECT: fe-b-chat 见到 x-mock-scenario 就把 POST /messages 让给后面的 handler。
-    // FE-A 的 quota_exhausted 只拦岗位卡生成。聊天这条仍是 200 text/event-stream（done.warn80），
-    // 不是 429 QUOTA_EXCEEDED。额度停在 50/50，不出现附录 F quota.exhausted，发送按钮和输入框保持可用。
-    // 不改业务 src。
-    await loginOnboarded(page);
-    await openChat(page);
-    await arm(page, [
-      {
-        urlIncludes: '/messages',
-        method: 'POST',
-        headers: { 'x-mock-scenario': 'quota_exhausted' },
-      },
-    ]);
+test('配额 429（x-mock-scenario=quota_exhausted）显示 quota.exhausted 且发送按钮禁用', async ({
+  page,
+}) => {
+  await loginOnboarded(page);
+  await openChat(page);
+  await arm(page, [
+    {
+      urlIncludes: '/messages',
+      method: 'POST',
+      headers: { 'x-mock-scenario': 'quota_exhausted' },
+    },
+  ]);
 
-    const denied = await sendQuestion(page, '配额已经用完');
-    expect(denied.status()).toBe(429);
-    const payload = (await denied.json()) as { code?: string };
-    expect(payload.code).toBe('QUOTA_EXCEEDED');
-    await expect(page.getByRole('button', { name: '停止' })).toHaveCount(0);
-    await expect(page.locator('[data-copy-key="quota.exhausted"]').first()).toHaveText(EXHAUSTED);
-    await expect(page.getByRole('button', { name: '发送' })).toBeDisabled();
-    await expect(page.getByTestId('composer')).toBeDisabled();
-  },
-);
+  const denied = await sendQuestion(page, '配额已经用完');
+  expect(denied.status()).toBe(429);
+  const payload = (await denied.json()) as { code?: string };
+  expect(payload.code).toBe('QUOTA_EXCEEDED');
+  await expect(page.getByRole('button', { name: '停止' })).toHaveCount(0);
+  await expect(page.locator('[data-copy-key="quota.exhausted"]').first()).toHaveText(EXHAUSTED);
+  await expect(page.getByRole('button', { name: '发送' })).toBeDisabled();
+  await expect(page.getByTestId('composer')).toBeDisabled();
+});
