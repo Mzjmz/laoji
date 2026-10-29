@@ -438,3 +438,27 @@ body:has(.prep-states) {
 .prep-states .err-t > span {
   min-width: 0;
 }
+
+/* AC-G-9：窄于设计宽时整板等比缩进视口，格子仍是绝对定位，不改文案。
+   1440 及以上不缩放，像素对照仍按 1440×2860。比例与上面的宽高一起改。 */
+.prep-states-fit {
+  width: 1440px;
+}
+
+@media (max-width: 1439px) {
+  .prep-states-fit {
+    width: 100%;
+    position: relative;
+    aspect-ratio: 1440 / 2860;
+    overflow: hidden;
+    container-type: inline-size;
+  }
+
+  .prep-states {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: top left;
+    transform: scale(calc(100cqw / 1440px));
+  }
+}

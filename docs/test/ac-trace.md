@@ -989,3 +989,11 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 
 用例：`web/tests/db/ppt-export.test.ts`。附录 E 的证据行不改。
 
+## T38-08 prep-states 视口
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`/prep/states` 的状态板设计宽是 1440。视口窄于 1440 时，外层 `.prep-states-fit` 把整板按宽度等比缩小（`transform: scale`），缩进视口，文档不再横向滚动。「重新生成」落在视口内，可点的按钮仍可点。1440 及以上不缩放，格子坐标仍是设计稿的绝对定位，不改基线 PNG，也不改可见文案。
+
+`web/e2e/a11y-viewport.spec.ts` 的 AC-G-8 对比度扫描已能通过，从 `it.fails` 改为 `it`。AC-G-9 在该文件里本来就是普通 `test`，不是 `it.fails`。附录 E 的 AC-G-8 仍指向确认框焦点那条，AC-G-9 仍指向 `web/tests/static/wide-1280.test.ts`。
+
