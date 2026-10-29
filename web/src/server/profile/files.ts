@@ -26,6 +26,7 @@ export interface AvatarQuery {
   update(values: Row): AvatarQuery;
   select(columns: string): AvatarQuery;
   eq(column: string, value: string): AvatarQuery;
+  is(column: string, value: null): AvatarQuery;
   maybeSingle(): Promise<DbResult<Row | null>>;
   single(): Promise<DbResult<Row | null>>;
 }
@@ -38,8 +39,10 @@ function fail(op: string): never {
   throw new HttpError('INTERNAL_ERROR', '服务暂时不可用，请稍后再试');
 }
 
+const FILE_COLS = 'id,user_id,storage_key,file_deleted_at';
+
 function fileRow(data: Row | null, op: string): AvatarFileRow | null {
-  if (!data) return null;
+  if (!data || data.file_deleted_at != null) return null;
   const id = data.id;
   const userId = data.user_id;
   const storageKey = data.storage_key;
@@ -96,9 +99,10 @@ export function createSupabaseAvatarRecords(db: AvatarDb): AvatarRecords {
       if (!isUuid(userId) || !isUuid(fileId)) return null;
       const found = await db
         .from('upload_file')
-        .select('id,user_id,storage_key')
+        .select(FILE_COLS)
         .eq('id', fileId)
         .eq('user_id', userId)
+        .is('file_deleted_at', null)
         .maybeSingle();
       if (found.error) fail('avatar_file_read');
       const file = fileRow(found.data, 'avatar_file_read');
@@ -109,11 +113,24 @@ export function createSupabaseAvatarRecords(db: AvatarDb): AvatarRecords {
       if (!isUuid(fileId)) return null;
       const found = await db
         .from('upload_file')
-        .select('id,user_id,storage_key')
+        .select(FILE_COLS)
         .eq('id', fileId)
+        .is('file_deleted_at', null)
         .maybeSingle();
       if (found.error) fail('avatar_file_read');
       return fileRow(found.data, 'avatar_file_read');
+    },
+    async boundFileId(userId) {
+      if (!isUuid(userId)) return null;
+      const found = await db
+        .from('profile')
+        .select('avatar_file_id')
+        .eq('id', userId)
+        .maybeSingle();
+      if (found.error) fail('avatar_bind');
+      const id = found.data?.avatar_file_id;
+      if (typeof id !== 'string' || !isUuid(id)) return null;
+      return id;
     },
     async bindFile(userId, fileId) {
       if (!isUuid(userId) || !isUuid(fileId)) fail('avatar_bind');
@@ -124,6 +141,19 @@ export function createSupabaseAvatarRecords(db: AvatarDb): AvatarRecords {
         .select('id')
         .maybeSingle();
       if (updated.error) fail('avatar_bind');
+      return updated.data !== null;
+    },
+    async retireFile(userId, fileId) {
+      if (!isUuid(userId) || !isUuid(fileId)) return false;
+      const updated = await db
+        .from('upload_file')
+        .update({ file_deleted_at: new Date().toISOString() })
+        .eq('id', fileId)
+        .eq('user_id', userId)
+        .is('file_deleted_at', null)
+        .select('id')
+        .maybeSingle();
+      if (updated.error) fail('avatar_retire');
       return updated.data !== null;
     },
   };

@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PATCH } from '@/app/api/v1/me/route';
+import { setDeps } from '@/server/kb/context';
 import { HttpError } from '@/server/http/respond';
 import {
   bindAvatar,
@@ -7,6 +9,8 @@ import {
   signAvatarUrl,
 } from '@/server/profile/avatar';
 import type { AvatarFileRow, AvatarRecords, AvatarStorage } from '@/server/profile/port';
+import { memCtx } from '../kb/helpers';
+import { TOKEN, call } from '../kb/route-helpers';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -16,6 +20,7 @@ const PATH = `${USER}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg`;
 afterEach(() => {
   setAvatarRecords(null);
   setAvatarStorage(null);
+  setDeps(null);
   vi.restoreAllMocks();
 });
 
@@ -50,10 +55,16 @@ function setup(opts?: {
       if (!row || row.id !== fileId) return null;
       return row;
     },
+    async boundFileId() {
+      return null;
+    },
     async bindFile(userId, fileId) {
       if (opts?.bound === false) return false;
       bound.push({ userId, fileId });
       return true;
+    },
+    async retireFile() {
+      return false;
     },
   };
   const storage: AvatarStorage = {
@@ -262,11 +273,172 @@ describe('signAvatarUrl', () => {
       async findById() {
         throw err;
       },
+      async boundFileId() {
+        return null;
+      },
       async bindFile() {
+        return false;
+      },
+      async retireFile() {
         return false;
       },
     });
     await expect(signAvatarUrl(FILE)).rejects.toBe(err);
     expect(ctx.signs).toEqual([]);
+  });
+});
+
+const OLD = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const OLD_PATH = `${USER}/dddddddd-dddd-4ddd-8ddd-dddddddddddd.jpg`;
+const SIGNED = `https://storage.example/sign/${PATH}?token=sig`;
+
+interface StoredFile {
+  id: string;
+  userId: string;
+  storageKey: string;
+  deletedAt: string | null;
+}
+
+function installSwap(opts?: { current?: string | null; removeError?: unknown }) {
+  const ctx = memCtx();
+  const profile = ctx.repo.profiles.get(USER)!;
+  profile.avatar_file_id = opts && 'current' in opts ? (opts.current ?? null) : OLD;
+  const files = new Map<string, StoredFile>([
+    [OLD, { id: OLD, userId: USER, storageKey: OLD_PATH, deletedAt: null }],
+    [FILE, { id: FILE, userId: USER, storageKey: PATH, deletedAt: null }],
+  ]);
+  const removed: string[] = [];
+  const bound: { userId: string; fileId: string }[] = [];
+  const retired: { userId: string; fileId: string }[] = [];
+  const view = (file: StoredFile | undefined, userId?: string) => {
+    if (!file || file.deletedAt) return null;
+    if (userId !== undefined && file.userId !== userId) return null;
+    return { id: file.id, userId: file.userId, storageKey: file.storageKey };
+  };
+  const records: AvatarRecords = {
+    async insertFile() {
+      throw new Error('no insert');
+    },
+    async findOwned(userId, fileId) {
+      return view(files.get(fileId), userId);
+    },
+    async findById(fileId) {
+      return view(files.get(fileId));
+    },
+    async boundFileId(userId) {
+      const id = ctx.repo.profiles.get(userId)?.avatar_file_id ?? null;
+      return id ? id : null;
+    },
+    async bindFile(userId, fileId) {
+      const row = ctx.repo.profiles.get(userId);
+      if (!row) return false;
+      row.avatar_file_id = fileId;
+      bound.push({ userId, fileId });
+      return true;
+    },
+    async retireFile(userId, fileId) {
+      const file = files.get(fileId);
+      if (!file || file.userId !== userId || file.deletedAt) return false;
+      file.deletedAt = new Date().toISOString();
+      retired.push({ userId, fileId });
+      return true;
+    },
+  };
+  const storage: AvatarStorage = {
+    async save() {
+      throw new Error('no save');
+    },
+    async remove(path) {
+      removed.push(path);
+      if (opts?.removeError) throw opts.removeError;
+    },
+    async sign(path) {
+      return `https://storage.example/sign/${path}?token=sig`;
+    },
+    async probe() {
+      return 'present';
+    },
+  };
+  setAvatarRecords(records);
+  setAvatarStorage(storage);
+  setDeps({
+    repo: ctx.repo,
+    clock: ctx.clock,
+    embedder: ctx.embedder,
+    llm: ctx.llm,
+    tokens: { verify: async (token) => (token === TOKEN ? USER : null) },
+    rateLimit: async () => ({ ok: true, retryAfterSec: 0 }),
+  });
+  return { ctx, files, removed, bound, retired };
+}
+
+describe('F15 头像替换', () => {
+  it('F15 头像替换：换头像后旧行软删，旧对象被 remove，新头像仍签名', async () => {
+    const swap = installSwap();
+    const res = await call(PATCH, 'PATCH', { body: { avatar_file_id: FILE } });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ avatar_url: SIGNED });
+    expect(swap.files.get(OLD)?.deletedAt).toEqual(expect.any(String));
+    expect(swap.files.get(FILE)?.deletedAt).toBeNull();
+    expect(swap.removed).toEqual([OLD_PATH]);
+    expect(swap.ctx.repo.profiles.get(USER)?.avatar_file_id).toBe(FILE);
+    expect(await signAvatarUrl(FILE)).toBe(SIGNED);
+    expect(await signAvatarUrl(OLD)).toBeNull();
+  });
+
+  it('F15 头像替换：同 id 重绑不软删', async () => {
+    const swap = installSwap({ current: FILE });
+    const res = await call(PATCH, 'PATCH', { body: { avatar_file_id: FILE } });
+    expect(res.status).toBe(200);
+    expect(swap.files.get(FILE)?.deletedAt).toBeNull();
+    expect(swap.files.get(OLD)?.deletedAt).toBeNull();
+    expect(swap.retired).toEqual([]);
+    expect(swap.removed).toEqual([]);
+  });
+
+  it('F15 头像替换：清空头像软删旧行', async () => {
+    const swap = installSwap();
+    const res = await call(PATCH, 'PATCH', { body: { avatar_file_id: null } });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ avatar_url: null });
+    expect(swap.ctx.repo.profiles.get(USER)?.avatar_file_id).toBeNull();
+    expect(swap.ctx.repo.profiles.get(USER)?.avatar_url).toBeNull();
+    expect(swap.files.get(OLD)?.deletedAt).toEqual(expect.any(String));
+    expect(swap.removed).toEqual([OLD_PATH]);
+    expect(swap.bound).toEqual([]);
+  });
+
+  it('F15 头像替换：旧对象删除失败仍 200', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const swap = installSwap({ removeError: new Error('https://leak.example/o?token=secret') });
+    const res = await call(PATCH, 'PATCH', { body: { avatar_file_id: FILE } });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ avatar_url: SIGNED });
+    expect(swap.files.get(OLD)?.deletedAt).toEqual(expect.any(String));
+    expect(swap.removed).toEqual([OLD_PATH]);
+    const logged = spy.mock.calls.flat().join('\n');
+    expect(logged).toContain('avatar_cleanup');
+    expect(logged).not.toContain('leak.example');
+    expect(logged).not.toContain('token');
+    expect(logged).not.toContain(OLD_PATH);
+  });
+
+  it('F15 头像替换：他人 file id 仍 404，不改任何行', async () => {
+    const swap = installSwap();
+    swap.files.set(FILE, {
+      id: FILE,
+      userId: OTHER,
+      storageKey: `${OTHER}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg`,
+      deletedAt: null,
+    });
+    const res = await call(PATCH, 'PATCH', { body: { avatar_file_id: FILE } });
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'NOT_FOUND' });
+    expect(swap.bound).toEqual([]);
+    expect(swap.retired).toEqual([]);
+    expect(swap.removed).toEqual([]);
+    expect(swap.ctx.repo.profiles.get(USER)?.avatar_file_id).toBe(OLD);
+    expect(swap.files.get(OLD)?.deletedAt).toBeNull();
+    expect(swap.files.get(FILE)?.deletedAt).toBeNull();
   });
 });

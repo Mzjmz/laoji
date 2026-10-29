@@ -60,11 +60,18 @@ export interface AvatarRecords {
   /** 只返回该用户自己的行。 */
   findOwned(userId: string, fileId: string): Promise<AvatarFileRow | null>;
   findById(fileId: string): Promise<AvatarFileRow | null>;
+  /** 当前 profile.avatar_file_id。没有 profile，或不是 uuid 时返回 null。 */
+  boundFileId(userId: string): Promise<string | null>;
   /**
    * 把 profile.avatar_file_id 设为 fileId。不写 avatar_url。
-   * profile 不存在时返回 false。
+   * profile 不存在时返回 false。不软删旧行。
    */
   bindFile(userId: string, fileId: string): Promise<boolean>;
+  /**
+   * 软删该用户的 upload_file：写 file_deleted_at。
+   * 行不存在、已软删或不属于 userId 时返回 false，不改其它行。
+   */
+  retireFile(userId: string, fileId: string): Promise<boolean>;
 }
 
 /** GET /me 可传入 profile。只读 avatar_file_id，忽略 avatar_url。字符串则视为 file id。 */

@@ -65,7 +65,13 @@ function install(): void {
     async findById() {
       return null;
     },
+    async boundFileId() {
+      return null;
+    },
     async bindFile() {
+      return false;
+    },
+    async retireFile() {
       return false;
     },
   });

@@ -123,13 +123,23 @@ async function readAvatar(req: Request): Promise<{
   return { bytes, contentType: kind.contentType, ext: kind.ext };
 }
 
+/** 删对象失败只记操作名。绑定或清空已经落库时，这次失败不向外抛。 */
 async function discard(path: string): Promise<void> {
   try {
     await getAvatarStorage().remove(path);
-  } catch (err) {
-    if (err instanceof HttpError) return;
+  } catch {
     console.error(JSON.stringify({ code: 'INTERNAL_ERROR', op: 'avatar_cleanup' }));
   }
+}
+
+/** 绑定或清空成功之后：软删旧行，再尽力删 avatars 对象。他人的行不碰。 */
+async function retirePrevious(userId: string, fileId: string): Promise<void> {
+  const records = getAvatarRecords();
+  const old = await records.findById(fileId);
+  if (old && old.userId !== userId) return;
+  const retired = await records.retireFile(userId, fileId);
+  if (!retired || !old) return;
+  if (ownsPath(userId, old.storageKey)) await discard(old.storageKey);
 }
 
 /** POST /api/v1/me/avatar。先鉴权，再校验，再写入存储，然后记 upload_file。 */
@@ -170,13 +180,22 @@ export async function postAvatar(req: Request): Promise<Response> {
 export async function bindAvatar(userId: string, fileId: string): Promise<void> {
   if (!isUuid(fileId)) throw invalid('avatar_file_id', 'must_be_uuid');
   if (!isUuid(userId)) throw unavailable('avatar_bind');
-  const file = await getAvatarRecords().findOwned(userId, fileId);
+  const records = getAvatarRecords();
+  const file = await records.findOwned(userId, fileId);
   if (!file) throw notFound();
   if (!ownsPath(userId, file.storageKey)) throw invalid('avatar_file_id', 'not_avatar');
   const where = await getAvatarStorage().probe(file.storageKey);
   if (where !== 'present') throw invalid('avatar_file_id', 'not_avatar');
-  const bound = await getAvatarRecords().bindFile(userId, fileId);
+  const previousId = await records.boundFileId(userId);
+  const bound = await records.bindFile(userId, fileId);
   if (!bound) throw notFound();
+  if (previousId && previousId !== fileId) await retirePrevious(userId, previousId);
+}
+
+/** 清空头像且列已置空之后调用。软删旧行；对象删失败不影响本次清空。 */
+export async function releaseAvatar(userId: string, fileId: string): Promise<void> {
+  if (!isUuid(userId) || !isUuid(fileId)) return;
+  await retirePrevious(userId, fileId);
 }
 
 /**

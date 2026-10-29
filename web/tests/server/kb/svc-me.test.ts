@@ -6,11 +6,12 @@ import { READING_SPACE_NAME, completeOnboarding } from '@/server/kb/services/onb
 import { getMe, updateMe } from '@/server/kb/services/profile';
 import { QUOTA_KEYS, getQuota, quotaResponseSchema } from '@/server/kb/services/quota';
 import { MemoryRepo } from '@/server/kb/repo/memory';
-import { bindAvatar, signAvatarUrl } from '@/server/profile/avatar';
+import { bindAvatar, releaseAvatar, signAvatarUrl } from '@/server/profile/avatar';
 import { UID, err, memCtx } from './helpers';
 
 vi.mock('@/server/profile/avatar', () => ({
   bindAvatar: vi.fn(),
+  releaseAvatar: vi.fn(async () => undefined),
   signAvatarUrl: vi.fn(),
 }));
 
@@ -117,6 +118,8 @@ describe('quota', () => {
 describe('profile', () => {
   beforeEach(() => {
     vi.mocked(bindAvatar).mockReset();
+    vi.mocked(releaseAvatar).mockReset();
+    vi.mocked(releaseAvatar).mockResolvedValue(undefined);
     vi.mocked(signAvatarUrl).mockReset();
     vi.mocked(signAvatarUrl).mockImplementation(async (ref) => {
       if (!ref || typeof ref !== 'object' || !ref.avatar_file_id) return null;
@@ -239,6 +242,7 @@ describe('onboarding', () => {
     row.avatar_url = 'https://stale.example/old';
     const me = await updateMe(ctx, { avatar_file_id: null });
     expect(vi.mocked(bindAvatar)).not.toHaveBeenCalled();
+    expect(vi.mocked(releaseAvatar)).toHaveBeenCalledWith(UID, FILE);
     expect(me.avatar_url).toBeNull();
     expect(ctx.repo.profiles.get(UID)?.avatar_file_id).toBeNull();
     expect(ctx.repo.profiles.get(UID)?.avatar_url).toBeNull();

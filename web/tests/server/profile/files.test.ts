@@ -16,7 +16,7 @@ interface Call {
   action: 'insert' | 'update' | 'select';
   values?: Record<string, unknown>;
   columns?: string;
-  filters: { column: string; value: string }[];
+  filters: { column: string; value: string | null }[];
   mode: 'maybe' | 'single';
 }
 
@@ -43,6 +43,10 @@ function fake(reply: (call: Call) => Reply): { db: AvatarDb; calls: Call[] } {
           return query;
         },
         eq(column, value) {
+          call.filters.push({ column, value });
+          return query;
+        },
+        is(column, value) {
           call.filters.push({ column, value });
           return query;
         },
@@ -150,14 +154,18 @@ describe('upload_file 记录', () => {
     expect(calls[0]).toMatchObject({
       table: 'upload_file',
       action: 'select',
-      columns: 'id,user_id,storage_key',
+      columns: 'id,user_id,storage_key,file_deleted_at',
       filters: [
         { column: 'id', value: FILE },
         { column: 'user_id', value: USER },
+        { column: 'file_deleted_at', value: null },
       ],
     });
     expect(await records.findById(FILE)).toMatchObject({ userId: USER });
-    expect(calls[1]?.filters).toEqual([{ column: 'id', value: FILE }]);
+    expect(calls[1]?.filters).toEqual([
+      { column: 'id', value: FILE },
+      { column: 'file_deleted_at', value: null },
+    ]);
     expect(await records.findOwned('nope', FILE)).toBeNull();
     expect(calls).toHaveLength(2);
   });
@@ -186,5 +194,78 @@ describe('upload_file 记录', () => {
     expect(logged).toContain('avatar_bind');
     expect(logged).not.toContain('token');
     expect(logged).not.toContain('avatar_file_id');
+  });
+
+  it('F15 头像替换：绑定前读出 avatar_file_id，没有则 null', async () => {
+    const replies: Reply[] = [
+      { data: { avatar_file_id: FILE }, error: null },
+      { data: { avatar_file_id: null }, error: null },
+      { data: null, error: null },
+    ];
+    const { db, calls } = fake(() => replies.shift() ?? { data: null, error: null });
+    const records = createSupabaseAvatarRecords(db);
+    expect(await records.boundFileId(USER)).toBe(FILE);
+    expect(calls[0]).toMatchObject({
+      table: 'profile',
+      action: 'select',
+      columns: 'avatar_file_id',
+      filters: [{ column: 'id', value: USER }],
+    });
+    expect(await records.boundFileId(USER)).toBeNull();
+    expect(await records.boundFileId(USER)).toBeNull();
+    expect(await records.boundFileId('nope')).toBeNull();
+    expect(calls).toHaveLength(3);
+  });
+
+  it('F15 头像替换：findById 与 findOwned 忽略 file_deleted_at 非空的行', async () => {
+    const { db, calls } = fake(() => ({
+      data: {
+        id: FILE,
+        user_id: USER,
+        storage_key: PATH,
+        file_deleted_at: '2026-10-28T00:00:00.000Z',
+      },
+      error: null,
+    }));
+    const records = createSupabaseAvatarRecords(db);
+    expect(await records.findById(FILE)).toBeNull();
+    expect(await records.findOwned(USER, FILE)).toBeNull();
+    expect(calls[0]?.filters).toContainEqual({ column: 'file_deleted_at', value: null });
+    expect(calls[1]?.filters).toContainEqual({ column: 'file_deleted_at', value: null });
+  });
+
+  it('F15 头像替换：retireFile 只给本人未删行写 file_deleted_at', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const replies: Reply[] = [
+      { data: { id: FILE }, error: null },
+      { data: null, error: null },
+      { data: null, error: { message: 'column file_deleted_at token=del' } },
+    ];
+    const { db, calls } = fake(() => replies.shift() ?? { data: null, error: null });
+    const records = createSupabaseAvatarRecords(db);
+    expect(await records.retireFile(USER, FILE)).toBe(true);
+    expect(calls[0]).toMatchObject({
+      table: 'upload_file',
+      action: 'update',
+      columns: 'id',
+      filters: [
+        { column: 'id', value: FILE },
+        { column: 'user_id', value: USER },
+        { column: 'file_deleted_at', value: null },
+      ],
+    });
+    const stamp = calls[0]?.values?.file_deleted_at;
+    expect(typeof stamp).toBe('string');
+    expect(Math.abs(Date.now() - Date.parse(String(stamp)))).toBeLessThan(5000);
+    expect(calls[0]?.values).not.toHaveProperty('avatar_url');
+    expect(await records.retireFile(USER, FILE)).toBe(false);
+    await expect(records.retireFile(USER, FILE)).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    const logged = spy.mock.calls.flat().join('\n');
+    expect(logged).toContain('avatar_retire');
+    expect(logged).not.toContain('token');
+    expect(logged).not.toContain('file_deleted_at');
+    expect(await records.retireFile('nope', FILE)).toBe(false);
+    expect(await records.retireFile(USER, 'nope')).toBe(false);
+    expect(calls).toHaveLength(3);
   });
 });

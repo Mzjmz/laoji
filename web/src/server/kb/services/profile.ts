@@ -1,5 +1,5 @@
 import { HttpError, invalid } from '@/server/http/respond';
-import { bindAvatar, signAvatarUrl } from '@/server/profile/avatar';
+import { bindAvatar, releaseAvatar, signAvatarUrl } from '@/server/profile/avatar';
 import type { Ctx } from '../context';
 import type { ProfileRow } from '../repo/types';
 import { asObject, str } from '@/server/http/validate';
@@ -34,8 +34,12 @@ export async function updateMe(ctx: Ctx, body: unknown) {
     patch.nickname = str(b.nickname, 'nickname', { min: 1, max: 20, trim: true });
   const fileId = b.avatar_file_id;
   if (fileId === undefined && patch.nickname === undefined) throw invalid('body', 'empty_patch');
+  let releaseId: string | null = null;
   if (fileId === null) {
-    // 清空头像：直接置空列，不走 bindAvatar。
+    // 清空头像：先记下旧 file id。列置空成功后再软删，不走 bindAvatar。
+    const current = await ctx.repo.getProfile(ctx.userId);
+    const previous = current?.avatar_file_id;
+    releaseId = typeof previous === 'string' ? previous : null;
     patch.avatar_file_id = null;
     patch.avatar_url = null;
   } else if (fileId !== undefined) {
@@ -43,6 +47,7 @@ export async function updateMe(ctx: Ctx, body: unknown) {
     await bindAvatar(ctx.userId, typeof fileId === 'string' ? fileId : '');
   }
   if (Object.keys(patch).length > 0) await ctx.repo.updateProfile(ctx.userId, patch);
+  if (releaseId) await releaseAvatar(ctx.userId, releaseId);
   const p = await ctx.repo.getProfile(ctx.userId);
   if (!p) throw new HttpError('UNAUTHORIZED', '登录已过期，请重新登录');
   return await toProfile(p);
