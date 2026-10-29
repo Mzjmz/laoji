@@ -9,7 +9,7 @@ import { getMe } from '@/lib/auth/api';
 import { cn } from '@/lib/utils';
 import { XiaojiMini } from '@/components/ui/Xiaoji';
 
-/* eslint-disable @next/next/no-img-element -- 静态导航图标 */
+/* eslint-disable @next/next/no-img-element -- 静态导航图标；顶栏头像是签名 URL */
 export const NAV = [
   { href: '/knowledge', label: '知识库', icon: '/assets/ic-kb.png' },
   { href: '/chat', label: '对话', icon: '/assets/ic-chat.png' },
@@ -51,6 +51,15 @@ export function AppShell({
           老己
         </Link>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-4">
+          {me.data?.avatar_url ? (
+            <img
+              src={me.data.avatar_url}
+              alt="头像"
+              width={32}
+              height={32}
+              className="h-8 w-8 shrink-0 rounded-pill object-cover"
+            />
+          ) : null}
           {nickname ? (
             <span data-testid="topbar-nickname" className="min-w-0 truncate text-sm text-ink">
               {nickname}
