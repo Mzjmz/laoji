@@ -75,6 +75,20 @@ function forbiddenProductionEnv(env: Env): string[] {
   return names;
 }
 
+/** 接在 Q32-05 之后。生产出现非空 LLM_BRIDGE_TOKEN。空串不算。只返回名字。 */
+function forbiddenBridgeToken(env: Env): string[] {
+  const token = env['LLM_BRIDGE_TOKEN'];
+  if (typeof token === 'string' && token.length > 0) return ['LLM_BRIDGE_TOKEN'];
+  return [];
+}
+
+/** 非生产且 LLM_PROVIDER 恰好为 bridge 时，令牌缺失或只含空白。只返回名字。 */
+function missingBridgeToken(env: Env): string[] {
+  if (env['LLM_PROVIDER'] !== 'bridge') return [];
+  if (blank(env['LLM_BRIDGE_TOKEN'])) return ['LLM_BRIDGE_TOKEN'];
+  return [];
+}
+
 /** 所选 openai / deepseek 缺密钥时的变量名。同一密钥只出现一次。未选择的提供方不报。 */
 function missingProviderApiKeys(env: Env): string[] {
   const names: string[] = [];
@@ -96,17 +110,23 @@ function missingProviderApiKeys(env: Env): string[] {
  * 生产（!isNonProdAppEnv）缺任一必填变量，或必须等于的变量不是期望值，则抛错。
  * 另外拒绝 bridge/mock 对话、mock/deepseek/bridge 向量、非空 LLM_BRIDGE_URL、LLM_MODE=mock，
  * 以及所选 openai/deepseek 缺对应 API key。xai 密钥不在这里重复报。
+ * 这些检查之后，非空 LLM_BRIDGE_TOKEN 也拒绝启动。
  * 缺失和禁止部分只含变量名。必须等于的部分只含变量名和期望值。
- * APP_ENV 为 staging 或 dev，且 VERCEL_ENV 不是 production 时直接返回。
+ * APP_ENV 为 staging 或 dev，且 VERCEL_ENV 不是 production 时：LLM_PROVIDER 恰好为 bridge
+ * 则 LLM_BRIDGE_TOKEN 缺失或只含空白会抛错，只含变量名；其余非生产情况直接返回。
  */
 export function assertRequiredEnv(env: Env = process.env): void {
-  if (isNonProdAppEnv(env)) return;
+  if (isNonProdAppEnv(env)) {
+    const bridge = missingBridgeToken(env);
+    if (bridge.length > 0) throw new Error(MISSING_PREFIX + bridge.join(', '));
+    return;
+  }
   const parts: string[] = [];
   const missing = [...missingRequiredEnv(env), ...missingProviderApiKeys(env)];
   if (missing.length > 0) parts.push(MISSING_PREFIX + missing.join(', '));
   const mismatched = mismatchedRequiredEnv(env);
   if (mismatched.length > 0) parts.push(EQUALS_PREFIX + mismatched.join(', '));
-  const forbidden = forbiddenProductionEnv(env);
+  const forbidden = [...forbiddenProductionEnv(env), ...forbiddenBridgeToken(env)];
   if (forbidden.length > 0) parts.push(FORBIDDEN_PREFIX + forbidden.join(', '));
   if (parts.length > 0) throw new Error(parts.join('; '));
 }
