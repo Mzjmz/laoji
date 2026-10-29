@@ -1719,3 +1719,19 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 P05 恢复草稿时，若草稿 `baseVersion` 小于服务端 `version`，不再弹出自写确认框，也不再用服务端新版本去 PATCH。编辑区顶部走已有的 S41：红字 `entry.version_conflict`（这条内容在别处改过了，你的草稿已保留。刷新后可以重新编辑。）和「刷新」。localStorage 里的草稿原文留下。点「刷新」后冲突红字消失，标题框可以继续改，仍然不发 PATCH。`baseVersion` 与服务端一致时仍直接填回编辑区。页面源码不再含 `stale-text` 和「服务端已有更新…继续将覆盖」。不新增文案，不改 openapi，没有新迁移。
 
 用例：`web/tests/components/entry-stale-draft.test.tsx`。附录 E 的 AC-05-4 证据行仍指向 `web/tests/components/entry-p05.test.tsx` 的自动保存用例。
+
+## T47-03 登录错误态 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。
+
+`web/e2e/login-errors.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。弹层用 `e2e/helpers/login.ts` 的 `openEmailDialog`。选择器沿用登录页已有的 `data-testid` 和 `data-copy-key`。
+
+未勾协议点「邮箱登录」或在弹层里点「获取验证码」，都不发 `/api/v1/auth/`，并显示 `auth.terms_required`。`abc@` 显示 `auth.email_invalid`，同样不发请求。白名单外先拦非法格式，合法邮箱 `outsider@example.com` 返回 403 `NOT_INVITED`（S25），立刻再发则先撞 60 秒冷却，显示 `auth.rate_limited` 而不是邀请名单文案。
+
+同邮箱第 11 次发码：页面时钟每次拨过 61 秒，请求头 `x-mock-now` 把这个时刻交给 `fe-b-auth`，不真等冷却。前 10 次 204，第 11 次 429 `RATE_LIMITED`（`scope=email_daily`），正文是 `auth.rate_limited`（S27）。验证码过期用 `x-mock-scenario=otp_expired`，正确码也返回 `OTP_EXPIRED` `reason=expired`，显示 `auth.code_expired`，验证码清空，按钮变为「重新获取」。连错第 1–4 次显示 `auth.code_wrong`（还可尝试 4、3、2、1 次），第 5 次作废，第 6 次填入正确码仍是 `auth.code_invalidated`。`sendfail@example.com` 返回 502 `EMAIL_SEND_FAILED`，按钮是「重新获取」且可立刻再发，第二次仍是发送失败，不进冷却。
+
+同一 IP 用 20 个不同的白名单外邮箱各发一次，都是 `NOT_INVITED` 并计入小时限额。第 21 个邮箱返回 429 `RATE_LIMITED`（`scope=ip_hourly`），页面显示 `auth.rate_limited`。邮件发送失败不计入这次数，和发码服务一致。
+
+375 宽时「邮箱登录」是主按钮（`bg-primary`），「微信登录」是次按钮并带附录 F `prep.coming_soon`（即将开放）。未勾选和已勾选协议时点微信都只出现 `auth.wechat_soon`，不出现协议提示，不发 `/api/v1/auth/`。
+
+用例：`web/e2e/login-errors.spec.ts`。附录 E 的 AC-01-1、AC-01-2、AC-01-4、AC-01-5、AC-01-6、AC-01-10、AC-01-11、AC-02-0、AC-02-1、AC-G-10 证据行仍指向原来的 `web/tests` 用例。
