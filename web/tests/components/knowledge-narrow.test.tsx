@@ -33,8 +33,7 @@ describe('FE-7 P04 知识库窄屏', () => {
       const spaces = await screen.findByTestId('narrow-spaces');
       expect(spaces.getAttribute('data-narrow-fold')).toBe('1');
       expect(within(spaces).getByTestId('space-nav')).toBeTruthy();
-      const renames = await within(spaces).findAllByRole('button', { name: /重命名/ });
-      const rename = renames[0]!;
+      const rename = await within(spaces).findByRole('button', { name: '重命名 数据建模' });
       expect(rename.className).toContain('h-11');
       expect(rename.className).toContain('w-11');
       const ask = screen.getByTestId('narrow-ask');
