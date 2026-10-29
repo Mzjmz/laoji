@@ -4,7 +4,7 @@
  * 设置页只用 getByRole。请求头加在页面 fetch 上，交给已有的 MSW。
  */
 import { expect, test, type Page } from '@playwright/test';
-import { loginOnboarded } from './helpers/login';
+import { loginOnboarded, OTP } from './helpers/login';
 const ARM_KEY = 'laoji:e2e:arm';
 const EPOCH_KEY = 'laoji:e2e:epoch';
 const LOG_KEY = 'laoji:e2e:log';
@@ -243,8 +243,24 @@ test('refresh 401 回到 /login 并保留 next', async ({ page }) => {
   );
   expect(me401).toBeGreaterThanOrEqual(0);
   expect(refresh401).toBeGreaterThan(me401);
-  // DEFECT: 刷新失败只 router.replace('/login')。providers 的 onSessionExpired 和
-  // RouteGuard 都不带原来的路径。期望 /login?next=/settings。不改跳转。
-  test.fail(true, 'DEFECT: refresh 401 回 /login 时没有 next');
   expect(new URL(page.url()).searchParams.get('next')).toBe('/settings');
+});
+
+test('外站 next 登录后落在 /knowledge', async ({ page }) => {
+  await page.goto('/login?next=https://evil.com');
+  await expect(page.getByTestId('email-login')).toBeVisible();
+  await page.getByTestId('terms').check();
+  await page.getByTestId('email-login').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByTestId('email').fill('old@example.com');
+  const send = dialog.getByTestId('send-code');
+  await expect(send).toHaveText('获取验证码');
+  await send.click();
+  await expect(send).toHaveText(/\d+s 后重发/);
+  await dialog.getByTestId('code').fill(OTP);
+  await dialog.getByTestId('submit').click();
+  await expect(page.locator('[data-page="P04"]')).toBeVisible();
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/knowledge');
+  expect(new URL(page.url()).hostname).not.toBe('evil.com');
+  expect(page.url()).not.toContain('evil.com');
 });
