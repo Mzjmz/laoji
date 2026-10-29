@@ -28,14 +28,6 @@ const REMAINING = [
   ['PPT 生成', '2 / 3 剩余', '已用 1', '预留 0'],
 ] as const;
 
-type Case = (args: { page: Page }) => Promise<void>;
-/** Playwright 的预期失败是 test.fail；调用形如仓库要求的 it.fails(标题, 用例)。 */
-const it = Object.assign(test, {
-  fails(title: string, body: Case) {
-    test.fail(title, body);
-  },
-});
-
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
 
 function api(response: Response, method: string, path: string) {
@@ -74,11 +66,8 @@ test('改昵称成功后刷新仍保持', async ({ page }) => {
   await expect(page.getByRole('banner').getByText(NEXT, { exact: true })).toBeVisible();
 });
 
-it.fails('AC-15-4 昵称 21 个码点提示 profile.nickname_too_long，且不提交', async ({ page }) => {
-  // DEFECT: NicknameForm 的 maxLength={20} 让浏览器按 UTF-16 码元截断。
-  // fill 21 个「名」只留下 20 个，aria-invalid 仍是 false，不出现 profile.nickname_too_long。
-  // 点保存会把截断后的 20 个字 PATCH 出去。码点校验只在值已经超过 20 时才拦，键盘和 fill 都到不了。
-  // limits-consistency 要求这个 maxlength 与后端 20 对齐，所以不改 NicknameForm。
+test('AC-15-4 昵称 21 个码点提示 profile.nickname_too_long，且不提交', async ({ page }) => {
+  // T46-01：去掉 maxLength，按码点判长；超长时出提示、保存按钮禁用、不发 PATCH。
   const value = '名'.repeat(21);
   expect([...value].length).toBe(21);
   const patches: string[] = [];
@@ -92,7 +81,7 @@ it.fails('AC-15-4 昵称 21 个码点提示 profile.nickname_too_long，且不�
   expect([...(await input.inputValue())].length).toBe(21);
   const form = page.getByRole('form', { name: '账号' });
   await expect(form.getByRole('alert')).toHaveText(NICK_TEXT);
-  await page.getByRole('button', { name: '保存昵称' }).click();
+  await expect(page.getByRole('button', { name: '保存昵称' })).toBeDisabled();
   expect(patches).toEqual([]);
   await expect(input).toHaveValue(value);
 });
