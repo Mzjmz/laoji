@@ -2154,3 +2154,16 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 熔断：设置页额度卡先记下已用和预留。`page.evaluate(fetch)` 建好会话后再进对话。下一次 `POST /conversations/{id}/messages` 由 `page.route` 回 503。页面是 S35，文案是附录 F `ai.circuit_open`，并有「重试」。三秒内没有第二发。问答额度仍是今日剩余 50/50。再读 `GET /quota` 和额度卡，已用与预留与熔断前一致。不点「重试」。
 
 用例：`web/e2e/track-breaker.spec.ts`。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。附录 E 的 AC-16-5 证据行仍指向 `web/tests/server/prep/breakdown.test.ts`。
+
+
+## T50-06 删卡与删简历的数据保留
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。
+
+`web/e2e/prep-delete-retain.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。老用户从主导航进 `/prep`。选择器用 `getByRole`。直调接口用 `page.evaluate(fetch)`。删简历或重新生成若在看护打开后发出，请求带 `Accept: msw/passthrough`，由 spec 里的 `page.route` 注入失败响应。保留本身仍由岗位卡 mock 回答，不改 `web/src`。
+
+(a) 两张岗位卡选同一份 `shared-cv.txt`。删掉甲之后不发 `DELETE /files`。乙的列表仍是「有简历」，编辑框简历区仍选中这份文件。`GET /files?purpose=resume` 仍有这一份。甲的详情是 404。不断言 J18 确认文案、取消或 toast，那是 T49-05。
+
+(b) 两张卡都生成后再从编辑框确认删除这份共享简历。设置页没有简历列表，删除入口是编辑框的「删除简历」。两张卡的匹配页仍是 86/100、优势「Hive 与离线开发」和简历证据「熟悉 Hive SQL」。详情里 `resume_file_id` 为空，匹配对象与删除前相同。新建岗位卡的简历区只有「不选简历」。删除之后没有 `POST` breakdown、match 或 retry。
+
+用例：`web/e2e/prep-delete-retain.spec.ts`。附录 E 的 AC-09-47 证据行仍指向 `web/tests/prep-mock.test.ts`。
