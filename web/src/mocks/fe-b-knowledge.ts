@@ -2,6 +2,9 @@
  * FE-3 有状态 MSW mock：空间 / 分类 / 条目（version 乐观锁、excerpt）/ 文件 / 整理（同步 + duplicates）/ 检索。
  * 只用于本线开发与测试；接入总入口需 FE-A 在 mocks/index.ts 前置合并 knowledgeHandlers 并 registerMockReset(mockKnowledge.reset)。
  * LLM 一律 mock：整理结果是按段落切分的假数据。
+ * x-mock-scenario=embed_gate：语义检索只命中 embedding_status=done。
+ * x-mock-scenario=embed_advance：GET /entries 把 pending 收成 done，不真等索引。
+ * 没有这两个头时，检索口径与原来一样。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import { shouldLogWarn80 } from '@/lib/quota-warn';
@@ -512,6 +515,13 @@ export const knowledgeHandlers: HttpHandler[] = [
   }),
   // ---- entries ----
   http.get(p('/entries'), ({ request }) => {
+    // e2e 用这一下把「1 分钟后向量完成」提前。只改 pending，不改 version。
+    if (request.headers.get('x-mock-scenario') === 'embed_advance') {
+      for (const e of st.entries) {
+        if (!e.deleted && e.embedding_status === 'pending') e.embedding_status = 'done';
+      }
+      persist();
+    }
     const q = new URL(request.url).searchParams;
     let items = st.entries.filter((e) => !e.deleted);
     const eq = (k: 'space_id' | 'category_id' | 'difficulty' | 'status') => {
@@ -670,8 +680,10 @@ export const knowledgeHandlers: HttpHandler[] = [
     return HttpResponse.json(out, { status: 201 });
   }),
   // ---- search（关键词匹配；?mock=search_degraded 或 query 含 [mock:degraded] 时降级） ----
+  // embed_gate 不交给 FE-A：语义模式跳过尚未 done 的条目，命中方式记为 semantic。
   http.post(p('/search'), async ({ request }) => {
-    const b = await jsonOr<{
+    const gate = request.headers.get('x-mock-scenario') === 'embed_gate';
+    type SearchIn = {
       query: string;
       mode?: 'hybrid' | 'keyword' | 'semantic';
       space_ids?: string[];
@@ -679,17 +691,31 @@ export const knowledgeHandlers: HttpHandler[] = [
       sort?: 'relevance' | 'updated';
       offset?: number;
       limit?: number;
-    }>(request, (x) => typeof x?.query === 'string');
+    };
+    let owned: SearchIn | undefined;
+    if (gate) {
+      try {
+        owned = (await request.clone().json()) as SearchIn;
+      } catch {
+        owned = undefined;
+      }
+    }
+    const b =
+      gate && owned && typeof owned.query === 'string'
+        ? owned
+        : await jsonOr<SearchIn>(request, (x) => typeof x?.query === 'string');
     if (!b) return;
     const q = b.query.replace('[mock:degraded]', '').trim();
-    const degraded = b.query.includes('[mock:degraded]') && (b.mode ?? 'hybrid') !== 'keyword';
-    const hit = st.entries.filter(
-      (e) =>
-        !e.deleted &&
-        (!b.space_ids?.length || b.space_ids.includes(e.space_id!)) &&
-        (!b.difficulty || e.difficulty === b.difficulty) &&
-        `${e.title}\n${e.content_md}`.includes(q),
-    );
+    const mode = b.mode ?? 'hybrid';
+    const degraded = b.query.includes('[mock:degraded]') && mode !== 'keyword';
+    const hit = st.entries.filter((e) => {
+      if (e.deleted) return false;
+      if (b.space_ids?.length && !b.space_ids.includes(e.space_id!)) return false;
+      if (b.difficulty && e.difficulty !== b.difficulty) return false;
+      if (!`${e.title}\n${e.content_md}`.includes(q)) return false;
+      if (gate && mode === 'semantic' && e.embedding_status !== 'done') return false;
+      return true;
+    });
     if (b.sort === 'updated')
       hit.sort(
         (a, c) =>
@@ -699,18 +725,19 @@ export const knowledgeHandlers: HttpHandler[] = [
     const off = b.offset ?? 0;
     const lim = b.limit ?? 20;
     const mark = (s: string) => s.split(q).join(`<mark>${q}</mark>`);
+    const matchType: 'keyword' | 'semantic' = gate && mode === 'semantic' ? 'semantic' : 'keyword';
     return HttpResponse.json({
       items: hit.slice(off, off + lim).map((e) => ({
         entry: listItem(e),
         score: 1,
-        match_type: 'keyword' as const,
+        match_type: matchType,
         space_name: st.spaces.find((s) => s.id === e.space_id)?.name,
         category_name: st.categories.find((c) => c.id === e.category_id)?.name ?? null,
         highlights: [mark(e.excerpt ?? '')].filter((h) => h.includes('<mark>')),
       })),
       has_more: off + lim < hit.length,
       total: hit.length,
-      mode_used: degraded ? 'keyword' : (b.mode ?? 'hybrid'),
+      mode_used: degraded ? 'keyword' : mode,
       degraded,
     });
   }),
