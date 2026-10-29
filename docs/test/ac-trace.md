@@ -2094,3 +2094,22 @@ AC-16-8：`POST /job-cards/:id/breakdown` 注入 429 `QUOTA_EXCEEDED`，`details
 AC-09-43：`x-mock-scenario=step2_fail` 把卡片停在 `awaiting_retry`。之后 10 次 `POST .../retry` 注入 202，卡片仍可重试。第 11 次注入 429 `RETRY_LIMIT`，`details.scope=user`，行内是 `prep.retry_limit_user`。这次之后没有发往模型、breakdown、match 或 questions 的 POST。
 
 用例：`web/e2e/quota-429.spec.ts`。附录 E 的 AC-09-10b 仍指向 `web/tests/server/prep/questions-service.test.ts`，AC-09-43 仍指向 `web/tests/prep-mock.test.ts`，AC-16-8 仍指向 `web/tests/server/kb/routes-quota-429.test.ts`。
+
+
+## T50-02 脱敏失败计次 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不改 `src/mocks`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/e2e/prep-redact-failed.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。service worker 在页面里直接应答 `/api/v1`，`page.route` 改不了这些请求的头，继续或兜底还会把登录的公开配置卡住。场景因此用本文件的 `addInitScript` 包一层 `window.fetch`，在进 worker 之前写 `x-mock-scenario`，规则放 `sessionStorage`。直调接口用 `page.evaluate(fetch)`，走同一层包装。GET /quota 固定带 `redact_failed`，额度从面试准备 mock 的 0 次起算；不带这个头时夹具已用 2 次，界面上看不出「计 1 次」。
+
+PRD v2.7.15 勘误：兜底命中后分析成功仍计 1 次岗位解析，重新上传不计次。本文件只断言 `prep.resume_redact_failed` 和额度卡 `jobprep_daily` 的已用、预留、剩余，不断言 J14 分段或图标色。
+
+兜底命中（分析请求带 `redact_failed`）后，岗位卡出现 J14（`data-cell=J14`，文案 key `prep.resume_redact_failed`），正文与附录 F 一致，含「分析成功照常计 1 次」。分析走到已完成。设置页额度卡岗位解析已用 1、预留 0、剩余 9/10。再上传一份简历并保存，已用仍是 1。
+
+`redact_status=failed` 的上传在弹层显示同一个 key。表单随后提交 `resume_file_id: null`，创建响应不再带 `redact_status=failed`，岗位卡阶段也不再挂 J14。保存后的卡 `has_resume` 为 false。分析完成后匹配 `basis` 不是 resume，证据芯片没有「简历」来源，匹配页是 `prep.match_no_resume`。额度同样已用 1。
+
+兜底命中时，结果和埋点正文都不含简历里的电话和标记句，证据类型没有 resume。上传响应本身是 201，`extracted_text_len` 为 0、`redacted_count` 为 0、`file_deleted_at` 有值，没有快照正文；这份文件不出现在简历列表里，上传后已用仍是 0，随后的分析仍记到已用 1。
+
+受理时的额度查询发生在结算之前。查询缓存 30 秒内不会自己重取。用例在分析完成并读到已结算次数之后，把页面时钟拨过 35 秒再打开设置页，额度卡读到的是结算后的已用和预留。
+
+用例：`web/e2e/prep-redact-failed.spec.ts`。附录 E 的 AC-09-27、AC-09-32、AC-G-16、AC-G-17 证据行仍指向原来的 `web/tests` 用例。
