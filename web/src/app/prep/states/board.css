@@ -248,19 +248,51 @@ body:has(.prep-states) {
 .prep-states .err-t svg {
   flex: none;
 }
-.prep-states .illu,
-.prep-states .bead {
+.prep-states .illu {
   flex: none;
   object-fit: contain;
   max-width: none;
-}
-.prep-states .illu {
   width: 64px;
   height: 64px;
 }
+.prep-states .beads {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
 .prep-states .bead {
-  width: 12px;
-  height: 12px;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  animation: bead-hop 0.9s ease-in-out infinite;
+}
+.prep-states .bead-blue {
+  background: var(--blue);
+}
+.prep-states .bead-pink {
+  background: var(--pink);
+  animation-delay: 0.15s;
+}
+.prep-states .bead-orange {
+  background: var(--orange);
+  animation-delay: 0.3s;
+}
+@keyframes bead-hop {
+  0%,
+  80%,
+  100% {
+    transform: none;
+  }
+  40% {
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prep-states .bead {
+    animation: none;
+  }
 }
 .prep-states .center {
   text-align: center;

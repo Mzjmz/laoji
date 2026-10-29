@@ -223,7 +223,9 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
       deviceScaleFactor: 1,
       locale: 'zh-CN',
       colorScheme: 'light',
+      reducedMotion: 'reduce',
     });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`http://127.0.0.1:${PORT}/prep/states`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-cell="S36"]');
     await page.addStyleTag({
