@@ -972,3 +972,20 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 `web/tests/db/quota-warn80.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。覆盖 0003 与 0015：`quota_reserve` 再 `quota_settle` 使 `quota_usage.used` 加一；`quota_release` 不加 used；同一笔再 `quota_settle` 返回 false，行和用量都不改。预留跨过 80% 不写 `quota_warn_log`，`warn80` 仍是 false。已结算 used 达到 `max(1, floor(limit*0.8))` 的那次结算写一行；同一用户、同一 kind、同一上海日再结算不再写。把该行的 `quota_date` 改到前一天后，下一次结算可以再写今天的一行。`SupabaseChatRepo.settleQuota`（`chat.ts`）在写入那一行时返回 `warn80=true`，同日之后返回 false。已结算加预留达到日额时再预留被拒绝。导出走 `supabaseExportPorts` 的 `export_daily`，reserve、settle、release 同一套规则。0007 不跑调度：把 `expires_at` 改到过去后直接调用 `quota_release_expired()`。过期的 reserved 变为 released，`release_reason=expired`，used 不增加；未过期和已结算的行不动。不睡眠。只删除本次创建的用户，级联清掉其配额行。没有新迁移，不改源码。
 
 用例：`web/tests/db/quota-warn80.test.ts`。附录 E 的 AC-08-5、AC-16-6 证据行仍指向原来的用例。
+
+## T38-06 PPT 项目、下载、导出与清理真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/ppt-export.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。不重复 `local-supabase.test.ts` 的大纲 3–30 与跨用户 `ppt_project`。不改源码，不加文案，没有新迁移。
+
+`SupabasePptProjectRepo` 创建并更新 scope、step、template、status、stale_flags。列表按 `updated_at` 降序。PostgREST `range` 每页 2 条翻完，分页拼接与 `list` 一致、无重复。`ppt_project` 没有 `deleted_at`（0002，PRD 8.11 也没有这一列）。所有者 DELETE 是硬删，行不留在表里，列表不再返回。这不是缺陷：补软删列要新迁移，本任务禁止。
+
+下载记录经 `savePptDownloadSupabase` 写到 `ppt_project`。对象放在本机 `ppt` 桶。`createPptStorageSigner` 签出的 URL 主机与 `SUPABASE_URL` 相同，不含 service key，也不含 `files.local`。把 `download_url_expires_at` 改到过去后再签，返回 410，`details.reason` 为 `entry_closed`，`link_reissue_count` 不增加。`acceptPptDownloadUrl` 在签名到期时刻拒绝。用户 B 重签用户 A 的项目返回 404，签函数不被调用。用户 B 不能从 `ppt` 桶下载 A 的对象。
+
+`supabaseExportPorts` 把 `export_job` 从 `queued` 写成 `generating`，再写成 `succeeded`。`job_status` 没有 `done`，成功终态是 `succeeded`。另一条从 `queued` 写成 `failed`。`succeeded` 且未过期时 `getExport` 签本机 `exports` 桶。把 `expires_at` 改到过去后再读，返回 410，`details.reason` 为 `expired`。authenticated 不能写这张表。用户 B 读不到用户 A 的任务。
+
+超期文件清扫在 `cron/daily.ts` 的 `sweepExpiredPptFiles` 与 `sweepExpiredExports`（`delete_originals` 会调用它们）。`cron/purge.ts` 的 `runPurgeSoftDeleted` 只硬删软删超过 30 天的 entry、category、space，不清 export 与 ppt 文件。用例用早于业务数据的时刻调用它，确认本次行和 file key 都还在，然后只清 `file_expires_at` / `expires_at` 早于该时刻且仍有路径的对象，并把路径置空。未过期行的对象和路径还在。时间用更新时间戳，不 sleep。不出网。
+
+用例：`web/tests/db/ppt-export.test.ts`。附录 E 的证据行不改。
+
