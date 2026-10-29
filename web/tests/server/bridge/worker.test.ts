@@ -1,0 +1,387 @@
+import { EventEmitter } from 'node:events';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { PassThrough } from 'node:stream';
+import { http, HttpResponse } from 'msw';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { server } from '@/mocks/node';
+import {
+  BUILD_SPAWN_OPTIONS,
+  DEFAULT_BUILD_ARGS,
+  DEFAULT_BUILD_BIN,
+  JOB_LIMIT_MS,
+  countTasklistImages,
+  formatLogLine,
+  resolveBuildArgs,
+  runWorker,
+  type ClaimJob,
+  type SpawnLike,
+  type WorkerOptions,
+} from '../../../../tools/bridge-worker/worker.mjs';
+
+const BASE = 'http://bridge.test';
+const CLAIM = `${BASE}/api/internal/bridge/claim`;
+const COMPLETE = `${BASE}/api/internal/bridge/jobs/:id/complete`;
+const ENV = {
+  LLM_BRIDGE_URL: BASE,
+  LLM_BRIDGE_TOKEN: 'token-test',
+  BRIDGE_WORKER_ID: 'worker-a',
+  BRIDGE_DEV_SLOTS: '6',
+};
+const ROOT = path.resolve(__dirname, '../../../test-results/b6');
+const dirs: string[] = [];
+
+function claimed(over: Partial<ClaimJob> = {}): ClaimJob {
+  return {
+    id: 'job-1',
+    kind: 'organize',
+    attempts: 1,
+    expires_at: '2026-10-29T00:15:00.000Z',
+    payload_redacted: { scene: 'organize', note: 'PAYLOAD_SECRET' },
+    ...over,
+  };
+}
+
+function logsOf() {
+  const logs: string[] = [];
+  return {
+    logs,
+    log: (entry: { job_id?: unknown; status?: unknown }) => logs.push(formatLogLine(entry)),
+  };
+}
+
+async function tempDir(): Promise<string> {
+  await mkdir(ROOT, { recursive: true });
+  const dir = await mkdtemp(path.join(ROOT, 'run-'));
+  dirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+async function cycle(runBuild: WorkerOptions['runBuild'], env: WorkerOptions['env'] = ENV) {
+  const ac = new AbortController();
+  const { logs, log } = logsOf();
+  const seen = { auth: '', worker: '', body: null as unknown };
+  server.use(
+    http.post(CLAIM, ({ request }) => {
+      seen.auth = request.headers.get('authorization') ?? '';
+      seen.worker = request.headers.get('x-bridge-worker') ?? '';
+      return HttpResponse.json(claimed());
+    }),
+    http.post(COMPLETE, async ({ request }) => {
+      seen.body = await request.json();
+      ac.abort();
+      return HttpResponse.json({ id: 'job-1', status: 'ok' });
+    }),
+  );
+  const res = await runWorker({
+    env,
+    signal: ac.signal,
+    slotsBusy: async () => 0,
+    log,
+    runBuild,
+    sleep: async () => ac.abort(),
+  });
+  return { res, logs, seen };
+}
+
+describe('bridge worker', () => {
+  it('默认 spawn 含 windowsHide，GROK_BUILD_ARGS 覆盖占位符', () => {
+    expect(BUILD_SPAWN_OPTIONS).toEqual({ windowsHide: true, detached: false, shell: false });
+    expect(DEFAULT_BUILD_BIN).toBe('C:\\Users\\pc\\.grok\\bin\\grok.exe');
+    expect([...DEFAULT_BUILD_ARGS]).toEqual([
+      '-p',
+      '{prompt}',
+      '--always-approve',
+      '--cwd',
+      '{cwd}',
+    ]);
+    expect(resolveBuildArgs({}, 'Read T and follow it exactly, then exit.', 'D:\\job')).toEqual([
+      '-p',
+      'Read T and follow it exactly, then exit.',
+      '--always-approve',
+      '--cwd',
+      'D:\\job',
+    ]);
+    expect(
+      resolveBuildArgs({ GROK_BUILD_ARGS: '["--cwd","{cwd}","-p","{prompt}"]' }, 'P', 'D:\\wt'),
+    ).toEqual(['--cwd', 'D:\\wt', '-p', 'P']);
+  });
+
+  it('tasklist 文本只数 grok.exe，测试不调用 tasklist', () => {
+    const text =
+      '"grok.exe","11","Console","1","1 K"\r\n"node.exe","22","Console","1","1 K"\r\n"grok.exe","33","Console","1","1 K"';
+    expect(countTasklistImages(text)).toBe(2);
+    expect(
+      countTasklistImages('INFO: No tasks are running which match the specified criteria.'),
+    ).toBe(0);
+  });
+
+  it('日志行只有 job_id 和 status', () => {
+    expect(formatLogLine({ job_id: 'job-1', status: 'succeeded' })).toBe(
+      '{"job_id":"job-1","status":"succeeded"}',
+    );
+    expect(formatLogLine({ job_id: 'secret payload', status: '13800138000' })).toBe(
+      '{"job_id":null,"status":"unknown"}',
+    );
+  });
+
+  it('空闲退避从 5 秒加到 15 秒封顶', async () => {
+    vi.useFakeTimers();
+    const waits: number[] = [];
+    const ac = new AbortController();
+    server.use(http.post(CLAIM, () => new HttpResponse(null, { status: 204 })));
+    await runWorker({
+      env: ENV,
+      signal: ac.signal,
+      slotsBusy: async () => 0,
+      log: logsOf().log,
+      runBuild: async () => ({ content: 'unused' }),
+      sleep: async (ms) => {
+        waits.push(ms);
+        if (waits.length >= 12) ac.abort();
+        await vi.advanceTimersByTimeAsync(ms);
+      },
+    });
+    expect(waits).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15].map((n) => n * 1000));
+  });
+
+  it('网络错误同样退避，拿到任务后回到 5 秒', async () => {
+    vi.useFakeTimers();
+    const waits: number[] = [];
+    const ac = new AbortController();
+    let claims = 0;
+    server.use(
+      http.post(CLAIM, () => {
+        claims += 1;
+        if (claims === 1) return HttpResponse.error();
+        if (claims === 2) return HttpResponse.json(claimed());
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post(COMPLETE, () => HttpResponse.json({ id: 'job-1', status: 'succeeded' })),
+    );
+    await runWorker({
+      env: ENV,
+      signal: ac.signal,
+      slotsBusy: async () => 0,
+      log: logsOf().log,
+      runBuild: async () => ({ content: 'pong' }),
+      sleep: async (ms) => {
+        waits.push(ms);
+        if (waits.length >= 2) ac.abort();
+        await vi.advanceTimersByTimeAsync(ms);
+      },
+    });
+    expect(waits).toEqual([5_000, 5_000]);
+  });
+
+  it('槽满不领取', async () => {
+    vi.useFakeTimers();
+    const waits: number[] = [];
+    const ac = new AbortController();
+    let claims = 0;
+    server.use(
+      http.post(CLAIM, () => {
+        claims += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await runWorker({
+      env: ENV,
+      signal: ac.signal,
+      slotsBusy: async () => 6,
+      log: logsOf().log,
+      sleep: async (ms) => {
+        waits.push(ms);
+        if (waits.length >= 2) ac.abort();
+        await vi.advanceTimersByTimeAsync(ms);
+      },
+    });
+    expect(claims).toBe(0);
+    expect(waits).toEqual([5_000, 6_000]);
+  });
+
+  it('成功回传，日志不含正文', async () => {
+    const { res, logs, seen } = await cycle(async () => ({ content: 'pong' }));
+    expect(res.exit).toBe(0);
+    expect(seen.auth).toBe('Bearer token-test');
+    expect(seen.worker).toBe('worker-a');
+    expect(seen.body).toEqual({ ok: true, result: { content: 'pong' } });
+    expect(logs.join('\n')).not.toContain('PAYLOAD_SECRET');
+    expect(logs.join('\n')).not.toContain('pong');
+  });
+
+  it('Build 抛错回传 failed，不含异常原文', async () => {
+    const { logs, seen } = await cycle(async () => {
+      throw new Error('PAYLOAD_SECRET 13800138000');
+    });
+    expect(seen.body).toEqual({ ok: false, error: 'build_failed' });
+    const text = `${logs.join('\n')}\n${JSON.stringify(seen.body)}`;
+    expect(text).not.toContain('PAYLOAD_SECRET');
+    expect(text).not.toContain('13800138000');
+  });
+
+  it('result 里的手机、邮箱、身份证不回传', async () => {
+    const bodies: unknown[] = [];
+    for (const sample of ['13800138000', 'a@b.com', '310115199506121234']) {
+      const { logs, seen } = await cycle(async () => sample);
+      bodies.push(seen.body);
+      expect(logs.join('\n')).not.toContain(sample);
+      expect(JSON.stringify(seen.body)).not.toContain(sample);
+    }
+    expect(bodies).toEqual([
+      { ok: false, error: 'bridge_payload_rejected' },
+      { ok: false, error: 'bridge_payload_rejected' },
+      { ok: false, error: 'bridge_payload_rejected' },
+    ]);
+  });
+
+  it('401 退出，不再领取', async () => {
+    let claims = 0;
+    let built = 0;
+    const { logs, log } = logsOf();
+    server.use(
+      http.post(CLAIM, () => {
+        claims += 1;
+        return HttpResponse.json({ message: '13800138000' }, { status: 401 });
+      }),
+    );
+    const res = await runWorker({
+      env: ENV,
+      slotsBusy: async () => 0,
+      log,
+      runBuild: async () => {
+        built += 1;
+        return {};
+      },
+      sleep: async () => {
+        throw new Error('slept');
+      },
+    });
+    expect(res.exit).toBe(401);
+    expect(claims).toBe(1);
+    expect(built).toBe(0);
+    expect(logs.join('\n')).not.toContain('13800138000');
+    expect(logs.join('\n')).toContain('"status":"unauthorized"');
+  });
+
+  it('超过 15 分钟放弃并杀掉本次子进程', async () => {
+    vi.useFakeTimers();
+    const dir = await tempDir();
+    const ac = new AbortController();
+    const { logs, log } = logsOf();
+    let body: unknown = null;
+    let killed = false;
+    const opts: { windowsHide?: boolean; detached?: boolean; shell?: boolean; args?: string[] } =
+      {};
+    let markSpawned: () => void = () => {};
+    const spawned = new Promise<void>((resolve) => {
+      markSpawned = resolve;
+    });
+    const spawn: SpawnLike = (bin, args, options) => {
+      opts.windowsHide = options.windowsHide;
+      opts.detached = options.detached;
+      opts.shell = options.shell;
+      opts.args = args;
+      expect(bin).toBe(DEFAULT_BUILD_BIN);
+      const child = new EventEmitter();
+      const spawnedChild = Object.assign(child, {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill() {
+          killed = true;
+          child.emit('exit', null);
+        },
+      });
+      markSpawned();
+      return spawnedChild;
+    };
+    server.use(
+      http.post(CLAIM, () => HttpResponse.json(claimed())),
+      http.post(COMPLETE, async ({ request }) => {
+        body = await request.json();
+        ac.abort();
+        return HttpResponse.json({ id: 'job-1', status: 'failed' });
+      }),
+    );
+    const pending = runWorker({
+      env: { ...ENV, GROK_BUILD_ARGS: '["-p","{prompt}","--cwd","{cwd}"]' },
+      signal: ac.signal,
+      slotsBusy: async () => 0,
+      log,
+      wtDir: dir,
+      spawn,
+      sleep: async () => ac.abort(),
+    });
+    await spawned;
+    await vi.advanceTimersByTimeAsync(JOB_LIMIT_MS);
+    await pending;
+    expect(killed).toBe(true);
+    expect(opts).toMatchObject({ windowsHide: true, detached: false, shell: false });
+    expect(opts.args?.[0]).toBe('-p');
+    expect(opts.args?.[1]).toContain('TASK.md');
+    expect(opts.args?.[1]).toContain('follow it exactly, then exit.');
+    expect(opts.args).not.toContain('--always-approve');
+    expect(body).toEqual({ ok: false, error: 'timeout' });
+    const task = await readFile(path.join(dir, 'bridge-jobs', 'job-1', 'TASK.md'), 'utf8');
+    expect(task).toContain('PAYLOAD_SECRET');
+    expect(logs.join('\n')).not.toContain('PAYLOAD_SECRET');
+  });
+
+  it('子进程输出只进 build.log', async () => {
+    const dir = await tempDir();
+    const ac = new AbortController();
+    const { logs, log } = logsOf();
+    let body: unknown = null;
+    const spawn: SpawnLike = (bin, args, options) => {
+      expect(bin).toBe(DEFAULT_BUILD_BIN);
+      expect(options.windowsHide).toBe(true);
+      expect(args.some((part) => part.includes('TASK.md'))).toBe(true);
+      const stdout = new PassThrough();
+      const stderr = new PassThrough();
+      const child = new EventEmitter();
+      const spawnedChild = Object.assign(child, {
+        stdout,
+        stderr,
+        kill() {
+          child.emit('exit', null);
+        },
+      });
+      queueMicrotask(() => {
+        const result = path.join(dir, 'bridge-jobs', 'job-1', 'RESULT.json');
+        stdout.write('CHILD_OUTPUT_SECRET');
+        stdout.end();
+        stderr.end();
+        void writeFile(result, '{"content":"pong"}').then(() => child.emit('exit', 0));
+      });
+      return spawnedChild;
+    };
+    server.use(
+      http.post(CLAIM, () => HttpResponse.json(claimed())),
+      http.post(COMPLETE, async ({ request }) => {
+        body = await request.json();
+        ac.abort();
+        return HttpResponse.json({ id: 'job-1', status: 'succeeded' });
+      }),
+    );
+    await runWorker({
+      env: ENV,
+      signal: ac.signal,
+      slotsBusy: async () => 0,
+      log,
+      wtDir: dir,
+      spawn,
+      sleep: async () => ac.abort(),
+    });
+    expect(body).toEqual({ ok: true, result: { content: 'pong' } });
+    const buildLog = await readFile(path.join(dir, 'bridge-jobs', 'job-1', 'build.log'), 'utf8');
+    expect(buildLog).toContain('CHILD_OUTPUT_SECRET');
+    expect(logs.join('\n')).not.toContain('CHILD_OUTPUT_SECRET');
+    expect(JSON.stringify(body)).not.toContain('CHILD_OUTPUT_SECRET');
+    expect(logs.join('\n')).not.toContain('PAYLOAD_SECRET');
+  });
+});
