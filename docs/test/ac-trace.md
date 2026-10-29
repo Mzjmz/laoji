@@ -1104,6 +1104,19 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 
 用例：`web/e2e/ppt.spec.ts`，`web/tests/ppt-api.test.ts` 的 `x-ppt-e2e：fail 时 generate 为 502 ppt.failed；complete 时下一次 GET 为 succeeded`。附录 E 的证据行不改。
 
+## T43-09 PPT 完成页重新下载与过期 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/ppt-done.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。读书页选择器与 T42-11 相同：主导航「读书」、`region`「制作 PPT」、`getByRole` / `getByLabel`。完成页是 `region`「PPT 已生成」，下载是按钮「下载」（名称里再出现文件类型时仍能点到）。不改大纲标题，不改模板，不断言 `ppt_step_enter`，不重复 `ppt.spec.ts` 的生成主路径。不改业务界面，不加可见文案，不改 openapi。
+
+走到第 4 步后，`x-ppt-e2e: complete` 让轮询 GET 变成 succeeded，入口未过期。完成页点两次「下载」，每次都是 `POST /ppt/projects/{id}/download-link` 200，打开签名 URL 并下载 `.pptx`，不调用废弃的 `GET /download`，也不再 `POST /generate`。页面上不留下长期链接。点下载之前记下 `GET /quota` 里的 `ppt_daily`，两次下载后再取一次 `/quota`：`used`、`remaining`、`limit` 都不变，面板上的「PPT 生成 今日剩余」也不变。
+
+`x-ppt-e2e: expired` 让同一次 GET 变成 succeeded，但 `download_url_expires_at` 早于现在 7 天以上，`file_expires_at` 仍在将来。完成页不显示下载，显示附录 F `ppt.link_expired`（下载入口已关闭（生成超过 7 天），请重新生成），「重新生成」还在。
+
+入口仍开着时，只给 `POST /download-link` 加 `x-mock-scenario: ppt_file_deleted`。响应 410 `GONE`（`details.reason=file_deleted`），完成页显示附录 F `ppt.file_deleted`（文件已被清理，请重新生成），下载按钮还在。其它请求不带这个头。
+
+用例：`web/e2e/ppt-done.spec.ts`，`web/tests/ppt-api.test.ts` 的 `x-ppt-e2e：expired 时 GET 为 succeeded，下载入口已过 7 天，文件仍在`。附录 E 的 AC-12-5、AC-12-6、AC-12-9、AC-12-12 证据行仍指向原来的用例。
 
 ## T39-06 押题接受规则
 

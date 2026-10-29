@@ -166,6 +166,24 @@ describe('ppt api', () => {
     expect(Date.parse(String(done.download_url_expires_at))).toBeGreaterThan(Date.now());
   });
 
+  it('x-ppt-e2e：expired 时 GET 为 succeeded，下载入口已过 7 天，文件仍在', async () => {
+    const created = await ppt.createProject(CONV);
+    await ppt.saveOutline(created.id, {
+      outline: [page('甲'), page('乙'), page('丙')],
+      template_id: 'candy_purple',
+    });
+    const accepted = await ppt.generate(created.id);
+    expect(accepted.status).toBe('generating');
+    const done = await request<ppt.PptProject>('get', '/ppt/projects/{projectId}', {
+      params: { projectId: created.id },
+      headers: { 'x-ppt-e2e': 'expired' },
+    });
+    const day = 86_400_000;
+    expect(done.status).toBe('succeeded');
+    expect(Date.parse(String(done.download_url_expires_at))).toBeLessThan(Date.now() - 7 * day);
+    expect(Date.parse(String(done.file_expires_at))).toBeGreaterThan(Date.now());
+  });
+
   it('AC-12-5 调用层不提供下载方法，mock 也不挂下载路由', () => {
     expect('download' in ppt).toBe(false);
     expect(pptHandlers.some((handler) => String(handler.info.path).includes('download'))).toBe(
