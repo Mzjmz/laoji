@@ -964,3 +964,11 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 `web/tests/db/kb-entries-search.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。不重复 `kb-entries-collation` 的 title_asc 排序。`SupabaseEntriesRepo.insertEntryCapped` 走到 `entry_insert_capped`：本次用户的 `entries_max` 为 1 时再写被拒绝，并发两笔只成一笔。`searchEntries` 走 `search_entries_with_total`：关键词命中，各页 total 相同且等于未分页条数，软删和草稿不出现，另一用户的 JWT 看不到。`upsertEmbedding` 写入 `xai:v1@1024` 的 1024 维成功，错误维度被拒。上限只插入本次用户的 `test_config_override`。`system_config.app_env` 不是 dev 或 staging 时，调用期间临时改为 dev，结束写回，不改 `entries_max`。没有新迁移。
 
 用例：`web/tests/db/kb-entries-search.test.ts`。附录 E 的证据行不改。
+
+## T38-05 配额与 warn80 结算真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/quota-warn80.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。覆盖 0003 与 0015：`quota_reserve` 再 `quota_settle` 使 `quota_usage.used` 加一；`quota_release` 不加 used；同一笔再 `quota_settle` 返回 false，行和用量都不改。预留跨过 80% 不写 `quota_warn_log`，`warn80` 仍是 false。已结算 used 达到 `max(1, floor(limit*0.8))` 的那次结算写一行；同一用户、同一 kind、同一上海日再结算不再写。把该行的 `quota_date` 改到前一天后，下一次结算可以再写今天的一行。`SupabaseChatRepo.settleQuota`（`chat.ts`）在写入那一行时返回 `warn80=true`，同日之后返回 false。已结算加预留达到日额时再预留被拒绝。导出走 `supabaseExportPorts` 的 `export_daily`，reserve、settle、release 同一套规则。0007 不跑调度：把 `expires_at` 改到过去后直接调用 `quota_release_expired()`。过期的 reserved 变为 released，`release_reason=expired`，used 不增加；未过期和已结算的行不动。不睡眠。只删除本次创建的用户，级联清掉其配额行。没有新迁移，不改源码。
+
+用例：`web/tests/db/quota-warn80.test.ts`。附录 E 的 AC-08-5、AC-16-6 证据行仍指向原来的用例。
