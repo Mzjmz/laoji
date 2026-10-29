@@ -31,6 +31,9 @@ type Mem = ReturnType<typeof memCtx>;
 
 function hooks() {
   const now = () => Date.parse('2026-10-28T02:00:00Z');
+  // Pin Date: user-scope overrides carry a TTL, so real Date.now() expires them.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(now());
   const store = new InMemoryTestConfigStore();
   setTestConfigStore(store);
   vi.stubEnv('TEST_HOOKS_ENABLED', 'true');
@@ -89,6 +92,7 @@ async function tryAdmit(ctx: Ctx) {
 
 describe('AC-16-2 qa_daily 单用户覆盖', () => {
   afterEach(() => {
+    vi.useRealTimers();
     setTestConfigStore(undefined);
     vi.unstubAllEnvs();
   });
