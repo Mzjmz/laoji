@@ -556,7 +556,7 @@ describe('Q32-05 production startup gate', () => {
 
   it('staging not blocked', async () => {
     const holes = [
-      { LLM_PROVIDER: 'bridge' },
+      { LLM_PROVIDER: 'bridge', LLM_BRIDGE_TOKEN: 'token-sentinel-q3205' },
       { LLM_PROVIDER: 'mock' },
       { EMBEDDING_PROVIDER: 'mock' },
       { EMBEDDING_PROVIDER: 'deepseek' },
@@ -567,6 +567,7 @@ describe('Q32-05 production startup gate', () => {
       { LLM_PROVIDER: 'deepseek', EMBEDDING_PROVIDER: 'openai' },
       {
         LLM_PROVIDER: 'bridge',
+        LLM_BRIDGE_TOKEN: 'token-sentinel-q3205',
         EMBEDDING_PROVIDER: 'mock',
         LLM_BRIDGE_URL: 'https://bridge-sentinel-q3205.example/jobs',
         LLM_MODE: 'mock',
@@ -587,6 +588,7 @@ describe('Q32-05 production startup gate', () => {
     }
     stubNodeEnv('staging', {
       LLM_PROVIDER: 'bridge',
+      LLM_BRIDGE_TOKEN: 'token-sentinel-q3205',
       EMBEDDING_PROVIDER: 'deepseek',
       LLM_BRIDGE_URL: 'https://bridge-sentinel-q3205.example/jobs',
       LLM_MODE: 'mock',
@@ -617,7 +619,7 @@ describe('Q32-05 production startup gate', () => {
       ),
     );
     expect(text.split('\n')[0]).toBe(
-      'Forbidden in production: LLM_PROVIDER, EMBEDDING_PROVIDER, LLM_BRIDGE_URL, LLM_MODE',
+      'Forbidden in production: LLM_PROVIDER, EMBEDDING_PROVIDER, LLM_BRIDGE_URL, LLM_MODE, LLM_BRIDGE_TOKEN',
     );
     for (const value of Object.values(secrets)) expect(text).not.toContain(value);
     expectNoCanaries(text);
@@ -625,5 +627,59 @@ describe('Q32-05 production startup gate', () => {
     expect(line).not.toContain('bridge');
     expect(line).not.toContain('mock');
     expect(line).not.toContain('deepseek');
+  });
+});
+
+describe('B-4 bridge token', () => {
+  it('production LLM_BRIDGE_TOKEN refuses and does not echo the value', async () => {
+    const secret = 'token-sentinel-b4';
+    expectProdLine({ LLM_BRIDGE_TOKEN: secret }, 'Forbidden in production: LLM_BRIDGE_TOKEN');
+    expectProdLine(
+      { LLM_BRIDGE_TOKEN: ` ${secret} ` },
+      'Forbidden in production: LLM_BRIDGE_TOKEN',
+    );
+    const text = messageOf(() => assertRequiredEnv(present({ LLM_BRIDGE_TOKEN: secret })));
+    expect(text).not.toContain(secret);
+    expect(() => assertRequiredEnv(present({ LLM_BRIDGE_TOKEN: '' }))).not.toThrow();
+    expect(() => assertRequiredEnv(present({ LLM_BRIDGE_TOKEN: undefined }))).not.toThrow();
+    stubNodeEnv('production', { LLM_BRIDGE_TOKEN: secret });
+    await expect(register()).rejects.toThrow(/^Forbidden in production: LLM_BRIDGE_TOKEN$/);
+  });
+
+  it('non-prod bridge requires LLM_BRIDGE_TOKEN', async () => {
+    const nonProd = [
+      { APP_ENV: 'dev' },
+      { APP_ENV: 'staging' },
+      { APP_ENV: 'dev', VERCEL_ENV: 'preview' },
+      { APP_ENV: 'staging', NODE_ENV: 'test' },
+    ];
+    for (const shape of nonProd) {
+      for (const token of [undefined, '', '   ', '\n\t'] as const) {
+        const text = messageOf(() =>
+          assertRequiredEnv({
+            ...shape,
+            LLM_PROVIDER: 'bridge',
+            LLM_BRIDGE_TOKEN: token,
+            XAI_API_KEY: 'xai-sentinel-b4',
+          }),
+        );
+        expect(text.split('\n')[0]).toBe(
+          'Missing required environment variables: LLM_BRIDGE_TOKEN',
+        );
+        expect(text).not.toContain('xai-sentinel-b4');
+        expect(text).not.toContain('bridge');
+      }
+      expect(() =>
+        assertRequiredEnv({ ...shape, LLM_PROVIDER: 'bridge', LLM_BRIDGE_TOKEN: 'present-b4' }),
+      ).not.toThrow();
+      expect(() => assertRequiredEnv({ ...shape, LLM_PROVIDER: 'xai' })).not.toThrow();
+      expect(() => assertRequiredEnv({ ...shape, LLM_PROVIDER: 'Bridge' })).not.toThrow();
+    }
+    stubNodeEnv('dev', { LLM_PROVIDER: 'bridge' });
+    await expect(register()).rejects.toThrow(
+      /^Missing required environment variables: LLM_BRIDGE_TOKEN$/,
+    );
+    stubNodeEnv('staging', { LLM_PROVIDER: 'bridge', LLM_BRIDGE_TOKEN: 'present-b4' });
+    await expect(register()).resolves.toBeUndefined();
   });
 });
