@@ -1939,6 +1939,22 @@ AC-12-1：对话区出现范围确认卡片，右侧面板 `data-step` 为 1，�
 
 用例：`web/e2e/ppt-wizard.spec.ts`，`web/tests/ppt-api.test.ts` 的 `x-ppt-e2e：quota 时 ppt_daily 已用 3 次且剩余 0，没有这个头时仍是夹具剩余`。附录 E 的 AC-12-1、AC-12-2、AC-12-3、AC-12-4、AC-12-7、AC-12-8、AC-12-11 证据行仍指向原来的用例。
 
+## T48-07 岗位准备护栏 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG，不打开 `/prep/states`。没有新迁移。
+
+`web/e2e/prep-guards.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。老用户从主导航进 `/prep`。选择器用 `getByRole` / `getByTestId`，附录 F 用 `data-copy-key`。
+
+AC-09-8：生成完成后在匹配页勾选「补一条 Hive 分区笔记」，等 PATCH checklist 成功再整页刷新，勾选仍在。点「去补笔记」进入 `/knowledge/new`（P06 尚未交付时的预填页），查询串和页面上的空间、分类是系统空间与分类。浏览器 mock 把岗位卡写在 `localStorage`（只在 `NEXT_PUBLIC_API_MOCKING=enabled` 时），整页刷新后还能 GET 到同一张卡。单测不打开这个开关，不写 `localStorage`。
+
+AC-09-10a：先生成一次，按钮变成「重新生成」。再给请求加 `x-mock-scenario: quota_exhausted` 并刷新。`GET /quota` 的 `jobprep_daily` 为 used 10、reserved 0、remaining 0，不改 mock 账本。按钮禁用，`data-cell="S36"` 的文案是附录 F `quota.exhausted`（功能为岗位解析）。
+
+AC-09-11：一分钟内对三张卡各点一次生成。前两次 202，已用加预留加 1。第三次 429 `RATE_LIMITED`（`details.scope=jobprep`），页面是附录 F `prep.too_fast`。已用加预留和剩余都不变。
+
+AC-09-24：新建和编辑弹窗里的小己是 `data-role="mini"`，没有 `data-pose`。无简历无自述的匹配页是 J2 `prep.match_guide`，解析区没有小己图片。有自述无简历是 J1 `prep.match_no_resume`，同样没有小己图片。`step2_fail` 的解析页是 J10 `prep.step_failed`，进度 0，解析区没有小己图片。
+
+用例：`web/e2e/prep-guards.spec.ts`。附录 E 的 AC-09-8、AC-09-10a、AC-09-11、AC-09-24 证据行仍指向原来的 `web/tests` 用例。
+
 ## T46-01 昵称按码点拦截超长
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
