@@ -5,9 +5,11 @@
  * x-ppt-e2e 或 mockPpt.e2e：fail 让 generate 返回 502；
  * complete 让 generating 的 GET 变为 succeeded（下载入口未过期）；
  * expired 同样变为 succeeded，但 download_url_expires_at 已过 7 天，文件仍在。
+ * x-ppt-e2e: quota 只改 GET /quota 的 ppt_daily（已用 3、剩余 0）。没有这个头时交给后面的 handler。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import type { components } from '@/api/generated/schema';
+import { STUB } from './fixtures';
 import { MOCK_BASE, err } from './utils';
 
 type Project = components['schemas']['PptProject'];
@@ -107,6 +109,20 @@ function blank(conversationId: string): Project {
 }
 
 export const pptHandlers: HttpHandler[] = [
+  http.get(`${MOCK_BASE}/quota`, ({ request }) => {
+    if (request.headers.get('x-ppt-e2e') !== 'quota') return undefined;
+    const base = STUB.getQuota;
+    if (!base?.items) return undefined;
+    return HttpResponse.json({
+      date: base.date,
+      reset_at: base.reset_at,
+      items: base.items.map((row) =>
+        row.key === 'ppt_daily'
+          ? { ...row, used: 3, reserved: 0, limit: 3, remaining: 0, warn80: false }
+          : row,
+      ),
+    });
+  }),
   http.get(`${MOCK_BASE}/ppt/templates`, () => {
     record('GET', '/ppt/templates');
     return HttpResponse.json(TEMPLATES);

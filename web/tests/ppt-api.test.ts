@@ -184,6 +184,22 @@ describe('ppt api', () => {
     expect(Date.parse(String(done.file_expires_at))).toBeGreaterThan(Date.now());
   });
 
+  it('x-ppt-e2e：quota 时 ppt_daily 已用 3 次且剩余 0，没有这个头时仍是夹具剩余', async () => {
+    const quota = await request<{
+      items?: { key?: string; used?: number; remaining?: number; limit?: number }[];
+    }>('get', '/quota', { headers: { 'x-ppt-e2e': 'quota' } });
+    expect(quota.items?.find((row) => row.key === 'ppt_daily')).toMatchObject({
+      used: 3,
+      remaining: 0,
+      limit: 3,
+    });
+    const plain = await request<{ items?: { key?: string; remaining?: number }[] }>(
+      'get',
+      '/quota',
+    );
+    expect(plain.items?.find((row) => row.key === 'ppt_daily')?.remaining).toBe(2);
+  });
+
   it('AC-12-5 调用层不提供下载方法，mock 也不挂下载路由', () => {
     expect('download' in ppt).toBe(false);
     expect(pptHandlers.some((handler) => String(handler.info.path).includes('download'))).toBe(
