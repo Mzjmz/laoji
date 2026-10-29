@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# Staging deploy for docs/ops/上线runbook.md sections 1 then 8.
+# Default is dry-run: print the commands. --apply executes them.
+# --apply and dry-run both stop unless APP_ENV is exactly staging,
+# VERCEL_ENV is not production, and the target URLs do not contain
+# PROD_PROJECT_REF (20 lowercase letters or digits, from the environment).
+# Target URLs: SUPABASE_URL, APP_URL, SUPABASE_DB_URL.
+# The migration step is scripts/check-migrations.sh only.
+# Sections 2–7 are not deploy steps and are not here.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
+
+APPLY=0
+if [ "$#" -gt 1 ]; then
+  echo 'usage: scripts/staging/deploy.sh [--apply]' >&2
+  exit 2
+fi
+case "${1:-}" in
+  '') ;;
+  --apply) APPLY=1 ;;
+  -h|--help)
+    echo 'usage: scripts/staging/deploy.sh [--apply]'
+    echo 'default: dry-run, print commands only'
+    exit 0
+    ;;
+  *)
+    echo 'usage: scripts/staging/deploy.sh [--apply]' >&2
+    exit 2
+    ;;
+esac
+
+refuse() {
+  echo "STOP: $1" >&2
+  exit 1
+}
+
+assert_safe() {
+  case "$1" in
+    *'db push'*|*'db reset'*|*'migration up'*|*'--prod'*|*'target=production'*|*'supabase start'*|*'supabase db'*|*'git push'*|*'npx '*)
+      refuse 'command is not allowed'
+      ;;
+  esac
+}
+
+# Do not print "$@". Those words may contain secrets. Only print the template.
+step() {
+  local printed="$1"
+  shift
+  assert_safe "$printed"
+  if [ "$APPLY" -eq 1 ]; then
+    printf 'apply: %s\n' "$printed"
+    "$@"
+  else
+    printf 'dry-run: %s\n' "$printed"
+  fi
+}
+
+if [ "${APP_ENV:-}" != 'staging' ]; then
+  refuse 'APP_ENV must be staging'
+fi
+if [ "${VERCEL_ENV:-}" = 'production' ]; then
+  refuse 'VERCEL_ENV is production'
+fi
+if [[ ! "${PROD_PROJECT_REF:-}" =~ ^[a-z0-9]{20}$ ]]; then
+  refuse 'PROD_PROJECT_REF must be 20 lowercase letters or digits'
+fi
+
+require_url() {
+  local name="$1"
+  local value="${2:-}"
+  local hay needle
+  if [ -z "$value" ]; then
+    refuse "$name is unset"
+  fi
+  hay="${value,,}"
+  needle="${PROD_PROJECT_REF,,}"
+  case "$hay" in
+    *"$needle"*) refuse "$name contains PROD_PROJECT_REF" ;;
+  esac
+}
+
+require_url SUPABASE_URL "${SUPABASE_URL:-}"
+require_url APP_URL "${APP_URL:-}"
+require_url SUPABASE_DB_URL "${SUPABASE_DB_URL:-}"
+
+SQL_APP_ENV="select value #>> '{}' as app_env from system_config where key = 'app_env';"
+SQL_AVATARS="select id, public from storage.buckets where id = 'avatars';"
+SQL_VERSIONS="select version from supabase_migrations.schema_migrations order by version;"
+SQL_CRON="select jobname, schedule from cron.job where jobname = 'quota_release_expired';"
+
+sql() {
+  step "psql \"\$SUPABASE_DB_URL\" -v ON_ERROR_STOP=1 -c \"${1}\"" \
+    psql "${SUPABASE_DB_URL}" -v ON_ERROR_STOP=1 -c "${1}"
+}
+
+otp() {
+  step 'curl -sS -o /dev/null -w '"'"'%{http_code}\n'"'"' -X POST "$APP_URL/api/v1/auth/otp" -H '"'"'content-type: application/json'"'"' -d '"'"'{"email":"name@example.com","agreed_terms_version":"v1"}'"'" \
+    curl -sS -o /dev/null -w '%{http_code}\n' -X POST "${APP_URL}/api/v1/auth/otp" \
+    -H 'content-type: application/json' \
+    -d '{"email":"name@example.com","agreed_terms_version":"v1"}'
+}
+
+report() {
+  local name="$1"
+  local want="${2:-}"
+  if [ -n "$want" ]; then
+    step "bash -c 'if [ \"\${${name}:-}\" = ${want} ]; then echo ${name} ok; else echo ${name} not-${want}; fi'" \
+      bash -c "if [ \"\${${name}:-}\" = ${want} ]; then echo ${name} ok; else echo ${name} not-${want}; fi"
+  else
+    step "bash -c 'if [ -n \"\${${name}:-}\" ]; then echo ${name} set; else echo ${name} unset; fi'" \
+      bash -c "if [ -n \"\${${name}:-}\" ]; then echo ${name} set; else echo ${name} unset; fi"
+  fi
+}
+
+hooks() {
+  report TEST_HOOKS_ENABLED
+  report NEXT_PUBLIC_API_MOCKING
+}
+
+# 1.1 环境配置
+step 'test -f docs/ops/环境配置.md' test -f 'docs/ops/环境配置.md'
+sql "$SQL_APP_ENV"
+otp
+sql "$SQL_AVATARS"
+
+# 1.2 TEST_HOOKS 与 API_MOCKING：只报告是否为空，不打印值，不改值
+hooks
+
+# 1.3 环境变量清单：只报告名字是否已设置，不打印值
+# ${name-} so an unset secret does not abort dry-run under set -u. The value is not printed.
+step 'test -n "$SUPABASE_URL"' test -n "${SUPABASE_URL-}"
+step 'test -n "$SUPABASE_ANON_KEY"' test -n "${SUPABASE_ANON_KEY-}"
+step 'test -n "$SUPABASE_SERVICE_ROLE_KEY"' test -n "${SUPABASE_SERVICE_ROLE_KEY-}"
+step 'test -n "$CRON_SECRET"' test -n "${CRON_SECRET-}"
+step 'test -n "$PPT_DOWNLOAD_SIGN_SECRET"' test -n "${PPT_DOWNLOAD_SIGN_SECRET-}"
+report AUTH_USE_SUPABASE_OTP true
+report PREP_REPO supabase
+report PPT_REPO supabase
+report XAI_API_KEY
+
+# 1.4 迁移：只调用现有检查，不应用迁移
+step 'bash scripts/check-migrations.sh supabase/migrations' \
+  bash scripts/check-migrations.sh supabase/migrations
+sql "$SQL_VERSIONS"
+sql "$SQL_CRON"
+
+# 1.5 部署。先看 main 的 CI，再发布到 staging 目标，然后按环境配置再核对
+step 'gh run list --branch main --workflow ci.yml --limit 1' \
+  gh run list --branch main --workflow ci.yml --limit 1
+step 'vercel deploy --cwd web --target=staging --yes' \
+  vercel deploy --cwd web --target=staging --yes
+sql "$SQL_APP_ENV"
+otp
+sql "$SQL_AVATARS"
+report XAI_API_KEY
+hooks
+
+# 8. 健康检查
+step 'curl -sS -o /dev/null -w '"'"'%{http_code}\n'"'"' "$APP_URL/api/health"' \
+  curl -sS -o /dev/null -w '%{http_code}\n' "${APP_URL}/api/health"
+step 'curl -sS -o /dev/null -w '"'"'%{http_code}\n'"'"' "$APP_URL/api/health?deep=1"' \
+  curl -sS -o /dev/null -w '%{http_code}\n' "${APP_URL}/api/health?deep=1"
