@@ -625,6 +625,14 @@ Q30-01 把 `POST /breakdown` 接到 `runPrepPipeline` 之后，这条用例从 `
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 `selectOtpKind=supabase` 时，`refresh()` 用单独的 anon 客户端调用 `auth.refreshSession({ refresh_token })`，不走 `localAuthFetch`，也不读写进程内 refresh 表。返回的真实 session 经 `write()` 写入 cookie。失效、轮换和重放交给 Supabase。`logout` 调用 `signOut()`（默认 global，吊销 refresh token），再清 httpOnly cookie。`isProductionEnv` 为真时 `issue()` 与 `mintAccess()` 抛 `INTERNAL_ERROR`。mock 仍走进程内 refresh 表。没有新迁移。用例：`web/tests/server/auth/gotrue-refresh.test.ts`。附录 E 的 AC-01-8 证据行仍指向原来的用例。
+
+## T39-09 会话刷新与登出真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/auth-session.test.ts` 经 `gate()` 只连本机 GoTrue。`admin.generateLink` 生成验证码，不发信，不出网。`verifyOtp` 拿到会话后，`POST /api/v1/auth/refresh` 换成 GoTrue 签发的新 access token（不是 `alg=none`）。旧 refresh 已轮换：再次提交只重放当前 refresh，不另开一条链。`POST /api/v1/auth/logout` 走 `signOut()`（默认 global）之后，refresh 返回 401。过期的 access token 经 `setSession` 自动刷新。不覆盖 OTP 限额，没有新迁移。
+
+用例：`web/tests/db/auth-session.test.ts`。附录 E 的证据行不改。
 ## Q27-09 失败步重试 PREP_REPO
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
