@@ -90,7 +90,7 @@
 | AC-09-25 | automated | web/tests/prep-mock.test.ts:AC-09-25 第 4 次重试此步达卡上限，重新生成仍计 1 次 |
 | AC-09-26 | automated | web/tests/server/resume/payload-ac09-26.test.ts:AC-09-26 冒号标签样例经上传、兜底和 job_analyze 后，模型消息无十类原文且占位符齐全 |
 | AC-09-27 | automated | web/tests/server/resume/redact.test.ts:AC-09-27 MOCK_REDACT_SKIP 跳过后兜底命中 |
-| AC-09-28 | manual | 人工，真实，Phase 1 |
+| AC-09-28 | manual | 人工，真实，Phase 1；docs/qa/内测验收清单.md |
 | AC-09-29 | automated | web/tests/server/resume/redact.test.ts:AC-09-29 样本输出与 expected 完全一致 |
 | AC-09-30 | automated | web/tests/server/prep/match.test.ts:AC-09-30 上传脱敏成功后自动发起一次匹配且只计 1 次 |
 | AC-09-31 | automated | web/tests/server/resume/redact-ok-delete.test.ts:AC-09-31 redact_status=ok 后原文件已删除且 file_deleted_at 有值，库里只留 resume_text_redacted，模型请求只含脱敏文本 |
@@ -167,12 +167,12 @@
 | AC-G-11 | automated | web/tests/server/export/ac-f14.test.ts:AC-G-11 重名标题生成「标题(2).md」 |
 | AC-G-12 | automated | web/tests/static/s11-copy-source.test.ts:AC-G-12 web/src 的 S11 文案只走 entry.embedding_* |
 | AC-G-13 | automated | web/tests/server/ppt/download.test.ts:AC-G-13 当天第 11 次 429，上海日界重置，不计 ppt_daily |
-| AC-G-14 | manual | 人工 |
+| AC-G-14 | manual | 人工；docs/qa/内测验收清单.md |
 | AC-G-15 | automated | web/tests/server/ppt/generate-guards.test.ts:AC-G-15: 并发两次 POST generate 只预扣一次且不重复结算 |
 | AC-G-16 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-09-32 / AC-G-16 兜底仍命中：不把简历文本交给模型，按无简历计 1 次 |
 | AC-G-17 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-G-17 上传时已失败（无快照）同样按无简历计 1 次，模型看不到原文 |
 | AC-G-18 | automated | web/tests/server/prep/config-snapshot-ag18.test.ts:AC-G-18 受理后中途打开 1b/1d/questions 并下调 jobprep_daily：本轮只读快照，关闭项不生成，结算仍用旧限额 |
-| AC-OPS-1 | manual | 人工，staging |
+| AC-OPS-1 | manual | 人工，staging；docs/qa/内测验收清单.md |
 | AC-OPS-2 | manual | 人工，staging |
 | AC-G-19 | automated | web/tests/server/kb/routes-config-public.test.ts:AC-G-19 匿名 200，键是 public_config 白名单子集，不含预算熔断限额 |
 | AC-V-1 | automated | web/tests/components/Dialog.test.tsx:AC-V-1 mini 用 data-role 不带 data-pose；pose 带 data-pose 与对应资产 |
@@ -1844,6 +1844,14 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 P05 恢复草稿时，若草稿 `baseVersion` 小于服务端 `version`，不再弹出自写确认框，也不再用服务端新版本去 PATCH。编辑区顶部走已有的 S41：红字 `entry.version_conflict`（这条内容在别处改过了，你的草稿已保留。刷新后可以重新编辑。）和「刷新」。localStorage 里的草稿原文留下。点「刷新」后冲突红字消失，标题框可以继续改，仍然不发 PATCH。`baseVersion` 与服务端一致时仍直接填回编辑区。页面源码不再含 `stale-text` 和「服务端已有更新…继续将覆盖」。不新增文案，不改 openapi，没有新迁移。
 
 用例：`web/tests/components/entry-stale-draft.test.tsx`。附录 E 的 AC-05-4 证据行仍指向 `web/tests/components/entry-p05.test.tsx` 的自动保存用例。
+
+## T51-05 内测人工验收清单
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。AC-09-38b 仍是 `whitelist`。AC-12-10 仍指向 `web/tests/server/ppt/render-fit.test.ts` 的字号下限。AC-09-28、AC-G-14、AC-OPS-1 仍是 manual，证据改为 `docs/qa/内测验收清单.md`。
+
+清单写 staging 步骤、通过标准和负责人：AC-09-28，AC-09-38b 的 corrupt、解析超过 60 秒、扫描件，AC-12-10（`scripts/qa/pptx_check.py`；python-pptx 已批准，只装在仓库外 `D:\codeSpace\BigModel\laoji\.venv-pptx`，本任务不安装、不执行），AC-G-14 的三条门禁，AC-OPS-1，以及阻断清单 L1–L6 和 L11。只写文档，不执行。不改业务 src，不加可见文案，不改 openapi，没有新迁移。
+
+`j14_free_regen_used` 事件目前只在 mock 里写入。清单把这一点写进 AC-OPS-1 的通过标准，staging 上没有该事件就不能通过。本任务不改服务端。
 
 ## T47-03 登录错误态 e2e
 
