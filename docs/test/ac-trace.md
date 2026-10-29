@@ -890,3 +890,11 @@ P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('searc
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 本地库是根目录 `docker-compose.yml` 的 `pgvector/pgvector:pg15`，端口 `54329`。`scripts/db-docker.sh` 只操作这个 compose 项目，经 `PSQL_URL` 调用已有的 `run_empty_db.sh`（stub、已有迁移、pg_cron 桩、冒烟）。没有新的 AC 标签，也没有新迁移。
+
+## T37-05 岗位卡仓库与配额预留真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/prep-repo.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`SupabaseJobCardRepo` 用两个 `signIn` 用户测增改查、满 50 张拒绝，以及用户 B 的 JWT 看不到、改不了、删不了用户 A 的岗位卡。`SupabasePrepReservationRepo` 测预扣后结算一次、再次结算不改已结算行、预扣后释放、已用满日额时拒绝再预扣。软删把 `jd_text` 写成 null，0002 该列是 NOT NULL，真库返回 23502，这条标 `it.fails`（DEFECT），不改源码。没有新迁移。
+
+用例：`web/tests/db/prep-repo.test.ts`。附录 E 的证据行不改。
