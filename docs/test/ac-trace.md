@@ -1066,3 +1066,11 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 
 用例：`web/e2e/ppt.spec.ts`，`web/tests/ppt-api.test.ts` 的 `x-ppt-e2e：fail 时 generate 为 502 ppt.failed；complete 时下一次 GET 为 succeeded`。附录 E 的证据行不改。
 
+
+## T39-06 押题接受规则
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`acceptQuestions`（`web/src/server/prep/questions-accept.ts`）只接受模型这次返回的正文，不读取岗位卡上已有的 `questions_json`。空正文、坏 JSON、题量不在 10–20、六类缺一类、题干或技能为空或超长、要点一个都不剩，整组失败，不截成合法题量，也不留下半套。围栏 JSON 和裸 JSON 都可以。要点里的空串和非字符串丢掉，超过 8 条只留前 8 条。非字符串 `entry_id` 丢掉。`entry` 只留下 quote 对得上来源的 id，重复且对得上的 id 按原顺序保留。对不上的 `resume` / `entry` 改标 `jd` 并清空 `entry_ids`，计入 dropped；对得上的计入 kept。通用题全部改成 `jd`。题干、要点和留下的 id 保持输入顺序。每题新生成 id，状态是 `unpracticed`，不保存 quote。成功时调用方整组替换，不与已存题合并。不改源码。
+
+用例：`web/tests/server/prep/questions-accept.test.ts`。附录 E 的证据行不改。
