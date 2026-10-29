@@ -1289,3 +1289,17 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 `web/e2e/auth-session.spec.ts` 的「refresh 401 回到 /login 并保留 next」不再标 `test.fail`。refresh 401 后地址是 `/login`，`next` 为 `/settings`。另有一条：`/login?next=https://evil.com` 用已引导老用户登录后落在 `/knowledge`。
 
 用例：`web/tests/auth-next.test.ts`、`web/e2e/auth-session.spec.ts`。附录 E 的 AC-01-7、AC-01-8 证据行仍指向原来的用例。
+
+## T41-06 岗位卡列表与详情 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/prep-cards.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `web/e2e/helpers/login.ts` 的 `loginOnboarded`。老用户从知识库点「面试准备」进入 `/prep`，不用整页跳转。选择器用 `getByRole` / `getByLabel`。不点删除，不进 `/prep/match` 或 `/prep/questions`（T39-03 的分析→匹配→押题主路径）。不改业务 src，不加可见文案。
+
+两张卡都出现在列表里，带公司名和「无简历」。点列表里的另一张，右栏标题换成那张卡。打开切换器能看到两张，点其中一张后右栏跟着换。
+
+步骤状态：一张卡用 `x-mock-scenario: step2_fail` 生成。拆解正文留下，进度是 0%，没有「已完成」，备战清单是 `data-status=skipped` 且不是链接，页面显示附录 F `prep.step_failed` 和「重试此步」，不显示 `prep.failed`。另一张卡点「生成」后先出现附录 F `prep.generating` 和 `prep.task_in_progress`，「重新生成」不可用；跑完后进度 100%，出现「已完成」，备战清单是 `data-status=ok` 的链接。切回失败卡，失败态还在，成功卡的「已完成」不带到那张卡上。不点「重试此步」，也不点备战清单。
+
+编辑 JD：再次打开编辑框，JD 文本框是新建时的正文。改成另一段并保存后，`PATCH /job-cards/{id}` 的请求和响应都是新 `jd_text`，`stale` 为 true，标题不变，列表仍是 1 张。再打开时 `GET /job-cards/{id}` 带回新 `jd_text`，文本框显示这段新 JD。右栏不渲染 `jd_text`（列表接口也不返回），岗位名仍是原来的。
+
+用例：`web/e2e/prep-cards.spec.ts`。附录 E 的证据行不改。
