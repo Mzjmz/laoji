@@ -1203,3 +1203,18 @@ DEFECT：`message` 的 RLS 只核对 `message.user_id = auth.uid()`。用户 A �
 `readUploadFile` 读本人的 resume 与 jd。换用户 id，或用另一个登录用户的 JWT 去读，都是 null。用户 B 的 `applyMatch` / `applyPlan` / `applyQuestions` / `applyBreakdown` 对用户 A 的卡返回 null，A 的行不变。只删除本次创建的用户，级联清掉其行。
 
 用例：`web/tests/db/prep-steps.test.ts`。附录 E 的证据行不改。
+
+## T41-04 登出与 refreshSession e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/auth-session.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录复用 `web/e2e/helpers/login.ts` 的 `loginOnboarded`。设置页用 `getByRole`。
+
+老用户从主导航进入 `/settings`，点「退出登录」后地址是 `/login`。再打开 `/knowledge`、`/chat`、`/settings`、`/prep`、`/reading` 都会回到 `/login`。
+
+access token 过期：整页重载 `/settings` 时，第一次 `GET /me` 带 `x-mock-error: UNAUTHORIZED`（只这一次）。客户端接着 `POST /auth/refresh`。`x-mock-scenario: access_expired` 时 `fe-b-auth` 返回 `mock-access-refreshed`。重放的 `GET /me` 带上这个 Bearer。页面仍是账号页，额度区还在，不出现「登录已过期，请重新登录」，地址仍是 `/settings`。
+
+refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 refresh 返回 401。页面回到 `/login`，并出现附录 F `common.session_expired`。`next` 应为 `/settings`。实测 `providers.tsx` 的 `onSessionExpired` 和 `RouteGuard` 都是 `router.replace('/login')`，查询串里没有 `next`。这条标 `test.fail`（DEFECT），不改跳转。
+
+用例：`web/e2e/auth-session.spec.ts`。附录 E 的 AC-15-2 证据行仍指向原来的 `web/tests` 用例。
+
