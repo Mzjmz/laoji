@@ -488,15 +488,15 @@ describe('面试准备页面', () => {
     expect(cells).toHaveLength(30);
     expect(cells.map((c) => c.getAttribute('data-cell'))).toEqual([...PREP_CELL_IDS]);
     const img = (id: string) => document.querySelector(`[data-cell="${id}"] img`);
-    for (const id of ['J1', 'J2', 'J5', 'J10', 'J12', 'J14', 'J21', 'J23', 'J25', 'J26']) {
+    for (const id of ['J1', 'J2', 'J5', 'J10', 'J12', 'J13', 'J14', 'J21', 'J23', 'J25', 'J26']) {
       expect(img(id)).toBeNull();
     }
     expect(img('S30')?.getAttribute('data-pose')).toBe('empty');
     expect(img('S30')?.getAttribute('src')).toBe(POSE_ASSET.empty);
     expect(img('J4')?.getAttribute('data-pose')).toBe('think');
     expect(img('J7')?.getAttribute('data-pose')).toBe('happy');
-    expect(img('J13')?.getAttribute('data-role')).toBe('mini');
-    expect(img('J13')?.hasAttribute('data-pose')).toBe(false);
+    expect(document.querySelector('[data-cell="J13"] img[src*="xj-mini"]')).toBeNull();
+    expect(document.querySelector('[data-cell="J13"] img[alt="小己"]')).toBeNull();
     expect(screen.getByText(t('prep.q_generic'))).toBeTruthy();
   });
 });

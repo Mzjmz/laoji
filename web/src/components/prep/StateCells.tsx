@@ -55,7 +55,7 @@ const SPEC: Record<PrepCellId, { pose: PoseKind; copies: CopyKey[]; notes?: stri
   J10: { pose: 'none', copies: ['prep.step_failed'], notes: ['重试此步', '0%'] },
   J11: { pose: 'none', copies: ['prep.upload_hint'] },
   J12: { pose: 'none', copies: ['prep.match_low_conf'] },
-  J13: { pose: 'mini', copies: ['prep.cross_border'] },
+  J13: { pose: 'none', copies: ['prep.cross_border'] },
   J14: {
     pose: 'none',
     copies: ['prep.resume_redact_failed', 'prep.match_no_resume'],
@@ -635,7 +635,6 @@ function CellJ13() {
       title="编辑岗位卡 · 个人信息提示"
       sub="编辑 JD / 自述时同样显示 prep.cross_border"
     >
-      <XiaojiMini className="pin-off" size={1} />
       <div className="fx ac g8">
         <span className="m">编辑岗位卡</span>
         <span className="ml c3">✕</span>

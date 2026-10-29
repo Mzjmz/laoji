@@ -82,7 +82,7 @@ const CELLS: CellSpec[] = [
   { id: 'J10', keys: ['prep.step_failed'], pose: 'none', noMascot: true },
   { id: 'J11', keys: ['prep.upload_hint'], pose: 'none', noMascot: false },
   { id: 'J12', keys: ['prep.match_low_conf'], pose: 'none', noMascot: true },
-  { id: 'J13', keys: ['prep.cross_border'], pose: 'mini', noMascot: false },
+  { id: 'J13', keys: ['prep.cross_border'], pose: 'none', noMascot: true },
   {
     id: 'J14',
     keys: ['prep.resume_redact_failed', 'prep.match_no_resume'],
@@ -213,8 +213,16 @@ describe('prep-states 30 格结构', () => {
   it('AC-09-24 失败态与引导态不渲染小己', () => {
     board();
     for (const spec of CELLS.filter((c) => c.noMascot)) {
-      expect(el(spec.id).querySelector('[data-pose],[data-role]'), spec.id).toBeNull();
+      const root = el(spec.id);
+      expect(root.querySelector('[data-pose],[data-role]'), spec.id).toBeNull();
+      expect(root.querySelector('img[src*="xj-mini"]'), spec.id).toBeNull();
+      expect(root.querySelector('img[alt="小己"]'), spec.id).toBeNull();
+      expect(within(root).queryByRole('img', { name: '小己' }), spec.id).toBeNull();
     }
+    const j13 = el('J13');
+    expect(j13.querySelector('img[src*="xj-mini"]')).toBeNull();
+    expect(j13.querySelector('img[alt="小己"]')).toBeNull();
+    expect(within(j13).queryByRole('img', { name: '小己' })).toBeNull();
   });
 
   it('J4 与 J17 各有三颗加载珠', () => {
