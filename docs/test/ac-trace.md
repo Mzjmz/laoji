@@ -1024,7 +1024,7 @@ J4、J17 的加载指示是三颗珠（蓝、粉、橙），每颗 8px，间距 
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
-`web/e2e/chat-quota.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录步骤内联在 spec 里（`e2e/helpers/login.ts` 由 T39-01 新建，本任务开工时还没有）。老用户从知识库点「对话」进入 `/chat`。发问后断言 `POST /conversations/{id}/messages` 的响应是 `text/event-stream` 且含 `event: delta`，气泡出现同一段回复。点赞、点踩各等一次 `POST /events`，其中 `qa_feedback` 的 props 只有 `value`、`answer_id`、`job_card_id`，`job_card_id` 为 null。
+`web/e2e/chat-quota.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`（T39-01，后合改掉内联步骤）。老用户从知识库点「对话」进入 `/chat`。发问后断言 `POST /conversations/{id}/messages` 的响应是 `text/event-stream` 且含 `event: delta`，气泡出现同一段回复。点赞、点踩各等一次 `POST /events`，其中 `qa_feedback` 的 props 只有 `value`、`answer_id`、`job_card_id`，`job_card_id` 为 null。
 
 `/quota` 达 80%：请求头 `x-chat-used: 39` 让 fe-b-chat 把下一次成功结算计成第 40 次（上限 50，线为 40）。`done.warn80` 为 true，页面提示一次附录 F `quota.warn80`（今天的问答还剩 10 次），再成功一次不再出现「还剩 9 次」。不带头 `x-mock-scenario`，因为 fe-b-chat 见到该头会把 `POST messages` 让给 FE-A，已用次数不会增加。
 
