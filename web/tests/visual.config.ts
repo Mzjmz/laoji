@@ -138,9 +138,11 @@ export type CellGeometrySpec = {
 };
 
 /**
- * T44-01 owns J9 and J10. Later tasks append entries.
+ * T44-01 owns J9 and J10. T44-02 appends J11 and J24.
  * J9's distance to .menu is 16px: the column's 8px gap plus the design's 8px margin-top.
  * J10's 1a row is 34px (8 + 18 + 8). 40px would push the pink card down.
+ * J11's upload field is 48px. The inner shadow is --emboss-pressed; the token value stays.
+ * J24's toast is 52px (8 + 18 + 18 + 8). A 20px line-height would make it 56px.
  */
 export const CELL_GEOMETRY: Partial<Record<CellId, Record<string, CellGeometrySpec>>> = {
   J9: {
@@ -156,6 +158,22 @@ export const CELL_GEOMETRY: Partial<Record<CellId, Record<string, CellGeometrySp
       height: 34,
       borderWidth: 0,
       gapBelow: { selector: '.fail-box', px: 8 },
+    },
+  },
+  J11: {
+    '.inp': {
+      height: 48,
+      borderWidth: 0,
+    },
+  },
+  J24: {
+    '.f12.c2': {
+      gapBelow: { selector: '.toast.sq', px: 8 },
+    },
+    '.toast.sq': {
+      height: 52,
+      borderWidth: 0,
+      gapBelow: { selector: '.toast.sq ~ .fx', px: 8 },
     },
   },
 };

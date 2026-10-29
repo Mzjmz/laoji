@@ -292,6 +292,18 @@ describe('prep-states visual contract', () => {
       borderWidth: 0,
       gapBelow: { selector: '.fail-box', px: 8 },
     });
+    expect(CELL_GEOMETRY.J11?.['.inp']).toMatchObject({
+      height: 48,
+      borderWidth: 0,
+    });
+    expect(CELL_GEOMETRY.J24?.['.f12.c2']).toMatchObject({
+      gapBelow: { selector: '.toast.sq', px: 8 },
+    });
+    expect(CELL_GEOMETRY.J24?.['.toast.sq']).toMatchObject({
+      height: 52,
+      borderWidth: 0,
+      gapBelow: { selector: '.toast.sq ~ .fx', px: 8 },
+    });
   });
 });
 
@@ -496,7 +508,7 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
     expect(Number.isFinite(page?.ratio)).toBe(true);
   });
 
-  it('J9 and J10 live geometry matches CELL_GEOMETRY', () => {
+  it('J9, J10, J11, and J24 live geometry matches CELL_GEOMETRY', () => {
     for (const [id, specs] of Object.entries(CELL_GEOMETRY)) {
       for (const [sel, spec] of Object.entries(specs ?? {})) {
         const got = live.geometry[id]?.[sel];

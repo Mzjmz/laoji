@@ -1535,7 +1535,7 @@ J10 的 1a 行（`.cite.pad`）高 34px（上下内边距 8px，12px 行高 18px
 
 29 格像素比较仍是 `it.fails`。J14 仍排除。格子盒 dx/dy/dw/dh 仍为 0。
 
-用例：`web/tests/visual/prep-states-pixel.test.ts` 的 `CELL_GEOMETRY is keyed by cell and selector with 0px tolerance` 与 `J9 and J10 live geometry matches CELL_GEOMETRY`。附录 E 的证据行不改。
+用例：`web/tests/visual/prep-states-pixel.test.ts` 的 `CELL_GEOMETRY is keyed by cell and selector with 0px tolerance` 与 `J9, J10, J11, and J24 live geometry matches CELL_GEOMETRY`。附录 E 的证据行不改。
 
 ## T43-02 简历上传文件真库
 
@@ -1628,3 +1628,17 @@ DEFECT：`bindFile` 只更新 `profile.avatar_file_id`。替换后旧 `upload_fi
 上传关闭：请求头 `x-mock-feature: resume-upload-off` 让 `GET /config/public` 的 `resume_upload_enabled` 为 false。新建岗位卡里没有「上传简历」按钮，也没有「已有简历」下拉，显示附录 F `prep.resume_upload_disabled`。JD 输入和「上传 JD」还在。没有这个头时开关仍是默认打开。
 
 用例：`web/e2e/prep-resume.spec.ts`。附录 E 的 AC-09-48 证据行仍指向原来的建卡用例。
+
+## T44-02 J11 / J24 1px 边缘
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改基线 PNG，不加可见文案，不改 openapi。没有新迁移。
+
+`CELL_GEOMETRY` 追加 J11、J24。容差仍是 0px。实页断言在 `prep-states-pixel.test.ts`，jsdom 量不到布局，不写进 `prep-states-assertions.test.tsx`。
+
+J11 上传框（`.fld > .inp`）高 48px，border-box。内阴影仍用 `--emboss-pressed`，`:root` 的 `--emboss-*` 数值不改。标题行 22.4px 与标签 19.2px 被折到 1/64px 后，盒子顶在 114.578px，内阴影上沿落到下一像素。本格标题行高改为 22px、标签行高改为 19px，顶边落到 114px，和基线重合。
+
+J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy 不变。`.toast.sq` 上方是 `.st` 的 8px gap，上下内边距 8px。标题行 22.390625px 让深色底顶在 2123.39px，`--ink` 上下沿各差 1px。本格标题行高改为 23px 后，盒子顶落到 2124px，高 52px。两行来自 `.f12` 的 18px（12×1.5）。行高改成 20px 会把深色底加到 56px，下沿离开基线，所以保持 18px。
+
+29 格像素比较仍是 `it.fails`。J14 仍排除。格子盒 dx/dy/dw/dh 仍为 0。J11、J24 的整宽红线消失。其余格的比值与修前同一量级。
+
+用例：`web/tests/visual/prep-states-pixel.test.ts` 的 `CELL_GEOMETRY is keyed by cell and selector with 0px tolerance` 与 `J9, J10, J11, and J24 live geometry matches CELL_GEOMETRY`。附录 E 的证据行不改。
