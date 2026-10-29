@@ -1,5 +1,6 @@
 'use client';
 /** P07 左栏筛选：难度（初级 / 中级 / 高级，未选 = any）、排序（相关度 / 最近更新）。 */
+import type { KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import type { Difficulty } from '@/lib/knowledge/api';
 import { DIFFICULTY_LABEL } from '@/lib/knowledge/labels';
@@ -22,6 +23,22 @@ const SORTS: { value: SearchSort; label: string }[] = [
   { value: 'relevance', label: '相关度' },
   { value: 'updated', label: '最近更新' },
 ];
+
+/** 方向键在本组按钮间移动焦点。排序是单选，移动时一并换上那一项。 */
+function arrowDelta(key: string): number {
+  if (key === 'ArrowRight' || key === 'ArrowDown') return 1;
+  if (key === 'ArrowLeft' || key === 'ArrowUp') return -1;
+  return 0;
+}
+
+function focusOffset(current: HTMLButtonElement, delta: number) {
+  const buttons = current.parentElement?.querySelectorAll('button');
+  if (!buttons || buttons.length === 0) return;
+  const list = [...buttons];
+  const index = list.indexOf(current);
+  if (index < 0) return;
+  list[(index + delta + list.length) % list.length]?.focus();
+}
 
 /** 写入检索参数。any 省略 difficulty；sort 始终带上（默认 relevance）。 */
 export function mergeSearchFilters(
@@ -60,6 +77,27 @@ export function SearchFilters({
     );
   };
 
+  const onDifficultyKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const delta = arrowDelta(event.key);
+    const target = event.target;
+    if (!delta || !(target instanceof HTMLButtonElement)) return;
+    event.preventDefault();
+    focusOffset(target, delta);
+  };
+
+  const onSortKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const delta = arrowDelta(event.key);
+    const target = event.target;
+    if (!delta || !(target instanceof HTMLButtonElement)) return;
+    event.preventDefault();
+    const buttons = [...(event.currentTarget.querySelectorAll('button') ?? [])];
+    const index = buttons.indexOf(target);
+    if (index < 0) return;
+    const next = SORTS[(index + delta + SORTS.length) % SORTS.length];
+    focusOffset(target, delta);
+    if (next && next.value !== filters.sort) apply({ ...filters, sort: next.value });
+  };
+
   return (
     <aside
       data-testid="search-filters"
@@ -77,6 +115,7 @@ export function SearchFilters({
           role="group"
           aria-labelledby="search-difficulty-label"
           className="flex flex-wrap gap-2"
+          onKeyDown={onDifficultyKeyDown}
         >
           {DIFFICULTIES.map((d) => (
             <Button
@@ -100,7 +139,12 @@ export function SearchFilters({
         <span id="search-sort-label" className="text-xs text-fg-2">
           排序
         </span>
-        <div role="group" aria-labelledby="search-sort-label" className="flex flex-wrap gap-2">
+        <div
+          role="group"
+          aria-labelledby="search-sort-label"
+          className="flex flex-wrap gap-2"
+          onKeyDown={onSortKeyDown}
+        >
           {SORTS.map((s) => (
             <Button
               key={s.value}

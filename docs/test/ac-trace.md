@@ -1179,6 +1179,16 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 
 用例：`web/tests/visual/prep-states-pixel.test.ts`（29 格仍是 `it.fails`）。附录 E 的证据行不改。
 
+## T42-11 检索与读书无障碍
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文字，不改 `src/app/knowledge/_components/`，不改 `src/components/ppt/`，不改 openapi，不改基线 PNG。没有新迁移。
+
+`/knowledge/search` 的查询框用已有的「搜索」作 `<label>` 和 `aria-label`。结果数用同一句「共 N 条 · 检索方式」放进始终在页面上的 `role=status`、`aria-live=polite`、`aria-atomic=true`，视觉上隐藏。有命中时可见摘要仍是这一句，且不带 `aria-live`，避免说两遍。检索还没结束时保留上一句，不播报空串；出错或尚未检索时清空。难度和排序仍是按钮：Tab 能到达，Enter 与 Space 切换；方向键在本组内移动焦点。排序是单选，方向键移动时换上那一项。难度的方向键只移动焦点。
+
+`/reading` 打开「制作 PPT」后，步骤按钮带 `aria-current=step`，页数输入包在已有的「页数 · 3–30」label 里，模板是 `radiogroup`，方向键可换选项。这些控件在读书页挂载的 PPT 面板里，本项不改 `src/components/ppt/`（T43-10 的范围）。选择器用 `getByRole` / `getByLabel`。
+
+用例：`web/e2e/a11y-search-reading.spec.ts`；`web/tests/components/a11y-search-reading.test.tsx`。附录 E 的证据行不改。
+
 ## T41-01 会话与消息仓储真库
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
