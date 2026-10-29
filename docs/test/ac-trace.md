@@ -1218,3 +1218,17 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 
 用例：`web/e2e/auth-session.spec.ts`。附录 E 的 AC-15-2 证据行仍指向原来的 `web/tests` 用例。
 
+## T41-05 空间与分类改名删除 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/kb-crud.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `web/e2e/helpers/login.ts`。选择器用 `getByRole` / `getByLabel`。不重复 smoke 里的新建空间、新建分类和拖拽排序。
+
+分类：把「OLAP（ClickHouse）」改成已有的「数据建模」时，PATCH 返回 409，输入框下方出现附录 F `category.name_exists`（#594「分类名已存在，换一个吧」）。再改成「调度」后列表更新，刷新仍在。删除「数据建模」并选择「移到其他分类」、目标为「OLAP（ClickHouse）」后，条目「星型模型和雪花模型的区别」出现在目标分类下，刷新仍在，源分类不在列表里。
+
+空间：输入空间名后删除「数据开发」，列表不再有该空间，空态为「还没有空间，先建一个吧」，刷新仍不在。
+
+空间改名：P04 没有改名入口。分类行有按钮「重命名 {名}」，空间只有「新建空间」和「删除 {名}」。`updateSpace` 的 PATCH 在接口和浏览器 mock 里存在，页面不调用。这条标 `test.fail`（DEFECT），不改业务 src，不加文案。
+
+用例：`web/e2e/kb-crud.spec.ts`。附录 E 的 AC-04 证据行仍指向原来的 `web/tests` 用例。
+
