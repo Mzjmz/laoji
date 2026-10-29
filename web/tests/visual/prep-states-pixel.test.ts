@@ -17,6 +17,7 @@ import {
   INCLUDE_AA,
   J14_EXCLUSION,
   LAYOUT_TOL_PX,
+  LOADING_DOTS_SELECTOR,
   MASK_SELECTORS,
   PREP_STATE_CELLS,
   REGION_MAX_DIFF,
@@ -47,10 +48,20 @@ type LiveGeometry = {
   primary: string;
   gapBelow: number | null;
 };
+type BeadBox = { name: string; box: Box };
+type LoadingMask = { cellId: string; box: Box; beads: BeadBox[] };
+type LoadingStat = {
+  maskCount: number;
+  ratio: number;
+  ratioUnmasked: number;
+  beadColoredUnmasked: number;
+  beadColoredMasked: number;
+};
 type LiveShot = {
   cells: Record<string, LiveCell>;
   masks: Box[];
   geometry: Record<string, Record<string, LiveGeometry | null>>;
+  loading: LoadingMask[];
 };
 type CellResult = {
   id: string;
@@ -72,7 +83,8 @@ type CellResult = {
 const results: CellResult[] = [];
 let baseline: PNG;
 let actual: PNG;
-let live: LiveShot = { cells: {}, masks: [], geometry: {} };
+let live: LiveShot = { cells: {}, masks: [], geometry: {}, loading: [] };
+const loadingStats: Partial<Record<'J4' | 'J17', LoadingStat>> = {};
 let nextProc: ChildProcess | undefined;
 let browserClose: (() => Promise<void>) | undefined;
 const startedPids: number[] = [];
@@ -142,7 +154,65 @@ function ignoreMask(cell: PrepStateCell, boxes: Box[]) {
   return mask;
 }
 
-function regionDiff(cell: PrepStateCell, boxes: Box[]) {
+function intersectsCell(cell: PrepStateCell, b: Box) {
+  return (
+    b.x < cell.x + cell.width &&
+    b.x + b.width > cell.x &&
+    b.y < cell.y + cell.height &&
+    b.y + b.height > cell.y
+  );
+}
+
+function sameBox(a: Box, b: Box) {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
+/** Subpixel slack only. The mask is the component box, not a fixed coordinate. */
+function boxCovers(outer: Box, inner: Box) {
+  const eps = 0.5;
+  return (
+    inner.x >= outer.x - eps &&
+    inner.y >= outer.y - eps &&
+    inner.x + inner.width <= outer.x + outer.width + eps &&
+    inner.y + inner.height <= outer.y + outer.height + eps
+  );
+}
+
+function masksFor(cell: PrepStateCell, includeLoading: boolean) {
+  const found = live.cells[cell.id];
+  const dots = live.loading.filter((item) => item.cellId === cell.id).map((item) => item.box);
+  const boxes = live.masks.filter((b) => intersectsCell(cell, b));
+  const kept = includeLoading ? boxes : boxes.filter((b) => !dots.some((d) => sameBox(b, d)));
+  return [...kept, ...(found?.images.map((img) => img.box) ?? [])];
+}
+
+function maskHits(cell: PrepStateCell) {
+  return live.masks.filter((b) => intersectsCell(cell, b)).length;
+}
+
+function beadChannels(cell: PrepStateCell, beads: BeadBox[], diff: Buffer) {
+  let gray = 0;
+  let colored = 0;
+  for (const bead of beads) {
+    const x0 = Math.max(0, Math.floor(bead.box.x - cell.x));
+    const y0 = Math.max(0, Math.floor(bead.box.y - cell.y));
+    const x1 = Math.min(cell.width, Math.ceil(bead.box.x + bead.box.width - cell.x));
+    const y1 = Math.min(cell.height, Math.ceil(bead.box.y + bead.box.height - cell.y));
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const i = (y * cell.width + x) * 4;
+        const r = diff[i] ?? 0;
+        const g = diff[i + 1] ?? 0;
+        const b = diff[i + 2] ?? 0;
+        if (r === g && g === b) gray += 1;
+        else colored += 1;
+      }
+    }
+  }
+  return { gray, colored };
+}
+
+function regionDiff(cell: PrepStateCell, boxes: Box[], write = true) {
   const w = cell.width;
   const h = cell.height;
   const diff = Buffer.alloc(w * h * 4);
@@ -159,13 +229,13 @@ function regionDiff(cell: PrepStateCell, boxes: Box[]) {
   );
   const ratio = mismatched / (w * h);
   let diffFile: string | null = null;
-  if (ratio > REGION_MAX_DIFF) {
+  if (write && ratio > REGION_MAX_DIFF) {
     const png = new PNG({ width: w, height: h });
     png.data = diff;
     diffFile = `${cell.id}.png`;
     fs.writeFileSync(path.join(DIFF_DIR, diffFile), PNG.sync.write(png));
   }
-  return { ratio, diffFile };
+  return { ratio, diffFile, diff };
 }
 
 function illustrationsOk(id: CellId, images: LiveImage[]) {
@@ -263,7 +333,7 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
       content: '*,*::before,*::after{animation:none !important;transition:none !important}',
     });
     live = await page.evaluate(
-      ([maskSel, illSel, geometry]) => {
+      ([maskSel, illSel, geometry, dotsSel]) => {
         const boxOf = (el: Element) => {
           const r = el.getBoundingClientRect();
           return {
@@ -287,6 +357,14 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
           };
         }
         const masks = [...document.querySelectorAll(`${maskSel}, ${illSel}`)].map(boxOf);
+        const loading = [...document.querySelectorAll(dotsSel)].map((el) => ({
+          cellId: el.closest('[data-cell]')?.getAttribute('data-cell') ?? '',
+          box: boxOf(el),
+          beads: [...el.querySelectorAll('[data-bead]')].map((bead) => ({
+            name: bead.getAttribute('data-bead') ?? '',
+            box: boxOf(bead),
+          })),
+        }));
         const probe = document.createElement('span');
         probe.style.color = 'var(--primary)';
         document.body.appendChild(probe);
@@ -342,9 +420,14 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
             };
           }
         }
-        return { cells, masks, geometry: measured };
+        return { cells, masks, geometry: measured, loading };
       },
-      [MASK_SELECTORS.join(', '), ILLUSTRATION_SELECTOR, CELL_GEOMETRY] as const,
+      [
+        MASK_SELECTORS.join(', '),
+        ILLUSTRATION_SELECTOR,
+        CELL_GEOMETRY,
+        LOADING_DOTS_SELECTOR,
+      ] as const,
     );
     actual = PNG.sync.read(await page.screenshot({ fullPage: true }));
   }, 180_000);
@@ -353,10 +436,21 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
     await browserClose?.();
     killPid(nextProc?.pid);
     const whole = wholePage();
+    const maskCounts = Object.fromEntries(
+      PREP_STATE_CELLS.map((cell) => [cell.id, maskHits(cell)]),
+    );
     fs.writeFileSync(
       path.join(DIFF_DIR, 'report.json'),
       JSON.stringify(
-        { pids: startedPids, port: PORT, whole, geometry: live.geometry, cells: results },
+        {
+          pids: startedPids,
+          port: PORT,
+          whole,
+          geometry: live.geometry,
+          loading: loadingStats,
+          maskCounts,
+          cells: results,
+        },
         null,
         2,
       ),
@@ -440,6 +534,50 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
     }
   });
 
+  it('J4 与 J17 的加载珠各命中 1 个组件遮罩', () => {
+    expect(MASK_SELECTORS).toContain(LOADING_DOTS_SELECTOR);
+    const dotBoxes = live.loading.map((item) => item.box);
+    for (const cell of PREP_STATE_CELLS) {
+      const withDots = maskHits(cell);
+      const without = live.masks.filter(
+        (b) => intersectsCell(cell, b) && !dotBoxes.some((d) => sameBox(b, d)),
+      ).length;
+      if (cell.id === 'J4' || cell.id === 'J17') expect(withDots - without).toBe(1);
+      else expect(withDots, cell.id).toBe(without);
+    }
+    for (const id of ['J4', 'J17'] as const) {
+      const hits = live.loading.filter((item) => item.cellId === id);
+      expect(hits, id).toHaveLength(1);
+      const hit = hits[0];
+      if (!hit) continue;
+      expect(hit.beads.map((bead) => bead.name)).toEqual(['blue', 'pink', 'orange']);
+      expect(
+        live.masks.some((b) => sameBox(b, hit.box)),
+        id,
+      ).toBe(true);
+      for (const bead of hit.beads) {
+        expect(boxCovers(hit.box, bead.box), `${id} ${bead.name}`).toBe(true);
+      }
+      const cell = PREP_STATE_CELLS.find((item) => item.id === id);
+      if (!cell) continue;
+      const open = regionDiff(cell, masksFor(cell, false), false);
+      const masked = regionDiff(cell, masksFor(cell, true), false);
+      const openPx = beadChannels(cell, hit.beads, open.diff);
+      const maskedPx = beadChannels(cell, hit.beads, masked.diff);
+      expect(masked.ratio, id).toBeLessThan(open.ratio);
+      expect(openPx.colored, `${id} unmasked bead diff`).toBeGreaterThan(0);
+      expect(maskedPx.colored, `${id} bead area is mask color`).toBe(0);
+      expect(maskedPx.gray, id).toBeGreaterThan(0);
+      loadingStats[id] = {
+        maskCount: maskHits(cell),
+        ratio: masked.ratio,
+        ratioUnmasked: open.ratio,
+        beadColoredUnmasked: openPx.colored,
+        beadColoredMasked: maskedPx.colored,
+      };
+    }
+  });
+
   for (const cell of PREP_STATE_CELLS) {
     const run = cell.excluded ? it : it.fails;
     run(`${cell.id} ${cell.state}`, () => {
@@ -477,16 +615,7 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
         dh !== null &&
         [dx, dy, dw, dh].every((d) => Math.abs(d) <= REGION_POS_SIZE_TOL_PX);
       const ill = illustrationsOk(cell.id, found?.images ?? []);
-      const boxes = [
-        ...live.masks.filter(
-          (b) =>
-            b.x < cell.x + cell.width &&
-            b.x + b.width > cell.x &&
-            b.y < cell.y + cell.height &&
-            b.y + b.height > cell.y,
-        ),
-        ...(found?.images.map((img) => img.box) ?? []),
-      ];
+      const boxes = masksFor(cell, true);
       const diff = regionDiff(cell, boxes);
       results.push({
         id: cell.id,
