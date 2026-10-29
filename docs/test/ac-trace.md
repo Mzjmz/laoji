@@ -925,6 +925,8 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 
 `runBuild` 可注入。默认实现 `spawn` `GROK_BUILD_BIN`（缺省 `C:\Users\pc\.grok\bin\grok.exe`），参数来自 `GROK_BUILD_ARGS`（占位符 `{prompt}`、`{cwd}`；缺省 `["-p","{prompt}","--always-approve","--cwd","{cwd}"]`）。`windowsHide: true`、`detached: false`、`shell: false`。prompt 为 `Read <任务文件> and follow it exactly, then exit.`。每个任务的目录在 `BRIDGE_WT_DIR`（缺省 `D:\codeSpace\BigModel\laoji\wt`，不用只读的 F:）下。子进程 stdout/stderr 只写入该目录的 `build.log`。`bridge-worker.log` 只有 `job_id` 和 `status`。领取前用 `tasklist /FI "IMAGENAME eq grok.exe"` 计数，达到 `BRIDGE_DEV_SLOTS`（缺省 6）则不领取，按同一退避等待。不杀其它进程。
 
-无窗口启动见 `tools/bridge-worker/README.md`：Windows `Start-Process node -ArgumentList worker.mjs -WindowStyle Hidden`（或隐藏的计划任务），macOS / Linux `nohup node worker.mjs >/dev/null 2>&1 &`。0019 仍只在本地库和测试库，生产迁移清单不含它（`docs/ops/上线runbook.md` 第 1.4 节）。本任务不启动 worker，不打开终端或浏览器。没有新迁移。
+无窗口启动见 `tools/bridge-worker/README.md`：Windows `Start-Process node -ArgumentList worker.mjs -WindowStyle Hidden`（或隐藏的计划任务），macOS / Linux `nohup node worker.mjs >/dev/null 2>&1 &`。0019 仍只在本地库和测试库，生产迁移清单不含它（`docs/ops/上线runbook.md` 第 1.4 节）。本任务不安装、不长期启动 worker，不打开终端或浏览器。没有新迁移。
 
-用例：`web/tests/server/bridge/worker.test.ts`。附录 E 的证据行不改。
+本地一条：向本机 `bridge_job` 入队，测试进程在空闲端口拉起 next，用注入的 `runBuild` 跑一轮 claim → complete，再读真实行。`gate()` 遇到非本机 URL 就跳过。不启动 grok.exe，不调用 tasklist。结束时关掉这次拉起的 next。
+
+用例：`web/tests/server/bridge/worker.test.ts`，`web/tests/db/bridge-worker-e2e.test.ts`。附录 E 的证据行不改。
