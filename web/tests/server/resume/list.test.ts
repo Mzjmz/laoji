@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '@/app/api/v1/files/route';
 import { mockPrep } from '@/mocks/fe-a-prep';
+import { HttpError } from '@/server/http/respond';
+import { listSharedResumes, type ResumeListDb } from '@/server/resume/list';
 
 type Row = Record<string, unknown>;
 type Page = { data: Row[] | null; error: { message: string } | null };
@@ -203,6 +205,128 @@ describe('GET /files?purpose=resume', () => {
     expect(res.status).toBe(500);
     expect(packed).not.toMatch(/13800138000|SECRET/);
     spy.mockRestore();
+  });
+});
+
+/** 注入的假 ResumeListDb：记下查询链，并按 eq / is / order 过滤。 */
+function listDb(rows: Row[], fail?: { code: string } | 'null') {
+  const calls = {
+    table: '',
+    select: '',
+    eqs: [] as string[],
+    isNull: [] as string[],
+    order: '',
+  };
+  const filters: Array<(row: Row) => boolean> = [];
+  let sort: { column: string; ascending: boolean } | null = null;
+  const query = {
+    select(columns: string) {
+      calls.select = columns;
+      return query;
+    },
+    eq(column: string, value: string) {
+      calls.eqs.push(`${column}=${value}`);
+      filters.push((row) => row[column] === value);
+      return query;
+    },
+    is(column: string, value: null) {
+      calls.isNull.push(column);
+      filters.push((row) => row[column] === value);
+      return query;
+    },
+    order(column: string, options: { ascending: boolean }) {
+      calls.order = `${column}:${options.ascending}`;
+      sort = { column, ascending: options.ascending };
+      return query;
+    },
+    then(onFulfilled: (value: { data: Row[] | null; error: { code?: string } | null }) => unknown) {
+      if (fail === 'null') return Promise.resolve({ data: null, error: null }).then(onFulfilled);
+      if (fail)
+        return Promise.resolve({ data: rows, error: { code: fail.code } }).then(onFulfilled);
+      const data = rows.filter((row) => filters.every((fn) => fn(row)));
+      if (sort) {
+        const { column, ascending } = sort;
+        const dir = ascending ? 1 : -1;
+        data.sort((a, b) => dir * String(a[column]).localeCompare(String(b[column])));
+      }
+      return Promise.resolve({ data, error: null }).then(onFulfilled);
+    },
+  };
+  const db = {
+    from(table: string) {
+      calls.table = table;
+      return query;
+    },
+  } as ResumeListDb;
+  return { db, calls };
+}
+
+describe('listSharedResumes', () => {
+  it('只留下当前用户未删除且脱敏成功的简历，按 created_at 倒序', async () => {
+    const rows = [
+      resume(1, { filename: 'old.pdf' }),
+      resume(2, { filename: 'new.pdf', created_at: '2026-10-20T00:00:00.000Z' }),
+      resume(3, { filename: 'deleted.pdf', resume_deleted_at: '2026-10-02T00:00:00.000Z' }),
+      resume(4, { redact_status: 'failed' }),
+      resume(5, { redact_status: 'pending' }),
+      resume(6, { redact_status: null }),
+      resume(7, { purpose: 'jd' }),
+      resume(9, { user_id: U2, filename: 'other.pdf', created_at: '2026-10-28T00:00:00.000Z' }),
+      resume(10, { filename: 'kept.pdf', created_at: '2026-10-25T00:00:00.000Z' }),
+    ];
+    const { db, calls } = listDb(rows);
+    const items = await listSharedResumes(U1, db);
+    expect(items).toEqual([
+      { id: id(10), filename: 'kept.pdf', created_at: '2026-10-25T00:00:00.000Z' },
+      { id: id(2), filename: 'new.pdf', created_at: '2026-10-20T00:00:00.000Z' },
+      { id: id(1), filename: 'old.pdf', created_at: '2026-10-01T00:00:00.000Z' },
+    ]);
+    expect(JSON.stringify(items)).not.toMatch(/SECRET|13800138000|RAW-BODY|SNAPSHOT|storage_key/);
+    expect(calls).toEqual({
+      table: 'upload_file',
+      select: 'id,filename,created_at',
+      eqs: [`user_id=${U1}`, 'purpose=resume', 'redact_status=ok'],
+      isNull: ['resume_deleted_at'],
+      order: 'created_at:false',
+    });
+    const other = listDb(rows);
+    await expect(listSharedResumes(U2, other.db)).resolves.toEqual([
+      { id: id(9), filename: 'other.pdf', created_at: '2026-10-28T00:00:00.000Z' },
+    ]);
+    expect(other.calls.eqs[0]).toBe(`user_id=${U2}`);
+    await expect(listSharedResumes(U1, listDb([]).db)).resolves.toEqual([]);
+  });
+
+  it('库错误、空 data、坏行都映射为 INTERNAL_ERROR，日志不带原文', async () => {
+    const secret = '42501-SECRET-13800138000';
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const runs = [
+      () => listSharedResumes(U1, listDb([resume(1)], { code: secret }).db),
+      () => listSharedResumes(U1, listDb([resume(1)], 'null').db),
+      () => listSharedResumes(U1, listDb([resume(1, { id: 7 })]).db),
+      () => listSharedResumes(U1, listDb([resume(1, { filename: 7 })]).db),
+      () => listSharedResumes(U1, listDb([resume(1, { created_at: 7 })]).db),
+    ];
+    try {
+      for (const run of runs) {
+        const err = await run().then(
+          () => null,
+          (caught: unknown) => caught,
+        );
+        expect(err).toBeInstanceOf(HttpError);
+        expect(err).toMatchObject({
+          code: 'INTERNAL_ERROR',
+          message: '服务暂时不可用，请稍后再试',
+        });
+        expect((err as HttpError).status).toBe(500);
+        expect((err as HttpError).message).not.toContain(secret);
+      }
+      expect(spy.mock.calls.map((call) => String(call[0]))).toEqual(
+        runs.map(() => '{"code":"INTERNAL_ERROR","op":"resume_list"}'),
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
