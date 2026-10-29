@@ -1074,3 +1074,15 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 `acceptQuestions`（`web/src/server/prep/questions-accept.ts`）只接受模型这次返回的正文，不读取岗位卡上已有的 `questions_json`。空正文、坏 JSON、题量不在 10–20、六类缺一类、题干或技能为空或超长、要点一个都不剩，整组失败，不截成合法题量，也不留下半套。围栏 JSON 和裸 JSON 都可以。要点里的空串和非字符串丢掉，超过 8 条只留前 8 条。非字符串 `entry_id` 丢掉。`entry` 只留下 quote 对得上来源的 id，重复且对得上的 id 按原顺序保留。对不上的 `resume` / `entry` 改标 `jd` 并清空 `entry_ids`，计入 dropped；对得上的计入 kept。通用题全部改成 `jd`。题干、要点和留下的 id 保持输入顺序。每题新生成 id，状态是 `unpracticed`，不保存 quote。成功时调用方整组替换，不与已存题合并。不改源码。
 
 用例：`web/tests/server/prep/questions-accept.test.ts`。附录 E 的证据行不改。
+
+## T39-03 e2e 岗位准备主路径
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/prep-flow.spec.ts`（Playwright chromium，浏览器 MSW）：登录后在 /prep 粘贴 JD 并生成岗位解析，/prep/match 显示匹配分，/prep/questions 展开并标记题目（发出的请求里有 question_expand 与 question_mark），再勾选备战清单。分析失败用请求头 `x-mock-scenario=step1_fail`，页面显示附录 F 的 `prep.failed`。不覆盖岗位卡删除。
+
+押题开关默认关闭。这条 e2e 用请求头 `x-mock-feature: questions` 打开浏览器 mock 的 `feature_questions_enabled`，并在 POST /questions 时写入一题。没有这个头时 mock 行为不变。
+
+验收行写的是 ai.failed。PRD AC-09-9 与附录 F 把岗位解析失败定为 prep.failed；ai.failed 只用于整理场景的 AI_UPSTREAM_ERROR。页面按 PRD 渲染 prep.failed，不标 DEFECT。
+
+附录 E 的 AC-09-2、AC-09-3、AC-09-8、AC-09-9、AC-09-15 证据行仍指向原来的用例。

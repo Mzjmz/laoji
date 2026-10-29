@@ -9,12 +9,15 @@ import { stickyWarn80 } from '@/lib/quota-warn';
 import { STUB } from '../fixtures';
 import { err, MOCK_BASE } from '../utils';
 import { applyInput } from './card-write';
+import { fillQuestions } from './content';
 import { advance, gate, retryStep, startAnalysis } from './run';
 import {
   blankRec,
+  browserFeature,
   cards,
   files,
   iso,
+  noteBrowserFeatures,
   publish,
   pushEvent,
   readJson,
@@ -117,16 +120,17 @@ function prepOwnsQuota(request: Request) {
 }
 
 export const prepHandlers: HttpHandler[] = [
-  http.get(p('/config/public'), () =>
-    HttpResponse.json({
+  http.get(p('/config/public'), ({ request }) => {
+    noteBrowserFeatures(request);
+    return HttpResponse.json({
       wechat_login_enabled: false,
       resume_upload_enabled: st.uploadEnabled,
       terms_version: 'v1',
       feature_questions_enabled: st.questions,
       job_cards_max: st.cardsMax,
       resume_files_max: st.resumeFilesMax,
-    }),
-  ),
+    });
+  }),
   http.get(p('/quota'), ({ request }) => {
     if (!prepOwnsQuota(request)) return undefined;
     return HttpResponse.json({
@@ -163,6 +167,7 @@ export const prepHandlers: HttpHandler[] = [
     return HttpResponse.json({ items, next_cursor: null });
   }),
   http.post(p('/job-cards'), async ({ request }) => {
+    noteBrowserFeatures(request);
     // RESUME_UPLOAD_DISABLED 只用于 POST /files。该场景下建卡仍是 201。
     if (cards.size >= st.cardsMax)
       return err(409, 'LIMIT_EXCEEDED', { key: 'job_cards', limit: st.cardsMax });
@@ -226,9 +231,19 @@ export const prepHandlers: HttpHandler[] = [
     const scenario = scenarioOf(request);
     return retryStep(cards.get(String(params.jobCardId)), scenario);
   }),
-  http.post(p('/job-cards/:jobCardId/questions'), ({ request }) => {
+  http.post(p('/job-cards/:jobCardId/questions'), ({ params, request }) => {
+    noteBrowserFeatures(request);
     if (!st.questions && scenarioOf(request) !== 'ok') return err(409, 'FEATURE_DISABLED');
     if (!st.questions) return err(409, 'FEATURE_DISABLED');
+    // 只在浏览器 e2e 带头时落题。单测打开开关后仍只回 generating，不改已有题目。
+    if (browserFeature(request, 'questions')) {
+      const rec = cards.get(String(params.jobCardId));
+      if (!rec) return err(404, 'NOT_FOUND');
+      fillQuestions(rec);
+      rec.card.questions_status = 'ready';
+      rec.card.updated_at = iso();
+      return HttpResponse.json(publish(rec), { status: 202 });
+    }
     return HttpResponse.json({ questions_status: 'generating' }, { status: 202 });
   }),
   http.patch(p('/job-cards/:jobCardId/questions/:questionId'), async ({ params, request }) => {
