@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from '@/mocks/node';
 import { mockPpt, pptHandlers } from '@/mocks/ppt-handlers';
+import { request } from '@/lib/api/client';
 import * as ppt from '@/lib/ppt/api';
 import { ApiError } from '@/lib/errors';
 
@@ -133,6 +134,36 @@ describe('ppt api', () => {
       details: { key: 'ppt_daily' },
     });
     expect(ppt.pptError(denied).key).toBe('quota.exhausted');
+  });
+
+  it('x-ppt-e2e：fail 时 generate 为 502 ppt.failed；complete 时下一次 GET 为 succeeded', async () => {
+    const created = await ppt.createProject(CONV);
+    await ppt.saveOutline(created.id, {
+      outline: [page('甲'), page('乙'), page('丙')],
+      template_id: 'ink_wash',
+    });
+    const denied = await fail(
+      request('post', '/ppt/projects/{projectId}/generate', {
+        params: { projectId: created.id },
+        headers: { 'x-ppt-e2e': 'fail' },
+      }),
+    );
+    expect(denied).toMatchObject({ status: 502, code: 'AI_UPSTREAM_ERROR' });
+    expect(ppt.pptError(denied)).toMatchObject({
+      key: 'ppt.failed',
+      text: '生成失败，已退回次数',
+    });
+    expect((await ppt.getProject(created.id)).status).toBe('draft');
+
+    const accepted = await ppt.generate(created.id);
+    expect(accepted.status).toBe('generating');
+    expect((await ppt.getProject(created.id)).status).toBe('generating');
+    const done = await request<ppt.PptProject>('get', '/ppt/projects/{projectId}', {
+      params: { projectId: created.id },
+      headers: { 'x-ppt-e2e': 'complete' },
+    });
+    expect(done.status).toBe('succeeded');
+    expect(Date.parse(String(done.download_url_expires_at))).toBeGreaterThan(Date.now());
   });
 
   it('AC-12-5 调用层不提供下载方法，mock 也不挂下载路由', () => {
