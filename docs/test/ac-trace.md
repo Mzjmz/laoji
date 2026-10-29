@@ -1893,3 +1893,19 @@ AC-08-2：问老己（P08，视口 1440）给 POST messages 加 `x-chat-hybrid: 
 AC-08-8：问答页在还没有回答时就显示附录 F `ai.disclaimer`（AI 生成，仅供参考），且只有这一处。无依据回答之后这句还在。
 
 用例：`web/e2e/search-qa-guards.spec.ts`。附录 E 的 AC-07-4、AC-07-5、AC-08-2、AC-08-8 证据行仍指向原来的 `web/tests` 用例。
+
+## T48-04 对话与读书主流程 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/chat-reading-flow.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。选择器用 `getByRole`。不改 `src/mocks/fe-b-chat.ts`，不加可见文案，不改 openapi，没有新迁移。不重复 `chat-conversations` 的搜索和删除、`reading-save` 的首次入库与删分类后再存、T47-06 的空态和书名校验。不点「制作 PPT」。
+
+AC-10-1：先建两条未命名会话，在较旧的那条发送第一句。标题变成「关于」加这句的前 12 个码点，并排到「今天」的第一条，另一条仍是「未命名」。把这个标题改成「手改的标题」后再发一句，主区和列表仍是手改的标题，不会变成第二句的自动标题。另一条未命名会话的下一次发送带 `x-chat-title-fail: 1`。正文第 30 个码点是 emoji，第 31 个是「丙」。标题正好是前 30 个码点，emoji 保留，「丙」不出现，并且这条排到「今天」的第一条。
+
+AC-10-2：勾选「引用知识库」后第一句的建会话请求 `use_kb` 为 true。回答带 `[1]` `[2]` `[3]` 和对应引用卡，流里有 `citations`。取消勾选的 PATCH 把 `use_kb` 设为 false。下一句没有 `citations`，气泡里没有 `[n]`，也没有引用卡。上一句的引用还在。
+
+AC-11-2：新建读书会话时不附笔记，问答仍是 50/50。在「说说你的想法…」发送笔记后，回答含观点、金句、章节、感悟。徽标变为 49/50，`GET /quota` 的 `qa_daily.used` 为 1。
+
+AC-13-2：同一本书第一次确认前没有 `reading.kb_dup`。确认写入 3 条 `source_type=reading`。再次打开时提示「这本书已经有 3 条笔记」。再确认后仍是同一个分类，新 id 与旧 id 不重叠，旧条目的标题和正文与第一次确认后读到的相同，该分类下共 6 条。
+
+用例：`web/e2e/chat-reading-flow.spec.ts`。附录 E 的 AC-10-1、AC-10-2、AC-11-2、AC-13-2 证据行仍指向原来的 `web/tests` 用例。
