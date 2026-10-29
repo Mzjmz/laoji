@@ -1011,3 +1011,11 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 `/prep/states` 的 12px 说明（`.f12`，配 `.c2` / `.c3`）为 400，颜色仍是 `--fg-2` / `--fg-3`。标题（`.m`，不含 `.f12.m`）和按钮（`.btn`）为 14px/700。中文不再用一条 `font-weight: 100 900` 盖住静态的 Noto Sans SC：400 用 Regular，700 和 800 用 Bold。只改 `web/src/app/prep/states/board.css`。不改文案，不改基线 PNG，不把像素用例的 `it.fails` 改成 `it`。
 
 用例：`web/tests/visual/prep-states-pixel.test.ts`（29 格仍是 `it.fails`）。附录 E 的证据行不改。
+
+## T40-03 J4 / J17 三颗加载珠
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+J4、J17 的加载指示是三颗珠（蓝、粉、橙），每颗 8px，间距 8px。珠子用 `--blue` / `--pink` / `--orange`，不再引用缺失的 bead PNG。默认有上下跳动；`prefers-reduced-motion: reduce` 或截图脚本关掉动画时停在三颗都可见的静止帧。不改文案，不改基线 PNG，不把像素用例的 `it.fails` 改成 `it`。已 rebase 到 origin/main。T38-08 不在 origin/main，3px 偏移留给那项。
+
+用例：`web/tests/prep-states-assertions.test.tsx` 的 `J4 与 J17 各有三颗加载珠`。

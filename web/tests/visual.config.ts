@@ -97,26 +97,16 @@ export type PrepStateCell = {
 
 export type IllustrationExpect = { assetId: string; width: number; height: number };
 
-/** Sizes are the design-v7 width/height attributes. Not pixel-compared. */
+/** Sizes are the design-v7 width/height attributes. Not pixel-compared. Loading dots are CSS, not images. */
 export const CELL_ILLUSTRATIONS: Partial<Record<CellId, readonly IllustrationExpect[]>> = {
   S30: [{ assetId: 'empty.png', width: 64, height: 64 }],
-  J4: [
-    { assetId: 'xj-think.png', width: 64, height: 64 },
-    { assetId: 'bead-blue.png', width: 12, height: 12 },
-    { assetId: 'bead-pink.png', width: 12, height: 12 },
-    { assetId: 'bead-orange.png', width: 12, height: 12 },
-  ],
+  J4: [{ assetId: 'xj-think.png', width: 64, height: 64 }],
   J7: [{ assetId: 'xj-happy.png', width: 64, height: 64 }],
   J9: [
     { assetId: 'role-bigdata.png', width: 24, height: 24 },
     { assetId: 'role-bigdata.png', width: 24, height: 24 },
     { assetId: 'role-dw.png', width: 24, height: 24 },
     { assetId: 'role-dev.png', width: 24, height: 24 },
-  ],
-  J17: [
-    { assetId: 'bead-blue.png', width: 12, height: 12 },
-    { assetId: 'bead-pink.png', width: 12, height: 12 },
-    { assetId: 'bead-orange.png', width: 12, height: 12 },
   ],
 };
 

@@ -1,5 +1,5 @@
 'use client';
-/* eslint-disable @next/next/no-img-element -- 状态板珠子是 design-v7 静态 PNG */
+/* eslint-disable @next/next/no-img-element -- 状态板角色图标是 design-v7 静态 PNG */
 import type { CSSProperties, ReactNode } from 'react';
 import { XiaojiMini, XiaojiPose, type Pose } from '@/components/ui/Xiaoji';
 import { t, type CopyKey } from '@/lib/i18n';
@@ -213,8 +213,15 @@ function RoleIcon({ src }: { src: string }) {
   return <img className="role" src={src} alt="" width={24} height={24} />;
 }
 
-function Bead({ src }: { src: string }) {
-  return <img className="bead" src={src} alt="" width={12} height={12} />;
+/** 三颗加载珠。静止帧三颗都在，截图关动画或 reduced-motion 时不会空一帧。 */
+function LoadingBeads() {
+  return (
+    <span className="beads" data-loading-dots="" aria-hidden="true">
+      <span className="bead bead-blue" data-bead="blue" />
+      <span className="bead bead-pink" data-bead="pink" />
+      <span className="bead bead-orange" data-bead="orange" />
+    </span>
+  );
 }
 
 function Frame({
@@ -350,11 +357,7 @@ function CellJ4() {
         <div className="m" data-copy-key="prep.generating">
           {t('prep.generating')}
         </div>
-        <span className="fx ac g4">
-          <Bead src="/assets/bead-blue.png" />
-          <Bead src="/assets/bead-pink.png" />
-          <Bead src="/assets/bead-orange.png" />
-        </span>
+        <LoadingBeads />
       </div>
     </Frame>
   );
@@ -612,11 +615,7 @@ function CellJ17() {
   return (
     <Frame id="J17" title="简历脱敏中" sub="prep.resume_pending · redact_status=pending，不放小己">
       <div className="fx ac g8">
-        <span className="fx ac g4">
-          <Bead src="/assets/bead-blue.png" />
-          <Bead src="/assets/bead-pink.png" />
-          <Bead src="/assets/bead-orange.png" />
-        </span>
+        <LoadingBeads />
         <span className="f12 c2" data-copy-key="prep.resume_pending">
           {t('prep.resume_pending')}
         </span>

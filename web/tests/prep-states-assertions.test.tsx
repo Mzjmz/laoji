@@ -217,6 +217,19 @@ describe('prep-states 30 格结构', () => {
     }
   });
 
+  it('J4 与 J17 各有三颗加载珠', () => {
+    board();
+    for (const id of ['J4', 'J17'] as const) {
+      const beads = el(id).querySelectorAll('[data-bead]');
+      expect(beads, id).toHaveLength(3);
+      expect(
+        [...beads].map((node) => node.getAttribute('data-bead')),
+        id,
+      ).toEqual(['blue', 'pink', 'orange']);
+      expect(el(id).querySelector('[data-loading-dots]'), id).toBeTruthy();
+    }
+  });
+
   it('字号/圆角/颜色只用 token 类', () => {
     const view = render(<PrepStatesPage />);
     assertTokenClasses(view.container);
