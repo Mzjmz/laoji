@@ -84,7 +84,7 @@ it('空间改名后列表和标题换成新名字，刷新仍在', async ({ page
 it('软删空间后列表不再显示该空间，刷新仍不在', async ({ page }) => {
   await loginOnboarded(page);
   await expect(page.getByRole('link', { name: SEEDED_SPACE })).toBeVisible();
-  await page.getByRole('button', { name: `删除 ${SEEDED_SPACE}` }).click();
+  await page.getByRole('button', { name: '删除空间', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText(`删除空间「${SEEDED_SPACE}」`);
   const confirm = dialog.getByRole('button', { name: '删除', exact: true });
