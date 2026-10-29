@@ -1003,3 +1003,11 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
 `/prep/states` 的格子盒子用基线裁切坐标（`visual.config` 的 `ROW_Y`）。基线里设计卡片比这道裁切上下各伸出 3px，卡片 `padding` 仍是 16px，标题 14px / 700，行高 1.6。格子边到内容的距离因此是 13px。`web/src/app/prep/states/board.css` 的 `.prep-states .st` 竖向 padding 改为 13px，左右仍是 16px。不改文案、不改基线 PNG、不把像素用例的 `it.fails` 改成 `it`。没有新迁移。
+
+## T40-02 prep-states 字重
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`/prep/states` 的 12px 说明（`.f12`，配 `.c2` / `.c3`）为 400，颜色仍是 `--fg-2` / `--fg-3`。标题（`.m`，不含 `.f12.m`）和按钮（`.btn`）为 14px/700。中文不再用一条 `font-weight: 100 900` 盖住静态的 Noto Sans SC：400 用 Regular，700 和 800 用 Bold。只改 `web/src/app/prep/states/board.css`。不改文案，不改基线 PNG，不把像素用例的 `it.fails` 改成 `it`。
+
+用例：`web/tests/visual/prep-states-pixel.test.ts`（29 格仍是 `it.fails`）。附录 E 的证据行不改。
