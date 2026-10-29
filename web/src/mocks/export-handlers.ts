@@ -1,22 +1,42 @@
 /**
  * 设置页导出的浏览器 MSW。挂在 allHandlers 里，盖住 generated 的空桩。
- * 场景只看 x-mock-scenario 或 ?mock=：export_quota、export_expired。
+ * 场景只看 x-mock-scenario 或 ?mock=：export_quota、export_expired、export_pack。
  * export_empty 只作用在 GET /entries，返回空列表，让设置页走空态。不改导出任务。
  * 其它场景返回 undefined，交给后面的 handler。不改业务请求。
+ * export_pack 的下载是 zip：空间/分类/标题.md，YAML front matter。
+ * GET /quota 只在带 x-client-now 时按上海日界回答；否则仍交给后面的 handler。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
+import { shanghaiQuotaDay } from '@/lib/shanghai-day';
+import { mockKnowledge } from './fe-b-knowledge';
 import { MOCK_BASE, err } from './utils';
 
 const DOWNLOAD_PATH = '/export.md';
-const OURS = new Set(['', 'ok', 'export_quota', 'export_expired']);
+const OURS = new Set(['', 'ok', 'export_quota', 'export_expired', 'export_pack']);
+/** 附录 E 的上海日界。page.clock 跨过这一刻时已用归零。 */
+const SHANGHAI_RESET_MS = Date.parse('2026-10-23T16:00:00.000Z');
+const ILLEGAL = /[\\/:*?"<>|\u0000-\u001f\u007f]/g;
+
+const QUOTA_LIMIT = {
+  qa_daily: 50,
+  organize_daily: 30,
+  jobprep_daily: 10,
+  questions_daily: 5,
+  ppt_daily: 3,
+  export_daily: 5,
+} as const;
 
 interface Job {
   id: string;
   scope: 'all' | 'space';
+  spaceId: string | null;
+  scenario: string;
   createdAt: number;
   polls: number;
   lastPollAt: number;
 }
+
+type PackFile = { name: string; text: string };
 
 const jobs = new Map<string, Job>();
 
@@ -57,6 +77,11 @@ function jobBody(job: Job, status: 'queued' | 'generating' | 'succeeded', downlo
   };
 }
 
+function downloadFor(job: Job): string {
+  if (job.scenario === 'export_pack') return `/api/v1/exports/${job.id}/file`;
+  return DOWNLOAD_PATH;
+}
+
 /** 第一次轮询是 generating。约 1 秒后的下一次才是 succeeded，页面能停在进行中。 */
 function view(
   job: Job,
@@ -69,7 +94,291 @@ function view(
   }
   const ready = job.polls >= 2 && now - job.createdAt >= 800;
   if (!ready) return { status: 'generating', download: null };
-  return { status: 'succeeded', download: DOWNLOAD_PATH };
+  return { status: 'succeeded', download: downloadFor(job) };
+}
+
+function segment(name: string): string {
+  const cleaned = name.replace(ILLEGAL, '_').replace(/^[\s.]+|[\s.]+$/g, '');
+  const base = cleaned.length > 0 ? cleaned : 'untitled';
+  return base.slice(0, 80);
+}
+
+function allocate(used: Set<string>, base: string): string {
+  const taken = (name: string) => used.has(name.toLowerCase());
+  let name = base;
+  if (taken(name)) {
+    let n = 2;
+    while (taken(`${base}(${n})`)) n += 1;
+    name = `${base}(${n})`;
+  }
+  used.add(name.toLowerCase());
+  return name;
+}
+
+function frontMatter(entry: {
+  id?: string;
+  tags?: string[];
+  difficulty?: string | null;
+  source_type?: string;
+  created_at?: string;
+  updated_at?: string;
+}): string {
+  const fields: Array<[string, string | readonly string[] | null | undefined]> = [
+    ['id', entry.id],
+    ['tags', entry.tags ?? []],
+    ['difficulty', entry.difficulty ?? null],
+    ['source', entry.source_type],
+    ['created_at', entry.created_at],
+    ['updated_at', entry.updated_at],
+  ];
+  const lines = ['---'];
+  for (const [key, value] of fields) {
+    if (value == null || value === '') continue;
+    lines.push(`${key}: ${JSON.stringify(value)}`);
+  }
+  lines.push('---', '');
+  return lines.join('\n');
+}
+
+function renderEntry(
+  entry: {
+    title?: string;
+    question?: string;
+    key_points?: string[];
+    content_md?: string;
+  },
+  spaceName: string,
+  categoryName: string,
+): string {
+  const lines = [
+    `# ${entry.title ?? ''}`,
+    '',
+    `- 空间：${spaceName}`,
+    `- 分类：${categoryName}`,
+    '',
+    '## 问题',
+    '',
+    entry.question ?? '',
+    '',
+    '## 要点',
+    '',
+  ];
+  for (const point of entry.key_points ?? []) lines.push(`- ${point}`);
+  lines.push('', '## 正文', '', entry.content_md ?? '', '');
+  return lines.join('\n');
+}
+
+/** 路径与服务端 collectMarkdown 同一规则：{空间}/{分类}/{标题}.md，标题里的 / 变成 _。 */
+function packMarkdown(scope: 'all' | 'space', spaceId: string | null): PackFile[] {
+  const { spaces, categories, entries } = mockKnowledge.state;
+  const spaceById = new Map(
+    spaces.flatMap((space) => (space.id ? [[space.id, space] as const] : [])),
+  );
+  const catById = new Map(categories.flatMap((cat) => (cat.id ? [[cat.id, cat] as const] : [])));
+  const loaded = entries.flatMap((entry) => {
+    if (entry.deleted || !entry.space_id) return [];
+    const space = spaceById.get(entry.space_id);
+    if (!space?.id) return [];
+    if (scope === 'space' && space.id !== spaceId) return [];
+    const cat = entry.category_id ? catById.get(entry.category_id) : undefined;
+    return [
+      {
+        entry,
+        spaceId: space.id,
+        spaceName: space.name ?? 'untitled',
+        categoryId: cat?.id ?? null,
+        categoryName: cat?.name ?? '未分类',
+      },
+    ];
+  });
+
+  const spaceRows = [...new Map(loaded.map((item) => [item.spaceId, item])).values()].sort((a, b) =>
+    a.spaceId.localeCompare(b.spaceId),
+  );
+  const spaceUsed = new Set<string>();
+  const spaceDir = new Map<string, string>();
+  for (const item of spaceRows)
+    spaceDir.set(item.spaceId, allocate(spaceUsed, segment(item.spaceName)));
+
+  const catDir = new Map<string, string>();
+  for (const space of spaceRows) {
+    const cats = [
+      ...new Map(
+        loaded.flatMap((item) =>
+          item.spaceId === space.spaceId && item.categoryId
+            ? [[item.categoryId, item.categoryName] as const]
+            : [],
+        ),
+      ).entries(),
+    ].sort((a, b) => a[0].localeCompare(b[0]));
+    const used = new Set<string>();
+    for (const [id, name] of cats) catDir.set(id, allocate(used, segment(name)));
+  }
+
+  const groups = new Map<string, typeof loaded>();
+  for (const item of loaded) {
+    const spaceSeg = spaceDir.get(item.spaceId) ?? segment(item.spaceName);
+    const catSeg = item.categoryId ? catDir.get(item.categoryId) : undefined;
+    const parent = catSeg ? `${spaceSeg}/${catSeg}` : spaceSeg;
+    const group = groups.get(parent) ?? [];
+    group.push(item);
+    groups.set(parent, group);
+  }
+
+  const files: PackFile[] = [];
+  for (const [parent, group] of groups) {
+    group.sort(
+      (a, b) =>
+        (a.entry.created_at ?? '').localeCompare(b.entry.created_at ?? '') ||
+        (a.entry.id ?? '').localeCompare(b.entry.id ?? ''),
+    );
+    const used = new Set<string>();
+    for (const item of group) {
+      files.push({
+        name: `${parent}/${allocate(used, segment(item.entry.title ?? ''))}.md`,
+        text: frontMatter(item.entry) + renderEntry(item.entry, item.spaceName, item.categoryName),
+      });
+    }
+  }
+  return files;
+}
+
+function u16(n: number): Uint8Array {
+  const b = new Uint8Array(2);
+  new DataView(b.buffer).setUint16(0, n & 0xffff, true);
+  return b;
+}
+
+function u32(n: number): Uint8Array {
+  const b = new Uint8Array(4);
+  new DataView(b.buffer).setUint32(0, n >>> 0, true);
+  return b;
+}
+
+function concat(parts: Uint8Array[]): Uint8Array {
+  const len = parts.reduce((n, part) => n + part.length, 0);
+  const out = new Uint8Array(len);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+function crc32(data: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < data.length; i += 1) {
+    c ^= data[i];
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** method 0 的最小 ZIP。浏览器里不引用 node:zlib。 */
+function buildZip(files: readonly { name: string; data: Uint8Array }[]): Uint8Array {
+  const enc = new TextEncoder();
+  const locals: Uint8Array[] = [];
+  const centrals: Uint8Array[] = [];
+  let offset = 0;
+  for (const file of files) {
+    const name = enc.encode(file.name);
+    const raw = file.data;
+    const sum = crc32(raw);
+    const local = concat([
+      u32(0x04034b50),
+      u16(20),
+      u16(0x0800),
+      u16(0),
+      u16(0),
+      u16(0),
+      u32(sum),
+      u32(raw.length),
+      u32(raw.length),
+      u16(name.length),
+      u16(0),
+      name,
+      raw,
+    ]);
+    locals.push(local);
+    centrals.push(
+      concat([
+        u32(0x02014b50),
+        u16(20),
+        u16(20),
+        u16(0x0800),
+        u16(0),
+        u16(0),
+        u16(0),
+        u32(sum),
+        u32(raw.length),
+        u32(raw.length),
+        u16(name.length),
+        u16(0),
+        u16(0),
+        u16(0),
+        u16(0),
+        u32(0),
+        u32(offset),
+        name,
+      ]),
+    );
+    offset += local.length;
+  }
+  const central = concat(centrals);
+  const eocd = concat([
+    u32(0x06054b50),
+    u16(0),
+    u16(0),
+    u16(files.length),
+    u16(files.length),
+    u32(central.length),
+    u32(offset),
+    u16(0),
+  ]);
+  return concat([...locals, central, eocd]);
+}
+
+function zipResponse(files: PackFile[]) {
+  const enc = new TextEncoder();
+  const zip = buildZip(files.map((file) => ({ name: file.name, data: enc.encode(file.text) })));
+  const body = new ArrayBuffer(zip.byteLength);
+  new Uint8Array(body).set(zip);
+  return new HttpResponse(body, {
+    status: 200,
+    headers: {
+      'content-type': 'application/zip',
+      'content-disposition': 'attachment; filename="export.zip"',
+      'x-export-manifest': encodeURIComponent(JSON.stringify(files.map((file) => file.name))),
+    },
+  });
+}
+
+/** 页面 Date.now() 经 x-client-now 进来。服务工作线程的时钟不跟 page.clock 走。 */
+function quotaByClientNow(request: Request) {
+  const raw = request.headers.get('x-client-now');
+  if (!raw) return undefined;
+  const now = Number(raw);
+  if (!Number.isFinite(now)) return undefined;
+  const after = now >= SHANGHAI_RESET_MS;
+  const used = after ? 0 : 3;
+  const reserved = after ? 0 : 1;
+  const items = (Object.keys(QUOTA_LIMIT) as (keyof typeof QUOTA_LIMIT)[]).map((key) => {
+    const limit = QUOTA_LIMIT[key];
+    return {
+      key,
+      used,
+      reserved,
+      limit,
+      remaining: Math.max(0, limit - (used + reserved)),
+      warn80: false,
+    };
+  });
+  return HttpResponse.json({
+    date: shanghaiQuotaDay(new Date(now)),
+    reset_at: '2026-10-23T16:00:00.000Z',
+    items,
+  });
 }
 
 export const exportHandlers: HttpHandler[] = [
@@ -77,6 +386,7 @@ export const exportHandlers: HttpHandler[] = [
     if (scenarioOf(request) !== 'export_empty') return undefined;
     return HttpResponse.json({ items: [], next_cursor: null });
   }),
+  http.get(`${MOCK_BASE}/quota`, ({ request }) => quotaByClientNow(request)),
   http.post(`${MOCK_BASE}/exports`, async ({ request }) => {
     const scenario = scenarioOf(request);
     if (!OURS.has(scenario)) return undefined;
@@ -86,6 +396,8 @@ export const exportHandlers: HttpHandler[] = [
     const job: Job = {
       id,
       scope: body.scope === 'space' ? 'space' : 'all',
+      spaceId: typeof body.space_id === 'string' ? body.space_id : null,
+      scenario,
       createdAt: Date.now(),
       polls: 0,
       lastPollAt: 0,
@@ -95,6 +407,11 @@ export const exportHandlers: HttpHandler[] = [
       status: 202,
       headers: { 'x-export-status': 'queued' },
     });
+  }),
+  http.get(`${MOCK_BASE}/exports/:exportId/file`, ({ params }) => {
+    const job = jobs.get(String(params.exportId));
+    if (!job || job.scenario !== 'export_pack') return err(404, 'NOT_FOUND');
+    return zipResponse(packMarkdown(job.scope, job.spaceId));
   }),
   http.get(`${MOCK_BASE}/exports/:exportId`, ({ request, params }) => {
     const scenario = scenarioOf(request);
