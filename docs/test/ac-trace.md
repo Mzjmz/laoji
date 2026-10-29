@@ -948,3 +948,11 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 `web/tests/db/auth-otp.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`createSupabaseAuthStore` 读真库：`otp_send_log` 按邮箱在上海日窗里计数，达到 `otp_email_daily` 后 `sendOtp` 返回 429 `RATE_LIMITED`（`email_daily`），并且不再写新行。日窗之外的行不计数。`otp_verify_attempt` 连续校验失败到 5 次后写 `invalidated_at`，之后再校验直接 `OTP_EXPIRED`，不再调用验证端口。`invite_whitelist` 未命中时 `sendOtp` 返回 403 `NOT_INVITED` 并写入 `success=false`；命中后假发码成功并新建尝试行。`verifyHits` 打满 `rate_limit_hit` 后，用 SQL 把 `rate_limit_counter.window_start` 拨回两小时，下一次重新从 1 计数，不 sleep。anon 对 `otp_send_log` 与 `otp_verify_attempt` 的读写被拒绝。发码不调用 GoTrue，也不发邮件。每次用独立邮箱和限流 key，只删本次写入的行。没有新迁移。
 
 用例：`web/tests/db/auth-otp.test.ts`。附录 E 的证据行不改。
+
+## T38-03 空间与分类真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/kb-space-category.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`SupabaseCoreRepo` 建空间、改名、软删。`space_soft_delete` 后该空间、其分类和条目从列表与计数中消失，行上 `deleted_at` 有值。系统空间删除返回 `FORBIDDEN`，子行仍在。分类同名插入或改名是 `UniqueViolation`（23505）；服务层 `createCategory` / `renameCategory` 转成 `CONFLICT_NAME_EXISTS`（界面 key `category.name_exists`）。软删后同名可以再用。`category_reorder` 按传入顺序把 `sort` 写成 0、1、2；集合不一致返回 `VALIDATION_ERROR` 且不改顺序。`category_delete_move` 把未删条目迁到目标分类，源分类软删，已软删条目留在原分类，两边计数与此一致。满 20 个空间或一个空间满 50 个分类时服务层返回 `LIMIT_EXCEEDED`，另一个用户和另一个空间仍可新建。用户 B 的 JWT 对 A 的 space / category 读、改、删和插入都被拒绝，排序和迁移 RPC 返回 `NOT_FOUND`，A 的行不变。没有新迁移，不改 `src`。
+
+用例：`web/tests/db/kb-space-category.test.ts`。附录 E 的证据行不改。
