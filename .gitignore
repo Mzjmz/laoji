@@ -2,6 +2,7 @@ node_modules/
 .next/
 .env*
 !.env.example
+!.env.staging.example
 supabase/.temp/
 # 真实/虚构简历样本一律不入库
 private-samples/
