@@ -24,7 +24,6 @@ describe('config', () => {
     repo.publicConfig = { terms_version: 3, extra: 'x' };
     repo.featureQuestionsEnabled = true;
     expect(await getPublicConfig(repo)).toEqual({
-      extra: 'x',
       terms_version: '',
       wechat_login_enabled: false,
       feature_questions_enabled: true,

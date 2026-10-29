@@ -1324,7 +1324,6 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 
 用例：`web/e2e/a11y-prep.spec.ts`。附录 E 的证据行不改。
 
-
 ## T42-02 空间改名
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
@@ -1463,3 +1462,11 @@ DEFECT：空面板的第一次提问就会中断时，右栏不出现 `qa.interr
 「+ 新建对话」创建一条会话，未命名标题落在「今天」。再新建一条并分别重命名。两条的 `updated_at` 都是当前时间，列表里还没有「更早」。用例在页面 `fetch` 返回之后，把标题为「更早的会话」的那条 `updated_at` 改成 `2020-01-01`，分组仍由页面计算：这条进「更早」，另一条留在「今天」。搜索「检查点怎么做」只命中正文里有这句话的会话；搜索「今天的」只命中标题；搜索「没有这回事」出现「没有匹配的会话」。清空搜索后两组都回到列表。重命名后标题换成「改名之后」，仍在「今天」。删除确认后该行消失，另一条还在。点「知识库」再点「对话」（客户端路由，mock 状态还在），删除的标题仍不在，另一条还在。整页刷新后登录还在（mock 的刷新凭据），已删除的标题不出现。`fe-b-chat` 的会话只在页面模块内存里，整页刷新会 `reset()`，未删除的会话也不会留下；本项不改这个文件。
 
 用例：`web/e2e/chat-conversations.spec.ts`。附录 E 的 AC-10-1、AC-10-3 证据行仍指向原来的 `web/tests` 用例。
+
+## T43-01 公共配置白名单
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`getPublicConfig` 不再展开 `public_config` 全表。匿名 `GET /config/public` 只返回 openapi 具名字段：`wechat_login_enabled`、`terms_version`、`resume_upload_enabled`、`job_cards_max`、`resume_files_max`、`feature_questions_enabled`。名单导出为 `PUBLIC_CONFIG_WHITELIST`，路由和 `routes-config-public.test.ts` 引用同一份。`daily_budget`、`cost_cutoff`、`circuit_*` 和 `*_daily` 写进 `public_config` 时被丢掉。`wechat_login_enabled` 仍只在值正好是 `true` 时为真，否则 `false`。`terms_version` 不是字符串时仍是空串。`feature_questions_enabled` 仍是 `system_config` 的布尔透出。没有新迁移，不改 openapi，不加可见文案。
+
+用例：`web/tests/server/kb/routes-config-public.test.ts` 的 `AC-G-19 白名单外键被丢弃` 与 `AC-G-19 白名单键类型异常走默认值`。附录 E 的 AC-G-19 证据行仍指向原来的匿名 200 用例。
