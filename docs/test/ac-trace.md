@@ -797,7 +797,15 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。PRD v2.7.12 §4.7 没有新的 AC 编号。
 
-`resolveProviders` 读 `LLM_PROVIDER` 与 `EMBEDDING_PROVIDER`（缺省 xai）。本批只注册 xai 和 mock；其它名字抛 `provider_not_available`。`EMBEDDING_PROVIDER` 为 deepseek 或 bridge 时直接拒绝。错误只含变量名。未设新变量时与原来的 `providerFromEnv` 一致。`embedProvider` 可选，未传则 embed 用 `provider`。用例：`web/tests/server/llm/registry.test.ts`。
+`resolveProviders` 读 `LLM_PROVIDER` 与 `EMBEDDING_PROVIDER`（缺省 xai）。当时只注册 xai 和 mock；其它名字抛 `provider_not_available`。`EMBEDDING_PROVIDER` 为 deepseek 或 bridge 时直接拒绝。错误只含变量名。未设新变量时与原来的 `providerFromEnv` 一致。`embedProvider` 可选，未传则 embed 用 `provider`。openai、deepseek、bridge 的注册见 T37-02。用例：`web/tests/server/llm/registry.test.ts`。
+
+## T37-02 注册 openai / deepseek / bridge
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`resolveProviders` 的 `LLM_PROVIDER` 接受 `xai`、`openai`、`deepseek`、`bridge`、`mock`，缺省仍是 `xai`。`EMBEDDING_PROVIDER` 接受 `xai`、`openai`、`mock`，仍拒绝 `deepseek` 和 `bridge`。`openai` 做向量只发 `OPENAI_EMBEDDING_DIMENSIONS`（1024），与网关的 `EMBEDDING_DIM` 相同。两槽选择同一个名字时共用一个实例。`bridge` 用 `SupabaseBridgeRepo`（service role）构造。令牌缺失或只含空白时抛 `Missing required environment variables: LLM_BRIDGE_TOKEN`，与 #566 相同，错误只含变量名。模型名只读 `OPENAI_MODEL_STANDARD` / `OPENAI_MODEL_STRONG` 与 `DEEPSEEK_MODEL_STANDARD` / `DEEPSEEK_MODEL_STRONG`，缺省用适配器常量。生产环境的 `bridge` / `mock` 仍由 `assertRequiredEnv`（Q32-05）拦截，不改那段逻辑。测试用假 fetch，不出网。
+
+用例：`web/tests/server/llm/registry.test.ts`。
 
 ## Q32-02 OpenAI 适配器（未注册）
 
