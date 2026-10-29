@@ -57,6 +57,8 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
           const api = new ApiError(e.code === 'QUOTA_EXCEEDED' ? 429 : 400, e as ApiErrorBody);
           handleApiError(api, 'qa', { 功能: QUOTA_LABEL.qa_daily });
           setErr(api);
+          // 点击后才被拒时，缓存仍是发送前的剩余。再拉 GET /quota，remaining=0 才禁用输入框。
+          if (e.code === 'QUOTA_EXCEEDED') void quota.refresh();
         },
       },
     );

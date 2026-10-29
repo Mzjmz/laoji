@@ -30,8 +30,23 @@ import type { Entry, EntryInput } from '@/lib/knowledge/api';
 import { shanghaiQuotaDay } from '@/lib/shanghai-day';
 
 const p = (path: string) => MOCK_BASE + path;
-const feAScenario = (r: Request) =>
-  !!r.headers.get('x-mock-scenario') || new URL(r.url).searchParams.has('mock');
+/** 头 x-mock-scenario 或 ?mock。空串表示没有场景。 */
+const scenarioToken = (r: Request) =>
+  r.headers.get('x-mock-scenario') || new URL(r.url).searchParams.get('mock') || '';
+const feAScenario = (r: Request) => !!scenarioToken(r);
+
+/**
+ * 429 QUOTA_EXCEEDED 的 details。与 openapi 及 holdQuota 同口径：
+ * key、limit、remaining=0、reset_at=上海当日次日 0 点（UTC）。
+ * quotaBody 用 shanghaiQuotaDay 对齐日界，这里用同一天算出 reset_at。
+ */
+function qaQuotaDetails() {
+  const day = shanghaiQuotaDay();
+  const reset_at = new Date(
+    Date.parse(`${day}T00:00:00.000Z`) + 86_400_000 - 8 * 60 * 60 * 1000,
+  ).toISOString();
+  return { key: 'qa_daily' as const, limit: QA_DAILY_LIMIT, remaining: 0, reset_at };
+}
 
 /** 检索夹具。不绑定真实空间 id：范围只记在会话上，命中与否看分数阈值。 */
 export const KB: (Citation & { hybrid: number; vector: number })[] = [
@@ -341,6 +356,12 @@ export const chatHandlers: HttpHandler[] = [
     return new HttpResponse(null, { status: 204 });
   }),
   http.post(p('/conversations/:conversationId/messages'), async ({ params, request }) => {
+    // quota_exhausted 只在岗位卡生成上有 FE-A 处理。聊天在放行前接住，避免 200 SSE。
+    if (scenarioToken(request) === 'quota_exhausted') {
+      bindQuotaDay();
+      st.qaUsed = QA_DAILY_LIMIT;
+      return err(429, 'QUOTA_EXCEEDED', qaQuotaDetails());
+    }
     if (feAScenario(request)) return undefined;
     const c = findConv(String(params.conversationId));
     if (!c) return undefined;
@@ -358,8 +379,7 @@ export const chatHandlers: HttpHandler[] = [
     const arm = takeArm(request);
     bindQuotaDay();
     if (arm.used != null) st.qaUsed = arm.used;
-    if (st.qaUsed >= QA_DAILY_LIMIT)
-      return err(429, 'QUOTA_EXCEEDED', { key: 'qa_daily', limit: QA_DAILY_LIMIT, remaining: 0 });
+    if (st.qaUsed >= QA_DAILY_LIMIT) return err(429, 'QUOTA_EXCEEDED', qaQuotaDetails());
     st.lastSend = {
       content,
       retry_of: body.retry_of,
