@@ -91,7 +91,13 @@ function install() {
     async findById() {
       return null;
     },
+    async boundFileId() {
+      return null;
+    },
     async bindFile() {
+      return false;
+    },
+    async retireFile() {
       return false;
     },
   };
@@ -346,7 +352,13 @@ describe('POST /api/v1/me/avatar', () => {
       async findById() {
         return null;
       },
+      async boundFileId() {
+        return null;
+      },
       async bindFile() {
+        return false;
+      },
+      async retireFile() {
         return false;
       },
     });
