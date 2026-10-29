@@ -385,3 +385,61 @@ test('AC-09-12 ③④⑤灰态即将开放，点击不发请求', async ({ page 
   await expect(page.getByTestId('questions-panel')).toHaveCount(0);
   await expect(page.getByTestId('prep-app')).toBeVisible();
 });
+
+test('AC-09-14 真相局与策略卡字段齐', async ({ page }) => {
+  await showInjected(page, 'truth');
+  const truth = page.getByTestId('truth');
+  await expect(truth.getByRole('heading', { name: '岗位真相局' })).toBeVisible();
+  await expect(truth.getByRole('heading', { name: '优势' })).toBeVisible();
+  await expect(truth.getByRole('heading', { name: '挑战' })).toBeVisible();
+  await expect(truth.getByRole('heading', { name: '避雷建议' })).toBeVisible();
+  await expect(truth).toContainText('有离线数仓经验');
+  await expect(truth).toContainText('业务口径变化快');
+  await expect(truth).toContainText('先把指标定义写清楚再谈优化');
+
+  await page.getByTestId('tab-match').click();
+  const strategy = page.getByTestId('strategy');
+  await expect(strategy.getByRole('heading', { name: '面试策略' })).toBeVisible();
+  await expect(strategy).toContainText('用项目讲指标');
+  await expect(strategy).toContainText('为何');
+  await expect(strategy).toContainText('岗位强调口径');
+  await expect(strategy).toContainText('行动');
+  await expect(strategy).toContainText('去补笔记');
+  await expect(strategy).toContainText('追问');
+  await expect(strategy).toContainText('如果口径冲突你怎么处理');
+});
+
+test('AC-09-15 押题 6 类、10–20 题，展开见考察点和要点', async ({ page }) => {
+  await showInjected(page, 'questions');
+  const step2 = page.getByTestId('step-2');
+  await expect(step2).toHaveJSProperty('tagName', 'A');
+  await expect(step2).toHaveAttribute('href', '/prep/questions');
+  await expect(step2).not.toHaveAttribute('data-coming-soon', 'true');
+  await step2.click();
+  await expect(page).toHaveURL(/\/prep\/questions$/);
+  await expect(page.getByTestId('questions-panel')).toBeVisible();
+  await expect(page.getByTestId('questions-loading')).toHaveCount(0);
+
+  let total = 0;
+  for (const [category, label] of CATEGORIES) {
+    const group = page.getByTestId(`question-group-${category}`);
+    await expect(group).toBeVisible();
+    await expect(page.getByRole('heading', { name: new RegExp(label) })).toBeVisible();
+    const count = Number(await page.getByTestId(`question-count-${category}`).textContent());
+    expect(count).toBe(2);
+    expect(await group.getAttribute('data-count')).toBe('2');
+    total += count;
+  }
+  expect(total).toBeGreaterThanOrEqual(10);
+  expect(total).toBeLessThanOrEqual(20);
+
+  const toggle = page.getByTestId(`expand-${FIRST_QUESTION}`);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const focus = page.getByTestId(`focus-${FIRST_QUESTION}`);
+  await expect(focus.getByText('考察点', { exact: true })).toBeVisible();
+  await expect(focus.getByText('Hive', { exact: true })).toBeVisible();
+  await expect(focus.getByText('回答要点', { exact: true })).toBeVisible();
+  await expect(focus.getByText('先写清考察口径', { exact: true })).toBeVisible();
+});

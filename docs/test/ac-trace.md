@@ -1789,6 +1789,18 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 
 附录 E 的 AC-14-1、AC-14-2、AC-16-3 证据行仍指向原来的用例。
 
+## T49-03 岗位准备内容展示 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `web/src/mocks/fe-a-prep.ts`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/e2e/prep-content.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。生成主路径仍由现有 mock 出核心解读、硬实力、软实力和三条发展线。进度到 100 后，`GET /quota` 的 `jobprep_daily` 为 used 1、reserved 0、limit 10。页面上岗位解析剩余从夹具的 8/10 变为这一笔结算后的 9/10。`POST /breakdown` 只有 1 次。
+
+③④⑤以及押题开关关闭时的 ② 是灰态 `prep.coming_soon`（即将开放），不是链接。点击不增加页面上的 `/api/` fetch，地址仍是 `/prep`，备战区没有「二期」。整页打开 `/prep/questions` 会回到 `/prep`。
+
+匹配三档、真相局、策略卡，以及押题开关打开后的 6 类 12 题，不改 mock。这些 GET 带 `x-e2e-inject`，service worker 放行，由 spec 里的 `page.route` 应答。匹配分是 76/100，三档为已掌握、部分、缺口，证据来源是简历、条目、自述。真相局有优势、挑战、避雷建议。策略卡有标题、为何、行动、追问。押题页留在 `/prep/questions`，六类各 2 题，合计 12，展开后同时看见考察点和回答要点。
+
+用例：`web/e2e/prep-content.spec.ts`。附录 E 的 AC-09-2、AC-09-3、AC-09-12、AC-09-14、AC-09-15 证据行仍指向原来的用例。
+
 ## T46-01 昵称按码点拦截超长
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
