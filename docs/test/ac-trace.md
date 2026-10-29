@@ -1685,3 +1685,13 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 `web/e2e/settings-profile.spec.ts` 不在 origin/main（T43-08 未合入，main 仍是 a23733c）。21 个码点那条 `test.fail` 留到 T43-08 合入后再单独改成 `test`。
 
 用例：`web/tests/components/nickname-form.test.tsx`。附录 E 的 AC-15-4 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。
+
+## T43-10 PPT 面板与完成页无障碍
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改基线 PNG，不改 openapi。没有新迁移。
+
+`web/e2e/a11y-ppt.spec.ts` 只在 Chromium 上跑。登录后从读书页打开制作 PPT，选择器与 `web/e2e/ppt.spec.ts` 一样用 `getByRole`。axe 只扫 `[data-testid="ppt-panel"]`，serious / critical 为 0，不含 incomplete。
+
+范围里的页数输入包在 `<label>` 里。模板是 `radiogroup`，方向键在糖果紫、水墨雅致、清爽蓝之间移动并绕回。大纲每一页的标题和要点都有 `<label>`，可访问名称带页序；「添加页」和「删除第 N 页」有名称。生成中的进度条是 `aria-live=polite`。完成页下载按钮的可见文字仍是「下载」，可访问名称是「下载 .pptx」。
+
+用例：`web/e2e/a11y-ppt.spec.ts`。附录 E 的 AC-12 证据行不改。

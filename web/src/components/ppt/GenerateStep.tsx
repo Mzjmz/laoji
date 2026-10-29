@@ -52,6 +52,7 @@ export function GenerateStep({
         <div
           role="progressbar"
           aria-label="生成中"
+          aria-live="polite"
           aria-valuemin={0}
           aria-valuemax={180}
           aria-busy="true"

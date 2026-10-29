@@ -98,18 +98,20 @@ describe('PPT 完成页下载', () => {
       }),
     );
     renderOpen();
+    const download = screen.getByRole('button', { name: '下载 .pptx' });
+    expect(download.textContent).toBe('下载');
     expect(screen.getByText('12 页 · 用时 2 分钟')).toBeTruthy();
     expect(screen.getByText('文件保留 30 天 · 下载入口还剩 3 天')).toBeTruthy();
     expect(screen.getByText('每次点击都会临时生成下载链接，不提供长期链接')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '下载' }));
+    fireEvent.click(screen.getByRole('button', { name: /下载/ }));
     await waitFor(() => expect(opened).toHaveLength(1));
     await waitFor(() =>
-      expect((screen.getByRole('button', { name: '下载' }) as HTMLButtonElement).disabled).toBe(
+      expect((screen.getByRole('button', { name: /下载/ }) as HTMLButtonElement).disabled).toBe(
         false,
       ),
     );
-    fireEvent.click(screen.getByRole('button', { name: '下载' }));
+    fireEvent.click(screen.getByRole('button', { name: /下载/ }));
     await waitFor(() => expect(opened).toHaveLength(2));
 
     expect(opened[0]).toContain('one.pptx');
@@ -118,7 +120,7 @@ describe('PPT 完成页下载', () => {
     expect(linkPosts()).toHaveLength(2);
     expect(deprecatedGets()).toEqual([]);
     expect(hits.some((line) => line.includes('/generate'))).toBe(false);
-    expect(screen.getByRole('button', { name: '下载' }).getAttribute('href')).toBeNull();
+    expect(screen.getByRole('button', { name: /下载/ }).getAttribute('href')).toBeNull();
     expect(document.querySelector('a[href*="files.local"]')).toBeNull();
   });
 
@@ -127,7 +129,7 @@ describe('PPT 完成页下载', () => {
     const onSaveOutline = vi.fn();
     renderPage(new Date(Date.now() - 60_000).toISOString(), { onRegenerate, onSaveOutline });
 
-    expect(screen.queryByRole('button', { name: '下载' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /下载/ })).toBeNull();
     const alert = screen.getByRole('alert');
     expect(alert.getAttribute('data-copy-key')).toBe('ppt.link_expired');
     expect(alert.textContent).toBe(t('ppt.link_expired'));
@@ -149,11 +151,11 @@ describe('PPT 完成页下载', () => {
       hits.length = 0;
       server.use(http.post(LINK, () => err(410, 'GONE', { reason: 'entry_closed' })));
       renderOpen();
-      fireEvent.click(screen.getByRole('button', { name: '下载' }));
+      fireEvent.click(screen.getByRole('button', { name: /下载/ }));
       const alert = await screen.findByRole('alert');
       expect(alert.getAttribute('data-copy-key'), day).toBe('ppt.link_expired');
       expect(alert.textContent).toBe(t('ppt.link_expired'));
-      expect(screen.queryByRole('button', { name: '下载' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /下载/ })).toBeNull();
       expect(screen.getByRole('button', { name: '重新生成' })).toBeTruthy();
       expect(opened, day).toEqual([]);
       expect(linkPosts(), day).toHaveLength(1);
@@ -164,10 +166,10 @@ describe('PPT 完成页下载', () => {
   it('AC-12-12 入口期内文件缺失提示 ppt.file_deleted，并保留重新生成', async () => {
     server.use(http.post(LINK, () => err(410, 'GONE', { reason: 'file_deleted' })));
     renderOpen();
-    fireEvent.click(screen.getByRole('button', { name: '下载' }));
+    fireEvent.click(screen.getByRole('button', { name: /下载/ }));
     const alert = await screen.findByRole('alert');
     await waitFor(() =>
-      expect((screen.getByRole('button', { name: '下载' }) as HTMLButtonElement).disabled).toBe(
+      expect((screen.getByRole('button', { name: /下载/ }) as HTMLButtonElement).disabled).toBe(
         false,
       ),
     );
@@ -183,10 +185,10 @@ describe('PPT 完成页下载', () => {
   it('AC-G-13 第 11 次现签 429 ppt_link_reissue 行内提示 ppt.link_limit，不用 quota.exhausted', async () => {
     server.use(http.post(LINK, () => err(429, 'QUOTA_EXCEEDED', { key: 'ppt_link_reissue' })));
     renderOpen();
-    fireEvent.click(screen.getByRole('button', { name: '下载' }));
+    fireEvent.click(screen.getByRole('button', { name: /下载/ }));
     const alert = await screen.findByRole('alert');
     await waitFor(() =>
-      expect((screen.getByRole('button', { name: '下载' }) as HTMLButtonElement).disabled).toBe(
+      expect((screen.getByRole('button', { name: /下载/ }) as HTMLButtonElement).disabled).toBe(
         false,
       ),
     );
