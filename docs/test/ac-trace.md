@@ -1104,3 +1104,12 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 过期：下载前给这次 `GET` 加 `x-mock-scenario: export_expired`，响应 410 `GONE`，页面显示附录 F `export.link_expired`，下载链接消失。配额：`POST` 加 `x-mock-scenario: export_quota`，响应 429 `QUOTA_EXCEEDED`（`details.key=export_daily`），页面显示附录 F `quota.exhausted`，导出按钮禁用。其它 `x-mock-scenario` 仍交给后面的 handler。不改业务 src，不加文案。
 
 用例：`web/e2e/export.spec.ts`。附录 E 的 AC-14-3、AC-14-4、AC-14-5 证据行仍指向原来的 `web/tests` 用例。
+
+## T39-08 events 写入真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/events.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`POST /events` 走已注册的 Supabase 仓库：匿名 1 条与 50 条返回 202 并落库；51 条与 props 超过 4KB 返回 400，不落库。白名单外的 props 经 `filterEventProps` 剔除后再写入。`trackPrepEvent` 经同一仓库的 `insertEvents`，`omitPrepSecrets` 去掉声明过的敏感字段。anon 角色可以插入 `user_id` 为空的事件，select 为空。没有新迁移，不改源码。
+
+用例：`web/tests/db/events.test.ts`。附录 E 的证据行不改。
+
