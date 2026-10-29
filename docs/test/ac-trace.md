@@ -868,3 +868,11 @@ P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('searc
 
 用例：`web/tests/server/bridge/http.test.ts`，`web/tests/server/config/required-env.test.ts`。附录 E 的证据行不改。
 
+
+## Q32-04v2 bridge provider（不注册）
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`BridgeProvider`（`web/src/server/llm/providers/bridge.ts`）不进入 `providerFromEnv`。`chat` 在进程内调用 `enqueue`，不走 HTTP。`organize` → `organize`，`ppt_outline` / `ppt_content` → `ppt`，`job_analyze` / `job_match` / `job_plan` / `job_questions` → `jobprep`，其它场景抛 `UpstreamError('4xx')` 且不入队。入队正文只有本次请求（调用方已按 F09 脱敏）放在 `payload_redacted`。`findBridgePii` 命中手机号、邮箱或身份证则抛 4xx，不调用 `enqueue`。同一 `idempotency_key` 再次 `chat` 复用已有行；缺省每次调用新生成键，调用方可在请求上带 `idempotency_key`。轮询用同一键再次 `enqueue` 读当前行。退避从 5 秒起、每次加 1 秒、15 秒封顶。总时限 15 分钟，再与调用的 `timeout_ms` 和 `deadlineAt` 取更早时刻。到点 `cancel` 把行改为 `cancelled`，抛 `UpstreamError('timeout')`，网关现有映射为 failed / `AI_TIMEOUT`。行状态 `failed` 分类为 5xx。`stream` 只产出一个 delta。`embed` 抛 4xx `embedding_not_supported`。0019 仍只在本地库和测试库，生产迁移清单不含它（`docs/ops/上线runbook.md` 第 1.4 节）。本提供者不启动 worker，不打开终端或浏览器。没有新迁移。
+
+用例：`web/tests/server/llm/bridge.test.ts`。附录 E 的证据行不改。
