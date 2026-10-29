@@ -956,3 +956,11 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 `web/tests/db/kb-space-category.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`SupabaseCoreRepo` 建空间、改名、软删。`space_soft_delete` 后该空间、其分类和条目从列表与计数中消失，行上 `deleted_at` 有值。系统空间删除返回 `FORBIDDEN`，子行仍在。分类同名插入或改名是 `UniqueViolation`（23505）；服务层 `createCategory` / `renameCategory` 转成 `CONFLICT_NAME_EXISTS`（界面 key `category.name_exists`）。软删后同名可以再用。`category_reorder` 按传入顺序把 `sort` 写成 0、1、2；集合不一致返回 `VALIDATION_ERROR` 且不改顺序。`category_delete_move` 把未删条目迁到目标分类，源分类软删，已软删条目留在原分类，两边计数与此一致。满 20 个空间或一个空间满 50 个分类时服务层返回 `LIMIT_EXCEEDED`，另一个用户和另一个空间仍可新建。用户 B 的 JWT 对 A 的 space / category 读、改、删和插入都被拒绝，排序和迁移 RPC 返回 `NOT_FOUND`，A 的行不变。没有新迁移，不改 `src`。
 
 用例：`web/tests/db/kb-space-category.test.ts`。附录 E 的证据行不改。
+
+## T38-04 条目写入上限与搜索真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/kb-entries-search.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。不重复 `kb-entries-collation` 的 title_asc 排序。`SupabaseEntriesRepo.insertEntryCapped` 走到 `entry_insert_capped`：本次用户的 `entries_max` 为 1 时再写被拒绝，并发两笔只成一笔。`searchEntries` 走 `search_entries_with_total`：关键词命中，各页 total 相同且等于未分页条数，软删和草稿不出现，另一用户的 JWT 看不到。`upsertEmbedding` 写入 `xai:v1@1024` 的 1024 维成功，错误维度被拒。上限只插入本次用户的 `test_config_override`。`system_config.app_env` 不是 dev 或 staging 时，调用期间临时改为 dev，结束写回，不改 `entries_max`。没有新迁移。
+
+用例：`web/tests/db/kb-entries-search.test.ts`。附录 E 的证据行不改。
