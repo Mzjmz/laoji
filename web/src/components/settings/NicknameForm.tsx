@@ -9,7 +9,14 @@ import { qk } from '@/lib/api/hooks';
 import { getMe, type Profile } from '@/lib/auth/api';
 import { NICKNAME_MAX, codePointLength } from '@/lib/code-point-length';
 
-/** 设置 · 账号：昵称 1–20 个码点。超长只出红字，不发 PATCH。 */
+/** 超长红字的 id。输入的 aria-describedby 指向它。 */
+const NICKNAME_TOO_LONG_ID = 'nickname-too-long';
+
+/**
+ * 设置 · 账号：昵称 1–20 个码点。
+ * 不设 maxLength：浏览器按 UTF-16 码元截断，第 21 个码点进不去。
+ * 超长出红字并禁用保存，不发 PATCH。
+ */
 export function NicknameForm() {
   const qc = useQueryClient();
   const me = useQuery({ queryKey: qk.me, queryFn: getMe, retry: false });
@@ -47,18 +54,18 @@ export function NicknameForm() {
         昵称
         <Input
           aria-label="昵称"
-          maxLength={NICKNAME_MAX}
           value={value}
           aria-invalid={tooLong}
+          aria-describedby={tooLong ? NICKNAME_TOO_LONG_ID : undefined}
           onChange={(e) => setDraft(e.target.value)}
         />
       </label>
-      {tooLong && <ErrorText copyKey="profile.nickname_too_long" />}
+      {tooLong && <ErrorText id={NICKNAME_TOO_LONG_ID} copyKey="profile.nickname_too_long" />}
       <div>
         <Button
           type="button"
           data-testid="save-nickname"
-          disabled={pending}
+          disabled={pending || tooLong}
           onClick={() => void save()}
         >
           保存昵称
