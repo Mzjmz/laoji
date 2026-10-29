@@ -1392,3 +1392,15 @@ P04 空间栏在删除旁边增加「重命名」。读书空间也可以改。�
 `setEmbeddingStatus` 与 `getEmbeddingRetry` 从 0 起每次把 `embedding_retry` 加 1。未满 3 次 `embedding_status` 保持 pending，第 3 次为 failed，`getEmbeddingRetry` 为 3，库列一致（AC-G-12）。这三次不改 `version`，也不写 `entry_embedding`。之后 `updateEntry` 把版本加到 2，失败计数仍是 3。`setEmbeddingStatus` 写成 `done` 且不带 retryDelta 时，retry 仍是 0。不存在的 id 两个方法都是 null。用户 B 不能改 A 的计数，也读不到。软删后两个方法都是 null，库上的 failed 与 3 还在。
 
 用例：`web/tests/db/kb-entries-update.test.ts`。附录 E 的 AC-G-12 证据行仍指向原来的用例。
+
+## T42-06 AI 整理对比 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/organize.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。老用户在 P04 打开录入抽屉，粘贴三段笔记，点「提交 AI 整理」。对比页左栏是原文，右栏三条都默认勾选。勾上前两条（接受），取消第三条（保留原文，不入库）。确认前 `GET /entries` 仍只有种子条目。确认后列表出现被接受的两条，第三条和种子条目的原文都不被覆盖。整理成功时 `organize_daily` 剩余比打开页时少 1。
+
+GET `/quota` 仍由 `fe-b-chat` 返回 fixtures 里的 `organize_daily`（本任务不改该文件）。知识库整理的剩余默认从 0 起算，和这颗徽章对不上。e2e 在 MSW 启动后只给 `POST /organize` 加 `x-organize-quota-base: fixture`，响应用 fixtures 的 remaining 减去本次已用次数。没有这个头时单测口径不变。
+
+再次确认：同一 `POST /organize/{taskId}/confirm` 再发一次返回 404，条目不增加。浏览器 mock 在读正文前先拿走任务，重叠的第二次也不再 `addEntry`。服务端同一情况是 409 `already_confirmed`；mock 仍按既有用例返回 `NOT_FOUND`。不改可见文案，不改 `fe-b-chat.ts`，没有新迁移。
+
+用例：`web/e2e/organize.spec.ts`。附录 E 的 AC-06-1 到 AC-06-4 证据行仍指向原来的 `web/tests` 用例。
