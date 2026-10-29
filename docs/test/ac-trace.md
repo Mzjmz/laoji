@@ -1566,3 +1566,11 @@ J10 的 1a 行（`.cite.pad`）高 34px（上下内边距 8px，12px 行高 18px
 DEFECT：`bindFile` 只更新 `profile.avatar_file_id`。替换后旧 `upload_file.file_deleted_at` 仍是 null，avatars 桶里的旧对象还在。这条标 `it.fails`，不改 src。
 
 用例：`web/tests/db/profile-files.test.ts`。附录 E 的 AC-15-1 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。
+
+## T43-04 LLM 调用日志与成本真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/llm-call-log.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`LLMGateway` 用 `MockProvider`（不出网）发一次 chat、一次 embed。`llm_call_log` 各写一行。行上的 tokens 与用真库 `price_table` 算出的 `calcCost` / `calcEmbedCost` 一致。测试把读到的 `circuit_enabled` 关掉、`llm_max_retries` 设为 0，避免熔断挡住写入，也让一次调用只落一行；价格仍用库里的表。失败的 chat 与 embed 也各落一行，`ok` 为 false，`error` 为 `5xx`，不写上游原文。anon 与普通用户 JWT 读 `llm_call_log` 返回 42501。不改 `payload-pii-audit`。没有新迁移，不改源码。
+
+用例：`web/tests/db/llm-call-log.test.ts`。附录 E 的证据行不改。
