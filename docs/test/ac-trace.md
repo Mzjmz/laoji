@@ -1675,3 +1675,13 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 `web/tests/server/export/markdown.test.ts` 用内存假仓库调用 `collectMarkdown`（`web/src/server/export/markdown.ts`）。不改 src。路径是 `{空间}/{分类}/{标题}.md`。没有未删除分类时，文件放在 `{空间}/` 下，正文里的分类名是「未分类」。空间目录名和分类目录名按 `created_at`、`id` 升序分配；同一层里大小写不敏感的重名写成 `名称(2)`、`名称(3)`。同一个目录里的条目再按 `created_at`、`id` 升序。文件名把 `\ / : * ? " < > |` 和控制字符换成 `_`，去掉首尾空白和点，空名用 `untitled`，最长 80。标题、问题、要点、正文里的 Markdown 原样写入。front matter 用 JSON 转义，`difficulty` 为 null 时省略这一行。软删除的条目不出现。软删除的分类不作为目录出现；分类下仍活着的条目按「未分类」导出。读书空间和 `source=reading` 的条目会导出。没有任何条目时返回空列表。列出之后 `getEntry` 为 NOT_FOUND 的条目跳过，其它错误原样抛出。翻页游标不前进就停止；游标一直变化时最多 400 页。
 
 用例：`web/tests/server/export/markdown.test.ts`。附录 E 的 AC-14 证据行仍指向原来的用例。
+
+## T46-01 昵称按码点拦截超长
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`NicknameForm` 去掉输入框的 `maxLength`。浏览器按 UTF-16 码元截断，20 个码元装不下第 21 个码点（19 个汉字加两个 😀 是 21 个码点、23 个码元），`codePointLength` 的超长判断到不了，`profile.nickname_too_long` 不出现。长度仍用 `NICKNAME_MAX`（20 个码点）。超长时红字是附录 F 的 `profile.nickname_too_long`，输入带 `aria-invalid`，`aria-describedby` 指向这句。保存按钮在 `pending` 或超长时禁用，不发 PATCH。删回 20 个码点后红字消失，按钮可以再保存。不改服务端，不加可见文案，不改 openapi，没有新迁移。
+
+`web/e2e/settings-profile.spec.ts` 不在 origin/main（T43-08 未合入，main 仍是 a23733c）。21 个码点那条 `test.fail` 留到 T43-08 合入后再单独改成 `test`。
+
+用例：`web/tests/components/nickname-form.test.tsx`。附录 E 的 AC-15-4 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。

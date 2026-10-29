@@ -5,7 +5,8 @@
  * 后端计数规则（validate.ts 的 str / strArray）：`[...s].length`，Unicode 码点。
  * 不是 UTF-16 码元（`s.length`），也不是字素簇（Intl.Segmenter grapheme）。
  * 家庭表情 👨‍👩‍👧 = U+1F468 ZWJ U+1F469 ZWJ U+1F467，计 5 个码点、8 个 UTF-16 码元、1 个字素簇。
- * limits.ts 只导出空间个数 SPACE_LIMIT，名字长度在组件 maxLength 上。
+ * limits.ts 只导出空间个数 SPACE_LIMIT。空间名、分类名、条目标题的长度在组件 maxLength 上。
+ * 昵称不设 maxLength（浏览器按 UTF-16 码元截断），上限是 NICKNAME_MAX。
  */
 import { createElement, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +15,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '@/mocks/node';
 import { knowledgeHandlers, mockKnowledge } from '@/mocks/fe-b-knowledge';
 import { SPACE_LIMIT } from '@/app/knowledge/_components/limits';
+import { NICKNAME_MAX } from '@/lib/code-point-length';
 import { ComposerProvider, useComposer } from '@/app/knowledge/_components/composer';
 import { CreateSpaceDialog } from '@/app/knowledge/_components/CreateSpaceDialog';
 import { NewCategory } from '@/app/knowledge/_components/CategoryActions';
@@ -276,8 +278,7 @@ const FIELDS: Field[] = [
   {
     id: 'Q7-11-nickname',
     limit: 20,
-    constantDefect:
-      'Q7-11-nickname: no nickname input, frontend constant is missing and backend max is 20',
+    constantDefect: null,
     atLimitDefect:
       'Q7-11-nickname: no nickname field, a 20-code-point nickname cannot be submitted',
     overDefect: 'Q7-11-nickname: no nickname field to show an inline error or block the request',
@@ -351,6 +352,13 @@ for (const field of FIELDS) {
         const el = await field.open();
         const fe = el ? maxAttr(el) : null;
         const be = await backendMax(field.run);
+        if (field.id === 'Q7-11-nickname') {
+          expect(el).not.toBeNull();
+          expect(fe).toBeNull();
+          expect(NICKNAME_MAX).toBe(be);
+          expect(be).toBe(field.limit);
+          return;
+        }
         expect(fe).toBe(be);
         expect(be).toBe(field.limit);
         if (field.id === 'Q7-11-space-name') expect(SPACE_LIMIT).toBe(20);
