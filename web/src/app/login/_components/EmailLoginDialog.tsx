@@ -6,7 +6,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { hasKey } from '@/lib/i18n';
 import { LOCAL_COPY } from '@/lib/auth/copy';
-import { TermsCheckbox } from './LoginScreen';
+import { TermsCheckbox, focusRing } from './LoginScreen';
 import type { useLogin } from './use-login';
 
 function FieldError({ k, vars }: { k: string; vars?: Record<string, string | number> }) {
@@ -47,7 +47,7 @@ export function EmailLoginDialog({
             type="button"
             aria-label="关闭"
             onClick={onClose}
-            className="inline-flex h-11 w-11 items-center justify-center text-sm text-fg-3"
+            className={`inline-flex h-11 w-11 items-center justify-center text-sm text-fg-3 ${focusRing}`}
           >
             ✕
           </button>
@@ -63,6 +63,7 @@ export function EmailLoginDialog({
               size="sm"
               variant="ghost"
               data-testid="config-retry"
+              className={focusRing}
               onClick={retryConfig}
             >
               重试
@@ -90,13 +91,30 @@ export function EmailLoginDialog({
               maxLength={100}
               value={s.email}
               onChange={(e) => dispatch({ type: 'SET_EMAIL', value: e.target.value })}
-              className="h-11 w-full min-w-0 rounded-card bg-muted px-4 text-sm text-ink shadow-emboss-pressed"
+              className={`h-11 w-full min-w-0 rounded-card bg-muted px-4 text-sm text-ink shadow-emboss-pressed ${focusRing}`}
             />
             {err?.field === 'email' && <FieldError k={err.key} />}
           </label>
-          <div className="flex flex-col gap-1 text-xs text-fg-2">
-            <label htmlFor="otp">验证码</label>
-            <div className="flex flex-col gap-2 sm:flex-row">
+          {/* Tab 与看见的顺序：邮箱、协议勾选、获取验证码、验证码输入。 */}
+          <TermsCheckbox
+            agreed={s.agreed}
+            shake={s.shake}
+            onChange={(v) => dispatch({ type: 'SET_AGREED', value: v })}
+          />
+          {err?.field === 'terms' && <FieldError k={err.key} />}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <Button
+              type="button"
+              data-testid="send-code"
+              variant="secondary"
+              className={`min-h-11 w-full sm:w-auto ${focusRing}`}
+              disabled={sendDisabled}
+              onClick={() => void send()}
+            >
+              {sendLabel}
+            </Button>
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-fg-2">
+              验证码
               <input
                 id="otp"
                 data-testid="code"
@@ -105,27 +123,11 @@ export function EmailLoginDialog({
                 maxLength={6}
                 value={s.code}
                 onChange={(e) => dispatch({ type: 'SET_CODE', value: e.target.value })}
-                className="h-11 w-full min-w-0 rounded-card bg-muted px-4 text-sm text-ink shadow-emboss-pressed sm:flex-1"
+                className={`h-11 w-full min-w-0 rounded-card bg-muted px-4 text-sm text-ink shadow-emboss-pressed ${focusRing}`}
               />
-              <Button
-                type="button"
-                data-testid="send-code"
-                variant="secondary"
-                className="min-h-11 w-full sm:w-auto"
-                disabled={sendDisabled}
-                onClick={() => void send()}
-              >
-                {sendLabel}
-              </Button>
-            </div>
-            {err?.field === 'code' && <FieldError k={err.key} vars={err.vars} />}
+            </label>
           </div>
-          <TermsCheckbox
-            agreed={s.agreed}
-            shake={s.shake}
-            onChange={(v) => dispatch({ type: 'SET_AGREED', value: v })}
-          />
-          {err?.field === 'terms' && <FieldError k={err.key} />}
+          {err?.field === 'code' && <FieldError k={err.key} vars={err.vars} />}
           {err?.field === 'form' && err.cell !== 'S25' && (
             <span data-cell={err.cell}>
               <FieldError k={err.key} vars={err.vars} />
@@ -135,7 +137,7 @@ export function EmailLoginDialog({
             type="submit"
             data-testid="submit"
             size="lg"
-            className="w-full"
+            className={`w-full ${focusRing}`}
             disabled={loginDisabled}
           >
             {s.phase === 'verifying' ? '登录中…' : '登录'}

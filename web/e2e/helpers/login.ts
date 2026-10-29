@@ -7,15 +7,23 @@ import { expect, type Page, type Response } from '@playwright/test';
 
 export const OTP = '123456';
 
-export async function sendCode(page: Page, email: string) {
+/** 打开邮箱弹层并等到「获取验证码」可点。不填邮箱、不发码。 */
+export async function openEmailDialog(page: Page) {
   await page.goto('/login');
   await expect(page.getByTestId('email-login')).toBeVisible();
   await page.getByTestId('terms').check();
   await page.getByTestId('email-login').click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByTestId('email').fill(email);
   const send = dialog.getByTestId('send-code');
   await expect(send).toHaveText('获取验证码');
+  await expect(send).toBeEnabled();
+  return dialog;
+}
+
+export async function sendCode(page: Page, email: string) {
+  const dialog = await openEmailDialog(page);
+  await dialog.getByTestId('email').fill(email);
+  const send = dialog.getByTestId('send-code');
   await send.click();
   await expect(send).toHaveText(/\d+s 后重发/);
   await expect(send).toBeDisabled();

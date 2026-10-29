@@ -16,6 +16,10 @@ import { useLogin } from './use-login';
 
 const TAGS = ['知识库', '面试准备', '读书 PPT', '对话'];
 
+/** 内描边。父级 overflow-x-hidden 会裁掉向外的焦点环。 */
+export const focusRing =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2';
+
 export function LoginScreen() {
   const login = useLogin();
   const { s, dispatch } = login;
@@ -87,14 +91,19 @@ export function LoginScreen() {
           ))}
         </ul>
         <div className="mt-6 flex flex-col gap-2">
-          <Button data-testid="email-login" size="lg" className="w-full" onClick={onEmailLogin}>
+          <Button
+            data-testid="email-login"
+            size="lg"
+            className={`w-full ${focusRing}`}
+            onClick={onEmailLogin}
+          >
             邮箱登录
           </Button>
           <Button
             data-testid="wechat-login"
             size="lg"
             variant="secondary"
-            className="w-full"
+            className={`w-full ${focusRing}`}
             onClick={onWechat}
           >
             微信登录
@@ -117,7 +126,7 @@ export function LoginScreen() {
           </div>
         )}
         <footer className="mt-6 break-words text-xs text-fg-3">
-          <a href="/help" className="underline">
+          <a href="/help" className={`underline ${focusRing}`}>
             帮助
           </a>{' '}
           · 遇到问题？联系 mzpppplz@163.com
@@ -148,15 +157,22 @@ export function TermsCheckbox({
         type="checkbox"
         data-testid="terms"
         checked={agreed}
+        className={focusRing}
         onChange={(e) => onChange(e.target.checked)}
+        onKeyDown={(e) => {
+          // 复选框的 Enter 默认不切换，在表单里还会提交。这里改成切换，并拦住提交。
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          onChange(!agreed);
+        }}
       />
       <span>
         我已阅读并同意
-        <a href="/terms" className="text-primary">
+        <a href="/terms" className={`text-primary ${focusRing}`}>
           《用户协议》
         </a>
         和
-        <a href="/privacy" className="text-primary">
+        <a href="/privacy" className={`text-primary ${focusRing}`}>
           《隐私政策》
         </a>
       </span>
