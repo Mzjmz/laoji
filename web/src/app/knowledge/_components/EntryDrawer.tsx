@@ -21,6 +21,8 @@ import { useOrganize } from './use-organize';
 
 type Tab = 'text' | 'file';
 const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-ink ${narrowSelect}`;
+const DRAWER_TITLE = '标题（可空，默认取第一行）';
+const DRAWER_TEXT = '写下或粘贴笔记';
 
 export function EntryDrawer() {
   const c = useComposer();
@@ -170,17 +172,19 @@ export function EntryDrawer() {
           <>
             <Input
               data-testid="drawer-title"
-              placeholder="标题（可空，默认取第一行）"
+              aria-label={DRAWER_TITLE}
+              placeholder={DRAWER_TITLE}
               maxLength={100}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
             <Textarea
               data-testid="drawer-text"
+              aria-label={DRAWER_TEXT}
               maxCount={20000}
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="写下或粘贴笔记"
+              placeholder={DRAWER_TEXT}
             />
           </>
         ) : (

@@ -76,10 +76,36 @@ describe('P04 分类栏右键菜单', () => {
 
   it('P04 分类栏点外部关闭右键菜单', async () => {
     renderP04();
-    fireEvent.contextMenu(await screen.findByRole('link', { name: (text) => text.includes('数据建模') }));
+    fireEvent.contextMenu(
+      await screen.findByRole('link', { name: (text) => text.includes('数据建模') }),
+    );
     expect(screen.getByRole('menu')).toBeTruthy();
     fireEvent.click(document.body);
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('P04 分类栏方向键移动菜单项，Esc 把焦点还回分类链接', async () => {
+    renderP04();
+    const link = await screen.findByRole('link', { name: (text) => text.includes('数据建模') });
+    link.focus();
+    fireEvent.keyDown(link, { key: 'ArrowDown' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.keyDown(link, { key: 'ArrowDown', altKey: true });
+    const rename = screen.getByRole('menuitem', { name: '重命名' });
+    expect(document.activeElement).toBe(rename);
+    fireEvent.keyDown(document, { key: 'ArrowDown' });
+    const remove = screen.getByRole('menuitem', { name: '删除' });
+    expect(document.activeElement).toBe(remove);
+    fireEvent.keyDown(document, { key: 'Home' });
+    expect(document.activeElement).toBe(rename);
+    fireEvent.keyDown(document, { key: 'End' });
+    expect(document.activeElement).toBe(remove);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(link);
   });
 
   it('P04 分类栏 Shift+F10 打开右键菜单，单独 F10 不打开', async () => {
@@ -119,7 +145,9 @@ describe('P04 分类栏右键菜单', () => {
 
   it('P04 分类栏右键重命名走原来的重命名', async () => {
     renderP04();
-    fireEvent.contextMenu(await screen.findByRole('link', { name: (text) => text.includes('OLAP') }));
+    fireEvent.contextMenu(
+      await screen.findByRole('link', { name: (text) => text.includes('OLAP') }),
+    );
     fireEvent.click(screen.getByRole('menuitem', { name: '重命名' }));
     expect(screen.queryByRole('menu')).toBeNull();
     fireEvent.change(screen.getByTestId('rename-category-name'), { target: { value: '任务调度' } });
@@ -162,7 +190,9 @@ describe('P04 分类栏右键菜单', () => {
     await k.createCategory(reading!.id!, '书摘');
     search = new URLSearchParams({ space: reading!.id! });
     renderP04();
-    fireEvent.contextMenu(await screen.findByRole('link', { name: (text) => text.includes('书摘') }));
+    fireEvent.contextMenu(
+      await screen.findByRole('link', { name: (text) => text.includes('书摘') }),
+    );
     const menu = screen.getByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: '重命名' })).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: '删除' })).toBeTruthy();

@@ -93,7 +93,7 @@ describe('AC-G-8 知识库确认框', () => {
   it('AC-04-6: delete-space has no confirm on main', async () => {
     renderP04();
     await screen.findByText('数据开发');
-    fireEvent.click(screen.getByRole('button', { name: '删除 数据开发' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除空间' }));
     const dialog = screen.getByRole('dialog');
     safeThenEsc(dialog, '取消');
     expect(st.spaces.some((s) => s.name === '数据开发')).toBe(true);

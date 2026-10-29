@@ -10,6 +10,8 @@ export interface DialogProps {
   footer?: ReactNode;
   /** 打开时聚焦的元素（确认框传「取消」等安全按钮的 ref）；默认第一个可聚焦元素 */
   initialFocusRef?: React.RefObject<HTMLElement | null>;
+  /** 没有 title 时，用页面上已有文案元素的 id 作为对话框名字 */
+  labelId?: string;
   className?: string;
   /** 抽屉样式（右侧滑出），Drawer 组件复用 */
   variant?: 'center' | 'drawer';
@@ -25,6 +27,7 @@ export function Dialog({
   children,
   footer,
   initialFocusRef,
+  labelId,
   className,
   variant = 'center',
 }: DialogProps) {
@@ -79,7 +82,7 @@ export function Dialog({
         ref={ref}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={title ? titleId : undefined}
+        aria-labelledby={title ? titleId : labelId}
         tabIndex={-1}
         className={cn(
           'relative bg-card p-6 shadow-emboss-card focus:outline-none',

@@ -1,7 +1,7 @@
 'use client';
 /**
- * P04 分类栏右键菜单。右键、长按、Shift+F10 打开；Esc 或点外部关闭。
- * 「重命名」「删除」只转给 CategoryActions 已有动作，不新增句子。
+ * P04 分类栏右键菜单。右键、长按、Shift+F10 或 Alt+ArrowDown 打开；方向键在两项间移动。
+ * Esc 关闭并把焦点还回打开前的元素。点外部关闭。「重命名」「删除」只转给 CategoryActions，不新增句子。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -21,6 +21,7 @@ export function CategoryContextMenu({
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
   const timer = useRef<number | null>(null);
   const origin = useRef<{ x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
@@ -32,6 +33,10 @@ export function CategoryContextMenu({
   };
 
   const show = (x: number, y: number) => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !menuRef.current?.contains(active)) {
+      returnTo.current = active;
+    }
     setPos({ x, y });
     setOpen(true);
   };
@@ -48,12 +53,33 @@ export function CategoryContextMenu({
     const dismiss = (e: Event) => {
       const node = e.target as Node | null;
       if (node && (rootRef.current?.contains(node) || menuRef.current?.contains(node))) return;
+      returnTo.current = null;
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      setOpen(false);
+      const items = Array.from(
+        menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+      );
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        const back = returnTo.current;
+        returnTo.current = null;
+        setOpen(false);
+        if (back?.isConnected) queueMicrotask(() => back.focus());
+        return;
+      }
+      if (!items.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const index = items.indexOf(document.activeElement as HTMLElement);
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        const next = index < 0 ? 0 : (index + delta + items.length) % items.length;
+        items[next]?.focus();
+      } else if (e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        (e.key === 'Home' ? items[0] : items[items.length - 1])?.focus();
+      }
     };
     document.addEventListener('pointerdown', dismiss);
     document.addEventListener('click', dismiss);
@@ -66,6 +92,7 @@ export function CategoryContextMenu({
   }, [open]);
 
   const closeAnd = (action: () => void) => {
+    returnTo.current = null;
     setOpen(false);
     action();
   };
@@ -106,11 +133,14 @@ export function CategoryContextMenu({
         show(e.clientX, e.clientY);
       }}
       onKeyDown={(e) => {
-        if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
-          e.preventDefault();
-          const rect = e.currentTarget.getBoundingClientRect();
-          show(rect.left, rect.bottom);
-        }
+        const openKey =
+          (e.key === 'F10' && e.shiftKey) ||
+          e.key === 'ContextMenu' ||
+          (e.key === 'ArrowDown' && e.altKey);
+        if (!openKey) return;
+        e.preventDefault();
+        const rect = e.currentTarget.getBoundingClientRect();
+        show(rect.left, rect.bottom);
       }}
       onClickCapture={(e) => {
         if (!suppressClick.current) return;
@@ -151,6 +181,7 @@ export function CategoryContextMenu({
         <div
           ref={menuRef}
           role="menu"
+          aria-orientation="vertical"
           data-testid="category-context-menu"
           className="z-30 min-w-28 rounded bg-card py-1 shadow-card"
           style={{ position: 'fixed', left: pos.x, top: pos.y }}
