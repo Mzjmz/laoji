@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { components } from '@/api/generated/schema';
 import { Button } from '@/components/ui/Button';
@@ -62,6 +62,7 @@ export function JobCardForm({
   const toast = useToast();
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const resumeFocusRef = useRef<HTMLSelectElement>(null);
+  const jdId = useId();
   const [title, setTitle] = useState(card?.title ?? '');
   const [company, setCompany] = useState(card?.company ?? '');
   const [jd, setJd] = useState(card?.jd_text ?? '');
@@ -282,9 +283,10 @@ export function JobCardForm({
           公司 · 可选
           <Input aria-label="公司" value={company} onChange={(e) => setCompany(e.target.value)} />
         </label>
-        <label className="mt-3 block text-ink">
+        <label htmlFor={jdId} className="mt-3 block text-ink">
           JD · 粘贴或上传 txt / md / pdf
           <Textarea
+            id={jdId}
             aria-label="JD"
             maxCount={20000}
             value={jd}

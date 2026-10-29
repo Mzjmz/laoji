@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { qk, QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
@@ -115,6 +115,10 @@ function Regenerate({ card }: { card: PrepCard }) {
   );
 }
 
+/** 内描边。展开钮在列表里，向外的环容易被卡片裁掉。 */
+const focusRing =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2';
+
 function QuestionRow({
   item,
   onMark,
@@ -123,6 +127,7 @@ function QuestionRow({
   onMark: (questionId: string, status: QuestionStatus) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const panelId = useId();
   const status = item.status ?? 'unpracticed';
   const points = item.points ?? [];
   const entryIds = item.basis === 'entry' ? (item.entry_ids ?? []) : [];
@@ -135,7 +140,8 @@ function QuestionRow({
           type="button"
           data-testid={`expand-${item.id}`}
           aria-expanded={open}
-          className="mt-1 text-xs text-primary-deep"
+          aria-controls={open ? panelId : undefined}
+          className={`mt-1 text-xs text-primary-deep ${focusRing}`}
           onClick={() => {
             setOpen((prev) => {
               const next = !prev;
@@ -148,7 +154,7 @@ function QuestionRow({
         </button>
       )}
       {open && (
-        <div data-testid={item.id ? `focus-${item.id}` : undefined} className="mt-1">
+        <div id={panelId} data-testid={item.id ? `focus-${item.id}` : undefined} className="mt-1">
           {item.skill ? (
             <div data-testid={item.id ? `skill-focus-${item.id}` : undefined}>
               <p className="text-xs text-fg-3">考察点</p>
