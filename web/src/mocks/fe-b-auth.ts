@@ -122,8 +122,8 @@ export const mockAuth = {
   user: (email: string) => st.users.get(email),
 };
 
-const session = () => ({
-  access_token: 'mock-access',
+const session = (accessToken = 'mock-access') => ({
+  access_token: accessToken,
   expires_at: Math.floor(st.clock() / 1000) + 3600,
 });
 const p = (path: string) => MOCK_BASE + path;
@@ -189,12 +189,16 @@ export const authHandlers: HttpHandler[] = [
     });
   }),
   // 开发 mock：刷新凭据在 cookie / localStorage，整页重载后仍能换 access token。生产会话不走这里。
+  // e2e 用 x-mock-scenario：access_expired 换新 access；refresh_unauthorized 直接 401。
   http.post(p('/auth/refresh'), ({ request, cookies }) => {
+    const scenario = request.headers.get('x-mock-scenario');
+    if (scenario === 'refresh_unauthorized') return err(401, 'UNAUTHORIZED');
     const email = st.currentEmail ?? readRefreshEmail(request.headers.get('cookie'), cookies);
     if (!email || !st.users.has(email)) return err(401, 'UNAUTHORIZED');
     st.currentEmail = email;
     persistAuth();
-    return HttpResponse.json(session());
+    const access = scenario === 'access_expired' ? 'mock-access-refreshed' : 'mock-access';
+    return HttpResponse.json(session(access));
   }),
   http.post(p('/auth/logout'), () => {
     st.currentEmail = null;
