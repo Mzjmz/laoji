@@ -1286,4 +1286,6 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 
 未登录跳转带上当前 pathname 和 search。`loginHref` 只把 `safeNext` 接受的站内路径放进 `next`。三处写死的 `/login` 改为这个地址：路由守卫、`UNAUTHORIZED` 的 `toLogin`、refresh 失败的 `onSessionExpired`。登录成功时，老用户且已引导走 `safeNext(next)`，不合格回 `/knowledge`。新用户或未引导仍去 `/onboarding`（AC-01-7 优先于 next）。`safeNext` 只收单个 `/` 开头的路径，拒绝 `//`、反斜杠、`http(s):`、`javascript:`、控制字符和 `/login` 前缀；每一轮解码后再判一次。不合格回默认页。退出登录仍去裸 `/login`。
 
-用例：`web/tests/auth-next.test.ts`。附录 E 的 AC-01-7、AC-01-8 证据行仍指向原来的用例。
+`web/e2e/auth-session.spec.ts` 的「refresh 401 回到 /login 并保留 next」不再标 `test.fail`。refresh 401 后地址是 `/login`，`next` 为 `/settings`。另有一条：`/login?next=https://evil.com` 用已引导老用户登录后落在 `/knowledge`。
+
+用例：`web/tests/auth-next.test.ts`、`web/e2e/auth-session.spec.ts`。附录 E 的 AC-01-7、AC-01-8 证据行仍指向原来的用例。
