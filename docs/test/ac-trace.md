@@ -67,7 +67,7 @@
 | AC-09-5a | automated | web/tests/prep-ui.test.tsx:AC-09-5a 自述或知识库命中只显示未上传简历，不显示低置信度 |
 | AC-09-5b | automated | web/tests/prep-ui.test.tsx:AC-09-5b 无简历匹配卡显示上传简历，点击打开简历字段 |
 | AC-09-6 | automated | web/tests/prep-ui.test.tsx:AC-09-6 无简历无自述无知识库时显示匹配引导，押题格标通用题 |
-| AC-09-7 | manual | 人工，真实，Phase 1 |
+| AC-09-7 | manual | 人工，真实，Phase 1。评分夹具 eval/prep/score-fabrication.mjs，不代替真模型 |
 | AC-09-8 | automated | web/tests/flows/flow-prep-three-steps.test.tsx:AC-09-3 AC-09-8 匹配 x/100，证据指向本人条目，清单勾选经 PATCH 保持，押题入口不可达 |
 | AC-09-9 | automated | web/tests/prep-ui.test.tsx:AC-09-9 步骤 1 失败提示失败且不扣次，可以重新生成 |
 | AC-09-10a | automated | web/tests/prep-states-assertions.test.tsx:AC-09-10a S36 生成岗位解析按钮置灰 |
@@ -82,7 +82,7 @@
 | AC-09-17b | automated | web/tests/prep-mock.test.ts:AC-09-17b 步骤 3 失败与重试不再改配额 |
 | AC-09-18 | automated | web/tests/server/prep/match.test.ts:AC-09-18 quote 不在原文时丢弃该证据，技能降为 gap，分数按 §4.6 重算 |
 | AC-09-19 | automated | web/tests/server/prep-score.test.ts:固定档位与权重算出 §4.6 整数分，仅条目证据最高部分 |
-| AC-09-20 | manual | 真实模型或性能，Phase 1 |
+| AC-09-20 | manual | 真实模型或性能，Phase 1。评分夹具 eval/prep/score-consistency.mjs，不代替真模型 |
 | AC-09-21 | automated | web/tests/prep-flags-ui.test.tsx:AC-09-21 岗位卡弹窗的跨境说明和简历字段 |
 | AC-09-22 | automated | web/tests/prep-ui.test.tsx:AC-09-22 高分 happy，证据不足则低置信度且没有 J7 |
 | AC-09-23 | automated | web/tests/prep-states-assertions.test.tsx:AC-09-23 J10 文案 prep.step_failed、进度 0%、无小己 |
