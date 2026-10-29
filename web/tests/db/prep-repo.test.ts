@@ -8,7 +8,7 @@ import { gate, withUsers, type LocalDb } from './local';
 
 /**
  * 真库：SupabaseJobCardRepo 增改查、50 张上限、两个登录用户的 RLS。
- * 软删写 null 到 jd_text：需 0020 放宽已软删行的约束，0020 执行前 it.skip。
+ * 软删写 null 到 jd_text：0020 放宽已软删行的约束（已在本地库执行）。
  * SupabasePrepReservationRepo：预扣后结算一次、重复结算不改行、预扣后释放、超日额拒绝。
  * 没有本机 URL 时 gate() 跳过，不连接远程库。只清理本次创建的用户（级联删掉其行）。
  */
@@ -142,9 +142,9 @@ describe('岗位卡仓库与配额预留真库', () => {
   }, 60_000);
 
   // T38-01: 0002 的 jd_text 是 NOT NULL + check 50-20000，软删写 null 时真库 23502。
-  // 0020（仅文件，未执行）放宽已软删行；0020 在本地库执行后把 it.skip 改为 it。
-  it.skip(
-    'T38-01: 软删把 jd_text 清空后行已软删（waits 0020）',
+  // 0020 放宽已软删行（老板批准，仅本地 Docker 测试库与 laoji-testdb 已执行）。
+  it(
+    'T38-01: 软删把 jd_text 清空后行已软删',
     async () => {
       await withUsers(db, async ({ a }) => {
         const repo = new SupabaseJobCardRepo(a.client);
