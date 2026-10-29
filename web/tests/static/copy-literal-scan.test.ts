@@ -357,7 +357,6 @@ describe('附录 F 字面量扫描', () => {
       [
         `src/app/knowledge/_components/EntryList.tsx space.empty ${REASON_EMPTY}`,
         `src/app/knowledge/entries/_components/EntryEditor.tsx entry.draft_overwrite_title ${REASON_TITLE}`,
-        `src/app/knowledge/entries/_components/EntryEditor.tsx entry.draft_overwrite_title ${REASON_TITLE}`,
         `${API_TS} qa.non_kb_tag ${REASON_TAG}`,
       ].sort(),
     );

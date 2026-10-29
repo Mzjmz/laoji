@@ -230,31 +230,6 @@ export function EntryEditor({ entryId }: { entryId: string }) {
           {t('entry.leave_unsaved')}
         </p>
       </Dialog>
-      <Dialog
-        open={!!ed.staleConfirm}
-        onClose={ed.cancelStale}
-        title="恢复草稿"
-        footer={
-          <div className="flex w-full min-w-0 flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              data-testid="stale-cancel"
-              onClick={ed.cancelStale}
-            >
-              取消
-            </Button>
-            <Button type="button" data-testid="stale-confirm" onClick={ed.confirmStale}>
-              继续
-            </Button>
-          </div>
-        }
-      >
-        {/* TODO(FE-A): 文案进附录 F 后改用 key */}
-        <p data-testid="stale-text" className="text-sm text-fg-2">
-          服务端已有更新（版本 {ed.staleConfirm?.serverVersion}），继续将覆盖
-        </p>
-      </Dialog>
     </section>
   );
 }
