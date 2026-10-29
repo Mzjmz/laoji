@@ -1910,6 +1910,7 @@ AC-13-2：同一本书第一次确认前没有 `reading.kb_dup`。确认写入 3
 
 用例：`web/e2e/chat-reading-flow.spec.ts`。附录 E 的 AC-10-1、AC-10-2、AC-11-2、AC-13-2 证据行仍指向原来的 `web/tests` 用例。
 
+
 ## T48-05 PPT 向导护栏 e2e
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
@@ -1921,3 +1922,13 @@ AC-12-1：对话区出现范围确认卡片，右侧面板 `data-step` 为 1，�
 `pptHandlers` 仍不进 `handlers.ts`。`x-ppt-e2e: quota` 写在 `web/src/mocks/ppt-handlers.ts` 的 `GET /quota` 上，只在浏览器 worker 和显式 `server.use(...pptHandlers)` 时生效。
 
 用例：`web/e2e/ppt-wizard.spec.ts`，`web/tests/ppt-api.test.ts` 的 `x-ppt-e2e：quota 时 ppt_daily 已用 3 次且剩余 0，没有这个头时仍是夹具剩余`。附录 E 的 AC-12-1、AC-12-2、AC-12-3、AC-12-4、AC-12-7、AC-12-8、AC-12-11 证据行仍指向原来的用例。
+
+## T46-01 昵称按码点拦截超长
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`NicknameForm` 去掉输入框的 `maxLength`。浏览器按 UTF-16 码元截断，20 个码元装不下第 21 个码点（19 个汉字加两个 😀 是 21 个码点、23 个码元），`codePointLength` 的超长判断到不了，`profile.nickname_too_long` 不出现。长度仍用 `NICKNAME_MAX`（20 个码点）。超长时红字是附录 F 的 `profile.nickname_too_long`，输入带 `aria-invalid`，`aria-describedby` 指向这句。保存按钮在 `pending` 或超长时禁用，不发 PATCH。删回 20 个码点后红字消失，按钮可以再保存。不改服务端，不加可见文案，不改 openapi，没有新迁移。
+
+`web/e2e/settings-profile.spec.ts` 不在 origin/main（T43-08 未合入，main 仍是 a23733c）。21 个码点那条 `test.fail` 留到 T43-08 合入后再单独改成 `test`。
+
+用例：`web/tests/components/nickname-form.test.tsx`。附录 E 的 AC-15-4 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。
