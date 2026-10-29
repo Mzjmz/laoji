@@ -1048,3 +1048,10 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 
 用例：`web/tests/components/knowledge-p06.test.tsx` 的 `分类新建、重命名、重名提示` 与 `新建条目 409 LIMIT_EXCEEDED resource=entry 弹 toast、无小己元素`；`web/tests/errors.test.ts`；`web/tests/copy-hardcoded-f.test.ts`。
 
+## T39-01 P07 检索 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/search.spec.ts` 走浏览器 MSW，只在 chromium 上跑。登录 OTP 从 `web/e2e/smoke.spec.ts` 抽到 `web/e2e/helpers/login.ts`。老用户从 P04 的搜索链接进入 `/knowledge/search`（登录后的 access token 在内存里，不用整页跳转）。输入「星型」出现 1 条结果、高亮和总数，点结果进入条目详情。检索模式在再次点搜索后生效，难度筛选立刻重跑：初级无结果，中级回到那一条。无匹配显示 S9、`search.empty` 和「去问 AI」。先写入 21 条再搜，首页 20 条，点「加载更多」后共 21 条且按钮消失。错误场景只给 POST `/search` 加 `x-mock-error: NOT_FOUND`，页面显示附录 F `common.load_failed`（S29，无小己）。不改业务源码，不加可见文案。
+
+用例：`web/e2e/search.spec.ts`。附录 E 的 AC-07 证据行仍指向原来的单测。

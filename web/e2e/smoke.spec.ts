@@ -2,9 +2,9 @@
  * C12 冒烟：登录 → 引导 → 新建空间/分类 → 新条目 → 刷新仍在。
  * 浏览器 MSW（见 playwright.config.ts）。
  */
-import { expect, test, type Page, type Response } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { sendCode, verify } from './helpers/login';
 
-const OTP = '123456';
 const DW_CATEGORIES = [
   '建模理论',
   '分层设计',
@@ -14,31 +14,6 @@ const DW_CATEGORIES = [
   'OLAP（ClickHouse）',
   '项目经验',
 ];
-
-async function sendCode(page: Page, email: string) {
-  await page.goto('/login');
-  await expect(page.getByTestId('email-login')).toBeVisible();
-  await page.getByTestId('terms').check();
-  await page.getByTestId('email-login').click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByTestId('email').fill(email);
-  const send = dialog.getByTestId('send-code');
-  await expect(send).toHaveText('获取验证码');
-  await send.click();
-  await expect(send).toHaveText(/\d+s 后重发/);
-  await expect(send).toBeDisabled();
-  return dialog;
-}
-
-async function verify(page: Page, email: string): Promise<Response> {
-  const dialog = await sendCode(page, email);
-  const pending = page.waitForResponse(
-    (r) => r.url().includes('/api/v1/auth/verify') && r.request().method() === 'POST',
-  );
-  await dialog.getByTestId('code').fill(OTP);
-  await dialog.getByTestId('submit').click();
-  return pending;
-}
 
 const categoryNames = (page: Page) => page.getByTestId('category-item').locator('span.break-words');
 
