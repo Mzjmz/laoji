@@ -7,6 +7,7 @@ import { http, HttpResponse, type HttpHandler } from 'msw';
 import { shouldLogWarn80 } from '@/lib/quota-warn';
 import { shanghaiQuotaDay } from '@/lib/shanghai-day';
 import { MOCK_BASE, err } from './handlers';
+import { STUB } from './fixtures';
 import { API_MOCKING } from '@/lib/env';
 import type { Category, Entry, EntryInput, OrganizeResult, Space } from '@/lib/knowledge/api';
 
@@ -100,7 +101,11 @@ function loadPersisted(): boolean {
       organizeDay?: string;
       organizeWarnLogged?: boolean;
     };
-    if (!Array.isArray(data.spaces) || !Array.isArray(data.categories) || !Array.isArray(data.entries))
+    if (
+      !Array.isArray(data.spaces) ||
+      !Array.isArray(data.categories) ||
+      !Array.isArray(data.entries)
+    )
       return false;
     seq = data.seq ?? 0;
     st.spaces = data.spaces;
@@ -255,6 +260,18 @@ export function settleOrganize(): { remaining: number; warn80: boolean } {
   const warn80 = shouldLogWarn80(st.organizeUsed, ORGANIZE_DAILY, st.organizeWarnLogged);
   if (warn80) st.organizeWarnLogged = true;
   return { remaining: Math.max(0, ORGANIZE_DAILY - st.organizeUsed), warn80 };
+}
+
+/**
+ * 缺省剩余仍是 ORGANIZE_DAILY − organizeUsed（单测从 0 起算）。
+ * 头 x-organize-quota-base=fixture 时，从 fixtures 的 organize_daily.remaining 往下减，
+ * 与 GET /quota 的展示对齐，成功一次就少 1。
+ */
+function quotaRemaining(request: Request, settledRemaining: number): number {
+  if (request.headers.get('x-organize-quota-base') !== 'fixture') return settledRemaining;
+  const row = STUB.getQuota?.items?.find((item) => item.key === 'organize_daily');
+  const base = typeof row?.remaining === 'number' ? row.remaining : settledRemaining;
+  return Math.max(0, base - st.organizeUsed);
 }
 
 export const mockKnowledge = {
@@ -524,21 +541,23 @@ export const knowledgeHandlers: HttpHandler[] = [
       original_text: text,
       items,
       duplicates,
-      quota_remaining: settled.remaining,
+      quota_remaining: quotaRemaining(request, settled.remaining),
       warn80: settled.warn80,
     };
     st.tasks.set(r.task_id!, r);
     return HttpResponse.json(r);
   }),
   http.post(p('/organize/:taskId/confirm'), async ({ params, request }) => {
-    if (!st.tasks.has(params.taskId as string)) return err(404, 'NOT_FOUND');
+    const taskId = String(params.taskId);
+    if (!st.tasks.has(taskId)) return err(404, 'NOT_FOUND');
+    // 先拿走任务。重叠的再次确认在写入前就 404，不会再 addEntry。
+    st.tasks.delete(taskId);
     const b = (await request.json()) as { items: EntryInput[]; replace_entry_id?: string };
     if (b.replace_entry_id) {
       const old = findEntry(b.replace_entry_id);
       if (old) old.deleted = true;
     }
     const out = b.items.map((it) => addEntry({ ...it, status: 'active' }));
-    st.tasks.delete(params.taskId as string);
     return HttpResponse.json(out, { status: 201 });
   }),
   // ---- search（关键词匹配；?mock=search_degraded 或 query 含 [mock:degraded] 时降级） ----
