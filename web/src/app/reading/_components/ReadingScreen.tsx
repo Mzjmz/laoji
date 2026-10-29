@@ -80,6 +80,7 @@ export function ReadingScreen() {
   const [bookErr, setBookErr] = useState('');
   const [bookCopyKey, setBookCopyKey] = useState('');
   const [authorErr, setAuthorErr] = useState('');
+  const [authorCopyKey, setAuthorCopyKey] = useState('');
   const [apiErr, setApiErr] = useState<ApiError | null>(null);
   const [text, setText] = useState('');
   const [org, setOrg] = useState<OrganizeResult | null>(null);
@@ -96,13 +97,17 @@ export function ReadingScreen() {
     setBookErr('');
     setBookCopyKey('');
     setAuthorErr('');
+    setAuthorCopyKey('');
     setApiErr(null);
     if (!title) return setBookErr('书名不能为空');
     if (Array.from(title).length > BOOK_MAX) {
       setBookCopyKey('conversation.book_title_too_long');
       return setBookErr(t('conversation.book_title_too_long'));
     }
-    if (Array.from(author).length > BOOK_MAX) return setAuthorErr('作者最多 50 个字');
+    if (Array.from(author).length > BOOK_MAX) {
+      setAuthorCopyKey('conversation.book_author_too_long');
+      return setAuthorErr(t('conversation.book_author_too_long'));
+    }
     if (Array.from(notes).length > NOTE_MAX) return;
     try {
       let content = notes.trim();
@@ -298,7 +303,12 @@ export function ReadingScreen() {
             onChange={(e) => setAuthor(e.target.value)}
           />
           {authorErr && (
-            <p role="alert" data-field="book_author" className="text-xs text-pink-deep">
+            <p
+              role="alert"
+              data-field="book_author"
+              data-copy-key={authorCopyKey || undefined}
+              className="text-xs text-pink-deep"
+            >
               {authorErr}
             </p>
           )}

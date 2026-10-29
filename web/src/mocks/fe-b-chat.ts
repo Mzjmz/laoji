@@ -304,7 +304,7 @@ export const chatHandlers: HttpHandler[] = [
       if (Array.from(book).length > BOOK_MAX)
         return err(400, 'VALIDATION_ERROR', { field: 'book_title' });
       if (Array.from(author).length > BOOK_MAX)
-        return err(400, 'VALIDATION_ERROR', { field: 'book_author' });
+        return err(400, 'VALIDATION_ERROR', { field: 'book_author', reason: 'max_length_50' });
     }
     // Schema requires space_scope. Filling it is a follow-up; this response still omits the key when the request did.
     const c = {

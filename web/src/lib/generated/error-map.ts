@@ -99,6 +99,7 @@ export const COPY = {
   "reading.kb_dup": "这本书已经有 {n} 条笔记",
   "reading.empty": "还没有读书会话，新建一个开始读书吧",
   "conversation.book_title_too_long": "书名最多 50 个字",
+  "conversation.book_author_too_long": "作者名最多 50 个字",
   "entry.embedding_pending": "语义索引生成中，暂时只能被关键词搜到",
   "entry.embedding_failed": "语义索引失败，可关键词检索",
   "chat.example_1": "项目经历怎么讲才不像流水账？",
@@ -206,6 +207,17 @@ export const ERROR_TABLE = [
     ],
     "display": "输入框下红字",
     "raw": "conversation.book_title_too_long"
+  },
+  {
+    "code": "VALIDATION_ERROR",
+    "status": 400,
+    "details": "field=book_author；reason=max_length*",
+    "cell": "读书会话 · 作者",
+    "keys": [
+      "conversation.book_author_too_long"
+    ],
+    "display": "输入框下红字",
+    "raw": "conversation.book_author_too_long"
   },
   {
     "code": "VALIDATION_ERROR",
