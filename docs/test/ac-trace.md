@@ -1356,3 +1356,11 @@ P04 空间栏在删除旁边增加「重命名」。读书空间也可以改。�
 `web/e2e/chat-quota.spec.ts` 里这条从 `test.fail` 改为 `test`，删掉 DEFECT 注释。
 
 用例：`web/tests/fe-b-chat-quota.test.ts`。附录 E 的 AC-08-3 证据行仍指向 `web/tests/chat-api.test.ts`。
+
+## T41-10 /chat 无障碍
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`/chat` 输入框的可访问名称沿用已有占位「继续说…」。发送按钮的名称是可见文字「发送」。流式回复区（`data-testid="organizing"`，只在回复进行中出现）设置 `aria-live="polite"`。点赞、点踩的名称是可见文字「赞」「踩」，并带 `aria-pressed`。Enter 发送当前内容，Shift+Enter 换行且不发送。不新增可见文案。选择器与 `web/e2e/chat-quota.spec.ts` 一致：`composer`、按钮「发送」「赞」「踩」。
+
+用例：`web/e2e/a11y-chat.spec.ts`（chromium）；`web/tests/components/chat-render.test.tsx` 的 `流式回复区是 polite 的 live region`。附录 E 的证据行不改。
