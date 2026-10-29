@@ -5,6 +5,8 @@ import { InMemoryLogWriter } from '../../../src/server/llm/log.js';
 import { MockProvider, XaiProvider, providerFromEnv } from '../../../src/server/llm/providers.js';
 import { resolveProviders } from '../../../src/server/llm/registry.js';
 
+const MISSING = 'Missing required environment variables: ';
+
 const err = (env: Record<string, string | undefined>) => {
   try {
     resolveProviders(env);
@@ -40,24 +42,35 @@ describe('Q32-01 registry', () => {
     });
     expect(embedMock.chat).toBeInstanceOf(XaiProvider);
     expect(embedMock.embed).toBeInstanceOf(MockProvider);
-    expect(err({ APP_ENV: 'dev', LLM_PROVIDER: 'openai' })).toBe(
+    expect(err({ APP_ENV: 'dev', LLM_PROVIDER: 'openai', XAI_API_KEY: 'sk-UNIQUE' })).toBe(
+      `${MISSING}OPENAI_API_KEY`,
+    );
+    expect(err({ APP_ENV: 'dev', EMBEDDING_PROVIDER: 'openai', XAI_API_KEY: 'sk-UNIQUE' })).toBe(
+      `${MISSING}OPENAI_API_KEY`,
+    );
+    expect(err({ APP_ENV: 'dev', LLM_PROVIDER: 'deepseek', XAI_API_KEY: 'sk-UNIQUE' })).toBe(
+      `${MISSING}DEEPSEEK_API_KEY`,
+    );
+    expect(err({ APP_ENV: 'dev', LLM_PROVIDER: 'bridge', XAI_API_KEY: 'sk-UNIQUE' })).toBe(
+      `${MISSING}LLM_BRIDGE_TOKEN`,
+    );
+    expect(err({ APP_ENV: 'dev', LLM_PROVIDER: 'anthropic', XAI_API_KEY: 'sk-UNIQUE' })).toBe(
       'LLM_PROVIDER provider_not_available',
     );
-    expect(err({ APP_ENV: 'dev', EMBEDDING_PROVIDER: 'openai' })).toBe(
-      'EMBEDDING_PROVIDER provider_not_available',
-    );
-    expect(err({ APP_ENV: 'dev', LLM_PROVIDER: 'deepseek' })).toBe(
-      'LLM_PROVIDER provider_not_available',
-    );
-    expect(err({ APP_ENV: 'dev', LLM_PROVIDER: 'bridge' })).toBe(
-      'LLM_PROVIDER provider_not_available',
-    );
-    expect(err({ APP_ENV: 'dev', XAI_API_KEY: 'sk-UNIQUE', EMBEDDING_PROVIDER: 'deepseek' })).toBe(
-      'EMBEDDING_PROVIDER rejected',
-    );
-    expect(err({ APP_ENV: 'dev', XAI_API_KEY: 'sk-UNIQUE', EMBEDDING_PROVIDER: 'bridge' })).toBe(
-      'EMBEDDING_PROVIDER rejected',
-    );
+    const deepseekEmbed = err({
+      APP_ENV: 'dev',
+      XAI_API_KEY: 'sk-UNIQUE',
+      EMBEDDING_PROVIDER: 'deepseek',
+    });
+    expect(deepseekEmbed).toBe('EMBEDDING_PROVIDER rejected');
+    expect(deepseekEmbed).not.toContain('sk-UNIQUE');
+    const bridgeEmbed = err({
+      APP_ENV: 'dev',
+      XAI_API_KEY: 'sk-UNIQUE',
+      EMBEDDING_PROVIDER: 'bridge',
+    });
+    expect(bridgeEmbed).toBe('EMBEDDING_PROVIDER rejected');
+    expect(bridgeEmbed).not.toContain('sk-UNIQUE');
   });
 
   it('embed 优先 embedProvider，未传则用 provider', async () => {
