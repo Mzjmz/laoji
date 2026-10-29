@@ -109,4 +109,53 @@ describe('MemoryRepo', () => {
     expect(await r.listCategories(U, s.id)).toEqual([]);
     expect(await r.countEntries(U, {})).toBe(0);
   });
+
+  it('insertMessage 只写入 user_id 对得上的会话，对不上抛 db error 42501', async () => {
+    const r = new MemoryRepo();
+    const mine = await r.insertConversation({
+      user_id: U,
+      type: 'chat',
+      title: '我的',
+      use_kb: true,
+      space_scope: { mode: 'all' },
+      book_title: null,
+      book_author: null,
+    });
+    const other = await r.insertConversation({
+      user_id: 'u2',
+      type: 'chat',
+      title: '别人的',
+      use_kb: false,
+      space_scope: { mode: 'all' },
+      book_title: null,
+      book_author: null,
+    });
+    const row = (userId: string, conversationId: string, content: string) => ({
+      conversation_id: conversationId,
+      user_id: userId,
+      role: 'user' as const,
+      content,
+      citations: [],
+      no_kb_hit: false,
+      card_type: null,
+      card_payload: null,
+      feedback: null,
+      model: null,
+      tokens_in: 1,
+      tokens_out: 0,
+      status: 'ok' as const,
+    });
+    const saved = await r.insertMessage(row(U, mine.id, '自己的'));
+    expect(saved).toMatchObject({ conversation_id: mine.id, user_id: U, content: '自己的' });
+    expect((await r.getConversation(U, mine.id))?.updated_at).toBe(saved.created_at);
+    const theirs = await r.insertMessage(row('u2', other.id, '别人自己的'));
+    expect(theirs.user_id).toBe('u2');
+    await expect(r.insertMessage(row(U, other.id, '挂到别人'))).rejects.toThrow(/^db error 42501$/);
+    await expect(r.insertMessage(row('u2', mine.id, '反挂'))).rejects.toThrow(/^db error 42501$/);
+    await expect(r.insertMessage(row(U, 'missing', '没有会话'))).rejects.toThrow(
+      /^db error 42501$/,
+    );
+    expect(r.messages.map((m) => m.content)).toEqual(['自己的', '别人自己的']);
+    expect(await r.getConversation('u2', other.id)).toMatchObject({ title: '别人的' });
+  });
 });

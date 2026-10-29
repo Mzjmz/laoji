@@ -606,14 +606,16 @@ export class MemoryRepo implements Repo {
   }
 
   async insertMessage(row: Omit<MessageRow, 'id' | 'created_at'>) {
+    // 与 SupabaseChatRepo 相同：会话须 id 与 user_id 都对上，否则 db error 42501。
+    const owned = this.conversations.find(
+      (x) => x.id === row.conversation_id && x.user_id === row.user_id,
+    );
+    if (!owned) throw new Error('db error 42501');
     const now = this.ts();
     const citations: CitationRow[] = row.citations.map((c) => ({ ...c }));
     const m: MessageRow = { ...row, citations, id: this.id(), created_at: now };
     this.messages.push(m);
-    const c = this.conversations.find(
-      (x) => x.id === row.conversation_id && x.user_id === row.user_id && !x.deleted_at,
-    );
-    if (c) c.updated_at = now;
+    if (!owned.deleted_at) owned.updated_at = now;
     return m;
   }
 

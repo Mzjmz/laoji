@@ -1186,7 +1186,7 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 
 `web/tests/db/chat-conversation.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`SupabaseChatRepo`（经 `SupabaseCoreRepo`）覆盖：`insertConversation` 后 `getConversation` 读回；`listConversations` 按 type 过滤，按 `updated_at`、`id` 降序，`limit=2` 的游标翻页与一次查完一致、不丢不重；`updateConversation` 改标题；`softDeleteConversation` 后 list 与 get 不再返回，再删返回 false，行上 `deleted_at` 仍有值。`insertMessage` 后 `listMessages` 按写入顺序，`getMessage` 对得上。用户 A 读、改、软删用户 B 的会话和消息得到 null 或 false；用 B 的 `user_id` 插入会话或消息返回 42501。A 的 JWT 直接读写 B 的行同样被拒绝，B 的行不变。
 
-DEFECT：`message` 的 RLS 只核对 `message.user_id = auth.uid()`。用户 A 用自己的 `user_id` 把消息插入用户 B 的会话时成功，不返回 42501。这条标 `it.fails`，不改 src。没有新迁移。
+应用层归属校验见 T42-03。`message` 的 RLS 仍只核对 `message.user_id = auth.uid()`。没有新迁移。
 
 用例：`web/tests/db/chat-conversation.test.ts`。附录 E 的 AC-10-1、AC-G-5 证据行仍指向原来的用例。
 
@@ -1323,3 +1323,15 @@ P04 空间栏在删除旁边增加「重命名」。读书空间也可以改。�
 `web/e2e/kb-crud.spec.ts` 已在 origin/main（T41-05 `ab1ae8a8`）。空间改名用例在本提交从 `test.fail` 改为 `test`。
 
 用例：`web/tests/components/space-rename.test.tsx`。附录 E 的 AC-04-1、AC-04-4、AC-04-6 证据行不改。
+
+## T42-03 消息不能写入他人会话
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`insertMessage` 在插入前用本人客户端查询 `conversation`，条件是 `id = row.conversation_id` 且 `user_id = row.user_id`。查不到抛 `db error 42501`，不插入。`MemoryRepo.insertMessage` 做同一校验。不改 RLS，没有新迁移，不加可见文案。
+
+`web/tests/db/chat-conversation.test.ts` 里原先的 `it.fails`（本人 `user_id` 写入他人会话）改为 `it`。`setMessageFeedback`：本人可设 `up`、`down` 和 `null`；他人调用返回 false，直接 update 也不改行。
+
+待批：`message` RLS 仍只核对 `message.user_id = auth.uid()`。用本人 JWT 直接 `insert`，`user_id` 填自己、`conversation_id` 填他人会话，RLS 仍可能放行。彻底修需要迁移，不在本项。
+
+用例：`web/tests/db/chat-conversation.test.ts`；`web/tests/server/kb/memory-repo.test.ts`。附录 E 的 AC-10-1、AC-G-5 证据行仍指向原来的用例。

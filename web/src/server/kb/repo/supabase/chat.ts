@@ -381,6 +381,16 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
   }
 
   async insertMessage(row: Omit<MessageRow, 'id' | 'created_at'>): Promise<MessageRow> {
+    // message RLS 只核 user_id。插入前用本人客户端核对会话 id 与 user_id，对不上按 42501 拒绝。
+    const owned = check(
+      await this.db
+        .from('conversation')
+        .select('id')
+        .eq('id', row.conversation_id)
+        .eq('user_id', row.user_id)
+        .maybeSingle(),
+    );
+    if (!owned) throw new Error('db error 42501');
     const saved = must(
       await this.db.from('message').insert(row).select('*').single(),
     ) as MessageRow;
