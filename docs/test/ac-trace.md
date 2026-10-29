@@ -906,3 +906,13 @@ P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('searc
 `web/tests/db/prep-repo.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`SupabaseJobCardRepo` 用两个 `signIn` 用户测增改查、满 50 张拒绝，以及用户 B 的 JWT 看不到、改不了、删不了用户 A 的岗位卡。`SupabasePrepReservationRepo` 测预扣后结算一次、再次结算不改已结算行、预扣后释放、已用满日额时拒绝再预扣。软删把 `jd_text` 写成 null，0002 该列是 NOT NULL，真库返回 23502，这条标 `it.fails`（DEFECT），不改源码。没有新迁移。
 
 用例：`web/tests/db/prep-repo.test.ts`。附录 E 的证据行不改。
+
+## T37-01 卡级脱敏列的本地库读回
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards.ts` 只读行上的 `redact_status` 与 `redact_fail_reason`，删简历后这两列还在，J14 免费重新生成仍用 `j14_free_regen_used`。本任务不改这些源码，不新增迁移，也不对任何库执行迁移。
+
+本地库用例经 `SupabaseJobCardRepo` 建卡，再用服务角色按 `job_card` 列读回。未写脱敏时两列是 null。写成 `ok`，以及 `failed` 加原因之后，列上的值与写入一致，`j14_free_regen_used` 仍是 false。挂上简历后调用 `resume_delete`。该函数对当前角色不可执行时，删除本用例插入的 `upload_file` 行（外键 `on delete set null`）。删完后 `resume_file_id` 为空，卡上的脱敏状态和 `resume_snapshot` 还在。只删除本用例插入的行。没有本机 URL 时 `gate()` 跳过，不连接远程库。
+
+用例：`web/tests/db/job-card-redact.test.ts`。附录 E 的 AC-09-30、AC-09-41 证据行仍指向原来的用例。
