@@ -1019,3 +1019,15 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 J4、J17 的加载指示是三颗珠（蓝、粉、橙），每颗 8px，间距 8px。珠子用 `--blue` / `--pink` / `--orange`，不再引用缺失的 bead PNG。默认有上下跳动；`prefers-reduced-motion: reduce` 或截图脚本关掉动画时停在三颗都可见的静止帧。不改文案，不改基线 PNG，不把像素用例的 `it.fails` 改成 `it`。已 rebase 到 origin/main。T38-08 不在 origin/main，3px 偏移留给那项。
 
 用例：`web/tests/prep-states-assertions.test.tsx` 的 `J4 与 J17 各有三颗加载珠`。
+
+## T39-02 问答与配额耗尽 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/chat-quota.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录步骤内联在 spec 里（`e2e/helpers/login.ts` 由 T39-01 新建，本任务开工时还没有）。老用户从知识库点「对话」进入 `/chat`。发问后断言 `POST /conversations/{id}/messages` 的响应是 `text/event-stream` 且含 `event: delta`，气泡出现同一段回复。点赞、点踩各等一次 `POST /events`，其中 `qa_feedback` 的 props 只有 `value`、`answer_id`、`job_card_id`，`job_card_id` 为 null。
+
+`/quota` 达 80%：请求头 `x-chat-used: 39` 让 fe-b-chat 把下一次成功结算计成第 40 次（上限 50，线为 40）。`done.warn80` 为 true，页面提示一次附录 F `quota.warn80`（今天的问答还剩 10 次），再成功一次不再出现「还剩 9 次」。不带头 `x-mock-scenario`，因为 fe-b-chat 见到该头会把 `POST messages` 让给 FE-A，已用次数不会增加。
+
+配额 429：发问请求带头 `x-mock-scenario: quota_exhausted`，期望 429 `QUOTA_EXCEEDED`、附录 F `quota.exhausted`，以及发送按钮和输入框禁用。实测这条是 200 的 SSE（`done.warn80`），额度仍是 50/50，不出现 `quota.exhausted`，发送也不禁用。原因：`fe-b-chat` 见到 `x-mock-scenario` 就把 `POST /messages` 让给 FE-A，而 FE-A 的 `quota_exhausted` 只拦岗位卡生成。这条标 `test.fail`（DEFECT），不改业务 src。
+
+用例：`web/e2e/chat-quota.spec.ts`。附录 E 的 AC-08-1、AC-08-3、AC-08-5 证据行仍指向原来的 `web/tests` 用例。
