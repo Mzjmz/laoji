@@ -176,7 +176,9 @@ export const authHandlers: HttpHandler[] = [
     // 邮件失败不记入发送，便于立刻「重新获取」。白名单外和停用仍计数。
     const now = requestNow(request);
     const last = st.lastSend.get(email);
-    if (last !== undefined && now - last < COOLDOWN_MS) {
+    // e2e 重登：x-mock-scenario=cooldown_elapsed 等同单测把时钟拨过 60 秒。平常请求仍计冷却。
+    const cooldownElapsed = request.headers.get('x-mock-scenario') === 'cooldown_elapsed';
+    if (!cooldownElapsed && last !== undefined && now - last < COOLDOWN_MS) {
       return err(
         429,
         'RATE_LIMITED',
