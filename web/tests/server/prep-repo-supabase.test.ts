@@ -20,6 +20,8 @@ const INSERT_KEYS = [
   'self_intro',
   'resume_snapshot',
   'config_snapshot',
+  'redact_status',
+  'redact_fail_reason',
 ] as const;
 
 function insert(over: Partial<JobCardInsert> = {}): JobCardInsert {
@@ -39,7 +41,7 @@ function argsOf(log: string[], prop: string): unknown[][] {
 }
 
 describe('SupabaseJobCardRepo', () => {
-  it('AC-09-1 建卡按码点校验；select 用 0002 列名；insert 带 user_id，不含 phase/redact_status', async () => {
+  it('AC-09-1 建卡按码点校验；select 含 0017 脱敏列；insert 带 user_id 与 redact，不含 phase', async () => {
     const rejected = repo();
     const deny = (over: Partial<JobCardInsert>, field: string, reason: string) =>
       expect(rejected.db.create(insert(over))).rejects.toMatchObject({ field, reason });
@@ -69,6 +71,10 @@ describe('SupabaseJobCardRepo', () => {
     expect(Object.keys(payload).sort()).toEqual([...INSERT_KEYS].sort());
     expect(payload.user_id).toBe(USER);
     expect(payload.jd_text).toBe('😀'.repeat(50));
+    expect(payload.redact_status).toBeNull();
+    expect(payload.redact_fail_reason).toBeNull();
+    expect(payload).not.toHaveProperty('phase');
+    expect(payload).not.toHaveProperty('j14_free_regen_used');
     expect(INSERT_KEYS.every((key) => (JOB_CARD_COLUMNS as readonly string[]).includes(key))).toBe(
       true,
     );

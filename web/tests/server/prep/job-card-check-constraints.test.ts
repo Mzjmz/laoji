@@ -120,6 +120,8 @@ export function jobCardCheckViolations(row: JobCardRow): string[] {
     ['config_snapshot', row.config_snapshot == null || isObject(row.config_snapshot)],
     ['company_len', row.company == null || charLenOk(row.company, 0, 50)],
     ['self_intro_len', row.self_intro == null || charLenOk(row.self_intro, 0, 500)],
+    ['job_card_redact_status_chk', row.redact_status == null || row.redact_status === 'ok' || row.redact_status === 'failed'],
+    ['redact_fail_reason', row.redact_fail_reason == null || (row.redact_status === 'failed' && (row.redact_fail_reason === 'timeout' || row.redact_fail_reason === 'strong_rule_hit' || row.redact_fail_reason === 'model_error'))],
   ];
   return checks.filter(([, ok]) => !ok).map(([name]) => name);
 }
@@ -134,7 +136,7 @@ function blank(): JobCardRow {
     match_score: null, match_basis: null, confidence: null, breakdown_json: null, match_json: null,
     plan_json: null, questions_json: null, generic_questions: false, progress: 0, stale: false,
     last_error: null, created_at: '2026-10-28T00:00:00.000Z', updated_at: '2026-10-28T00:00:00.000Z',
-    deleted_at: null,
+    deleted_at: null, redact_status: null, redact_fail_reason: null,
   };
 }
 

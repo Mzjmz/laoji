@@ -582,7 +582,7 @@ P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
-`PREP_REPO=supabase` 时 `authed()` 使用 `getPrepDeps(req).repo`。list、create、get、PATCH、DELETE 走该仓库。有 `resume_file_id` 时 view 的 `redact_status` 从 `upload_file.redact_status` 推导，否则为 null。不写卡级 Meta。用例：`web/tests/server/prep/job-cards-repo-parity.test.ts` 的 `AC-09-1 AC-09-36 AC-09-37 AC-09-39 两种仓库 list/create/get/PATCH/DELETE 一致，满 50 张 409，跨用户 404，删卡释放预留`。附录 E 的 AC-09-1、AC-09-36、AC-09-37、AC-09-39 证据行仍指向原来的用例。
+`PREP_REPO=supabase` 时 `authed()` 使用 `getPrepDeps(req).repo`。list、create、get、PATCH、DELETE 走该仓库。卡级 `redact_status` 与 `redact_fail_reason` 写在行上（Q27-10，0017），详情和列表只读这两列，不再从 `upload_file` 现推，也不写进程内 Meta。用例：`web/tests/server/prep/job-cards-repo-parity.test.ts` 的 `AC-09-1 AC-09-36 AC-09-37 AC-09-39 两种仓库 list/create/get/PATCH/DELETE 一致，满 50 张 409，跨用户 404，删卡释放预留`。附录 E 的 AC-09-1、AC-09-36、AC-09-37、AC-09-39 证据行仍指向原来的用例。
 ## Q27-08 解析链 PREP_REPO
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
@@ -599,7 +599,7 @@ P13 进入 scope、outline、template、generate 时各调用一次 `track('ppt_
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 
-`PREP_REPO` 未设置或为 `memory` 时，`PATCH /job-cards/{id}/checklist` 仍用 `authed` 的进程内仓库，响应走 `getJobCard`。`PREP_REPO=supabase` 时，这条路由把 `getPrepDeps(req).repo` 传进 `patchChecklist`（用户客户端，查询仍带 `user_id`）。勾选写入已有的 `plan_json.checklist`，不新增列。清单 id 保持客户端传入的值。步骤 3 的迟到写入仍走同一把租约：令牌不符则不落新清单，记 `late_result_discarded`，已勾选的项还在。`redact_status` 不在 0002 列上。supabase 仍调用 `getJobCard`，没有进程内 meta，所以 redact 为空。
+`PREP_REPO` 未设置或为 `memory` 时，`PATCH /job-cards/{id}/checklist` 仍用 `authed` 的进程内仓库，响应走 `getJobCard`。`PREP_REPO=supabase` 时，这条路由把 `getPrepDeps(req).repo` 传进 `patchChecklist`（用户客户端，查询仍带 `user_id`）。勾选写入已有的 `plan_json.checklist`，不新增列。清单 id 保持客户端传入的值。步骤 3 的迟到写入仍走同一把租约：令牌不符则不落新清单，记 `late_result_discarded`，已勾选的项还在。supabase 仍调用 `getJobCard`。卡级脱敏读行上的 0017 列（Q27-10），没有进程内 meta。
 
 同一组用例分别跑内存仓库和注入假 SupabaseClient 的 `SupabaseJobCardRepo`。勾选后的 id、`done`、迟到写入后的清单和步骤状态一致。跨用户 PATCH 是 404。`PREP_REPO` 未设置时原有清单用例仍走内存。
 
@@ -876,3 +876,11 @@ P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('searc
 `BridgeProvider`（`web/src/server/llm/providers/bridge.ts`）不进入 `providerFromEnv`。`chat` 在进程内调用 `enqueue`，不走 HTTP。`organize` → `organize`，`ppt_outline` / `ppt_content` → `ppt`，`job_analyze` / `job_match` / `job_plan` / `job_questions` → `jobprep`，其它场景抛 `UpstreamError('4xx')` 且不入队。入队正文只有本次请求（调用方已按 F09 脱敏）放在 `payload_redacted`。`findBridgePii` 命中手机号、邮箱或身份证则抛 4xx，不调用 `enqueue`。同一 `idempotency_key` 再次 `chat` 复用已有行；缺省每次调用新生成键，调用方可在请求上带 `idempotency_key`。轮询用同一键再次 `enqueue` 读当前行。退避从 5 秒起、每次加 1 秒、15 秒封顶。总时限 15 分钟，再与调用的 `timeout_ms` 和 `deadlineAt` 取更早时刻。到点 `cancel` 把行改为 `cancelled`，抛 `UpstreamError('timeout')`，网关现有映射为 failed / `AI_TIMEOUT`。行状态 `failed` 分类为 5xx。`stream` 只产出一个 delta。`embed` 抛 4xx `embedding_not_supported`。0019 仍只在本地库和测试库，生产迁移清单不含它（`docs/ops/上线runbook.md` 第 1.4 节）。本提供者不启动 worker，不打开终端或浏览器。没有新迁移。
 
 用例：`web/tests/server/llm/bridge.test.ts`。附录 E 的证据行不改。
+
+## Q27-10 卡级脱敏落在 job_card
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`job_card.redact_status` 与 `redact_fail_reason` 由迁移 0017 增加（Q27-10a，#543，已在 origin/main）。取值只有 `ok` / `failed` / null，没有 `pending`（文件仍 pending 时建卡 409）。`JobCardRepo` 的建卡和 PATCH 读写这两列。`cards.ts` 的详情和列表只读行上的列，不再用进程内 Meta，也不再从 `upload_file` 现推。删简历后 `resume_file_id` 清空，卡上的脱敏状态还在。J14 免费重新生成仍用 `j14_free_regen_used`。本任务不改 0017，也不对任何库执行迁移。J14 / J17 等 0017 的用例已改为在内存仓库和假 Supabase 上跑。
+
+用例：`web/tests/server/prep/job-cards-repo-parity.test.ts` 的 `J14 leaked resume keeps card redact_status failed in supabase mode`、`J17 pending resume is 409 in supabase mode and does not store pending`、`card redact_status survives resume deletion and a later title edit`，以及 `web/tests/static/migration-0017-redact.test.ts`。附录 E 的 AC-09-30、AC-09-41 证据行仍指向原来的用例。

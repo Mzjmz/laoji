@@ -35,9 +35,9 @@ export function checklistRepoFor(req: Request): JobCardRepo | undefined {
   return getPrepDeps(req).repo;
 }
 
-/** 传入 db 时保留 redact meta。只传仓库时 meta 为空，redact 不在 0002 列上。 */
+/** 传入 db 时用这份卡库。卡级脱敏在行上，不再放内存 Meta。 */
 export function readJobCard(repo: JobCardRepo, db?: PrepCardDb): GetJobCard {
-  const store = db ?? ({ repo, meta: new Map() } as PrepCardDb);
+  const store = db ?? ({ repo } as PrepCardDb);
   return (ctx, id) => readMemoryJobCard(ctx, store, id);
 }
 

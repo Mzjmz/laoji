@@ -105,6 +105,16 @@ function inserted(payload: Record<string, unknown>, at: string): JobCardRow {
     created_at: at,
     updated_at: at,
     deleted_at: null,
+    redact_status:
+      payload.redact_status === 'ok' || payload.redact_status === 'failed'
+        ? payload.redact_status
+        : null,
+    redact_fail_reason:
+      payload.redact_fail_reason === 'timeout' ||
+      payload.redact_fail_reason === 'strong_rule_hit' ||
+      payload.redact_fail_reason === 'model_error'
+        ? payload.redact_fail_reason
+        : null,
   };
 }
 

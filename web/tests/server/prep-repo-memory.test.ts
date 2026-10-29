@@ -181,6 +181,8 @@ describe('job_card 内存仓库', () => {
     );
     expect(Object.keys(row).sort()).toEqual([...JOB_CARD_COLUMNS].sort());
     expect(row.j14_free_regen_used).toBe(false);
+    expect(row.redact_status).toBeNull();
+    expect(row.redact_fail_reason).toBeNull();
     expect(row.step_status).toEqual({ breakdown: 'pending', match: 'pending', plan: 'pending' });
     expect(row.analyze_status).toBe('none');
     expect(row.questions_status).toBe('none');
