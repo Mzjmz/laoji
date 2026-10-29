@@ -1909,3 +1909,15 @@ AC-11-2：新建读书会话时不附笔记，问答仍是 50/50。在「说说�
 AC-13-2：同一本书第一次确认前没有 `reading.kb_dup`。确认写入 3 条 `source_type=reading`。再次打开时提示「这本书已经有 3 条笔记」。再确认后仍是同一个分类，新 id 与旧 id 不重叠，旧条目的标题和正文与第一次确认后读到的相同，该分类下共 6 条。
 
 用例：`web/e2e/chat-reading-flow.spec.ts`。附录 E 的 AC-10-1、AC-10-2、AC-11-2、AC-13-2 证据行仍指向原来的 `web/tests` 用例。
+
+## T48-05 PPT 向导护栏 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/ppt-wizard.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。读书页从主导航进「读书」，新建会话后点「制作 PPT」。选择器用 `getByRole` / `getByLabel`。不改大纲标题，不点「下载」，不断言 `ppt.failed`，不重复 `ppt.spec.ts` 的选模板后生成主路径。不改业务界面，不加可见文案，不改 openapi。没有新迁移。
+
+AC-12-1：对话区出现范围确认卡片，右侧面板 `data-step` 为 1，「1 范围」是当前步，大纲标题还没出现。AC-12-2：第 2 步用已有的「下移」调整页序（这一步没有拖拽手柄）。回到范围再进大纲，顺序还在。再从主导航离开读书页、回到同一会话并重新打开面板，顺序仍在。整页刷新会重载页面模块，mock 里的项目表清空，和会话列表一样留不住；本项不靠整页刷新。AC-12-3：从大纲回到范围，章节、用途、页数和大纲都还在。AC-12-4：大纲删到 2 页、加到 31 页时「下一步：选模板」置灰，`data-cell` 为 S21，文案是附录 F `ppt.pages_range`。3 页和 30 页可以点下一步，没有 S21。AC-12-7：请求头 `x-ppt-e2e: quota` 让 `GET /quota` 的 `ppt_daily` 为已用 3、剩余 0、上限 3。走到第 4 步后「生成」置灰，提示附录 F `quota.exhausted`，不发 `POST /generate`。没有这个头时额度仍走原来的 handler。AC-12-8：`x-ppt-e2e: complete` 生成成功后回到第 1 步改用途，第 2–4 步为 S22，文案是附录 F `ppt.stale`，大纲标题还在。AC-12-11：模板步骤正好三套，未点选时糖果紫选中，点「水墨雅致」「清爽蓝」只保留一套，停在第 3 步。
+
+`pptHandlers` 仍不进 `handlers.ts`。`x-ppt-e2e: quota` 写在 `web/src/mocks/ppt-handlers.ts` 的 `GET /quota` 上，只在浏览器 worker 和显式 `server.use(...pptHandlers)` 时生效。
+
+用例：`web/e2e/ppt-wizard.spec.ts`，`web/tests/ppt-api.test.ts` 的 `x-ppt-e2e：quota 时 ppt_daily 已用 3 次且剩余 0，没有这个头时仍是夹具剩余`。附录 E 的 AC-12-1、AC-12-2、AC-12-3、AC-12-4、AC-12-7、AC-12-8、AC-12-11 证据行仍指向原来的用例。
