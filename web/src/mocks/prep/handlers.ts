@@ -26,6 +26,7 @@ import {
   shanghaiDate,
   st,
   summary,
+  syncSettlingResume,
   validate,
   jobprepWarn80,
   lenBucket,
@@ -95,6 +96,7 @@ const PREP_SCENARIOS = new Set([
   'redact_failed',
   'redacting',
   'resume_pending',
+  'resume_then_ok',
   'resume_upload_disabled',
   'retry_expired',
   'retry_limit_card',
@@ -161,6 +163,7 @@ export const prepHandlers: HttpHandler[] = [
     });
   }),
   http.get(p('/job-cards'), () => {
+    for (const rec of cards.values()) syncSettlingResume(rec);
     const items = [...cards.values()]
       .map((r) => summary(publish(r)))
       .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
@@ -190,6 +193,7 @@ export const prepHandlers: HttpHandler[] = [
   http.get(p('/job-cards/:jobCardId'), ({ params }) => {
     const rec = cards.get(String(params.jobCardId));
     if (!rec) return err(404, 'NOT_FOUND');
+    syncSettlingResume(rec);
     advance(rec);
     return HttpResponse.json(publish(rec));
   }),

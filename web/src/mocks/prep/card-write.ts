@@ -4,7 +4,7 @@
  */
 import { jdLengthIssue } from '@/lib/prep/progress';
 import { err } from '../utils';
-import { JD_DEFAULT, files, iso, st, type Rec } from './state';
+import { JD_DEFAULT, files, iso, st, syncSettlingResume, type Rec } from './state';
 
 export function attachResume(rec: Rec, fileId: string | null) {
   if (!fileId) {
@@ -15,6 +15,11 @@ export function attachResume(rec: Rec, fileId: string | null) {
   const f = files.get(fileId);
   if (!f || f.purpose !== 'resume' || f.resume_deleted_at)
     return err(400, 'VALIDATION_ERROR', { field: 'resume_file_id' });
+  if (f.settleAt != null) {
+    rec.card.resume_file_id = f.id;
+    syncSettlingResume(rec);
+    return null;
+  }
   if (f.redact_status === 'pending' || f.parse_status === 'pending') {
     rec.card.resume_file_id = f.id;
     rec.card.has_resume = false;
