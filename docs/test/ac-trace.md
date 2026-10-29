@@ -2030,3 +2030,18 @@ AC-09-51：第一发 breakdown 停在 202 之前再点生成。第二次 `POST /
 AC-09-52：过受理日后再重试，`POST /retry` 返回 409 `RETRY_EXPIRED`。J23 是 `prep.retry_expired`，重试按钮消失，生成按钮是「重新生成」。预留释放，设置页已用 0、预留 0。
 
 用例：`web/e2e/prep-retry.spec.ts`。附录 E 的 AC-09-17a、AC-09-17b、AC-09-23、AC-09-25、AC-09-51、AC-09-52 证据行仍指向原来的 `web/tests` 用例。
+
+
+## T49-04 无简历与低置信匹配态 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/prep-match-states.spec.ts` 只在 Chromium 上跑。登录和额度仍走浏览器 MSW。不改 `web/src/mocks/fe-a-prep.ts`，也不改产品 src。附录 F 只用 `data-copy-key`，不加可见文案，不改 openapi，不改基线 PNG，没有新迁移。
+
+MSW 的 service worker 会处理 `/api/v1`，`page.route` 看不见这些请求。页内 `fetch` 把 `/api/v1/job-cards` 改写到 `/e2e-api/job-cards`，并带上 `x-e2e-scenario`。MSW 没有这条路径就会放行。同一处理函数挂在 `page.route` 和 `page.context().route` 上：页面自己能看见的请求走前者，service worker 放行后再发出的请求走后者。登录、额度、配置、文件仍走 MSW。
+
+场景在 spec 里组卡。自述（basis=self，58）和知识库命中（basis=kb，64）出分，只显示 J1 `prep.match_no_resume`，不显示 `prep.match_low_conf`，没有 `data-pose`。无简历、无命中、无自述（basis=none，analyze_status=ready）是 J2 `prep.match_guide`，不出分。分数 86、简历依据、三条有效证据时是 J7，`data-pose=happy`，文案 `prep.match_high`。分数 80、简历依据、有效证据少于 3 条时分数带 `data-low=true`，显示 J12 `prep.match_low_conf`，没有 J7。`redact_status=pending` 时显示 J17 `prep.resume_pending`，生成按钮禁用。强点生成后，浏览器没有发出 `POST .../breakdown` 或 `POST .../match`，岗位解析额度文案不变。
+
+AC-09-5b：按钮文案是 `prep.upload_resume_cta`。卡已经存在，点击打开的是这张卡的编辑弹窗（标题「编辑岗位卡」），焦点在简历区「已有简历」，能看到 `prep.upload_hint`。字段与新建弹窗相同。队列里写的「新建弹窗」在这张已保存的卡上对应的是编辑弹窗，不改产品。
+
+用例：`web/e2e/prep-match-states.spec.ts`。附录 E 的 AC-09-5a、AC-09-5b、AC-09-6、AC-09-22 证据行仍指向 `web/tests/prep-ui.test.tsx`。AC-09-30 证据行仍指向 `web/tests/server/prep/match.test.ts`。
