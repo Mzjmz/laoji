@@ -32,6 +32,11 @@ const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-i
 /** F07：连续输入停顿这么久才检索。回车和搜索按钮不走这段等待。 */
 const SEARCH_DEBOUNCE_MS = 300;
 
+/** 与结果摘要同一句。给屏幕阅读器的播报不另写句子。 */
+export function searchCountLine(total: number, mode: string): string {
+  return `共 ${total} 条 · ${mode}`;
+}
+
 function Marked({ s }: { s: string }) {
   return (
     <>
@@ -100,6 +105,17 @@ export function SearchScreen() {
   const res = useSearch(params);
   const first = res.data?.pages[0];
   const hits = res.data?.pages.flatMap((p) => p.items) ?? [];
+  const [countLive, setCountLive] = useState('');
+  const nextCountLine =
+    params && !res.isPending && !res.isError
+      ? searchCountLine(
+          first?.total ?? hits.length,
+          MODE_LABEL[first?.mode_used ?? params.mode ?? 'hybrid'],
+        )
+      : !params || res.isError
+        ? ''
+        : null;
+  if (nextCountLine !== null && nextCountLine !== countLive) setCountLive(nextCountLine);
 
   const clearPending = () => {
     if (pending.current !== null) {
@@ -152,7 +168,11 @@ export function SearchScreen() {
           submit();
         }}
       >
+        <label htmlFor="knowledge-search-q" className="sr-only">
+          搜索
+        </label>
         <Input
+          id="knowledge-search-q"
           data-testid="search-input"
           aria-label="搜索"
           className="min-w-0 basis-full sm:flex-1 sm:basis-auto"
@@ -198,6 +218,9 @@ export function SearchScreen() {
           搜索
         </Button>
       </form>
+      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {countLive}
+      </p>
       {!params ? null : res.isPending ? (
         <div data-testid="search-skeleton" className="flex flex-col gap-4">
           {[0, 1, 2].map((i) => (
@@ -235,8 +258,10 @@ export function SearchScreen() {
           ) : (
             <>
               <p data-testid="search-summary" className="text-xs text-fg-2">
-                共 {first?.total ?? hits.length} 条 ·{' '}
-                {MODE_LABEL[first?.mode_used ?? params.mode ?? 'hybrid']}
+                {searchCountLine(
+                  first?.total ?? hits.length,
+                  MODE_LABEL[first?.mode_used ?? params.mode ?? 'hybrid'],
+                )}
               </p>
               <SearchSummary query={params.query} total={first?.total ?? hits.length} />
               <ul className="flex flex-col gap-4">
