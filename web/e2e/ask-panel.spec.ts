@@ -248,7 +248,7 @@ test('首问中断显示附录 F qa.interrupted', async ({ page }) => {
   await expect(panel.getByRole('textbox', { name: '继续追问…' })).toBeEnabled();
 });
 
-test('达限态显示附录 F quota.exhausted，输入和发送禁用', async ({ page }) => {
+test('AC-08-3 达限态显示附录 F quota.exhausted，输入和发送禁用', async ({ page }) => {
   const panel = await openAsk(page);
   // fe-b-chat 用 x-chat-used 设定已结算次数。49 再成功一次记成第 50 次，done.quota_remaining 为 0。
   // 不带头 x-mock-scenario：那个头会把 POST messages 让给 FE-A，qaUsed 不动。

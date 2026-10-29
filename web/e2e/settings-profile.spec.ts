@@ -120,7 +120,7 @@ test('上传头像后顶栏头像更新', async ({ page }) => {
   ).toHaveAttribute('src', url);
 });
 
-test('QuotaCard 显示各项今日剩余', async ({ page }) => {
+test('AC-15-3 QuotaCard 显示各项今日剩余', async ({ page }) => {
   const card = page.getByRole('region', { name: '今日剩余额度' });
   await expect(card.getByRole('heading', { name: '今日剩余额度' })).toBeVisible();
   await expect(card.getByRole('listitem')).toHaveCount(REMAINING.length);
@@ -132,4 +132,5 @@ test('QuotaCard 显示各项今日剩余', async ({ page }) => {
   }
   await expect(card.getByRole('listitem').filter({ hasText: '导出' })).toHaveCount(0);
   await expect(card.getByRole('link', { name: '导出' })).toBeVisible();
+  await expect(card.getByText('每天 0 点（北京时间）重置')).toBeVisible();
 });
