@@ -2077,3 +2077,20 @@ AC-08-6：问老己在外壳右栏（视口 1440）。页面脚本之前把 mock
 AC-08-9：`x-chat-scenario: cite_invalid`（正文无 `[n]`）和 `x-chat-scenario: cite_oob`（正文 `[9]` 越界）各问一次。流里没有 `citations`，`no_kb_hit` 为 true。气泡 `data-status` 仍是 `ok`，展示附录 F `qa.non_kb_tag`，没有引用卡。越界编号不留在可见回答里。两次都计入问答额度，剩余 48/50。`answer_status` 仍只留在 mock 内部。
 
 用例：`web/e2e/upload-qa-misc.spec.ts`。附录 E 的 AC-05-2、AC-06-1、AC-08-6、AC-08-9 证据行仍指向原来的 `web/tests` 用例。
+
+
+## T50-01 配额 429 与重试上限 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。
+
+`web/e2e/quota-429.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts` 的 `loginOnboarded`。选择器沿用岗位准备页已有的 `data-testid` 和 `data-copy-key`。页面里直接调接口用 `page.evaluate(fetch)`。
+
+要改写的请求在 `window.fetch` 上追加 `Accept: msw/passthrough`。MSW 因此放行，服务工作线程再发出的那次请求由 `context.route` 注入。`page.route` 看不到这类请求。登录、建卡和轮询仍走 MSW。
+
+AC-09-10b：先生成过一次押题，再把 `GET /api/v1/quota` 的 `questions_daily` 注成已用 5、剩余 0。岗位解析成功后额度查询被作废，押题按钮是 `data-cell=S36`，文案是 `quota.exhausted`，按钮禁用。再点它不发 `POST /questions`。
+
+AC-16-8：`POST /job-cards/:id/breakdown` 注入 429 `QUOTA_EXCEEDED`，`details` 含 `key=jobprep_daily` 和 `reset_at`。行内错误是 `quota.exhausted`（岗位解析），不是 `ppt.link_limit`。卡片仍是 `analyze_status=none`，生成按钮还能点。
+
+AC-09-43：`x-mock-scenario=step2_fail` 把卡片停在 `awaiting_retry`。之后 10 次 `POST .../retry` 注入 202，卡片仍可重试。第 11 次注入 429 `RETRY_LIMIT`，`details.scope=user`，行内是 `prep.retry_limit_user`。这次之后没有发往模型、breakdown、match 或 questions 的 POST。
+
+用例：`web/e2e/quota-429.spec.ts`。附录 E 的 AC-09-10b 仍指向 `web/tests/server/prep/questions-service.test.ts`，AC-09-43 仍指向 `web/tests/prep-mock.test.ts`，AC-16-8 仍指向 `web/tests/server/kb/routes-quota-429.test.ts`。
