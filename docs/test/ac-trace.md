@@ -2045,3 +2045,18 @@ MSW 的 service worker 会处理 `/api/v1`，`page.route` 看不见这些请求�
 AC-09-5b：按钮文案是 `prep.upload_resume_cta`。卡已经存在，点击打开的是这张卡的编辑弹窗（标题「编辑岗位卡」），焦点在简历区「已有简历」，能看到 `prep.upload_hint`。字段与新建弹窗相同。队列里写的「新建弹窗」在这张已保存的卡上对应的是编辑弹窗，不改产品。
 
 用例：`web/e2e/prep-match-states.spec.ts`。附录 E 的 AC-09-5a、AC-09-5b、AC-09-6、AC-09-22 证据行仍指向 `web/tests/prep-ui.test.tsx`。AC-09-30 证据行仍指向 `web/tests/server/prep/match.test.ts`。
+
+
+## T49-05 重传、重新生成与删卡 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `src/mocks/fe-a-prep.ts`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/e2e/prep-resume-regen.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。老用户从主导航进 `/prep`。选择器跟 `prep-cards` / `prep-resume`：`getByRole`，附录 F 用 `data-copy-key`。不重复 `prep-resume.spec` 的解析中、解析失败、扫描件和删简历。
+
+`x-mock-feature: resume-upload-off` 让新建弹窗不显示简历上传和已有简历，并显示 `prep.resume_upload_disabled`。页面里直接 `POST /files`（purpose=resume）返回 403 `RESUME_UPLOAD_DISABLED`。`x-mock-scenario: step2_fail` 让卡片停在 partial。点「重新生成」先出 J25（`prep.regenerate_confirm`，无小己），确认后 `POST .../breakdown` 为 202，不是 409。确认前后 `jobprep_daily` 的 used 仍是 0、reserved 仍是 1。
+
+已生成的卡从「···」删除：取消后卡片还在；J18 确认后 toast 是 `prep.card_deleted`，这张卡从列表和详情消失，`GET` 该卡 404，已用次数不退。共享简历仍在新建弹窗的下拉里。删光后是 S30 `prep.no_card`。
+
+已有分析结果的卡再上传另一份简历，立刻显示 `prep.resume_updated`，两秒内不出现 `prep.generating`，岗位卡仍是 done、简历 id 不变、used 不变。保存后详情是 J19a。点「重新生成」再计 1 次，used 从 1 变成 2。
+
+用例：`web/e2e/prep-resume-regen.spec.ts`。附录 E 的 AC-09-37、AC-09-39、AC-09-41、AC-09-53 证据行仍指向原来的 `web/tests` 用例。
