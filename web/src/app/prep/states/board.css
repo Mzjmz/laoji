@@ -13,10 +13,25 @@
   font-style: normal;
   font-display: block;
 }
+/* 本机 Noto Sans SC 是 Regular/Bold 两档静态字。100–900 一段会让 700 也画成 Regular。 */
 @font-face {
   font-family: PrepCJK;
-  src: local('Noto Sans SC'), local('Noto Sans SC Regular');
-  font-weight: 100 900;
+  src: local('Noto Sans SC Regular'), local('Noto Sans SC');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: PrepCJK;
+  src: local('Noto Sans SC Bold');
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: PrepCJK;
+  src: local('Noto Sans SC Bold');
+  font-weight: 800;
   font-style: normal;
   font-display: block;
 }
@@ -46,6 +61,7 @@ body:has(.prep-states) {
   color: var(--ink);
   font-family: PrepNunito, PrepCJK, sans-serif;
   font-size: 14px;
+  font-weight: 400;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
@@ -93,6 +109,7 @@ body:has(.prep-states) {
 .prep-states .f12 {
   font-size: 12px;
   line-height: 1.5;
+  font-weight: 400;
 }
 .prep-states .f28 {
   font-size: 28px;
@@ -100,6 +117,9 @@ body:has(.prep-states) {
 }
 .prep-states .m {
   font-weight: 700;
+}
+.prep-states .m:not(.f12) {
+  font-size: 14px;
 }
 .prep-states .c2 {
   color: var(--fg-2);
@@ -127,7 +147,8 @@ body:has(.prep-states) {
   border-radius: var(--pill);
   background: var(--muted);
   color: var(--ink);
-  font-weight: 800;
+  font-size: 14px;
+  font-weight: 700;
   white-space: nowrap;
   box-shadow: var(--emboss-raised);
 }
