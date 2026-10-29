@@ -1228,7 +1228,7 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 
 空间：输入空间名后删除「数据开发」，列表不再有该空间，空态为「还没有空间，先建一个吧」，刷新仍不在。
 
-空间改名：P04 没有改名入口。分类行有按钮「重命名 {名}」，空间只有「新建空间」和「删除 {名}」。`updateSpace` 的 PATCH 在接口和浏览器 mock 里存在，页面不调用。这条标 `test.fail`（DEFECT），不改业务 src，不加文案。
+空间改名：T41-05 当时没有改名入口，用例标 `test.fail`。T42-02 补上入口；把这条改成 `test` 留在后一个提交。
 
 用例：`web/e2e/kb-crud.spec.ts`。附录 E 的 AC-04 证据行仍指向原来的 `web/tests` 用例。
 
@@ -1313,3 +1313,13 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 
 用例：`web/e2e/a11y-prep.spec.ts`。附录 E 的证据行不改。
 
+
+## T42-02 空间改名
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+P04 空间栏在删除旁边增加「重命名」。读书空间也可以改。弹窗校验与新建空间相同：空名与纯空白不能提交，超过 20 个码点时输入框下方是 `common.too_long` 且确认不可用。409 时输入框下方是附录 F `space.name_exists`，确认置灰，改成未占用的名字后才能再保存。成功后刷新 `kqk.spaces`，列表和标题换成新名字。请求体只有 trim 后的 `name`，不带 `type`。按钮用已有的「重命名」和「保存」，没有新句子。
+
+`web/e2e/kb-crud.spec.ts` 已在 origin/main（T41-05 `ab1ae8a8`）。空间改名用例仍是 `test.fail`，留到后面的单独提交再改成 `test`。
+
+用例：`web/tests/components/space-rename.test.tsx`。附录 E 的 AC-04-1、AC-04-4、AC-04-6 证据行不改。

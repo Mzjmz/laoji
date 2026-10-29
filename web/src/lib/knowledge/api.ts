@@ -39,8 +39,12 @@ export const listSpaces = () => request<Space[]>('get', '/spaces');
 /** openapi 不改（裁定）：调用方显式传 type */
 export const createSpace = (body: SpaceInput) =>
   request<Space>('post', '/spaces', { body: { ...body, name: body.name.trim() } });
-export const updateSpace = (spaceId: string, body: SpaceInput) =>
-  request<Space>('patch', '/spaces/{spaceId}', { params: { spaceId }, body });
+/** 只提交名称。系统空间再带 type / description / icon 会被服务端拒绝。 */
+export const updateSpace = (spaceId: string, body: { name: string }) =>
+  request<Space>('patch', '/spaces/{spaceId}', {
+    params: { spaceId },
+    body: { name: body.name.trim() },
+  });
 /** 删除需回传空间名确认；系统空间 403 */
 export const deleteSpace = (spaceId: string, confirmName: string) =>
   request<void>('delete', '/spaces/{spaceId}', {
