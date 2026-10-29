@@ -212,7 +212,7 @@ describe('读书页制作 PPT 到下载', () => {
     );
     const done = await finishOnDonePage();
     expect(screen.getByTestId('ppt-panel').getAttribute('data-step')).toBe('4');
-    fireEvent.click(within(done).getByRole('button', { name: '下载' }));
+    fireEvent.click(within(done).getByRole('button', { name: /下载/ }));
     await waitFor(() => expect(opened).toEqual([SIGNED]));
     expect(linkPosts()).toEqual([
       expect.stringMatching(/^POST \/api\/v1\/ppt\/projects\/.+\/download-link$/),
@@ -227,11 +227,11 @@ describe('读书页制作 PPT 到下载', () => {
   it('AC-12-9 下载 410 entry_closed 显示 ppt.link_expired，不打开链接', async () => {
     server.use(http.post(LINK, () => err(410, 'GONE', { reason: 'entry_closed' })));
     const done = await finishOnDonePage();
-    fireEvent.click(within(done).getByRole('button', { name: '下载' }));
+    fireEvent.click(within(done).getByRole('button', { name: /下载/ }));
     const alert = await within(done).findByRole('alert');
     expect(alert.getAttribute('data-copy-key')).toBe('ppt.link_expired');
     expect(alert.textContent).toBe(t('ppt.link_expired'));
-    expect(within(done).queryByRole('button', { name: '下载' })).toBeNull();
+    expect(within(done).queryByRole('button', { name: /下载/ })).toBeNull();
     expect(within(done).getByRole('button', { name: '重新生成' })).toBeTruthy();
     expect(opened).toEqual([]);
     expect(linkPosts()).toHaveLength(1);
@@ -243,11 +243,11 @@ describe('读书页制作 PPT 到下载', () => {
       http.post(LINK, () => err(429, 'QUOTA_EXCEEDED', { key: 'ppt_link_reissue', limit: 10 })),
     );
     const done = await finishOnDonePage();
-    fireEvent.click(within(done).getByRole('button', { name: '下载' }));
+    fireEvent.click(within(done).getByRole('button', { name: /下载/ }));
     const alert = await within(done).findByRole('alert');
     expect(alert.getAttribute('data-copy-key')).toBe('ppt.link_limit');
     expect(alert.textContent).toBe(t('ppt.link_limit'));
-    expect(within(done).getByRole('button', { name: '下载' })).toBeTruthy();
+    expect(within(done).getByRole('button', { name: /下载/ })).toBeTruthy();
     expect(done.querySelector('[data-copy-key="quota.exhausted"]')).toBeNull();
     expect(opened).toEqual([]);
     expect(linkPosts()).toHaveLength(1);

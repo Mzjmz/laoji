@@ -93,7 +93,13 @@ export function PptDonePage({
             文件保留 30 天 · 下载入口还剩 {daysLeft(downloadUrlExpiresAt, nowMs)} 天
           </p>
           <p className="text-xs text-fg-2">每次点击都会临时生成下载链接，不提供长期链接</p>
-          <Button type="button" className={touchTarget} disabled={busy} onClick={download}>
+          <Button
+            type="button"
+            aria-label="下载 .pptx"
+            className={touchTarget}
+            disabled={busy}
+            onClick={download}
+          >
             下载
           </Button>
           {notice === 'ppt.file_deleted' || notice === 'ppt.link_limit' ? (

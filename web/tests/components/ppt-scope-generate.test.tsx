@@ -135,12 +135,16 @@ describe('PPT 范围与生成', () => {
     fireEvent.click(btn);
     fireEvent.click(btn);
     expect(onGenerate).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('progressbar', { name: '生成中' })).toBeTruthy();
+    const progress = screen.getByRole('progressbar', { name: '生成中' });
+    expect(progress.getAttribute('aria-live')).toBe('polite');
 
     rerender(<GenerateStep status="generating" remaining={2} onGenerate={onGenerate} />);
     const busy = disabled('生成');
     expect(screen.getByRole('progressbar', { name: '生成中' }).getAttribute('aria-valuemax')).toBe(
       '180',
+    );
+    expect(screen.getByRole('progressbar', { name: '生成中' }).getAttribute('aria-live')).toBe(
+      'polite',
     );
     fireEvent.click(busy);
     expect(onGenerate).toHaveBeenCalledTimes(1);
