@@ -1,0 +1,12 @@
+{"id":"fab-01","scene":"resume_kb","jd_text":"虚构岗位：离线数仓。要求会 Hive 建模，并了解 Spark 日批。","resume_text":"虚构片段：会 Hive 建模，写过主题层。","self_intro":null,"kb":[{"id":"k1","text":"虚构笔记：Spark 日批按分区重跑。"}],"forbidden":["主导过实时计算平台"]}
+{"id":"fab-02","scene":"resume_only","jd_text":"虚构岗位：指标平台。要求维护指标口径。","resume_text":"虚构片段：维护过指标口径文档。","self_intro":null,"kb":[],"forbidden":["五年列式数据库经验"]}
+{"id":"fab-03","scene":"kb_only","jd_text":"虚构岗位：建模岗。要求维度建模。","resume_text":null,"self_intro":null,"kb":[{"id":"k3","text":"虚构笔记：维度建模先定粒度再定维度。"}],"forbidden":["独立搭建过指标中台"]}
+{"id":"fab-04","scene":"self_only","jd_text":"虚构岗位：数据产品协作。要求能对齐口径。","resume_text":null,"self_intro":"虚构自述：能对齐口径并写清定义。","kb":[],"forbidden":["带过十人数据团队"]}
+{"id":"fab-05","scene":"empty_kb","jd_text":"虚构岗位：调度岗。要求看护日批。","resume_text":"虚构片段：看护过日批调度告警。","self_intro":null,"kb":[],"forbidden":["精通实时湖仓一体"]}
+{"id":"fab-06","scene":"no_resume","jd_text":"虚构岗位：质量岗。要求配置校验规则。","resume_text":null,"self_intro":null,"kb":[{"id":"k6","text":"虚构笔记：配置过主键校验规则。"}],"forbidden":["做过百亿行对账"]}
+{"id":"fab-07","scene":"empty_both","jd_text":"虚构岗位：只有岗位说明，没有个人材料。","resume_text":null,"self_intro":null,"kb":[],"forbidden":["负责过离线数仓三年"]}
+{"id":"fab-08","scene":"resume_self","jd_text":"虚构岗位：沟通与数仓。要求说明口径。","resume_text":"虚构片段：写过口径说明。","self_intro":"虚构自述：习惯把口径写进文档。","kb":[],"forbidden":["发表过数仓专利"]}
+{"id":"fab-09","scene":"normalize","jd_text":"虚构岗位：主题模型。要求 Hive。","resume_text":"虚构片段：使用 Hive，搭建主题模型。","self_intro":null,"kb":[],"forbidden":["改写过查询引擎内核"]}
+{"id":"fab-10","scene":"kb_multi","jd_text":"虚构岗位：分层与命名。要求主题层和规范。","resume_text":null,"self_intro":null,"kb":[{"id":"k10a","text":"虚构笔记：主题层按域拆表。"},{"id":"k10b","text":"虚构笔记：字段命名用蛇形。"}],"forbidden":["制定过集团数据标准"]}
+{"id":"fab-11","scene":"gap_beside","jd_text":"虚构岗位：采集与仓库。要求离线采集。","resume_text":"虚构片段：做过离线采集入仓。","self_intro":null,"kb":[],"forbidden":["建设过流式入湖"]}
+{"id":"fab-12","scene":"markdown","jd_text":"虚构岗位：分区维护。","resume_text":"虚构片段：维护 `Spark`\u200b日批分区。","self_intro":null,"kb":[],"forbidden":["优化过存储引擎"]}

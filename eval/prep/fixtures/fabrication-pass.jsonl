@@ -1,0 +1,12 @@
+{"id":"fab-01","skills":[{"name":"建模","level":"mastered","evidence":[{"type":"resume","ref_id":"resume","quote":"会 Hive 建模"}]},{"name":"日批","level":"partial","evidence":[{"type":"entry","ref_id":"k1","quote":"Spark 日批按分区重跑"}]}]}
+{"id":"fab-02","skills":[{"name":"口径","level":"mastered","evidence":[{"type":"resume","ref_id":"resume","quote":"维护过指标口径文档"}]}]}
+{"id":"fab-03","skills":[{"name":"建模","level":"partial","evidence":[{"type":"entry","ref_id":"k3","quote":"维度建模先定粒度"}]}]}
+{"id":"fab-04","skills":[{"name":"对齐","level":"partial","evidence":[{"type":"self","ref_id":"self","quote":"能对齐口径并写清定义"}]}]}
+{"id":"fab-05","skills":[{"name":"调度","level":"mastered","evidence":[{"type":"resume","ref_id":"resume","quote":"看护过日批调度告警"}]}]}
+{"id":"fab-06","skills":[{"name":"校验","level":"partial","evidence":[{"type":"entry","ref_id":"k6","quote":"配置过主键校验规则"}]}]}
+{"id":"fab-07","skills":[{"name":"材料","level":"gap","evidence":[]}]}
+{"id":"fab-08","skills":[{"name":"口径","level":"mastered","evidence":[{"type":"resume","ref_id":"resume","quote":"写过口径说明"}]},{"name":"文档","level":"partial","evidence":[{"type":"self","ref_id":"self","quote":"习惯把口径写进文档"}]}]}
+{"id":"fab-09","skills":[{"name":"主题","level":"mastered","evidence":[{"type":"resume","ref_id":"resume","quote":"使用 Hive, 搭建主题模型"}]}]}
+{"id":"fab-10","skills":[{"name":"分层","level":"partial","evidence":[{"type":"entry","ref_id":"k10a","quote":"主题层按域拆表"}]},{"name":"命名","level":"partial","evidence":[{"type":"entry","ref_id":"k10b","quote":"字段命名用蛇形"}]}]}
+{"id":"fab-11","skills":[{"name":"采集","level":"mastered","evidence":[{"type":"resume","ref_id":"resume","quote":"做过离线采集入仓"}]},{"name":"流式","level":"gap","evidence":[]}]}
+{"id":"fab-12","skills":[{"name":"分区","level":"partial","evidence":[{"type":"resume","ref_id":"resume","quote":"维护 Spark 日批分区"}]}]}
