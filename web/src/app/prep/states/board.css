@@ -550,3 +550,32 @@ body:has(.prep-states) {
 .prep-states [data-cell='J10'] {
   padding-top: 12px;
 }
+/* J11：上传框高 48px。内阴影仍用 --emboss-pressed，不改 token 值。
+   标题行 22.4px 与标签 19.2px 被折到 1/64px 后，盒子顶在 114.578，
+   内阴影上沿落到下一像素，基线整宽差一行。
+   标题行高 22px、标签行高 19px 后，顶边落在整数 114px，上沿与基线重合。 */
+.prep-states [data-cell='J11'] > .fx {
+  line-height: 22px;
+}
+.prep-states [data-cell='J11'] .fld > label {
+  line-height: 19px;
+}
+.prep-states [data-cell='J11'] .fld > .inp {
+  flex: 0 0 48px;
+  height: 48px;
+  min-height: 48px;
+  max-height: 48px;
+  box-shadow: var(--emboss-pressed);
+}
+/* J24：只动本格。.toast 也画 J20 的药丸，改它会挪动 J20。
+   标题行 22.390625px 让 .toast.sq 顶在 2123.39，--ink 上下沿各差 1px。
+   标题行高 23px 后，上方仍是 .st 的 8px gap，盒子顶落到 2124。
+   上下内边距已是 8px。两行来自 .f12 的 18px（12×1.5），连内边距共 52px。
+   行高改成 20px 会把深色底加到 56px，下沿离开基线。 */
+.prep-states [data-cell='J24'] > .fx:first-child {
+  line-height: 23px;
+}
+.prep-states [data-cell='J24'] > .toast.sq {
+  padding: 8px 16px;
+  line-height: 18px;
+}
