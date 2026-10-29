@@ -58,12 +58,12 @@ test('改昵称成功后刷新仍保持', async ({ page }) => {
   expect(saved.ok()).toBe(true);
   expect(saved.request().postDataJSON()).toEqual({ nickname: NEXT });
   await expect(input).toHaveValue(NEXT);
-  await expect(page.getByRole('banner').getByText(NEXT, { exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('img', { name: NEXT })).toHaveText('皇');
 
   await page.reload();
   await expect(page.getByRole('heading', { name: '账号', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: '昵称' })).toHaveValue(NEXT);
-  await expect(page.getByRole('banner').getByText(NEXT, { exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('img', { name: NEXT })).toHaveText('皇');
 });
 
 test('AC-15-4 昵称 21 个码点提示 profile.nickname_too_long，且不提交', async ({ page }) => {
@@ -106,17 +106,15 @@ test('上传头像后顶栏头像更新', async ({ page }) => {
   expect(bound.request().postDataJSON()).toEqual({ avatar_file_id: uploaded.avatar_file_id });
   const url = uploaded.avatar_url ?? '';
   await expect(region.getByRole('img', { name: '头像' })).toHaveAttribute('src', url);
-  await expect(page.getByRole('banner').getByRole('img', { name: '头像' })).toHaveAttribute(
-    'src',
-    url,
-  );
+  const top = page.getByTestId('topbar-nickname');
+  await expect(top).toHaveAttribute('src', url);
+  await expect(top).toHaveAttribute('alt', '');
 
   await page.reload();
   await expect(page.getByRole('heading', { name: '账号', exact: true })).toBeVisible();
-  await expect(page.getByRole('banner').getByRole('img', { name: '头像' })).toHaveAttribute(
-    'src',
-    url,
-  );
+  const topAgain = page.getByTestId('topbar-nickname');
+  await expect(topAgain).toHaveAttribute('src', url);
+  await expect(topAgain).toHaveAttribute('alt', '');
   await expect(
     page.getByRole('region', { name: '头像' }).getByRole('img', { name: '头像' }),
   ).toHaveAttribute('src', url);

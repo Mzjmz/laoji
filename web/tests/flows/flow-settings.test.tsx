@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * 设置主流程：改昵称、3MB 头像、额度与北京时间 0 点、子导航导出、协议与关于、退出回 P01。
- * 文案只用附录 F 已有 key。保存昵称后顶栏与账号页读同一份 profile。
+ * 文案只用附录 F 已有 key。保存昵称后顶栏头像的可访问名称与账号页读同一份 profile。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -272,10 +272,11 @@ describe('设置主流程', () => {
     clickNav('账号与用量');
     const again = (await screen.findByRole('textbox', { name: '昵称' })) as HTMLInputElement;
     await waitFor(() => expect(again.value).not.toBe(''));
-    const header = document.querySelector('header')?.textContent ?? '';
-    expect({ field: again.value, headerHasNick: header.includes(SAVED) }).toEqual({
+    const avatar = await screen.findByTestId('topbar-nickname');
+    await waitFor(() => expect(avatar.getAttribute('alt')).toBe(SAVED));
+    expect({ field: again.value, topbarName: avatar.getAttribute('alt') }).toEqual({
       field: SAVED,
-      headerHasNick: true,
+      topbarName: SAVED,
     });
   });
 

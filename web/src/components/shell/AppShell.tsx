@@ -32,6 +32,44 @@ export interface AppShellProps {
   showAccount?: boolean;
   children: ReactNode;
 }
+/** 昵称的第一个 Unicode 码点。空白昵称没有码点。 */
+function firstCodePoint(nickname: string): string {
+  const point = nickname.codePointAt(0);
+  return point === undefined ? '' : String.fromCodePoint(point);
+}
+
+/**
+ * 顶栏右侧 40px 圆形头像（design-v7）。额度在前，头像在后。
+ * 有 avatar_url 时出图，alt 是昵称；否则出昵称首个码点，底 `--primary-soft`、字 `--primary`。
+ * 可访问名称都是昵称。没有图也没有码点时不渲染。
+ */
+function TopbarAvatar({ nickname, avatarUrl }: { nickname: string; avatarUrl: string }) {
+  if (avatarUrl) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={nickname}
+        width={40}
+        height={40}
+        data-testid="topbar-nickname"
+        className="h-10 w-10 shrink-0 rounded-pill object-cover"
+      />
+    );
+  }
+  const initial = firstCodePoint(nickname);
+  if (!initial) return null;
+  return (
+    <span
+      role="img"
+      aria-label={nickname}
+      data-testid="topbar-nickname"
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-pill bg-primary-soft text-base text-primary"
+    >
+      {initial}
+    </span>
+  );
+}
+
 /** 全局外壳（FE2-疑问裁定 A1）：顶栏 + 左主导航 + 栏 2 + 主区 + 右栏四个插槽。顶栏 min-w-0 可换行，长 QuotaBadge 不撑出横向滚动。 */
 export function AppShell({
   secondary,
@@ -43,6 +81,7 @@ export function AppShell({
   const path = usePathname() ?? '';
   const me = useQuery({ queryKey: qk.me, queryFn: getMe, retry: false });
   const nickname = me.data?.nickname?.trim() ?? '';
+  const avatarUrl = me.data?.avatar_url?.trim() ?? '';
   return (
     <div className="flex min-h-screen min-w-0 flex-col">
       <header className="flex min-h-16 min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-card px-6 shadow-card">
@@ -51,21 +90,8 @@ export function AppShell({
           老己
         </Link>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-4">
-          {me.data?.avatar_url ? (
-            <img
-              src={me.data.avatar_url}
-              alt="头像"
-              width={32}
-              height={32}
-              className="h-8 w-8 shrink-0 rounded-pill object-cover"
-            />
-          ) : null}
-          {nickname ? (
-            <span data-testid="topbar-nickname" className="min-w-0 truncate text-sm text-ink">
-              {nickname}
-            </span>
-          ) : null}
           {topRight}
+          <TopbarAvatar nickname={nickname} avatarUrl={avatarUrl} />
         </div>
       </header>
       <div className="flex flex-1">
