@@ -40,6 +40,11 @@ export interface FileRec {
   resume_deleted_at: string | null;
   resume_text_redacted: string | null;
   extracted_text: string | null;
+  /**
+   * resume_then_ok：到这个时间之前，读岗位卡仍是解析中。
+   * 到点后的下一次读取变成脱敏成功。其它文件没有这个字段。
+   */
+  settleAt?: number;
 }
 
 export interface Rec {
@@ -125,6 +130,8 @@ export function scenarioOf(req: Request) {
  */
 export function noteBrowserFeatures(req: Request) {
   if (browserFeature(req, 'questions')) st.questions = true;
+  // e2e 没有 mockPrep.setUploadEnabled。没有这个头时上传开关仍是默认 true。
+  if (browserFeature(req, 'resume-upload-off')) st.uploadEnabled = false;
 }
 
 export function browserFeature(req: Request, name: string) {
@@ -315,4 +322,38 @@ export function makeFile(
     resume_text_redacted: null,
     extracted_text: null,
   };
+}
+
+/** 浏览器 e2e 先看到解析中，再在下一次读取里变成成功。单测不走这条。 */
+export const RESUME_SETTLE_MS = 3500;
+
+export function armResumeSettle(f: FileRec) {
+  f.settleAt = st.clock() + RESUME_SETTLE_MS;
+}
+
+/** 把还在 settleAt 里的简历反映到岗位卡上。到点则写成有简历、脱敏完成。 */
+export function syncSettlingResume(rec: Rec) {
+  const id = rec.card.resume_file_id;
+  if (!id) return;
+  const f = files.get(id);
+  if (!f || f.settleAt == null) return;
+  if (st.clock() < f.settleAt) {
+    rec.card.resume_file_id = f.id;
+    rec.card.has_resume = false;
+    rec.card.notice = 'pending';
+    rec.card.redact_status = 'pending';
+    return;
+  }
+  delete f.settleAt;
+  f.parse_status = 'done';
+  f.redact_status = 'ok';
+  f.parse_fail_reason = null;
+  if (!f.extracted_text) f.extracted_text = RESUME_TEXT;
+  f.resume_text_redacted = f.extracted_text;
+  rec.card.resume_file_id = f.id;
+  rec.card.has_resume = true;
+  rec.card.notice = null;
+  rec.card.redact_status = 'ok';
+  rec.card.redact_fail_reason = null;
+  rec.snapshot = f.resume_text_redacted;
 }

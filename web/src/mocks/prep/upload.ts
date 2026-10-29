@@ -9,6 +9,7 @@ import {
   JD_DEFAULT,
   RESUME_TEXT,
   activeResumes,
+  armResumeSettle,
   cards,
   fileView,
   files,
@@ -85,6 +86,16 @@ export async function upload(req: Request) {
     } catch {
       text = '';
     }
+  }
+  if (scenario === 'resume_then_ok' && purpose === 'resume') {
+    const f = makeFile(purpose, name, size, 'pending');
+    f.extracted_text = text || RESUME_TEXT;
+    armResumeSettle(f);
+    files.set(f.id, f);
+    linkCard(cardId, 'pending', f.id);
+    const linked = cards.get(cardId);
+    if (linked) linked.card.redact_status = 'pending';
+    return HttpResponse.json(fileView(f), { status: 201 });
   }
   if (scenario === 'parse_failed') {
     const f = makeFile(purpose, name, size, 'parse_failed');

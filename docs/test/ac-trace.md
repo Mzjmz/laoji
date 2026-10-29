@@ -1612,3 +1612,19 @@ DEFECT：`bindFile` 只更新 `profile.avatar_file_id`。替换后旧 `upload_fi
 像素重跑（chromium-1248，`PLAYWRIGHT_BROWSERS_PATH` 为 `.pw-browsers`）写出的 `report.json` 里，J13 `illOk` 为 true，`illDetail` 是 `expected none; got none`。格子盒 dx=dy=dw=dh=0，`posOk` 为 true。`diffRatio` 0.044255，仍高于 0.005。其余 28 格的比例与 T40-05 重跑相同（六位小数），整页差异仍是警告 4.90%。
 
 用例：`web/tests/prep-states-assertions.test.tsx`。附录 E 的 AC-09-24 证据行仍指向原来的用例。
+
+## T43-07 岗位准备简历上传与删除 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/prep-resume.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。老用户从主导航进 `/prep`。选择器跟已合的 `a11y-prep` / `prep-flow`：按钮和输入用 `getByRole` / `getByLabel`，附录 F 用 `data-copy-key`。不改业务 src，不加可见文案，不删岗位卡，不改已填写的 JD。
+
+上传：`x-mock-scenario: resume_then_ok` 让 `POST /files` 先返回解析中。新建岗位卡里出现附录 F `prep.resume_pending`，同一响应里表单记下文件名，所以也能看到「已去除个人信息」。保存后岗位卡仍显示 `prep.resume_pending`，生成按钮不可用。约 3.5 秒后下一次读取变成脱敏完成：这句消失，生成可用。生成后 `/prep/match` 显示 86/100 和简历依据「熟悉 Hive SQL」，不出现 J1 `prep.match_no_resume`。没有这个头时上传仍立刻成功，单测口径不变。
+
+解析失败：`parse_failed` 返回 201，`parse_fail_reason=corrupt`，对话框显示附录 F `prep.resume_parse_failed`。`scanned_pdf` 且文件是 PDF 时返回 422 `SCANNED_PDF`。简历表单把这次失败也显示成附录 F `prep.resume_parse_failed`。对话框里不出现 `upload.scanned_pdf`。两条都不保存岗位卡。
+
+删除：先上传成功并看到「已去除个人信息」，确认框是附录 F `prep.resume_delete_confirm`。确认后下拉里只剩「不选简历」。同一张新建表单不改 JD，保存后生成。匹配页是 J1（`data-cell=J1`，`prep.match_no_resume`），列表是「无简历」。不点删除岗位卡。
+
+上传关闭：请求头 `x-mock-feature: resume-upload-off` 让 `GET /config/public` 的 `resume_upload_enabled` 为 false。新建岗位卡里没有「上传简历」按钮，也没有「已有简历」下拉，显示附录 F `prep.resume_upload_disabled`。JD 输入和「上传 JD」还在。没有这个头时开关仍是默认打开。
+
+用例：`web/e2e/prep-resume.spec.ts`。附录 E 的 AC-09-48 证据行仍指向原来的建卡用例。
