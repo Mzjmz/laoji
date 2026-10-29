@@ -105,12 +105,11 @@ describe('设置子导航与额度卡', () => {
       </SettingsLayout>,
     );
     const sub = screen.getByRole('navigation', { name: '设置' });
-    expect(within(sub).getAllByRole('link').map((el) => el.textContent)).toEqual([
-      '账号与用量',
-      '数据导出',
-      '协议与隐私',
-      '关于老己',
-    ]);
+    expect(
+      within(sub)
+        .getAllByRole('link')
+        .map((el) => el.textContent),
+    ).toEqual(['账号与用量', '数据导出', '协议与隐私', '关于老己']);
     expect(within(sub).getByRole('link', { name: '数据导出' }).getAttribute('href')).toBe(
       '/settings/export',
     );
@@ -183,8 +182,44 @@ describe('数据导出面板', () => {
       );
     });
     expect(button().disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe('');
     fireEvent.click(button());
     expect(posts).toEqual([]);
+  });
+
+  it('导出按钮从可点到进行中再到下载，aria-live 依次播报', async () => {
+    let release: (value: ReturnType<typeof queued>) => void = () => {};
+    const gate = new Promise<ReturnType<typeof queued>>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      spaces([{ id: SPACE_A, name: '笔记', entry_count: 1 }]),
+      entries([{ title: '有条目' }]),
+      http.post('*/api/v1/exports', async ({ request }) => {
+        posts.push(await request.json());
+        return gate;
+      }),
+      http.get('*/api/v1/exports/:exportId', () =>
+        HttpResponse.json({
+          id: EXPORT_ID,
+          scope: 'all',
+          status: 'succeeded',
+          download_url: DOWNLOAD,
+          expires_at: '2026-10-29T02:00:00.000Z',
+        }),
+      ),
+    );
+    renderWithProviders(<ExportPage />);
+    await exportReady();
+    const status = screen.getByRole('status');
+    expect(status.getAttribute('aria-live')).toBe('polite');
+    expect(status.textContent).toBe('导出');
+    fireEvent.click(button());
+    await waitFor(() => expect(status.textContent).toBe(t('common.loading')));
+    expect(status.getAttribute('data-copy-key')).toBe('common.loading');
+    release(queued());
+    await waitFor(() => expect(status.textContent).toBe('下载'));
+    expect(screen.getByRole('link', { name: '下载' }).getAttribute('href')).toBe(DOWNLOAD);
   });
 
   it('AC-14-5 当天第 6 次导出被拒绝', async () => {

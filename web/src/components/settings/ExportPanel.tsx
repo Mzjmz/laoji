@@ -7,6 +7,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { QUOTA_LABEL } from '@/lib/api/hooks';
 import { request } from '@/lib/api/client';
 import { ApiError } from '@/lib/errors';
+import { t } from '@/lib/i18n';
 import { listEntries } from '@/lib/knowledge/api';
 import { useSpaces } from '@/lib/knowledge/queries';
 
@@ -16,6 +17,23 @@ type ExportBody = { scope: 'all' } | { scope: 'space'; space_id: string };
 function limitVars(error: ApiError | null): Record<string, string | number> {
   const seconds = error?.retryAfter ?? 60;
   return { 功能: QUOTA_LABEL.export_daily, X: Math.max(1, Math.ceil(seconds / 60)) };
+}
+
+/**
+ * 按钮状态给读屏。只用已有词：加载中是附录 F common.loading，可点是按钮上的「导出」，
+ * 链接出来是「下载」。错误和空态仍由旁边的 alert 播报，这里留空，避免说两遍。
+ * 文案放在 sr-only 里，页面上看不见新句子。
+ */
+function exportLiveText(input: {
+  entriesReady: boolean;
+  inFlight: boolean;
+  downloadReady: boolean;
+  canStart: boolean;
+}): string {
+  if (!input.entriesReady || input.inFlight) return t('common.loading');
+  if (input.downloadReady) return '下载';
+  if (input.canStart) return '导出';
+  return '';
 }
 
 /**
@@ -37,8 +55,7 @@ export function ExportPanel() {
 
   const entries = useQuery({
     queryKey: ['export-entries', scope, scope === 'space' ? chosen : ''],
-    queryFn: () =>
-      listEntries(scope === 'space' ? { space_id: chosen, limit: 1 } : { limit: 1 }),
+    queryFn: () => listEntries(scope === 'space' ? { space_id: chosen, limit: 1 } : { limit: 1 }),
     enabled: scope === 'all' || chosen !== '',
     refetchOnWindowFocus: false,
   });
@@ -73,8 +90,7 @@ export function ExportPanel() {
   const visibleError = downloadError ?? jobError ?? postError;
   const noSpaces = spaces.isSuccess && options.length === 0;
   const empty =
-    (entries.isSuccess && entries.data.items.length === 0) ||
-    (scope === 'space' && noSpaces);
+    (entries.isSuccess && entries.data.items.length === 0) || (scope === 'space' && noSpaces);
   const limited =
     postError?.code === 'QUOTA_EXCEEDED' ||
     postError?.code === 'RATE_LIMITED' ||
@@ -87,6 +103,12 @@ export function ExportPanel() {
   const expired = visibleError?.status === 410 || visibleError?.code === 'GONE';
   const downloadUrl =
     !expired && job.data?.status === 'succeeded' ? (job.data.download_url ?? null) : null;
+  const live = exportLiveText({
+    entriesReady,
+    inFlight,
+    downloadReady: !!downloadUrl,
+    canStart: !buttonDisabled,
+  });
 
   function onExport() {
     if (buttonDisabled) return;
@@ -151,9 +173,23 @@ export function ExportPanel() {
           </select>
         </label>
       ) : null}
-      <Button type="button" onClick={onExport} disabled={buttonDisabled}>
+      <Button
+        type="button"
+        onClick={onExport}
+        disabled={buttonDisabled}
+        aria-busy={inFlight || undefined}
+      >
         {QUOTA_LABEL.export_daily}
       </Button>
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-copy-key={live === t('common.loading') ? 'common.loading' : undefined}
+        className="sr-only"
+      >
+        {live}
+      </div>
       {visibleError ? (
         <ErrorText error={visibleError} ctx="export" vars={limitVars(visibleError)} />
       ) : empty ? (

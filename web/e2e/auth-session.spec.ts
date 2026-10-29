@@ -153,6 +153,10 @@ test('退出登录回到 /login，受保护页再打开仍回登录', async ({ p
   await loginOnboarded(page);
   await openSettings(page);
   await page.getByRole('button', { name: '退出登录' }).click();
+  await page
+    .getByRole('dialog', { name: '退出登录' })
+    .getByRole('button', { name: '退出登录' })
+    .click();
   await expect.poll(() => new URL(page.url()).pathname).toBe('/login');
   await expect(page.getByRole('button', { name: '邮箱登录' })).toBeVisible();
 

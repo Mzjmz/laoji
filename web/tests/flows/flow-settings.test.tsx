@@ -4,8 +4,14 @@
  * 文案只用附录 F 已有 key。保存昵称后顶栏与账号页读同一份 profile。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent, type ReactNode } from 'react';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import {
+  useEffect,
+  useState,
+  type AnchorHTMLAttributes,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import AboutPage from '@/app/settings/about/page';
 import ExportPage from '@/app/settings/export/page';
@@ -100,7 +106,13 @@ const LIMIT = {
 } as const;
 
 type QuotaKeyName = keyof typeof LIMIT;
-const CARD_KEYS = ['qa_daily', 'organize_daily', 'jobprep_daily', 'questions_daily', 'ppt_daily'] as const;
+const CARD_KEYS = [
+  'qa_daily',
+  'organize_daily',
+  'jobprep_daily',
+  'questions_daily',
+  'ppt_daily',
+] as const;
 
 let nickname = '老己';
 const patches: string[] = [];
@@ -299,7 +311,9 @@ describe('设置主流程', () => {
       expect(row?.textContent).toContain(`${LIMIT[key] - 1} / ${LIMIT[key]}`);
     }
     expect(document.querySelector('[data-quota-row="export_daily"]')).toBeNull();
-    expect(screen.getByRole('link', { name: '导出' }).getAttribute('href')).toBe('/settings/export');
+    expect(screen.getByRole('link', { name: '导出' }).getAttribute('href')).toBe(
+      '/settings/export',
+    );
     vi.setSystemTime(new Date(BOUNDARY));
     fireEvent(window, new Event('focus'));
     await waitFor(() => {
@@ -335,7 +349,9 @@ describe('设置主流程', () => {
     fireEvent.click(await screen.findByRole('radio', { name: '指定空间' }));
     const button = (await screen.findByRole('button', { name: '导出' })) as HTMLButtonElement;
     await waitFor(() => expect(button.disabled).toBe(false));
-    expect((screen.getByRole('combobox', { name: '空间' }) as HTMLSelectElement).value).toBe(SPACE_A);
+    expect((screen.getByRole('combobox', { name: '空间' }) as HTMLSelectElement).value).toBe(
+      SPACE_A,
+    );
     fireEvent.click(button);
     await waitFor(() => expect(exportPosts).toEqual([{ scope: 'space', space_id: SPACE_A }]));
   });
@@ -364,6 +380,8 @@ describe('设置主流程', () => {
     expect(note?.closest('section')?.querySelector('button, [role="button"]')).toBeNull();
     expect(screen.queryByRole('button', { name: '注销账号' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '退出登录' }));
+    const dialog = await screen.findByRole('dialog', { name: '退出登录' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '退出登录' }));
     await waitFor(() => expect(flow.path()).toBe('/login'));
     expect(document.querySelector('[data-page="P01"]')).not.toBeNull();
     expect(screen.getByRole('heading', { name: '遇见自己，爱你老己' })).toBeTruthy();

@@ -1335,3 +1335,15 @@ P04 空间栏在删除旁边增加「重命名」。读书空间也可以改。�
 待批：`message` RLS 仍只核对 `message.user_id = auth.uid()`。用本人 JWT 直接 `insert`，`user_id` 填自己、`conversation_id` 填他人会话，RLS 仍可能放行。彻底修需要迁移，不在本项。
 
 用例：`web/tests/db/chat-conversation.test.ts`；`web/tests/server/kb/memory-repo.test.ts`。附录 E 的 AC-10-1、AC-G-5 证据行仍指向原来的用例。
+
+## T41-12 设置页无障碍
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改基线 PNG，不改 `a11y-viewport.spec.ts`，不改 openapi。没有新迁移。
+
+`web/e2e/a11y-settings.spec.ts` 只在 Chromium 上跑，登录复用 `web/e2e/helpers/login.ts`。登录后从主导航进 `/settings`，再进关于、协议与隐私、数据导出。四处 axe 的 serious / critical 为 0，不含 incomplete。设置页选择器用 getByRole。
+
+退出登录先打开确认框。框的名字和确认按钮都是页面上已有的「退出登录」，取消按钮是确认框通用的「取消」，没有新句子。打开时焦点在「取消」。Tab 从「取消」到确认，再 Tab 回到「取消」；Shift+Tab 从「取消」回到确认。Esc 关闭框，焦点回到触发按钮，不发退出请求。确认后才 POST `/auth/logout` 并回到 `/login`。`web/e2e/auth-session.spec.ts` 的登出用例在框里再点一次「退出登录」，按钮可见文字不变。
+
+数据导出按钮旁有 `role=status`、`aria-live=polite` 的区域，视觉上隐藏。条目还在加载或导出进行中时播报附录 F `common.loading`（正在加载…）。按钮可点时播报「导出」。下载链接出现时播报「下载」。空态和错误仍由原来的 alert 播报，这个区域留空，避免说两遍。
+
+用例：`web/e2e/a11y-settings.spec.ts`；`web/tests/components/settings-logout.test.tsx` 的 `确认框打开时焦点在取消，Esc 关闭并回到退出登录，取消不发请求`；`web/tests/components/settings-export.test.tsx` 的 `导出按钮从可点到进行中再到下载，aria-live 依次播报`。附录 E 的证据行不改。
