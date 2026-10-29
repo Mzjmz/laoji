@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import * as cfgR from '@/app/api/v1/config/public/route';
+import { getPublicConfig } from '@/server/kb/services/config';
 import { UID } from './helpers';
 import { call, installMemDeps } from './route-helpers';
 
@@ -108,4 +109,20 @@ describe('AC-G-19 GET /config/public', () => {
       });
     },
   );
+
+  it.fails('AC-G-19 白名单外键被丢弃', async () => {
+    // DEFECT: AC-G-19 getPublicConfig 原样展开 public_config。
+    // daily_budget、cost_cutoff、circuit_* 和 *_daily 写进该表就进入匿名 GET /config/public 的服务返回值。
+    // openapi GET /config/public 只公开具名字段。
+    st.repo.publicConfig = { ...st.repo.publicConfig, ...FORBIDDEN_OVERRIDES };
+    st.repo.featureQuestionsEnabled = true;
+    const leaked = await getPublicConfig(st.repo);
+    expect(keysOutsideWhitelist(leaked)).toEqual([]);
+    for (const key of Object.keys(FORBIDDEN_OVERRIDES)) {
+      expect(leaked).not.toHaveProperty(key);
+    }
+    const anon = await call(cfgR.GET, 'GET', { token: null });
+    expect(anon.status).toBe(200);
+    expect(keysOutsideWhitelist(anon.body)).toEqual([]);
+  });
 });
