@@ -8,6 +8,8 @@ import { PNG } from 'pngjs';
 import { server } from '@/mocks/node';
 import {
   BASELINE_SHA256,
+  CELL_GEOMETRY,
+  CELL_GEOMETRY_TOL_PX,
   CELL_ILLUSTRATIONS,
   FRAME,
   ILLUSTRATION_SELECTOR,
@@ -35,7 +37,21 @@ const BANNED_PIDS = new Set([32668]);
 type Box = { x: number; y: number; width: number; height: number };
 type LiveImage = { assetId: string; width: number; height: number; box: Box };
 type LiveCell = { box: Box | null; images: LiveImage[] };
-type LiveShot = { cells: Record<string, LiveCell>; masks: Box[] };
+type LiveGeometry = {
+  height: number;
+  borderWidth: number;
+  borderColor: string;
+  boxSizing: string;
+  ringWidth: number;
+  ringColor: string;
+  primary: string;
+  gapBelow: number | null;
+};
+type LiveShot = {
+  cells: Record<string, LiveCell>;
+  masks: Box[];
+  geometry: Record<string, Record<string, LiveGeometry | null>>;
+};
 type CellResult = {
   id: string;
   state: string;
@@ -56,7 +72,7 @@ type CellResult = {
 const results: CellResult[] = [];
 let baseline: PNG;
 let actual: PNG;
-let live: LiveShot = { cells: {}, masks: [] };
+let live: LiveShot = { cells: {}, masks: [], geometry: {} };
 let nextProc: ChildProcess | undefined;
 let browserClose: (() => Promise<void>) | undefined;
 const startedPids: number[] = [];
@@ -192,6 +208,21 @@ describe('prep-states visual contract', () => {
     expect(LAYOUT_TOL_PX).toBe(2);
     expect(ILLUSTRATION_SIZE_TOL_PX).toBe(2);
   });
+
+  it('CELL_GEOMETRY is keyed by cell and selector with 0px tolerance', () => {
+    expect(CELL_GEOMETRY_TOL_PX).toBe(0);
+    expect(CELL_GEOMETRY.J9?.['.switcher']).toMatchObject({
+      height: 56,
+      borderWidth: 0,
+      ringWidth: 2,
+      gapBelow: { selector: '.menu', px: 16 },
+    });
+    expect(CELL_GEOMETRY.J10?.['.cite.pad']).toMatchObject({
+      height: 34,
+      borderWidth: 0,
+      gapBelow: { selector: '.fail-box', px: 8 },
+    });
+  });
 });
 
 describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
@@ -232,7 +263,7 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
       content: '*,*::before,*::after{animation:none !important;transition:none !important}',
     });
     live = await page.evaluate(
-      ([maskSel, illSel]) => {
+      ([maskSel, illSel, geometry]) => {
         const boxOf = (el: Element) => {
           const r = el.getBoundingClientRect();
           return {
@@ -256,9 +287,64 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
           };
         }
         const masks = [...document.querySelectorAll(`${maskSel}, ${illSel}`)].map(boxOf);
-        return { cells, masks };
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--primary)';
+        document.body.appendChild(probe);
+        const primary = getComputedStyle(probe).color;
+        probe.remove();
+        const ringOf = (shadow: string) => {
+          const match = shadow.match(
+            /^(rgba?\([^)]+\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px/,
+          );
+          if (!match) return { width: 0, color: '' };
+          const ox = Number(match[2]);
+          const oy = Number(match[3]);
+          const blur = Number(match[4]);
+          if (ox !== 0 || oy !== 0 || blur !== 0) return { width: 0, color: match[1] ?? '' };
+          return { width: Number(match[5]), color: match[1] ?? '' };
+        };
+        const measured: LiveShot['geometry'] = {};
+        for (const [id, specs] of Object.entries(geometry)) {
+          const root = document.querySelector(`[data-cell="${id}"]`);
+          measured[id] = {};
+          for (const [sel, spec] of Object.entries(specs)) {
+            const el = root?.querySelector(sel) ?? null;
+            if (!el) {
+              measured[id][sel] = null;
+              continue;
+            }
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            const ring = ringOf(style.boxShadow);
+            const widths = [
+              style.borderTopWidth,
+              style.borderRightWidth,
+              style.borderBottomWidth,
+              style.borderLeftWidth,
+            ].map((value) => Number.parseFloat(value));
+            const borderWidth = widths.every((value) => value === widths[0])
+              ? (widths[0] ?? 0)
+              : -1;
+            let gapBelow: number | null = null;
+            if (spec.gapBelow) {
+              const next = root?.querySelector(spec.gapBelow.selector) ?? null;
+              gapBelow = next ? next.getBoundingClientRect().top - rect.bottom : null;
+            }
+            measured[id][sel] = {
+              height: rect.height,
+              borderWidth,
+              borderColor: style.borderTopColor,
+              boxSizing: style.boxSizing,
+              ringWidth: ring.width,
+              ringColor: ring.color,
+              primary,
+              gapBelow,
+            };
+          }
+        }
+        return { cells, masks, geometry: measured };
       },
-      [MASK_SELECTORS.join(', '), ILLUSTRATION_SELECTOR] as const,
+      [MASK_SELECTORS.join(', '), ILLUSTRATION_SELECTOR, CELL_GEOMETRY] as const,
     );
     actual = PNG.sync.read(await page.screenshot({ fullPage: true }));
   }, 180_000);
@@ -269,7 +355,11 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
     const whole = wholePage();
     fs.writeFileSync(
       path.join(DIFF_DIR, 'report.json'),
-      JSON.stringify({ pids: startedPids, port: PORT, whole, cells: results }, null, 2),
+      JSON.stringify(
+        { pids: startedPids, port: PORT, whole, geometry: live.geometry, cells: results },
+        null,
+        2,
+      ),
     );
   });
 
@@ -310,6 +400,44 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
       );
     }
     expect(Number.isFinite(page?.ratio)).toBe(true);
+  });
+
+  it('J9 and J10 live geometry matches CELL_GEOMETRY', () => {
+    for (const [id, specs] of Object.entries(CELL_GEOMETRY)) {
+      for (const [sel, spec] of Object.entries(specs ?? {})) {
+        const got = live.geometry[id]?.[sel];
+        expect(got, `${id} ${sel} missing`).toBeTruthy();
+        if (!got || !spec) continue;
+        expect(got.boxSizing, `${id} ${sel} box-sizing`).toBe('border-box');
+        if (spec.height !== undefined) {
+          expect(Math.abs(got.height - spec.height), `${id} ${sel} height`).toBeLessThanOrEqual(
+            CELL_GEOMETRY_TOL_PX,
+          );
+        }
+        if (spec.borderWidth !== undefined) {
+          expect(got.borderWidth, `${id} ${sel} border`).toBe(spec.borderWidth);
+        }
+        if (spec.borderColor === 'primary') {
+          expect(got.borderColor, `${id} ${sel} border color`).toBe(got.primary);
+        }
+        if (spec.ringWidth !== undefined) {
+          expect(got.ringWidth, `${id} ${sel} ring`).toBe(spec.ringWidth);
+          expect(got.ringColor, `${id} ${sel} ring color`).toBe(got.primary);
+        }
+        if (spec.gapBelow) {
+          expect(got.gapBelow, `${id} ${sel} gap`).not.toBeNull();
+          expect(
+            Math.abs((got.gapBelow ?? 0) - spec.gapBelow.px),
+            `${id} ${sel} gap ${got.gapBelow}`,
+          ).toBeLessThanOrEqual(CELL_GEOMETRY_TOL_PX);
+        }
+        // A real border is inside the border box. A ring is the shadow outside it,
+        // so the specified height stays the border box and does not grow by 4px.
+        if ((spec.borderWidth ?? 0) > 0) {
+          expect(got.boxSizing).toBe('border-box');
+        }
+      }
+    }
   });
 
   for (const cell of PREP_STATE_CELLS) {

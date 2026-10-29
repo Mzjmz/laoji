@@ -110,6 +110,48 @@ export const CELL_ILLUSTRATIONS: Partial<Record<CellId, readonly IllustrationExp
   ],
 };
 
+/** Live DOM geometry. Tolerance is 0 CSS pixels. Selectors are inside [data-cell=id]. */
+export const CELL_GEOMETRY_TOL_PX = 0;
+
+export type CellGeometrySpec = {
+  /** Border-box height. A CSS border is inside this when box-sizing is border-box. */
+  height?: number;
+  /** Computed border width on each side. */
+  borderWidth?: number;
+  /** Computed border-top color matches --primary. */
+  borderColor?: 'primary';
+  /**
+   * --primary ring drawn with box-shadow spread (design --ring-focus).
+   * It sits outside the border box, so it does not increase height.
+   */
+  ringWidth?: number;
+  /** Border-box bottom of this element to the border-box top of selector. */
+  gapBelow?: { selector: string; px: number };
+};
+
+/**
+ * T44-01 owns J9 and J10. Later tasks append entries.
+ * J9's distance to .menu is 16px: the column's 8px gap plus the design's 8px margin-top.
+ * J10's 1a row is 34px (8 + 18 + 8). 40px would push the pink card down.
+ */
+export const CELL_GEOMETRY: Partial<Record<CellId, Record<string, CellGeometrySpec>>> = {
+  J9: {
+    '.switcher': {
+      height: 56,
+      borderWidth: 0,
+      ringWidth: 2,
+      gapBelow: { selector: '.menu', px: 16 },
+    },
+  },
+  J10: {
+    '.cite.pad': {
+      height: 34,
+      borderWidth: 0,
+      gapBelow: { selector: '.fail-box', px: 8 },
+    },
+  },
+};
+
 export const PREP_STATE_CELLS: PrepStateCell[] = GRID.flatMap((row, ri) => {
   const [y0, y1] = ROW_Y[ri] ?? [0, 0];
   return row.map(([id, state], ci) => ({
