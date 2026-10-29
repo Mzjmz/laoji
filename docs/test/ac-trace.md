@@ -1587,6 +1587,18 @@ J10 的 1a 行（`.cite.pad`）高 34px（上下内边距 8px，12px 行高 18px
 
 用例：`web/tests/db/resume-upload.test.ts`。附录 E 的 AC-09-31、AC-09-33、AC-09-48、AC-G-5 证据行仍指向原来的用例。
 
+## T47-07 上传与渲染安全 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/security-render.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。不改业务 src，不加可见文案，不改 openapi，没有新迁移。
+
+上传：P06 录入抽屉打开「上传文件」，提交扩展名是 `.pdf`、文件头不是 `%PDF-` 的文件。浏览器 mock 的 `POST /files` 与服务端 `validateFile` 一样复核魔数，返回 415 `UNSUPPORTED_FILE_TYPE`。抽屉显示附录 F `upload.bad_type`（不支持 .pdf 格式），不出现「已上传」。扫描件场景仍先返回 422。
+
+详解：打开种子条目，把正文改成含 `<script>` 和 `<img onerror>` 的内容并保存，再打开详情。这两段是纯文本。没有浏览器 dialog，`window.__t47Xss` 没被写上，详情 DOM 里没有 `script` 元素，也没有 `onerror` 属性。刷新后再看仍是这样。若渲染真的执行了脚本，该用例用 `test.fail` 锁住，本项不改 src。
+
+用例：`web/e2e/security-render.spec.ts`。附录 E 的 AC-G-7 证据行仍指向 `web/tests/components/entry-detail-markdown.test.tsx`。
+
 ## T45-01 首问中断
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
