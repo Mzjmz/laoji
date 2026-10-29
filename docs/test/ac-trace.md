@@ -839,3 +839,11 @@ P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('searc
 `SupabaseEntriesRepo.listEntries` 在 `sort=title_asc` 时用标题加 id 做游标。比较跟数据库排序规则走，和 `MemoryRepo.listEntries` 的 `localeCompare` 不必相同。`web/tests/db/kb-entries-collation.test.ts` 插入 25 条混合标题（中文、英文大小写、数字、全角、同名不同 id），按 `title_asc`、`limit=4` 翻页。每个 id 恰好出现一次，分页拼接等于 `limit=100` 的一次查询。没有本机 URL 时经 `gate()` 跳过，不连接远程库。不改查询行为，只把 `supabase/entries.ts` 的 `TODO(collation)` 改为指向该用例。没有新迁移。真库验证在 CI 本地库任务（Q29-05）。
 
 用例：`web/tests/db/kb-entries-collation.test.ts`。
+
+## T36-01 XaiProvider chat / stream 错误分支
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`XaiProvider`（`web/src/server/llm/providers/xai.ts`）的 chat 与 stream 错误分支用假 fetch 覆盖，不改源码，不出网。429 且 `retry-after` 为 3 时抛 `UpstreamError`，kind 为 `429`，`retryAfterMs` 为 3000。`retry-after` 缺失、为 0 或非数字时没有 `retryAfterMs`。500 归为 `5xx`，400 归为 `4xx`。fetch 抛错归为 `network`。signal 已 abort 归为 `timeout`。chat 返回没有 content 归为 `malformed`。stream 把拆在两个 chunk 里的一行 data 拼回 delta；跳过非 data 行和坏 JSON；usage 取最后一次；读到 `[DONE]` 后不再读；流结束但没有 `[DONE]` 时补一个 done；body 为空归为 `malformed`；读流中途抛错归为 `network`，此时 signal 已 abort 则归为 `timeout`。错误信息不含密钥。
+
+用例：`web/tests/server/llm/xai-provider.test.ts`。
