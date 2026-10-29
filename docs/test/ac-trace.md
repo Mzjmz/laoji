@@ -916,3 +916,15 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 本地库用例经 `SupabaseJobCardRepo` 建卡，再用服务角色按 `job_card` 列读回。未写脱敏时两列是 null。写成 `ok`，以及 `failed` 加原因之后，列上的值与写入一致，`j14_free_regen_used` 仍是 false。挂上简历后调用 `resume_delete`。该函数对当前角色不可执行时，删除本用例插入的 `upload_file` 行（外键 `on delete set null`）。删完后 `resume_file_id` 为空，卡上的脱敏状态和 `resume_snapshot` 还在。只删除本用例插入的行。没有本机 URL 时 `gate()` 跳过，不连接远程库。
 
 用例：`web/tests/db/job-card-redact.test.ts`。附录 E 的 AC-09-30、AC-09-41 证据行仍指向原来的用例。
+
+## B-6 本机 bridge worker（无窗口）
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`tools/bridge-worker/worker.mjs` 是纯 Node 18+ 进程，不进 web 构建，不装依赖。循环是 claim → `runBuild(job)` → complete。请求打到 `LLM_BRIDGE_URL` 的 `POST /api/internal/bridge/claim` 和 `POST /api/internal/bridge/jobs/{id}/complete`，带 `Authorization: Bearer <LLM_BRIDGE_TOKEN>` 和 `x-bridge-worker`。没有任务或网络错误时退避从 5 秒起、每次加 1 秒、15 秒封顶，处理完一个任务后回到 5 秒。401 退出。单任务超过 15 分钟放弃，回传 `{ ok: false, error: "timeout" }`（调用方映射 `AI_TIMEOUT`）。回传前用与入队相同的手机号、邮箱、身份证正则检查 result，命中则回传 failed，不附正文。
+
+`runBuild` 可注入。默认实现 `spawn` `GROK_BUILD_BIN`（缺省 `C:\Users\pc\.grok\bin\grok.exe`），参数来自 `GROK_BUILD_ARGS`（占位符 `{prompt}`、`{cwd}`；缺省 `["-p","{prompt}","--always-approve","--cwd","{cwd}"]`）。`windowsHide: true`、`detached: false`、`shell: false`。prompt 为 `Read <任务文件> and follow it exactly, then exit.`。每个任务的目录在 `BRIDGE_WT_DIR`（缺省 `D:\codeSpace\BigModel\laoji\wt`，不用只读的 F:）下。子进程 stdout/stderr 只写入该目录的 `build.log`。`bridge-worker.log` 只有 `job_id` 和 `status`。领取前用 `tasklist /FI "IMAGENAME eq grok.exe"` 计数，达到 `BRIDGE_DEV_SLOTS`（缺省 6）则不领取，按同一退避等待。不杀其它进程。
+
+无窗口启动见 `tools/bridge-worker/README.md`：Windows `Start-Process node -ArgumentList worker.mjs -WindowStyle Hidden`（或隐藏的计划任务），macOS / Linux `nohup node worker.mjs >/dev/null 2>&1 &`。0019 仍只在本地库和测试库，生产迁移清单不含它（`docs/ops/上线runbook.md` 第 1.4 节）。本任务不启动 worker，不打开终端或浏览器。没有新迁移。
+
+用例：`web/tests/server/bridge/worker.test.ts`。附录 E 的证据行不改。
