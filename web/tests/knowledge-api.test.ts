@@ -150,4 +150,32 @@ describe('search', () => {
     expect([d.degraded, d.mode_used]).toEqual([true, 'keyword']);
     expect((await k.search({ query: '不存在' })).total).toBe(0);
   });
+
+  it('embed_gate 语义跳过 pending；embed_advance 之后语义可命中', async () => {
+    const pending = await request<k.SearchResult>('post', '/search', {
+      body: { query: '星型', mode: 'semantic' },
+      headers: { 'x-mock-scenario': 'embed_gate' },
+    });
+    expect(pending.total).toBe(0);
+    expect(pending.mode_used).toBe('semantic');
+    const keyword = await request<k.SearchResult>('post', '/search', {
+      body: { query: '星型', mode: 'keyword' },
+      headers: { 'x-mock-scenario': 'embed_gate' },
+    });
+    expect(keyword.total).toBe(1);
+    expect(keyword.items[0]!.match_type).toBe('keyword');
+    const list = await request<k.EntryList>('get', '/entries', {
+      headers: { 'x-mock-scenario': 'embed_advance' },
+    });
+    expect(list.items.every((item) => item.embedding_status === 'done')).toBe(true);
+    const semantic = await request<k.SearchResult>('post', '/search', {
+      body: { query: '星型', mode: 'semantic' },
+      headers: { 'x-mock-scenario': 'embed_gate' },
+    });
+    expect(semantic.total).toBe(1);
+    expect(semantic.items[0]!.match_type).toBe('semantic');
+    const plain = await k.search({ query: '星型', mode: 'semantic' });
+    expect(plain.total).toBe(1);
+    expect(plain.items[0]!.match_type).toBe('keyword');
+  });
 });
