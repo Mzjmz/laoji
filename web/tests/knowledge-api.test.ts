@@ -8,6 +8,7 @@ import {
   ORGANIZE_DAILY,
   SPACE_MAX,
 } from '@/mocks/fe-b-knowledge';
+import { request } from '@/lib/api/client';
 import * as k from '@/lib/knowledge/api';
 import { runOrganize } from '@/lib/knowledge/organize';
 import { ApiError } from '@/lib/errors';
@@ -42,6 +43,20 @@ describe('spaces / categories', () => {
     expect((await fail(k.deleteSpace(s2.id!, 'wrong'))).code).toBe('VALIDATION_ERROR');
     await k.deleteSpace(s2.id!, s2.name!);
     expect(await k.listSpaces()).toHaveLength(SPACE_MAX - 1);
+  });
+  it('spaces_20 场景把列表补到 20 并含读书系统空间，再取一次不改 id', async () => {
+    const spaces = await request<k.Space[]>('get', '/spaces', {
+      headers: { 'x-kb-scenario': 'spaces_20' },
+    });
+    expect(spaces).toHaveLength(SPACE_MAX);
+    const reading = spaces.filter((s) => s.is_system && s.type === 'reading');
+    expect(reading.map((s) => s.name)).toEqual(['读书']);
+    const again = await request<k.Space[]>('get', '/spaces', {
+      headers: { 'x-kb-scenario': 'spaces_20' },
+    });
+    expect(again.map((s) => s.id)).toEqual(spaces.map((s) => s.id));
+    mockKnowledge.reset();
+    expect((await k.listSpaces()).map((s) => s.name)).toEqual(['数据开发']);
   });
   it('分类：新建/重命名/排序/有条目删除需 mode', async () => {
     const [sp] = await k.listSpaces();
