@@ -10,6 +10,8 @@
  *   sendfail@example.com 邮件发送失败 → 502 EMAIL_SEND_FAILED（S26）
  *   outsider@example.com 白名单外 → 403 NOT_INVITED（S25）
  * 正确验证码固定 MOCK_OTP；mockAuth.expire(email) 让当前码过期（S3）。
+ * e2e：x-mock-now 覆盖本次发码时钟（毫秒）；x-mock-scenario=otp_expired 把当前码标成过期。
+ * 同一来源 1 小时内第 21 次发码 RATE_LIMITED（scope=ip_hourly）。邮件失败不计数。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import { MOCK_BASE, err } from './handlers';
@@ -27,7 +29,9 @@ const WHITELIST = new Set([
 ]);
 const COOLDOWN_MS = 60_000,
   DAILY_MAX = 10,
-  MAX_FAIL = 5;
+  MAX_FAIL = 5,
+  IP_HOURLY_MAX = 20,
+  IP_WINDOW_MS = 3_600_000;
 /** 开发 mock 的刷新凭据：cookie（30 天）+ localStorage。只在 API_MOCKING 时落 storage，单测不写。 */
 const REFRESH_COOKIE = 'laoji_mock_refresh';
 const REFRESH_KEY = 'laoji:mock:refresh';
@@ -106,6 +110,8 @@ const st = {
   clock: () => Date.now(),
   lastSend: new Map<string, number>(),
   dailySend: new Map<string, number>(),
+  /** 过了频控门的发码时刻。白名单外和停用也记；邮件失败不记。 */
+  ipSends: [] as number[],
   otp: new Map<string, OtpRow>(),
   users: seedUsers(),
   currentEmail: null as string | null,
@@ -114,6 +120,7 @@ export const mockAuth = {
   reset() {
     st.lastSend.clear();
     st.dailySend.clear();
+    st.ipSends = [];
     st.otp.clear();
     st.currentEmail = null;
     st.clock = () => Date.now();
@@ -134,6 +141,21 @@ export const mockAuth = {
   user: (email: string) => st.users.get(email),
 };
 
+/** e2e 用 x-mock-now 把发码时钟拨到页面的假时间，避免真等 60 秒冷却。 */
+function requestNow(request: Request): number {
+  const raw = request.headers.get('x-mock-now');
+  if (raw && /^\d+$/.test(raw)) return Number(raw);
+  return st.clock();
+}
+
+/** 记一次已过频控门的发码。调用前先判断冷却、日限和小时限。 */
+function recordSend(email: string, now: number) {
+  st.lastSend.set(email, now);
+  st.dailySend.set(email, (st.dailySend.get(email) ?? 0) + 1);
+  st.ipSends = st.ipSends.filter((t) => now - t < IP_WINDOW_MS);
+  st.ipSends.push(now);
+}
+
 const session = (accessToken = 'mock-access') => ({
   access_token: accessToken,
   expires_at: Math.floor(st.clock() / 1000) + 3600,
@@ -150,8 +172,9 @@ export const authHandlers: HttpHandler[] = [
     if (!b.agreed_terms_version) return err(400, 'TERMS_NOT_AGREED');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))
       return err(400, 'VALIDATION_ERROR', { field: 'email' });
-    // 顺序：格式 → 频控/冷却 → 白名单（PRD §2.1）
-    const now = st.clock();
+    // 顺序：格式 → 频控/冷却（邮箱日限、同 IP 小时）→ 白名单（PRD §2.1）。
+    // 邮件失败不记入发送，便于立刻「重新获取」。白名单外和停用仍计数。
+    const now = requestNow(request);
     const last = st.lastSend.get(email);
     if (last !== undefined && now - last < COOLDOWN_MS) {
       return err(
@@ -163,11 +186,19 @@ export const authHandlers: HttpHandler[] = [
     }
     if ((st.dailySend.get(email) ?? 0) >= DAILY_MAX)
       return err(429, 'RATE_LIMITED', { scope: 'email_daily' }, { 'Retry-After': '3600' });
-    st.lastSend.set(email, now);
-    st.dailySend.set(email, (st.dailySend.get(email) ?? 0) + 1);
-    if (!WHITELIST.has(email)) return err(403, 'NOT_INVITED');
-    if (email === 'disabled@example.com') return err(403, 'ACCOUNT_DISABLED');
+    const ipCount = st.ipSends.filter((t) => now - t < IP_WINDOW_MS).length;
+    if (ipCount >= IP_HOURLY_MAX)
+      return err(429, 'RATE_LIMITED', { scope: 'ip_hourly' }, { 'Retry-After': '3600' });
+    if (!WHITELIST.has(email)) {
+      recordSend(email, now);
+      return err(403, 'NOT_INVITED');
+    }
+    if (email === 'disabled@example.com') {
+      recordSend(email, now);
+      return err(403, 'ACCOUNT_DISABLED');
+    }
     if (email === 'sendfail@example.com') return err(502, 'EMAIL_SEND_FAILED');
+    recordSend(email, now);
     st.otp.set(email, { failCount: 0, invalidated: false, expired: false, verified: false }); // 新码使旧码失效
     return new HttpResponse(null, { status: 204 });
   }),
@@ -179,6 +210,8 @@ export const authHandlers: HttpHandler[] = [
     if (!b.agreed_terms_version) return err(400, 'TERMS_NOT_AGREED');
     const row = st.otp.get(email);
     if (!row) return err(400, 'OTP_INVALID', { remaining_attempts: MAX_FAIL }); // 白名单外/未发码同样 OTP_INVALID
+    // e2e 不真等 10 分钟：头 x-mock-scenario=otp_expired 走 reason=expired。
+    if (request.headers.get('x-mock-scenario') === 'otp_expired') row.expired = true;
     if (row.invalidated) return err(400, 'OTP_EXPIRED', { reason: 'invalidated' });
     if (row.expired || row.verified) return err(400, 'OTP_EXPIRED', { reason: 'expired' });
     if (b.code !== MOCK_OTP) {
