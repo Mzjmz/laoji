@@ -1042,6 +1042,22 @@ J4、J17 的加载指示是三颗珠（蓝、粉、橙），每颗 8px，间距 
 
 用例：`web/tests/prep-states-assertions.test.tsx` 的 `J4 与 J17 各有三颗加载珠`。
 
+## T43-08 设置页昵称、头像与配额卡 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/settings-profile.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。老用户从主导航进入 `/settings`。选择器用 `getByRole`。不点「退出登录」。不改可见文案，不改 openapi，没有新迁移。
+
+改昵称：输入「皇阿玛」后 `PATCH /me` 成功，输入框和顶栏都是这个昵称。整页刷新后仍是这个昵称。浏览器 mock 把昵称和已绑定的头像写进已有的 `laoji:mock:auth`，刷新后 `GET /me` 读得回。
+
+21 个码点：期望填入 21 个「名」后，输入框下出现附录 F `profile.nickname_too_long`（昵称最多 20 个字），点「保存昵称」不发 `PATCH /me`。DEFECT：`NicknameForm` 的 `maxLength={20}` 让浏览器按 UTF-16 码元截断，fill 只留下 20 个字，`aria-invalid` 仍是 false，红字不出现，再保存会提交这 20 个字。码点校验只在值已经超过 20 时才拦。`limits-consistency` 要求这个 maxlength 与后端 20 对齐，所以不改组件。这条标 `test.fail`。
+
+上传头像：1×1 PNG 走 `POST /me/avatar` 再 `PATCH /me` 绑定 `avatar_file_id`。账号区的头像和顶栏 `alt=头像` 都换成返回的签名 URL，刷新后仍是这个地址。顶栏图读 `qk.me` 的 `avatar_url`，没有新句子。
+
+QuotaCard：区域「今日剩余额度」里五项为问答 50/50、AI 整理 26/30、岗位解析 8/10、押题 5/5、PPT 生成 2/3。`export_daily` 不是其中一行，另有「导出」链接。
+
+用例：`web/e2e/settings-profile.spec.ts`。附录 E 的 AC-15-1、AC-15-3、AC-15-4 证据行仍指向原来的 `web/tests` 用例。
+
 ## T39-02 问答与配额耗尽 e2e
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。

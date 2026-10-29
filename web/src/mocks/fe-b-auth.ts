@@ -89,14 +89,25 @@ interface OtpRow {
   expired: boolean;
   verified: boolean;
 }
+/** 未设置的昵称和头像不放进对象，避免和「只有 onboarded、roles」的断言冲突。 */
+type MockUser = {
+  onboarded: boolean;
+  roles: string[];
+  nickname?: string;
+  avatar_file_id?: string | null;
+  avatar_url?: string | null;
+};
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** POST /me/avatar 发出、尚未 PATCH 绑定的签名 URL。整页刷新后只保留已绑定的那份。 */
+const pendingAvatars = new Map<string, string>();
+const seedUsers = (): Map<string, MockUser> =>
+  new Map([['old@example.com', { onboarded: true, roles: ['dw'] }]]);
 const st = {
   clock: () => Date.now(),
   lastSend: new Map<string, number>(),
   dailySend: new Map<string, number>(),
   otp: new Map<string, OtpRow>(),
-  users: new Map<string, { onboarded: boolean; roles: string[] }>([
-    ['old@example.com', { onboarded: true, roles: ['dw'] }],
-  ]),
+  users: seedUsers(),
   currentEmail: null as string | null,
 };
 export const mockAuth = {
@@ -106,7 +117,8 @@ export const mockAuth = {
     st.otp.clear();
     st.currentEmail = null;
     st.clock = () => Date.now();
-    st.users = new Map([['old@example.com', { onboarded: true, roles: ['dw'] }]]);
+    st.users = seedUsers();
+    pendingAvatars.clear();
     clearAuthPersist();
   },
   setClock(fn: () => number) {
@@ -206,18 +218,70 @@ export const authHandlers: HttpHandler[] = [
     return new HttpResponse(null, { status: 204 });
   }),
   http.get(p('/me'), () => {
-    const e = st.currentEmail;
-    const u = e ? st.users.get(e) : undefined;
-    if (!e || !u) return err(401, 'UNAUTHORIZED');
-    return HttpResponse.json({
-      id: 'mock-user',
-      email: e,
-      nickname: null,
-      avatar_url: null,
-      target_roles: u.roles,
-      onboarded: u.onboarded,
-      created_at: new Date(st.clock()).toISOString(),
-    });
+    const found = currentUser();
+    if (!found) return err(401, 'UNAUTHORIZED');
+    return HttpResponse.json(profileBody(found.email, found.user));
+  }),
+  // 设置页改昵称、绑头像。写入内存并在 API_MOCKING 时落入 localStorage，整页刷新后 GET /me 仍读得到。
+  http.patch(p('/me'), async ({ request }) => {
+    const found = currentUser();
+    if (!found) return err(401, 'UNAUTHORIZED');
+    const body = (await request.json().catch(() => null)) as {
+      nickname?: unknown;
+      avatar_file_id?: unknown;
+    } | null;
+    if (!body || (body.nickname === undefined && body.avatar_file_id === undefined))
+      return err(400, 'VALIDATION_ERROR', { field: 'body', reason: 'empty_patch' });
+    const { user } = found;
+    if (body.nickname !== undefined) {
+      if (typeof body.nickname !== 'string')
+        return err(400, 'VALIDATION_ERROR', { field: 'nickname', reason: 'must_be_string' });
+      const nickname = body.nickname.trim();
+      const len = [...nickname].length;
+      if (len < 1)
+        return err(400, 'VALIDATION_ERROR', { field: 'nickname', reason: 'min_length_1' });
+      if (len > 20)
+        return err(400, 'VALIDATION_ERROR', {
+          resource: 'profile',
+          field: 'nickname',
+          reason: 'max_length_20',
+        });
+      user.nickname = nickname;
+    }
+    if (body.avatar_file_id !== undefined) {
+      if (body.avatar_file_id === null) {
+        user.avatar_file_id = null;
+        user.avatar_url = null;
+      } else if (typeof body.avatar_file_id !== 'string' || !UUID_RE.test(body.avatar_file_id)) {
+        return err(400, 'VALIDATION_ERROR', { field: 'avatar_file_id', reason: 'must_be_uuid' });
+      } else {
+        const url = pendingAvatars.get(body.avatar_file_id);
+        if (!url && user.avatar_file_id !== body.avatar_file_id) return err(404, 'NOT_FOUND');
+        if (url) {
+          user.avatar_file_id = body.avatar_file_id;
+          user.avatar_url = url;
+          pendingAvatars.delete(body.avatar_file_id);
+        }
+      }
+    }
+    persistAuth();
+    return HttpResponse.json(profileBody(found.email, user));
+  }),
+  http.post(p('/me/avatar'), async ({ request }) => {
+    const found = currentUser();
+    if (!found) return err(401, 'UNAUTHORIZED');
+    let file: unknown;
+    try {
+      file = (await request.formData()).get('file');
+    } catch {
+      file = null;
+    }
+    if (!(file instanceof File))
+      return err(400, 'VALIDATION_ERROR', { field: 'file', reason: 'required' });
+    const id = crypto.randomUUID();
+    const avatarUrl = `https://cdn.example.test/avatars/${id}.png`;
+    pendingAvatars.set(id, avatarUrl);
+    return HttpResponse.json({ avatar_file_id: id, avatar_url: avatarUrl });
   }),
   http.post(p('/me/onboarding'), async ({ request }) => {
     const e = st.currentEmail;
@@ -240,15 +304,33 @@ export const authHandlers: HttpHandler[] = [
   }),
 ];
 
+function currentUser(): { email: string; user: MockUser } | null {
+  const email = st.currentEmail;
+  const user = email ? st.users.get(email) : undefined;
+  if (!email || !user) return null;
+  return { email, user };
+}
+
+function profileBody(email: string, user: MockUser) {
+  return {
+    id: 'mock-user',
+    email,
+    nickname: user.nickname ?? null,
+    avatar_file_id: user.avatar_file_id ?? null,
+    avatar_url: user.avatar_url ?? null,
+    target_roles: user.roles,
+    onboarded: user.onboarded,
+    created_at: new Date(st.clock()).toISOString(),
+  };
+}
+
 /** 整页重载后模块内存被清空：从 cookie / localStorage 恢复当前用户，供随后的 /me。 */
 function restoreAuth() {
   if (API_MOCKING && typeof localStorage !== 'undefined') {
     const raw = localStorage.getItem(AUTH_KEY);
     if (raw) {
       try {
-        const data = JSON.parse(raw) as {
-          users?: [string, { onboarded: boolean; roles: string[] }][];
-        };
+        const data = JSON.parse(raw) as { users?: [string, MockUser][] };
         if (Array.isArray(data.users)) st.users = new Map(data.users);
       } catch {
         // 坏数据则保留种子用户
