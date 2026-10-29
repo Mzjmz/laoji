@@ -1493,3 +1493,17 @@ DEFECT：空面板的第一次提问就会中断时，右栏不出现 `qa.interr
 
 用例：`web/e2e/a11y-onboarding-help.spec.ts`。附录 E 的 AC-03-1、AC-03-4、AC-16-9 证据行仍指向原来的 `web/tests` 用例。
 
+
+## T44-01 J9 / J10 1px 边缘
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改基线 PNG，不加可见文案，不改 openapi。没有新迁移。
+
+`web/tests/visual.config.ts` 新增 `CELL_GEOMETRY`（格 id → 选择器 → height / 边框 / 间距，容差 0px）。`web/tests/visual/prep-states-pixel.test.ts` 在 chromium 实页上用 `getBoundingClientRect` 和 `getComputedStyle` 断言。jsdom 量不到布局，所以不写进 `prep-states-assertions.test.tsx`。
+
+J9 `.switcher` 为 border-box、高 56px。2px `--primary` 描边仍是 `--ring-focus`（盒外阴影）。描边不把高度加成 60px；改成 `border` 会把紫线收进盒内，整宽红线对不上基线。到 `.menu` 的边框盒距离是 16px：`.st` 的 8px gap，加上设计稿 `.menu` 的 `margin-top: 8px`。基线就是这个距离。
+
+J10 的 1a 行（`.cite.pad`）高 34px（上下内边距 8px，12px 行高 18px），到 `.fail-box` 8px。基线粉卡不是 40px 行；拉到 40px 会把粉卡下推。两行 22.4px 行高的亚像素把这一格的内容压低 1px，粉卡上下沿各差一整行。本格 `padding-top` 改为 12px，粉卡回到基线，其它格不改。
+
+29 格像素比较仍是 `it.fails`。J14 仍排除。格子盒 dx/dy/dw/dh 仍为 0。
+
+用例：`web/tests/visual/prep-states-pixel.test.ts` 的 `CELL_GEOMETRY is keyed by cell and selector with 0px tolerance` 与 `J9 and J10 live geometry matches CELL_GEOMETRY`。附录 E 的证据行不改。

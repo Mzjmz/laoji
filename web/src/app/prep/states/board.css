@@ -542,3 +542,20 @@ body:has(.prep-states) {
   margin-top: 0;
   line-height: 19px;
 }
+/* J9：选择框 border-box 固定 56px。内容行高 22.4 会把盒子撑到 56.4，底边紫线落到下一像素。
+   2px --primary 描边是 --ring-focus，画在盒外；height 仍是 56，描边不另加 4px。
+   改成 border 会把紫线收进盒内，基线整宽线对不上。
+   到 .menu 是 .st 的 8px gap，再加上设计稿 .menu 的 margin-top 8px。 */
+.prep-states [data-cell='J9'] > .switcher {
+  box-sizing: border-box;
+  flex: 0 0 56px;
+  height: 56px;
+  min-height: 56px;
+  max-height: 56px;
+}
+/* J10：两行 22.4px 行高的亚像素把整格内容压低 1px，粉卡上下沿各差一行。
+   顶距 12px 抬回基线。1a 行仍是 34px（上下 8px + 12px 行高 18px），到 .fail-box 仍是 8px。
+   拉成 40px 会把粉卡下推约 6px。 */
+.prep-states [data-cell='J10'] {
+  padding-top: 12px;
+}
