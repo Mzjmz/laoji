@@ -2060,3 +2060,20 @@ AC-09-5b：按钮文案是 `prep.upload_resume_cta`。卡已经存在，点击�
 已有分析结果的卡再上传另一份简历，立刻显示 `prep.resume_updated`，两秒内不出现 `prep.generating`，岗位卡仍是 done、简历 id 不变、used 不变。保存后详情是 J19a。点「重新生成」再计 1 次，used 从 1 变成 2。
 
 用例：`web/e2e/prep-resume-regen.spec.ts`。附录 E 的 AC-09-37、AC-09-39、AC-09-41、AC-09-53 证据行仍指向原来的 `web/tests` 用例。
+
+
+## T49-06 上传、整理与问答余项 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `src/mocks/handlers.ts`，不改 `fe-b-chat.ts`，不加可见文案，不改 openapi。没有新迁移。
+
+`web/e2e/upload-qa-misc.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。不重复 T48-01（分类删除、空标题、扫描件、.docx）、T48-02（只入库两条、超时、次数用尽、向量状态）、T48-03（空间筛选、检索降级、无依据计次、免责声明）。也不走 `organize.spec.ts` 的勾选、确认和再次确认。
+
+AC-05-2：录入抽屉切到「上传文件」，选择 12MB 的 PDF。红字是附录 F `upload.too_large`（文件不能超过 10MB）。本地预检拦住，没有 `POST /files`，页面上也不出现「已上传」。
+
+AC-06-1：粘贴两段笔记，点「提交 AI 整理」。60 秒内对比页左栏是原文，右栏两条标题和正文与响应一致。确认按钮还在，没有点。此时 `GET /entries` 仍只有种子条目，没有 `POST /entries`，也没有 `POST /organize/{id}/confirm`。返回编辑原文后列表仍只有种子条目。
+
+AC-08-6：问老己在外壳右栏（视口 1440）。页面脚本之前把 mock 检索夹具的三条写入 `laoji:mock:kb`，`GET /entries` 能读到这些 id。默认分数下，回答的 `citations` 为 1–5 条，顺序与夹具 Top5 一致，每条 `entry_id` 都属于当前用户。正文每个 `[n]` 都在条数以内，每条引用至少出现一次，引用卡的链接指向对应条目。再给下一次 `POST messages` 加 `x-chat-hybrid: 0.34` 与 `x-chat-vector: 0.44`（不用 `x-mock-scenario`，那个头会让 fe-b-chat 把请求让给后面的 handler）。无依据时没有 `citations` 事件，`done.no_kb_hit` 为 true，正文含「非知识库内容」，没有引用卡。
+
+AC-08-9：`x-chat-scenario: cite_invalid`（正文无 `[n]`）和 `x-chat-scenario: cite_oob`（正文 `[9]` 越界）各问一次。流里没有 `citations`，`no_kb_hit` 为 true。气泡 `data-status` 仍是 `ok`，展示附录 F `qa.non_kb_tag`，没有引用卡。越界编号不留在可见回答里。两次都计入问答额度，剩余 48/50。`answer_status` 仍只留在 mock 内部。
+
+用例：`web/e2e/upload-qa-misc.spec.ts`。附录 E 的 AC-05-2、AC-06-1、AC-08-6、AC-08-9 证据行仍指向原来的 `web/tests` 用例。
