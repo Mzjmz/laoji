@@ -1094,3 +1094,13 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 `web/tests/setup.ts` 在加载每个用例文件之前处理 `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`。不在 `tests/db` 里的文件会删掉这三项，所以默认 `vitest run` 不因进程里已有这些变量而改走真 Supabase，MSW 也不会拦住 `rate_limit_hit`。`tests/db` 仍把原来的变量交回 `gate()`。不改 `src`，没有新迁移。
 
 用例：`web/tests/supabase-env-isolation.test.ts`。附录 E 的证据行不改。
+
+## T39-05 设置页 Markdown 导出 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/export.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录步骤内联（`e2e/helpers/login.ts` 由 T39-01 新建，本任务开工时还没有）。老用户从知识库点「设置」再点「数据导出」。`web/src/mocks/export-handlers.ts` 挂在 `allHandlers` 里，盖住 generated 的空桩。`POST /exports` 返回 202 `queued`，第一次 `GET` 是 `generating`（按钮不可用、没有下载），约 1 秒后的下一次是 `succeeded`，`download_url` 以 `.md` 结尾。点击「下载」后浏览器下载该文件，文件名后缀 `.md`，正文是 Markdown。MSW 不拦截导航，文件字节由 spec 里的 route 按 `Content-Disposition: attachment` 返回。
+
+过期：下载前给这次 `GET` 加 `x-mock-scenario: export_expired`，响应 410 `GONE`，页面显示附录 F `export.link_expired`，下载链接消失。配额：`POST` 加 `x-mock-scenario: export_quota`，响应 429 `QUOTA_EXCEEDED`（`details.key=export_daily`），页面显示附录 F `quota.exhausted`，导出按钮禁用。其它 `x-mock-scenario` 仍交给后面的 handler。不改业务 src，不加文案。
+
+用例：`web/e2e/export.spec.ts`。附录 E 的 AC-14-3、AC-14-4、AC-14-5 证据行仍指向原来的 `web/tests` 用例。
