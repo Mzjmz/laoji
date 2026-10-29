@@ -1376,3 +1376,19 @@ P04 空间栏在删除旁边增加「重命名」。读书空间也可以改。�
 `getPublicConfig` 读到 `wechat_login_enabled=false`、`terms_version=2026-10-v1`、`resume_upload_enabled=true`，不含预算、价格表和 `feature_questions_enabled`。`getFeatureQuestionsEnabled` 为 false。`getQuotaLimits` 先读到全局默认（`qa_daily` 50 等）。用户 B 的 `qa_daily` 覆盖为 100 后，用户 A 仍是 50，用户 B 是 100。用户 A 的 `ppt_daily` 覆盖不进入用户 B（AC-16-2）。
 
 用例：`web/tests/db/profile-config.test.ts`。附录 E 的 AC-03-2、AC-15-4、AC-16-2 证据行仍指向原来的用例。
+
+## T42-05 条目更新与向量状态真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/kb-entries-update.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。不改源码，不加文案，没有新迁移。不写 `jd_text`，不碰 prep。
+
+`SupabaseEntriesRepo.updateEntry` 版本不符返回 null，标题和 `updated_at` 不变。版本相符则 `version` 加 1，`updated_at` 晚于更新前，未改的正文字段还在。再保存一次版本再加一，时间再推进。软删后更新返回 null。用户 B 用自己的或 A 的 `user_id` 更新 A 的条目都返回 null，A 的行不变。成功更新不改 `embedding_retry`。
+
+`SupabaseCoreRepo.softDeleteEntriesInCategory` 只给该用户、该分类、尚未删除的条目写 `deleted_at`。该分类 `countEntries` 变为 0，另一分类的条数不变，原先已软删行的 `deleted_at` 不改。另一用户把条目指到同一 `category_id` 时，A 的这次删除不动那一行。B 删除 A 的留下分类时，A 的条目还在。B 删除自己落在该分类 id 上的条目后，B 的计数为 0，A 的计数仍是留下的两条。再调用一次，计数不变。
+
+`getEntriesByIds` 只返回本人未删除的条目。空列表、别人的 id、不存在的 id、已软删的 id 都不出现。重复 id 只回一条。用 A 的 JWT 去读 B 的 id，并传入 B 的 `user_id`，结果是空。
+
+`setEmbeddingStatus` 与 `getEmbeddingRetry` 从 0 起每次把 `embedding_retry` 加 1。未满 3 次 `embedding_status` 保持 pending，第 3 次为 failed，`getEmbeddingRetry` 为 3，库列一致（AC-G-12）。这三次不改 `version`，也不写 `entry_embedding`。之后 `updateEntry` 把版本加到 2，失败计数仍是 3。`setEmbeddingStatus` 写成 `done` 且不带 retryDelta 时，retry 仍是 0。不存在的 id 两个方法都是 null。用户 B 不能改 A 的计数，也读不到。软删后两个方法都是 null，库上的 failed 与 3 还在。
+
+用例：`web/tests/db/kb-entries-update.test.ts`。附录 E 的 AC-G-12 证据行仍指向原来的用例。
