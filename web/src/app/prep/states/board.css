@@ -450,15 +450,6 @@ body:has(.prep-states) {
     inset 0 2px 1px rgba(255, 255, 255, 0.6), inset 0 -3px 1px rgba(0, 0, 0, 0.18),
     0 3px 0 rgba(0, 0, 0, 0.12), 0 8px 16px -6px rgba(0, 0, 0, 0.35);
 }
-.prep-states .pin-off {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  opacity: 0;
-  pointer-events: none;
-}
 .prep-states .clip-ch {
   position: absolute;
   width: 1px;

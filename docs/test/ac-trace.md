@@ -1584,3 +1584,15 @@ DEFECT：`bindFile` 只更新 `profile.avatar_file_id`。替换后旧 `upload_fi
 同一轮截图里，不遮珠时 J4 的 diffRatio 是 0.019771、J17 是 0.016988（与 T40-05 重跑的 6 位小数一致）。加上组件遮罩后 J4 为 0.018462，J17 为 0.015667。珠区在未遮罩的 diff 里有色差（J4 99 像素、J17 115 像素），遮罩后这些像素是 pixelmatch 忽略后的灰度，色差像素为 0。J9 为 0.034156、J10 为 0.045817（T44-01 收掉整宽红线之后），其余 25 格的 diffRatio 与 T40-05 重跑相同。J4 的 mask 数是 2（原有 `xj-think.png` 加这一处），J17 是 1；S30、J7、J9、J13 的 mask 数仍是插图原来的 1、1、4、1，其它格仍是 0。29 格仍高于 `REGION_MAX_DIFF` 0.005，继续 `it.fails`。
 
 用例：`web/tests/visual/prep-states-pixel.test.ts` 的 `J4 与 J17 的加载珠各命中 1 个组件遮罩`。附录 E 的证据行不改。
+
+## T44-03 J13 删除 0×0 小己
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改基线 PNG，不改 `visual.config.ts`，不改 openapi。没有新迁移。
+
+`CellJ13` 去掉 `<XiaojiMini className="pin-off" size={1} />`。CELL meta 里 J13 的 `pose` 从 `mini` 改为 `none`，与 `CELL_ILLUSTRATIONS` 一致（J13 不在表里，期望没有插图）。`.pin-off` 没有别的引用，从 `board.css` 删掉。岗位卡编辑弹窗（`JobCardForm`）里的小己不动。29 格像素比较仍是 `it.fails`，J14 仍按设计排除。阈值、裁切和基线 PNG 都没改。
+
+`web/tests/prep-states-assertions.test.tsx` 的「AC-09-24 失败态与引导态不渲染小己」把 J13 算进不放小己的格子。该格 DOM 里没有 `xj-mini` 图片，也没有 alt「小己」。读屏查询名为「小己」的 `img` 为空。
+
+像素重跑（chromium-1248，`PLAYWRIGHT_BROWSERS_PATH` 为 `.pw-browsers`）写出的 `report.json` 里，J13 `illOk` 为 true，`illDetail` 是 `expected none; got none`。格子盒 dx=dy=dw=dh=0，`posOk` 为 true。`diffRatio` 0.044255，仍高于 0.005。其余 28 格的比例与 T40-05 重跑相同（六位小数），整页差异仍是警告 4.90%。
+
+用例：`web/tests/prep-states-assertions.test.tsx`。附录 E 的 AC-09-24 证据行仍指向原来的用例。
