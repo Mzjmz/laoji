@@ -1249,3 +1249,15 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 
 打开弹层复用 `web/e2e/helpers/login.ts` 的 `openEmailDialog`。用例：`web/e2e/a11y-login.spec.ts`。附录 E 的证据行不改。
 
+## T41-09 知识库页无障碍
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/a11y-knowledge.spec.ts` 只在 Chromium 上跑，登录复用 `web/e2e/helpers/login.ts`。登录后的跳转走客户端路由。扫 `/knowledge`、`/knowledge/new`、条目详情和编辑，axe 的 serious / critical 为 0，不含 incomplete。
+
+新建空间、录入抽屉、删除分类、删除空间、离开未保存：打开后焦点进入对话框，Esc 关闭后焦点回到触发按钮。删除空间按钮的可访问名称就是可见文字「删除空间」。没有标题的确认框用已有句子的 id 作为对话框名字。录入抽屉的标题和正文用已有占位文字作为可访问名称。编辑页详解输入框关联已有的「详解」。
+
+分类菜单用 Alt+ArrowDown 或 Shift+F10 打开，方向键在「重命名」和「删除」之间移动，Esc 关闭并把焦点还给分类链接。不新增可见文案，不改 openapi，没有新迁移。
+
+用例：`web/e2e/a11y-knowledge.spec.ts`；`web/tests/components/category-context-menu.test.tsx` 的 `P04 分类栏方向键移动菜单项，Esc 把焦点还回分类链接`。附录 E 的证据行不改。
+

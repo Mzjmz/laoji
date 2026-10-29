@@ -110,7 +110,6 @@ export function DeleteSpace({ space }: { space: Space }) {
         size="sm"
         variant="ghost"
         data-testid="delete-space"
-        aria-label={`删除 ${space.name ?? ''}`}
         onClick={() => setOpen(true)}
       >
         删除空间
@@ -119,6 +118,7 @@ export function DeleteSpace({ space }: { space: Space }) {
         <Dialog
           open
           onClose={close}
+          labelId="delete-space-label"
           initialFocusRef={cancelRef}
           footer={
             <div className="flex justify-end gap-2">
@@ -136,7 +136,7 @@ export function DeleteSpace({ space }: { space: Space }) {
             </div>
           }
         >
-          <p className="text-sm text-ink">
+          <p id="delete-space-label" className="text-sm text-ink">
             删除空间「{space.name}」会同时删除其中的分类和条目。请输入空间名确认：
           </p>
           <Input

@@ -134,7 +134,7 @@ export function EntryEditor({ entryId }: { entryId: string }) {
       </label>
       <div className="flex flex-col gap-1 text-xs text-fg-2">
         <div className="flex items-center gap-2">
-          详解
+          <span id="entry-content-label">详解</span>
           <button
             type="button"
             className={cn(
@@ -161,6 +161,7 @@ export function EntryEditor({ entryId }: { entryId: string }) {
         ) : (
           <Textarea
             data-testid="content"
+            aria-labelledby="entry-content-label"
             maxCount={20000}
             value={f.content_md ?? ''}
             onChange={(e) => ed.update({ content_md: e.target.value })}

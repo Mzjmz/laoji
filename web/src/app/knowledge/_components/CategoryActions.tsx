@@ -176,6 +176,7 @@ export function useDeleteCategory(all: Category[]) {
     <Dialog
       open
       onClose={() => setAsking(null)}
+      labelId="delete-category-ask-label"
       initialFocusRef={askCancelRef}
       footer={
         <div className="flex justify-end gap-2">
@@ -193,7 +194,9 @@ export function useDeleteCategory(all: Category[]) {
         </div>
       }
     >
-      <p className="text-sm text-ink">确定删除分类「{asking.name}」？</p>
+      <p id="delete-category-ask-label" className="text-sm text-ink">
+        确定删除分类「{asking.name}」？
+      </p>
     </Dialog>
   ) : null;
   const dialog =
