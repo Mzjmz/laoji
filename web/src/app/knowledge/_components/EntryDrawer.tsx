@@ -9,7 +9,8 @@ import { Input, Textarea } from '@/components/ui/Input';
 import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { useToast } from '@/components/ui/Toast';
 import { UploadZone } from '@/components/ui/UploadZone';
-import { createEntry, uploadFile, type UploadFile } from '@/lib/knowledge/api';
+import { ApiError, resolveError } from '@/lib/errors';
+import { createEntry, limitOf, uploadFile, type UploadFile } from '@/lib/knowledge/api';
 import { uploadErrorKey } from '@/lib/knowledge/organize-errors';
 import { useCategories, useSpaces } from '@/lib/knowledge/queries';
 import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
@@ -72,6 +73,14 @@ export function EntryDrawer() {
       setTitle('');
       setText('');
       c.closeDrawer();
+    } catch (e) {
+      // 409 LIMIT_EXCEEDED resource=entry：toast，不放小己。
+      if (e instanceof ApiError && limitOf(e)?.resource === 'entry') {
+        const r = resolveError(e);
+        toast(r.text, r.key);
+        return;
+      }
+      throw e;
     } finally {
       setBusy(false);
     }

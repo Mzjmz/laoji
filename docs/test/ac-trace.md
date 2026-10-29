@@ -1039,3 +1039,12 @@ J4、J17 的加载指示是三颗珠（蓝、粉、橙），每颗 8px，间距 
 J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`、`width: max-content`、`border-radius: var(--pill)`，按内容宽，不拉成整行。J6 的输入框（`[data-cell='J6'] > .inp`）固定高 48px，`flex-shrink: 0`，列 flex 不再把它压矮。报错行上方间距是卡片 `.st` 的 8px gap，报错行自身 `margin-top: 0`、`line-height: 19px`，两个输入框顶边相距 83px。J6 的 `padding-top` 是 13px，48px 描边才和基线输入框重合；其它格的 3px 下移仍留给 T40-01。只改 `web/src/app/prep/states/board.css`，不改文案、不改 key。`web/tests/visual/baseline/prep-states.png` 不重新生成。像素用例仍是 `it.fails`，留给 T40-05。T38-08 不在 origin/main，本分支不 rebase 到它。
 
 用例：`web/tests/visual/prep-states-pixel.test.ts`。附录 E 的证据行不改。
+
+## T39-10 文案定稿 category.name_exists 与 entry.limit
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 PRD 附录 F（由产品经理同步）。没有新迁移。
+
+`category.name_exists` 改为「分类名已存在，换一个吧」。位置仍是分类名输入框下方的 `ErrorText`（S38 同款）。`entry.limit` 改为「这个空间的条目满了，删掉一些再添加吧」。对照表提示方式由「新建按钮置灰 + 红字」改为「toast，不带小己」。`resolveError` 对 `LIMIT_EXCEEDED` 且 `resource=entry` 仍返回 `entry.limit`；分类限制仍优先。`handleApiError` 只对这个 key toast，空间上限和分类上限仍交给页面。录入抽屉直接保存收到该 409 时调用 toast，不渲染小己，也不把保存按钮留在置灰。其它 `LIMIT_EXCEEDED` 行不变。
+
+用例：`web/tests/components/knowledge-p06.test.tsx` 的 `分类新建、重命名、重名提示` 与 `新建条目 409 LIMIT_EXCEEDED resource=entry 弹 toast、无小己元素`；`web/tests/errors.test.ts`；`web/tests/copy-hardcoded-f.test.ts`。
+

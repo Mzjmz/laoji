@@ -24,10 +24,10 @@
 | upload.bad_type | 不支持 .{ext} 格式 |
 | organize.timeout | 整理超时，原文已保留，未扣次数 |
 | entry.version_conflict | 这条内容在别处改过了，你的草稿已保留。刷新后可以重新编辑。 |
-| entry.limit | 这个空间的条目已经达到上限 |
+| entry.limit | 这个空间的条目满了，删掉一些再添加吧 |
 | entry.too_long | 这条内容过长，请缩短后再试 |
 | category.limit | 每个空间最多 50 个分类，先合并或删除一些再建吧 |
-| category.name_exists | 分类名已存在 |
+| category.name_exists | 分类名已存在，换一个吧 |
 | category.empty | {分类名} 还是空的 |
 | entry.leave_unsaved | 离开后修改不会保存。10 秒前有自动保存的草稿，下次打开可以恢复。 |
 | entry.draft_overwrite_title | 恢复草稿 |
@@ -133,7 +133,7 @@
 | CONFLICT_NAME_EXISTS | 409 | — | space.name_exists | 输入框下红字，「创建」置灰 | S38 空间弹窗 |
 | LIMIT_EXCEEDED | 409 | 空间 / 岗位卡 | space.limit、prep.job_cards_full | 新建按钮置灰 + 红字 | S1（20 个空间）、J15 |
 | LIMIT_EXCEEDED | 409 | key=categories | category.limit | 新建按钮置灰 + 红字 | S40 |
-| LIMIT_EXCEEDED | 409 | resource=entry | entry.limit | 新建按钮置灰 + 红字 | 条目上限 |
+| LIMIT_EXCEEDED | 409 | resource=entry | entry.limit | toast，不带小己 | 条目上限 |
 | STATE_CONFLICT | 409 | — | common.error | toast，并刷新数据 | S39 |
 | STATE_CONFLICT | 409 | reason=version_conflict | entry.version_conflict | 编辑区顶部红字 +「刷新」，本地草稿保留，不弹 toast | S41（P05 顶部） |
 | STATE_CONFLICT | 409 | reason=redact_failed | prep.resume_redact_failed | 失败卡片 + 「重新上传」，无小己 | J14 |
