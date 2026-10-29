@@ -1,11 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { collectMarkdown } from '@/server/export/markdown';
+import { HttpError } from '@/server/http/respond';
+import type { Ctx } from '@/server/kb/context';
+import { MockEmbedder } from '@/server/kb/embed';
+import { MockLlm } from '@/server/kb/llm';
 import { MemoryRepo } from '@/server/kb/repo/memory';
-import type { EntryRow, SpaceRow } from '@/server/kb/repo/types';
-import { UID, memCtx } from '../kb/helpers';
+import type { EntryRow, Repo, SpaceRow } from '@/server/kb/repo/types';
+import { OTHER, UID, clock, memCtx } from '../kb/helpers';
+
+/** 假仓库。collectMarkdown 只走空间、分类、条目这几条读路径。 */
+function bareCtx(
+  repo: Pick<Repo, 'listSpaces' | 'getSpace' | 'listCategories' | 'listEntries' | 'getEntry'>,
+): Ctx {
+  return {
+    repo: repo as Repo,
+    clock,
+    userId: UID,
+    embedder: new MockEmbedder(),
+    llm: new MockLlm(),
+    rateLimit: async () => ({ ok: true, retryAfterSec: 0 }),
+  };
+}
 
 function uid(n: number): string {
   return `aaaaaaaa-aaaa-4aaa-8aaa-${n.toString(16).padStart(12, '0')}`;
+}
+
+function seqId(n: number): string {
+  return `bbbbbbbb-bbbb-4bbb-8bbb-${n.toString(16).padStart(12, '0')}`;
 }
 
 async function addSpace(
@@ -68,6 +90,46 @@ function textOf(files: { name: string; data: Buffer }[], name: string): string {
   const file = files.find((item) => item.name === name);
   if (!file) throw new Error(`missing ${name}`);
   return file.data.toString('utf8');
+}
+
+function spaceRow(id: string, name: string): SpaceRow {
+  return {
+    id,
+    user_id: UID,
+    name,
+    type: 'custom',
+    role_key: null,
+    description: null,
+    icon: null,
+    sort: 0,
+    is_system: false,
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    deleted_at: null,
+  };
+}
+
+function entryRow(id: string, title: string, createdAt: string, spaceId: string): EntryRow {
+  return {
+    id,
+    user_id: UID,
+    space_id: spaceId,
+    category_id: uid(1),
+    title,
+    question: null,
+    key_points: [],
+    content_md: null,
+    tags: [],
+    difficulty: null,
+    source_type: 'manual',
+    source_ref_id: null,
+    status: 'draft',
+    embedding_status: 'pending',
+    version: 1,
+    created_at: createdAt,
+    updated_at: createdAt,
+    deleted_at: null,
+  };
 }
 
 describe('collectMarkdown', () => {
@@ -284,4 +346,218 @@ describe('collectMarkdown', () => {
     expect(other).toContain('自定义空间里的读书条目');
     expect(other).toContain('- 空间：自定义');
   });
+
+  it('文件名替换非法字符、去掉首尾空白和点、空名用 untitled、最长 80，重名按大小写不敏感追加序号', async () => {
+    const ctx = memCtx();
+    const dotted = await addSpace(ctx.repo, UID, '...');
+    const dottedCat = await addCategory(ctx.repo, UID, dotted.id, '***');
+    await addEntry(ctx.repo, UID, dotted.id, dottedCat.id, 't');
+
+    const space = await addSpace(ctx.repo, UID, 'A/B');
+    const cat = await addCategory(ctx.repo, UID, space.id, 'C:D');
+    const titles = [
+      '...',
+      '   ',
+      ' . .',
+      'a'.repeat(90),
+      `${'a'.repeat(80)}ZZZ`,
+      'ReadMe',
+      'readme',
+      'README',
+      '\u0001\u007f星',
+      '..你好..',
+      '  你好  ',
+    ];
+    for (const title of titles) await addEntry(ctx.repo, UID, space.id, cat.id, title);
+
+    const files = await collectMarkdown(ctx, 'all', null);
+    const eighty = 'a'.repeat(80);
+    expect(files.map((file) => file.name)).toEqual([
+      'untitled/___/t.md',
+      'A_B/C_D/untitled.md',
+      'A_B/C_D/untitled(2).md',
+      'A_B/C_D/untitled(3).md',
+      `A_B/C_D/${eighty}.md`,
+      `A_B/C_D/${eighty}(2).md`,
+      'A_B/C_D/ReadMe.md',
+      'A_B/C_D/readme(2).md',
+      'A_B/C_D/README(3).md',
+      'A_B/C_D/__星.md',
+      'A_B/C_D/你好.md',
+      'A_B/C_D/你好(2).md',
+    ]);
+    expect(textOf(files, `A_B/C_D/${eighty}.md`)).toContain(`# ${'a'.repeat(90)}`);
+    expect(textOf(files, 'A_B/C_D/__星.md')).toContain('# \u0001\u007f星');
+    expect(textOf(files, 'A_B/C_D/untitled.md')).toContain('# ...');
+    expect(textOf(files, 'A_B/C_D/你好.md')).toContain('# ..你好..');
+  });
+
+  it('超过一页的条目全部收录，并按 created_at 升序', async () => {
+    const ctx = memCtx();
+    const space = await addSpace(ctx.repo, UID, '翻页');
+    const cat = await addCategory(ctx.repo, UID, space.id, '类');
+    const titles: string[] = [];
+    for (let i = 0; i < 51; i += 1) {
+      const title = `n${String(i).padStart(2, '0')}`;
+      titles.push(title);
+      await addEntry(ctx.repo, UID, space.id, cat.id, title, { content_md: `正文${title}` });
+    }
+    const files = await collectMarkdown(ctx, 'space', space.id);
+    expect(files.map((file) => file.name)).toEqual(titles.map((title) => `翻页/类/${title}.md`));
+    expect(textOf(files, '翻页/类/n00.md')).toContain('正文n00');
+    expect(textOf(files, '翻页/类/n50.md')).toContain('正文n50');
+  });
+
+  it('scope=space 只含该空间；他人、已删空间和不存在的空间不进入结果', async () => {
+    const ctx = memCtx();
+    const mine = await addSpace(ctx.repo, UID, '我的');
+    const mineCat = await addCategory(ctx.repo, UID, mine.id, '类');
+    await addEntry(ctx.repo, UID, mine.id, mineCat.id, '我的条目', { content_md: '只导出我的' });
+    const other = await addSpace(ctx.repo, OTHER, '别人');
+    const otherCat = await addCategory(ctx.repo, OTHER, other.id, '密');
+    await addEntry(ctx.repo, OTHER, other.id, otherCat.id, '机密', { content_md: '不要出现' });
+    const extra = await addSpace(ctx.repo, UID, '另一个');
+    const extraCat = await addCategory(ctx.repo, UID, extra.id, '类');
+    await addEntry(ctx.repo, UID, extra.id, extraCat.id, '另一条', { content_md: '另一个空间' });
+
+    const one = await collectMarkdown(ctx, 'space', mine.id);
+    expect(one.map((file) => file.name)).toEqual(['我的/类/我的条目.md']);
+    expect(one[0].data.toString('utf8')).toContain('只导出我的');
+
+    const all = await collectMarkdown(ctx, 'all', mine.id);
+    const allText = all.map((file) => file.data.toString('utf8')).join('\n');
+    expect(all.map((file) => file.name)).toEqual(['我的/类/我的条目.md', '另一个/类/另一条.md']);
+    expect(allText).not.toContain('不要出现');
+    expect(allText).not.toContain('机密');
+
+    await expect(collectMarkdown(ctx, 'space', null)).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { field: 'spaceId', reason: 'must_be_uuid' },
+    });
+    await expect(collectMarkdown(ctx, 'space', uid(99))).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(collectMarkdown(ctx, 'space', other.id)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+
+  it('列出后 getEntry 为 NOT_FOUND 的条目跳过，其它错误原样抛出', async () => {
+    const space = spaceRow(uid(2), '库');
+    const live = entryRow(uid(3), '留下', '2026-01-02T00:00:00.000Z', space.id);
+    const ghost = entryRow(uid(4), '幽灵', '2026-01-03T00:00:00.000Z', space.id);
+    const skipped = await collectMarkdown(
+      bareCtx({
+        listSpaces: async () => [space],
+        getSpace: async () => space,
+        listCategories: async () => [],
+        listEntries: async () => [ghost, live],
+        getEntry: async (_user, id) => (id === ghost.id ? null : live),
+      }),
+      'all',
+      null,
+    );
+    expect(skipped.map((file) => file.name)).toEqual(['库/留下.md']);
+    expect(skipped[0].data.toString('utf8')).toContain('- 分类：未分类');
+    expect(skipped[0].data.toString('utf8')).not.toContain('幽灵');
+
+    await expect(
+      collectMarkdown(
+        bareCtx({
+          listSpaces: async () => [space],
+          getSpace: async () => space,
+          listCategories: async () => [],
+          listEntries: async () => [live],
+          getEntry: async () => {
+            throw new HttpError('FORBIDDEN', 'no');
+          },
+        }),
+        'all',
+        null,
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    await expect(
+      collectMarkdown(
+        bareCtx({
+          listSpaces: async () => [space],
+          getSpace: async () => space,
+          listCategories: async () => [],
+          listEntries: async () => [live],
+          getEntry: async () => {
+            throw new Error('db down');
+          },
+        }),
+        'all',
+        null,
+      ),
+    ).rejects.toThrow('db down');
+  });
+
+  it('下一页游标与上一页相同则停止', async () => {
+    const space = spaceRow(uid(5), '停');
+    const rows = Array.from({ length: 51 }, (_, index) =>
+      entryRow(
+        seqId(index),
+        `t${index}`,
+        `2026-01-01T00:00:${String(index).padStart(2, '0')}.000Z`,
+        space.id,
+      ),
+    );
+    let calls = 0;
+    const files = await collectMarkdown(
+      bareCtx({
+        listSpaces: async () => [space],
+        getSpace: async () => space,
+        listCategories: async () => [],
+        listEntries: async () => {
+          calls += 1;
+          if (calls > 3) throw new Error('cursor loop');
+          return rows;
+        },
+        getEntry: async (_user, id) => rows.find((row) => row.id === id) ?? null,
+      }),
+      'all',
+      null,
+    );
+    expect(calls).toBe(2);
+    expect(files).toHaveLength(100);
+    expect(files[0].name).toBe('停/t0.md');
+    expect(files[1].name).toBe('停/t0(2).md');
+  });
+
+  it('游标一直变化时翻页停在 400 页', async () => {
+    const space = spaceRow(uid(6), '多');
+    let calls = 0;
+    let gets = 0;
+    const files = await collectMarkdown(
+      bareCtx({
+        listSpaces: async () => [space],
+        getSpace: async () => space,
+        listCategories: async () => [],
+        listEntries: async (_user, query) => {
+          calls += 1;
+          const start = (calls - 1) * 50;
+          return Array.from({ length: query.limit }, (_, index) => {
+            const n = start + index;
+            return entryRow(
+              seqId(n),
+              `p${n}`,
+              new Date(Date.UTC(2020, 0, 1) + n * 1000).toISOString(),
+              space.id,
+            );
+          });
+        },
+        getEntry: async () => {
+          gets += 1;
+          return null;
+        },
+      }),
+      'all',
+      null,
+    );
+    expect(files).toEqual([]);
+    expect(calls).toBe(400);
+    expect(gets).toBe(20000);
+  }, 30_000);
 });

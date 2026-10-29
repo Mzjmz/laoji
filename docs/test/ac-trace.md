@@ -1654,3 +1654,11 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 `Countdown` 的秒数在按钮上，`aria-live=off`，逐秒改文案不播报。归零时旁边的 `aria-live=polite` 区域说一次调用方传入的 `label`，之后再跳秒也不改这段文字。没有新句子。
 
 用例：`web/tests/a11y/ui-primitives.test.tsx`。全量 `a11y-*.spec.ts` 保持通过。附录 E 的证据行不改。
+
+## T43-05 Markdown 导出 collectMarkdown
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/server/export/markdown.test.ts` 用内存假仓库调用 `collectMarkdown`（`web/src/server/export/markdown.ts`）。不改 src。路径是 `{空间}/{分类}/{标题}.md`。没有未删除分类时，文件放在 `{空间}/` 下，正文里的分类名是「未分类」。空间目录名和分类目录名按 `created_at`、`id` 升序分配；同一层里大小写不敏感的重名写成 `名称(2)`、`名称(3)`。同一个目录里的条目再按 `created_at`、`id` 升序。文件名把 `\ / : * ? " < > |` 和控制字符换成 `_`，去掉首尾空白和点，空名用 `untitled`，最长 80。标题、问题、要点、正文里的 Markdown 原样写入。front matter 用 JSON 转义，`difficulty` 为 null 时省略这一行。软删除的条目不出现。软删除的分类不作为目录出现；分类下仍活着的条目按「未分类」导出。读书空间和 `source=reading` 的条目会导出。没有任何条目时返回空列表。列出之后 `getEntry` 为 NOT_FOUND 的条目跳过，其它错误原样抛出。翻页游标不前进就停止；游标一直变化时最多 400 页。
+
+用例：`web/tests/server/export/markdown.test.ts`。附录 E 的 AC-14 证据行仍指向原来的用例。
