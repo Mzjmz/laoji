@@ -8,6 +8,7 @@ import {
   RESUME_TEXT,
   blankRec,
   cards,
+  clearPrepStore,
   fileView,
   files,
   iso,
@@ -22,6 +23,7 @@ export const mockPrep = {
   reset() {
     cards.clear();
     files.clear();
+    clearPrepStore();
     st.clock = () => Date.now();
     st.scenario = '';
     st.stickyFail = null;

@@ -135,16 +135,21 @@ export const prepHandlers: HttpHandler[] = [
   }),
   http.get(p('/quota'), ({ request }) => {
     if (!prepOwnsQuota(request)) return undefined;
+    // quota_exhausted 只改这一次 GET 的展示：used=上限、remaining=0，页面走 S36。
+    // 不写 st。没带头的 GET 和 mockPrep.quota() 仍是真实账本。
+    const exhausted = scenarioOf(request) === 'quota_exhausted';
+    const used = exhausted ? st.limit : st.used;
+    const reserved = exhausted ? 0 : st.reserved;
     return HttpResponse.json({
       date: shanghaiDate(st.clock()),
       reset_at: '2026-10-23T16:00:00Z',
       items: [
         {
           key: 'jobprep_daily',
-          used: st.used,
-          reserved: st.reserved,
+          used,
+          reserved,
           limit: st.limit,
-          remaining: Math.max(0, st.limit - st.used - st.reserved),
+          remaining: exhausted ? 0 : Math.max(0, st.limit - st.used - st.reserved),
           warn80: jobprepWarn80(),
         },
         { key: 'questions_daily', used: 0, reserved: 0, limit: 5, remaining: 5, warn80: false },

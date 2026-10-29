@@ -2,6 +2,7 @@
  * 面试准备 mock 的内存状态。
  * 卡片、简历文件、配额和时钟都在这里，handler 与场景注入共用。
  */
+import { API_MOCKING } from '@/lib/env';
 import { shouldLogWarn80, stickyWarn80 } from '@/lib/quota-warn';
 import { jdLengthIssue, prepProgress, SELF_MAX } from '@/lib/prep/progress';
 import type { PrepCard, PrepNotice, PrepReservation } from '@/lib/prep/types';
@@ -145,6 +146,7 @@ export function pushEvent(name: string, props: PrepServerEvent['props']) {
 
 export function publish(rec: Rec): PrepCard {
   rec.card.progress = prepProgress(rec.card, rec.config.questions);
+  persistPrep();
   return structuredClone(rec.card);
 }
 
@@ -357,3 +359,66 @@ export function syncSettlingResume(rec: Rec) {
   rec.card.redact_fail_reason = null;
   rec.snapshot = f.resume_text_redacted;
 }
+
+/** 浏览器 e2e 整页刷新后仍能读到岗位卡和清单。单测不打开 API_MOCKING。 */
+const PREP_STORE_KEY = 'laoji:mock:prep';
+
+export function clearPrepStore() {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(PREP_STORE_KEY);
+  } catch {
+    // 隐私模式：当次内存状态仍可用
+  }
+}
+
+function persistPrep() {
+  if (!API_MOCKING || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(
+      PREP_STORE_KEY,
+      JSON.stringify({
+        cards: [...cards.values()],
+        used: st.used,
+        reserved: st.reserved,
+        limit: st.limit,
+        hits: st.hits,
+      }),
+    );
+  } catch {
+    // 隐私模式：当次内存状态仍可用
+  }
+}
+
+function restorePrep() {
+  if (!API_MOCKING || typeof localStorage === 'undefined') return;
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(PREP_STORE_KEY);
+  } catch {
+    return;
+  }
+  if (!raw) return;
+  try {
+    const data = JSON.parse(raw) as {
+      cards?: Rec[];
+      used?: number;
+      reserved?: number;
+      limit?: number;
+      hits?: number[];
+    };
+    if (!Array.isArray(data.cards)) return;
+    cards.clear();
+    for (const rec of data.cards) {
+      const id = rec?.card?.id;
+      if (id) cards.set(id, rec);
+    }
+    if (typeof data.used === 'number') st.used = data.used;
+    if (typeof data.reserved === 'number') st.reserved = data.reserved;
+    if (typeof data.limit === 'number') st.limit = data.limit;
+    if (Array.isArray(data.hits)) st.hits = data.hits.filter((n) => typeof n === 'number');
+  } catch {
+    // 坏数据当没有
+  }
+}
+
+restorePrep();
