@@ -57,13 +57,10 @@ async function expectAlertBelow(input: Locator, alert: Locator) {
   expect(follows).toBe(true);
 }
 
-it.fails('空间改名后列表和标题换成新名字，刷新仍在', async ({ page }) => {
-  // DEFECT: P04 没有空间改名入口。分类行有「重命名 {名}」，空间栏只有「新建空间」和
-  // 「删除 {空间名}」。updateSpace（PATCH /spaces/{id}）在接口和浏览器 mock 里都有，
-  // 页面不调用。下面按分类改名的同一套可访问名称写期望，不改业务 src，不加文案。
+it('空间改名后列表和标题换成新名字，刷新仍在', async ({ page }) => {
   await loginOnboarded(page);
   await expect(page.getByRole('link', { name: SEEDED_SPACE })).toBeVisible();
-  // 缺这个按钮时要尽快断言失败。click 会拖到整段超时，test.fail 不把超时算作预期失败。
+  // 缺这个按钮时要尽快断言失败。click 会拖到整段超时。
   const rename = page.getByRole('button', { name: `重命名 ${SEEDED_SPACE}` });
   await expect(rename).toBeVisible({ timeout: 3_000 });
   await rename.click();
