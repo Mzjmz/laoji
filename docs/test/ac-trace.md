@@ -1997,3 +1997,24 @@ AC-09-21：新建弹窗和编辑弹窗都显示 `prep.cross_border`，其中「�
 AC-09-36：MSW 在 service worker 里直接回应，`page.route` 看不到 `/api/v1/job-cards`。这条用例在页面 fetch 里把列表、单卡 GET 和建卡 POST 改写成没有 handler 的 `/__e2e/job-cards`，worker 放行后由 `page.route` 与 `context.route` 返回 50 张不含 `jd_text` 的列表（单卡详情另含 `jd_text`）。页面显示「我的岗位卡 50 张」和附录 F `prep.job_cards_full`（J15），列上的「新建岗位卡」和切换器里的「新建岗位卡」都禁用。点这两处都不打开弹窗，不发建卡请求，也不发 breakdown / match / retry / questions。
 
 用例：`web/e2e/prep-create-guards.spec.ts`。附录 E 的 AC-09-1、AC-09-16、AC-09-21、AC-09-36 证据行仍指向原来的 `web/tests` 用例。
+
+
+## T49-02 失败步重试与状态码 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不改 `web/src/mocks/fe-a-prep.ts`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/e2e/prep-retry.spec.ts` 只在 Chromium 上跑。MSW 的 service worker 会在页面里消化 `/api/v1`，`page.route` 看不到。本规格关掉 service worker，并挡住 fallback 对 `fetch` 的替换，岗位解析的失败、重试和状态码由 `page.route` 注入。登录用 `e2e/helpers/login.ts`。登录后从主导航进面试准备。页面时钟停在受理日，轮询靠 `clock.runFor`。
+
+AC-09-17a：步骤 2 失败后是 partial，拆解摘要还在，进度 0，备战清单 skipped，重试此步可用。设置页岗位解析已用 0、预留 1。重试成功后进度 100，拆解仍在，重试按钮消失，备战清单 ok。设置页已用 1、预留 0、剩余 9。
+
+AC-09-17b：步骤 3 失败时次数已在步骤 2 结算。重试开始时 GET /quota 的 jobprep 是已用 1、预留 0、剩余 9。完成后徽标仍是 9/10，设置页已用 1、预留 0。
+
+AC-09-23：partial 时进度 `0%`，J10 是 `prep.step_failed`，备战区没有小己图片，也没有「已完成」。
+
+AC-09-25：同一张卡失败步重试 3 次后，第 4 次 `POST /retry` 返回 429 `RETRY_LIMIT`（`scope=card`）。页面出现 J16a `prep.retry_limit_card`。徽标仍是 9/10。
+
+AC-09-51：第一发 breakdown 停在 202 之前再点生成。第二次 `POST /breakdown` 返回 409 `TASK_IN_PROGRESS`（`phase=running`）。J24 与 toast 都是 `prep.task_in_progress`，生成按钮禁用。
+
+AC-09-52：过受理日后再重试，`POST /retry` 返回 409 `RETRY_EXPIRED`。J23 是 `prep.retry_expired`，重试按钮消失，生成按钮是「重新生成」。预留释放，设置页已用 0、预留 0。
+
+用例：`web/e2e/prep-retry.spec.ts`。附录 E 的 AC-09-17a、AC-09-17b、AC-09-23、AC-09-25、AC-09-51、AC-09-52 证据行仍指向原来的 `web/tests` 用例。
