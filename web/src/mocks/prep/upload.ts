@@ -27,6 +27,16 @@ function overResumeCap(purpose: FileRec['purpose']) {
   return purpose === 'resume' && activeResumes().length >= st.resumeFilesMax;
 }
 
+/** 读不到文件头时返回空串，调用方按不是 PDF 拒绝。 */
+async function pdfMagic(file: File): Promise<string> {
+  try {
+    const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+    return String.fromCharCode(...head);
+  } catch {
+    return '';
+  }
+}
+
 /** 可选的岗位卡。不存在就忽略，不因为这个字段失败。 */
 function linkCard(cardId: string, notice: 'pending' | 'parse_failed', fileId: string | null) {
   if (!cardId) return;
@@ -78,6 +88,10 @@ export async function upload(req: Request) {
   if (size > 10 * 1024 * 1024) return err(413, 'PAYLOAD_TOO_LARGE');
   if (scenario === 'scanned' || (ext === 'pdf' && scenario === 'scanned_pdf'))
     return err(422, 'SCANNED_PDF');
+  // 与服务端 validateFile 相同：扩展名是 pdf 时，前 5 字节必须是 %PDF-。
+  if (ext === 'pdf' && (!file || (await pdfMagic(file)) !== '%PDF-')) {
+    return err(415, 'UNSUPPORTED_FILE_TYPE', { ext });
+  }
   if (overResumeCap(purpose)) return resumeCap();
   let text = '';
   if (file && typeof file.text === 'function') {

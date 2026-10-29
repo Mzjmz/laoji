@@ -201,7 +201,8 @@ function domFile(name: string, bytes: string, type: string): File {
 }
 
 function fileWithSize(name: string, size: number): File {
-  const file = domFile(name, 'x', 'application/pdf');
+  // 客户端只看 size。mock 会复核 PDF 魔数，成功上传的字节必须以 %PDF- 开头。
+  const file = domFile(name, '%PDF-1.4\n', 'application/pdf');
   Object.defineProperty(file, 'size', { value: size });
   return file;
 }
