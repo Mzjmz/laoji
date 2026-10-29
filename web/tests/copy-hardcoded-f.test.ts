@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Q19-10：附录 F 的五句走 t(key)，可见文字逐字不变，并带 data-copy-key。
- * 分类重名走 category.name_exists，源码不再写「分类名已存在」，也不使用 entry.limit。
+ * 分类重名走 category.name_exists（「分类名已存在，换一个吧」）。
+ * 源码不写这句，也不使用 entry.limit。entry.limit 定稿是 toast 文案。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -105,10 +106,13 @@ describe('Q19-10 附录 F 五句', () => {
   });
 
   it('CategoryActions 重名使用 category.name_exists，字面量不在', () => {
+    expect(COPY['category.name_exists']).toBe('分类名已存在，换一个吧');
+    expect(COPY['entry.limit']).toBe('这个空间的条目满了，删掉一些再添加吧');
     const src = read('src/app/knowledge/_components/CategoryActions.tsx');
     expect(src).toContain("key: 'category.name_exists'");
     expect(src).toContain('<ErrorText copyKey={e.key} />');
     expect(src).not.toContain('分类名已存在');
+    expect(src).not.toContain('分类名已存在，换一个吧');
     expect(src).not.toContain('const NAME_EXISTS');
     expect(src).not.toContain('TODO(FE-A)');
     expect(src).not.toContain('text: string');

@@ -259,6 +259,7 @@ export function resolveError(
 /**
  * 对照表「提示方式」以 toast 为主的错误码（其余默认红字/空态/卡片，由页面渲染）。
  * QUOTA_EXCEEDED：对照表为「按钮置灰；已点击后才被拒时用 toast」——走到 handleApiError 即已点击，故 toast。
+ * entry.limit 是 toast、不带小己。LIMIT_EXCEEDED 的其它行仍由页面渲染，不进这个集合。
  */
 const TOAST_CODES = new Set<string>([
   'UNAUTHORIZED',
@@ -292,7 +293,7 @@ export function handleApiError(
   if (body.code === 'UNAUTHORIZED') {
     sink.toast(r.text, r.key);
     sink.toLogin();
-  } else if (TOAST_CODES.has(body.code)) {
+  } else if (TOAST_CODES.has(body.code) || r.key === 'entry.limit') {
     sink.toast(r.text, r.key);
   }
   return r;

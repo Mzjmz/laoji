@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, resolveError } from '@/lib/errors';
+import { ApiError, handleApiError, registerErrorSink, resolveError } from '@/lib/errors';
 import { COPY, ERROR_TABLE, SOURCE_PROBLEMS, type CopyKey } from '@/lib/generated/error-map';
 import { t } from '@/lib/i18n';
 import type { components } from '@/api/generated/schema';
@@ -440,7 +440,13 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
         { code: 'LIMIT_EXCEEDED', message: '', details: { resource: 'entry', limit: 500 } },
         'job_cards',
       ).text,
-    ).toBe('这个空间的条目已经达到上限');
+    ).toBe('这个空间的条目满了，删掉一些再添加吧');
+    expect(
+      resolveError(
+        { code: 'LIMIT_EXCEEDED', message: '', details: { resource: 'entry', limit: 500 } },
+        'job_cards',
+      ).display,
+    ).toBe('toast，不带小己');
     expect(
       resolveError(
         {
@@ -451,6 +457,44 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
         'prep',
       ).key,
     ).toBe('category.limit');
+  });
+  it('entry.limit 由 handleApiError toast，空间上限和分类上限不 toast', () => {
+    const calls: Array<[string, string]> = [];
+    registerErrorSink({
+      toast: (text, key) => {
+        calls.push([text, key]);
+      },
+      toLogin: () => {},
+    });
+    try {
+      const entry = handleApiError(
+        new ApiError(409, {
+          code: 'LIMIT_EXCEEDED',
+          message: '',
+          details: { resource: 'entry', limit: 3 },
+        }),
+      );
+      expect(entry.key).toBe('entry.limit');
+      expect(entry.display).toBe('toast，不带小己');
+      expect(calls).toEqual([['这个空间的条目满了，删掉一些再添加吧', 'entry.limit']]);
+      handleApiError(
+        new ApiError(409, {
+          code: 'LIMIT_EXCEEDED',
+          message: '',
+          details: { resource: 'space', limit: 20 },
+        }),
+      );
+      handleApiError(
+        new ApiError(409, {
+          code: 'LIMIT_EXCEEDED',
+          message: '',
+          details: { resource: 'category', limit: 50 },
+        }),
+      );
+      expect(calls).toHaveLength(1);
+    } finally {
+      registerErrorSink({ toast: () => {}, toLogin: () => {} });
+    }
   });
   it('J14 文案仍在，但不再挂在 RESUME_REDACT_FAILED 上', () => {
     expect(COPY['prep.resume_redact_failed']).toContain('没有简历');
@@ -466,7 +510,8 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(t('category.empty', { 分类名: 'OLAP（ClickHouse）' })).toBe(
       'OLAP（ClickHouse） 还是空的',
     );
-    expect(COPY['category.name_exists']).toBe('分类名已存在');
+    expect(COPY['category.name_exists']).toBe('分类名已存在，换一个吧');
+    expect(COPY['entry.limit']).toBe('这个空间的条目满了，删掉一些再添加吧');
     expect(COPY['entry.draft_overwrite_title']).toBe('恢复草稿');
     expect(t('entry.draft_overwrite_body', { n: 2 })).toBe('服务端已有更新（版本 2），继续将覆盖');
     expect(COPY['entry.draft_overwrite_confirm']).toBe('继续');
@@ -501,17 +546,14 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(r.key).toBe('auth.code_expired');
     expect(r.text).toBe('验证码已过期，请重新获取');
   });
-  it(
-    'AC-15-1: resolveError 把头像 413（field=file, reason=too_large）映射成 upload.too_large，不是 profile.avatar_too_large',
-    () => {
-      expect(COPY['profile.avatar_too_large']).toBe('头像不能超过 2MB');
-      const resolved = resolveError({
-        code: 'PAYLOAD_TOO_LARGE',
-        message: '头像不能超过 2MB',
-        details: { field: 'file', reason: 'too_large' },
-      });
-      expect(resolved.key).toBe('profile.avatar_too_large');
-      expect(resolved.text).toBe('头像不能超过 2MB');
-    },
-  );
+  it('AC-15-1: resolveError 把头像 413（field=file, reason=too_large）映射成 upload.too_large，不是 profile.avatar_too_large', () => {
+    expect(COPY['profile.avatar_too_large']).toBe('头像不能超过 2MB');
+    const resolved = resolveError({
+      code: 'PAYLOAD_TOO_LARGE',
+      message: '头像不能超过 2MB',
+      details: { field: 'file', reason: 'too_large' },
+    });
+    expect(resolved.key).toBe('profile.avatar_too_large');
+    expect(resolved.text).toBe('头像不能超过 2MB');
+  });
 });

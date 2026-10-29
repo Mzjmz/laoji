@@ -116,7 +116,12 @@ describe('FE-3 P04 空间与分类操作', () => {
     fireEvent.click(await screen.findByTestId('new-category'));
     fireEvent.change(screen.getByTestId('new-category-name'), { target: { value: '数据建模' } });
     await clickAct('new-category-submit');
-    expect(await screen.findByText('分类名已存在')).toBeTruthy();
+    const name = screen.getByTestId('new-category-name');
+    const alert = await screen.findByText('分类名已存在，换一个吧');
+    expect(alert.getAttribute('data-copy-key')).toBe('category.name_exists');
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(name.closest('form')?.contains(alert)).toBe(true);
+    expect(name.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.change(screen.getByTestId('new-category-name'), { target: { value: '调度' } });
     await clickAct('new-category-submit');
     await waitFor(() => expect(screen.getAllByTestId('category-item')).toHaveLength(3));
@@ -169,6 +174,35 @@ describe('FE-3 P04 空间与分类操作', () => {
 });
 
 describe('FE-3 P06 录入抽屉', () => {
+  it('新建条目 409 LIMIT_EXCEEDED resource=entry 弹 toast、无小己元素', async () => {
+    server.use(
+      http.post('*/api/v1/entries', () =>
+        HttpResponse.json(
+          { code: 'LIMIT_EXCEEDED', message: 'full', details: { resource: 'entry', limit: 3 } },
+          { status: 409 },
+        ),
+      ),
+    );
+    await openDrawer();
+    const mascots = () =>
+      document.querySelectorAll('[data-pose], img[alt="小己"], img[data-role="mini"]').length;
+    const before = mascots();
+    paste('满了也要能提示\n正文');
+    await clickAct('direct-save');
+    const toast = await screen.findByRole('status');
+    expect(toast.getAttribute('data-copy-key')).toBe('entry.limit');
+    expect(toast.textContent).toBe('这个空间的条目满了，删掉一些再添加吧');
+    expect(toast.querySelector('img, [data-pose], [data-role]')).toBeNull();
+    expect(document.querySelectorAll('[data-copy-key="entry.limit"]')).toHaveLength(1);
+    expect(
+      screen.getByRole('dialog').querySelector('[data-pose], img[alt="小己"], [data-role="mini"]'),
+    ).toBeNull();
+    expect(document.querySelectorAll('[data-pose]')).toHaveLength(0);
+    expect(mascots()).toBe(before);
+    expect((screen.getByTestId('direct-save') as HTMLButtonElement).disabled).toBe(false);
+    expect(alive()).toHaveLength(1);
+  });
+
   it('S5「录入第一条」打开抽屉；直接保存入库', async () => {
     const [sp] = await k.listSpaces();
     const cats = await k.listCategories(sp!.id!);
