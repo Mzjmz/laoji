@@ -1764,3 +1764,20 @@ P05 恢复草稿时，若草稿 `baseVersion` 小于服务端 `version`，不再
 375 宽时「邮箱登录」是主按钮（`bg-primary`），「微信登录」是次按钮并带附录 F `prep.coming_soon`（即将开放）。未勾选和已勾选协议时点微信都只出现 `auth.wechat_soon`，不出现协议提示，不发 `/api/v1/auth/`。
 
 用例：`web/e2e/login-errors.spec.ts`。附录 E 的 AC-01-1、AC-01-2、AC-01-4、AC-01-5、AC-01-6、AC-01-10、AC-01-11、AC-02-0、AC-02-1、AC-G-10 证据行仍指向原来的 `web/tests` 用例。
+
+## T38-07 岗位准备重试计数真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/prep-retry.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`PREP_REPO=supabase` 时 `retryJobCard` 使用传入的 `SupabaseJobCardRepo`。次数是 `event` 上 `name=jd_analyze_step_retry` 的行，按上海日窗计，不是岗位卡上的列。不改源码，不加可见文案，不改 openapi，没有新迁移。
+
+匹配步两次失败重试都返回卡片：坏 JSON 被写成 `match=failed`，不抛错。两次各写一行 `step=match`，计数为 2，`analyze_status` 仍是 `partial`。计划步先失败再成功，计数从 1 到 2。`clearRetryLedger` 只清进程内账本，不删事件行，清完仍是 2。这组数字与内存 `MemoryRepo.countJdAnalyzeStepRetries` 相同。成功后 `analyze_status=ready`，`match=ok`、`plan=ok`。
+
+卡上限读 `system_config.job_step_retry_daily`。用满后下一次是 429 `RETRY_LIMIT`，`details.scope=card`。这次不调用模型，也不再写事件。用户上限读 `job_step_retry_user_daily`。再填到该上限后是 429 `RETRY_LIMIT`，`scope=user`，当日该用户的事件行数等于该上限。被拒绝的调用不增加模型次数。
+
+两个 `SupabaseJobCardRepo`（同一用户的两个会话）并发重试同一张计划失败的卡，只有一边成功。另一边在模型返回前就是 409 `TASK_IN_PROGRESS`。模型只调用一次，事件只有一行。测试进程 `NODE_ENV=test`，`SupabasePrepReservationRepo.bound` 保持 null，所以互斥是 `retry.ts` 的进程内 `inflight`，次数仍是真库事件行。两个进程靠 `quota_reservation` 互斥的路径不在这条用例里。附录 E 的 AC-09-51 证据行仍指向 `web/tests/flows/flow-prep-mutex.test.tsx`。
+
+模型响应用注入的 `Llm`，限流桩始终放行。只删除本次用户的事件行，用户由 `withUsers` 删掉。不出网，不发邮件。
+
+用例：`web/tests/db/prep-retry.test.ts`。附录 E 的证据行不改。
+
