@@ -2113,3 +2113,18 @@ PRD v2.7.15 勘误：兜底命中后分析成功仍计 1 次岗位解析，重�
 受理时的额度查询发生在结算之前。查询缓存 30 秒内不会自己重取。用例在分析完成并读到已结算次数之后，把页面时钟拨过 35 秒再打开设置页，额度卡读到的是结算后的已用和预留。
 
 用例：`web/e2e/prep-redact-failed.spec.ts`。附录 E 的 AC-09-27、AC-09-32、AC-G-16、AC-G-17 证据行仍指向原来的 `web/tests` 用例。
+
+
+## T50-03 开关与配置热更
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `web/src`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/e2e/flags-config.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。直调用 `page.evaluate(fetch)`。热更在本文件用 `page.route` 注入。
+
+1b/1d 默认关。生成后拆解里没有「岗位真相局」，没有 `data-testid=truth`，没有「有离线数仓经验」，也没有「即将开放」。备战清单仍在。匹配页没有「面试策略」，没有 `data-testid=strategy`，没有「用项目讲指标」。单独的 truth / strategy 路径被 route 拦住，命中数为 0。GET 岗位卡的 `breakdown.truth` 与 `plan.strategy` 为 null。
+
+押题入口不是链接。`step-2` 带 `aria-disabled` 和 `data-coming-soon`。点击不发 POST `/questions`，也不进入 `/prep/questions`。直调 POST 的预期是 403 `FEATURE_DISABLED`。浏览器 MSW 实际返回 409 `FEATURE_DISABLED`（`web/src/mocks/prep/handlers.ts`）。错误表和 `postQuestions` 是 403。这条用 `it.fails` 锁住，不改 mock，不在 route 里伪造 403。
+
+额度卡读的是 GET `/quota`，不是公开配置。默认问答上限是 50。刷新前用 route 把公开配置注入为 `qa_daily=5`，并把同一份热值注入 GET `/quota`。MSW 的 service worker 会直接应答页面请求，`page.route` 看不到。刷新后只给这两个 GET 加上 `accept: msw/passthrough`，请求落到网络，再由 `page.route` 和 context 的 route 注入。刷新后问答行 `data-limit` 为 5，其余上限仍是 30、10、5、3。页面里再读这两个接口，公开配置 `qa_daily` 为 5，额度 `qa_daily.limit` 为 5。
+
+用例：`web/e2e/flags-config.spec.ts`。附录 E 的 AC-09-42、AC-09-44、AC-16-1 证据行仍指向原来的 `web/tests` 用例。
