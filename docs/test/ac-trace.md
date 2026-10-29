@@ -1133,3 +1133,49 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 `queries.ts` 的五个 hook：`useMe` 的 key 是 `qk.me`，`useSpaces` 是 `kqk.spaces`，`useCategories` 是 `kqk.categories(spaceId)`，`useEntries` 是 `kqk.entries(filter)`，`useEntry` 是 `kqk.entry(id)`。没有 spaceId 不请求分类；没有 `space_id` 不请求条目。分类结果按 `sort` 升序。换空间或换条目 id 就换 key 并请求新的资源。条目每页 `limit` 是 `PAGE_SIZE`（20），下一页带服务端 `next_cursor`。difficulty / sort 变更后的第一次请求不带上一档 cursor。`useEntries` 的 `staleTime` 是 0，切回同一筛选会再请求第 1 页。`invalidateQueries({ queryKey: ['me'] })` 只刷新 `useMe`。`['spaces']` 刷新空间和分类（分类 key 以 `spaces` 开头）。`['entries']` 刷新条目列表，不刷新 `['entry', id]`。`kqk.entry(id)` 只刷新该详情。
 
 用例：`web/tests/server/resume/list.test.ts`，`web/tests/lib/knowledge/queries.test.tsx`。附录 E 的 AC-09-48、AC-07-1 证据行仍指向原来的用例。
+
+## T40-05 prep-states 像素重跑
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+在 origin/main `b8d00dcc`（新于 `226dfb5`，已含 T38-08、T40-01 到 T40-04）上，用 chromium（`.pw-browsers` 的 chromium-1248）重跑 `web/tests/visual/prep-states-pixel.test.ts`。阈值 `REGION_MAX_DIFF=0.005`、`INCLUDE_AA=false`、裁切坐标和 `web/tests/visual/baseline/prep-states.png` 都没改。29 格的 `diffRatio` 都高于 0.005，没有一格从 `it.fails` 改成 `it`。J14 仍按设计排除。29 格的格子盒都是 dx=dy=dw=dh=0，`posOk` 为 true。J13 的插图断言不通过：期望没有图，页面上有 `xj-mini.png`，测量尺寸 0×0（`XiaojiMini` 的 `pin-off`、`size={1}`）。
+
+字体：截图当下 `document.fonts.status` 已是 `loaded`。PrepNunito（200–1000）、PrepBaloo（400–800）、PrepCJK 400/700/800 五张脸都是 loaded，`document.fonts.check` 对 400/700/800 都为 true。再等 `document.fonts.ready` 后重测，除 J26 外比例与第一次相同；J26 从 0.068695 升到 0.074106，脸的 status 没有变化，不是字体晚到。标题 `.m` 为 14px/700，说明 `.f12` 为 12px/400，颜色是 `--fg-2` rgb(94, 83, 122) 与 `--fg-3` rgb(110, 100, 136)，`-webkit-font-smoothing` 为 antialiased。
+
+抗锯齿：`includeAA` 仍是 false。pixelmatch 已把检出的抗锯齿像素（diff 黄点）排除在比例之外。诊断里把 `includeAA` 设为 true 时，29 格比例都上升，没有一格掉到 0.005 以下。整数平移 ±4px，最佳对齐几乎都是 dx=0、dy=0；J24 与 S36 在 dy=-1 时略降（0.025733、0.021383），仍高于 0.005。剩下的是字形栅格化残差。不改阈值，不重打基线。
+
+重跑比例（相对像素评审 `docs/pixel-review/index.md` 的 main `9a184e4`）：
+
+| 格 | 评审 | 重跑 |
+|---|---:|---:|
+| S30 | 0.0529 | 0.024513 |
+| J1 | 0.0728 | 0.024859 |
+| J12 | 0.0673 | 0.037443 |
+| J2 | 0.1042 | 0.057301 |
+| J3 | 0.0982 | 0.054905 |
+| J4 | 0.0314 | 0.019771 |
+| J5 | 0.0423 | 0.018845 |
+| J6 | 0.0976 | 0.030602 |
+| J7 | 0.0319 | 0.017938 |
+| J8 | 0.0231 | 0.012569 |
+| J9 | 0.0808 | 0.040788 |
+| J10 | 0.0903 | 0.046002 |
+| J11 | 0.0714 | 0.045181 |
+| J15 | 0.0297 | 0.016473 |
+| J16a | 0.0467 | 0.028516 |
+| J16b | 0.0585 | 0.029244 |
+| J17 | 0.0235 | 0.016988 |
+| J13 | 0.0815 | 0.044255 |
+| J18 | 0.1124 | 0.060513 |
+| J19a | 0.0708 | 0.034347 |
+| J19b | 0.0801 | 0.037627 |
+| J20 | 0.0802 | 0.043034 |
+| J21 | 0.1053 | 0.057561 |
+| J22 | 0.0569 | 0.029630 |
+| J23 | 0.0585 | 0.035034 |
+| J24 | 0.0514 | 0.029257 |
+| J25 | 0.1169 | 0.062749 |
+| J26 | 0.0961 | 0.068695 |
+| S36 | 0.0314 | 0.022232 |
+
+用例：`web/tests/visual/prep-states-pixel.test.ts`（29 格仍是 `it.fails`）。附录 E 的证据行不改。
