@@ -331,9 +331,17 @@ export function ReadingScreen() {
             <Button
               type="button"
               onClick={() =>
-                void confirmOrganize(org!.task_id!, { items: org!.items ?? [] }).then(() =>
-                  setOrg(null),
-                )
+                void confirmOrganize(org!.task_id!, { items: org!.items ?? [] }).then(async () => {
+                  // kqk.categories 是 ['spaces', spaceId, 'categories']，确认时还没有 spaceId。
+                  await Promise.all([
+                    qc.invalidateQueries({ queryKey: ['spaces'] }),
+                    qc.invalidateQueries({
+                      predicate: (q) => q.queryKey.includes('categories'),
+                    }),
+                    qc.invalidateQueries({ queryKey: ['entries'] }),
+                  ]);
+                  setOrg(null);
+                })
               }
             >
               确认
