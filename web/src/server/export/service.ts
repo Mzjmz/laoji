@@ -3,6 +3,7 @@ import { HttpError, notFound, type ErrorCode } from '@/server/http/respond';
 import { asObject, oneOf, uuid } from '@/server/http/validate';
 import type { Ctx } from '@/server/kb/context';
 import { shanghaiDate, shanghaiDayEnd } from '@/server/kb/clock';
+import { trackServerEvent } from '@/server/kb/services/events';
 import { ownSpace } from '@/server/kb/services/spaces';
 import { collectMarkdown } from './markdown';
 import type { ExportJob, ExportJobView, ExportPorts, ExportScope, QuotaReservation } from './ports';
@@ -66,6 +67,27 @@ async function releaseQuiet(ports: ExportPorts, userId: string, reservation: Quo
   }
 }
 
+/**
+ * 附录 D：成功写 succeeded 后、失败写 failed 后各记一条。
+ * props 只有 scope、entry_count、success。埋点失败不改变任务状态，也不影响配额结算或释放。
+ */
+async function reportExport(
+  ctx: Ctx,
+  scope: ExportScope,
+  entryCount: number,
+  success: boolean,
+): Promise<void> {
+  try {
+    await trackServerEvent(ctx.repo, ctx.userId, 'export_md', {
+      scope,
+      entry_count: entryCount,
+      success,
+    });
+  } catch {
+    // 埋点失败不改变任务状态，也不影响配额结算或释放。
+  }
+}
+
 export type Schedule = (task: () => Promise<void>) => void;
 
 /** 请求返回之后执行：打包、上传、把任务写成 succeeded 或 failed，并结算或释放预留。 */
@@ -76,9 +98,11 @@ export async function runExport(
   reservation: QuotaReservation,
 ): Promise<void> {
   const nowIso = () => ctx.clock.now().toISOString();
+  let entryCount = 0;
   try {
     await ports.jobs.update(ctx.userId, job.id, { status: 'generating', started_at: nowIso() });
     const files = await collectMarkdown(ctx, job.scope, job.space_id);
+    entryCount = files.length;
     const zip = buildZip(
       files.map((f) => ({ name: f.name, data: f.data })),
       ctx.clock.now(),
@@ -93,6 +117,7 @@ export async function runExport(
       finished_at: nowIso(),
       expires_at: expires,
     });
+    await reportExport(ctx, job.scope, entryCount, true);
     try {
       await ports.quota.settle(ctx.userId, reservation);
     } catch {
@@ -108,6 +133,7 @@ export async function runExport(
     } catch {
       console.error(JSON.stringify({ code: 'EXPORT_JOB_FAIL_WRITE' }));
     }
+    await reportExport(ctx, job.scope, entryCount, false);
     await releaseQuiet(ports, ctx.userId, reservation);
   }
 }
