@@ -855,3 +855,16 @@ P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('searc
 `generatePptFromRepo` 走 Supabase 假客户端，`PPT_REPO=supabase`。行不存在，或通过校验后标记更新落空，都是 404。无大纲是 `VALIDATION_ERROR`，`field=outline`、`reason=required`。未选模板是 `field=template_id`、`reason=required`。`stale_flags.outline` 或 `stale_flags.template` 是 `field=stale_flags`、`reason=needs_confirm`。未知模板是 `field=template_id`、`reason=unknown`。大纲 2 页和 31 页是 `field=outline`、`reason=pages_range`。3 页和 30 页通过校验，状态写成 `generating` 并预扣 `ppt_daily`。每个校验失败和两次 404 都不预扣 `ppt_daily`，也不改行状态。不改源码、不加文案。没有新迁移。
 
 用例：`web/tests/server/ppt/generate-service-validation.test.ts`。附录 E 的 AC-12-4 证据行仍指向原来的页数用例。
+
+## B-4 bridge 领取与完成接口
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`POST /api/internal/bridge/claim` 有任务时返回 `id`、`kind`、`attempts`、`expires_at`、`payload_redacted`，没有任务返回 204。`POST /api/internal/bridge/jobs/{id}/complete` 的正文是 `{ ok, result | error }`。两处都只认 `Authorization: Bearer <LLM_BRIDGE_TOKEN>`，用 `crypto.timingSafeEqual` 比较等长缓冲。不读 cookie，也不建立 session。租约持有者放在请求头 `x-bridge-worker`。生产（`!isNonProdAppEnv`）两个接口都返回 404，并且不读取令牌。响应不回显令牌。
+
+`assertRequiredEnv` 在 Q32-05 的禁止项之后追加：生产出现非空 `LLM_BRIDGE_TOKEN` 则拒绝启动。非生产且 `LLM_PROVIDER` 恰好为 `bridge` 时，`LLM_BRIDGE_TOKEN` 缺失或只含空白也拒绝启动。错误只写变量名。说明见 `docs/ops/环境配置.md`。
+
+完成接口在写入前再跑一遍入队用的手机号、邮箱、身份证正则，命中则 400，不写 `result`。非当前持有者 complete 返回 409。总时限已过的 complete 返回 409，并把该行标为 `failed` / `timeout`（调用方映射 `AI_TIMEOUT`）。同一持有者再次 complete 已成功的任务返回 200，不改结果。没有新迁移；`get` 只读 B-3 已有的行。0019 仍只在本地库和测试库，生产清单不含它。本任务不启动 worker。
+
+用例：`web/tests/server/bridge/http.test.ts`，`web/tests/server/config/required-env.test.ts`。附录 E 的证据行不改。
+
