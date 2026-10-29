@@ -558,6 +558,29 @@ function CellJ11() {
   );
 }
 
+function CellJ14() {
+  return (
+    <Frame
+      id="J14"
+      title="简历脱敏失败（v2.4 定稿）"
+      sub="prep.resume_redact_failed · 失败态，不放小己；原文件已删，岗位卡照常保存，本次按无简历分析并照常计 1 次；之后重传有一次免费重新生成（J19b）"
+    >
+      <div className="cite box">
+        <WarnIcon size={16} stroke="var(--pink-deep)" />
+        <span className="f1" data-copy-key="prep.resume_redact_failed">
+          {t('prep.resume_redact_failed')}
+        </span>
+      </div>
+      <div className="fx">
+        <span className="tag t-or" data-copy-key="prep.match_no_resume">
+          {t('prep.match_no_resume')}
+        </span>
+      </div>
+      <span className="btn pri">重新上传</span>
+    </Frame>
+  );
+}
+
 function CellJ15() {
   return (
     <Frame
@@ -919,6 +942,7 @@ const RICH: Partial<Record<PrepCellId, () => ReactNode>> = {
   J9: CellJ9,
   J10: CellJ10,
   J11: CellJ11,
+  J14: CellJ14,
   J15: CellJ15,
   J16a: CellJ16a,
   J16b: CellJ16b,

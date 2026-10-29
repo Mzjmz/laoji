@@ -36,9 +36,7 @@ export const MASK_SELECTORS = [
 /** Mascot and illustration pixels are masked. Asset id + size are checked instead. */
 export const ILLUSTRATION_SELECTOR = 'img[data-pose], img[data-role], img[src*="/assets/"]';
 
-export const J14_EXCLUSION = 'J14 stale v2.4 copy; copy per PRD v2.7.5 / openapi 2.2.1';
-
-export const BASELINE_SHA256 = 'abf57c1926fcf61fa50a441b22c9bb3058dccc4bcb2abd5731c12b3494f4aeb7';
+export const BASELINE_SHA256 = '66d671ee6c008b622db552b71fe513899f5af2749e82f6aa081c6616775f4028';
 
 const GRID = [
   [
@@ -100,7 +98,6 @@ export type PrepStateCell = {
   y: number;
   width: number;
   height: number;
-  excluded?: string;
 };
 
 export type IllustrationExpect = { assetId: string; width: number; height: number };
@@ -189,6 +186,5 @@ export const PREP_STATE_CELLS: PrepStateCell[] = GRID.flatMap((row, ri) => {
     y: y0,
     width: COL_WIDTH,
     height: y1 - y0,
-    ...(id === 'J14' ? { excluded: J14_EXCLUSION } : {}),
   }));
 });

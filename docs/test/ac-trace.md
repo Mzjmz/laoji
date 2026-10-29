@@ -1685,3 +1685,15 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 `web/e2e/settings-profile.spec.ts` 不在 origin/main（T43-08 未合入，main 仍是 a23733c）。21 个码点那条 `test.fail` 留到 T43-08 合入后再单独改成 `test`。
 
 用例：`web/tests/components/nickname-form.test.tsx`。附录 E 的 AC-15-4 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。
+
+## T44-05 prep-states 重拍基线（含 J14）
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 openapi。没有新迁移。不加附录 F key。
+
+T44-01..04 已在 `origin/main` `9603961`。本分支再接到 `origin/main` `713f1301`（其后是 T43-11、T43-05、T43-09、T46-01）。这些提交不改看板样式，也不改基线 PNG。拍前把实页 30 格对照 design-v7 基线（旧 `prep-states.png`）看过。29 格仍是合入后的版面，C 类残差由这次重拍收下，不逐格改样式。J14 实页原先是未套版式的回退格，正文已是 `prep.resume_redact_failed` / `prep.match_no_resume`。按设计卡补上 `CellJ14`：标题仍是「简历脱敏失败（v2.4 定稿）」，说明行与设计稿相同，警示盒用已有 `cite box`，橙色标签是 `prep.match_no_resume`，按钮「重新上传」，无小己。没有新的用户文案 key。
+
+然后在 chromium-1248（Chrome for Testing 156.0.8078.4）、视口 1440×2860、`deviceScaleFactor` 1、`reducedMotion: reduce`、同一套字体下重拍 `/prep/states`，替换 `web/tests/visual/baseline/prep-states.png`，更新 `BASELINE_SHA256`。`J14_EXCLUSION` 删除。30 格像素用例从 `it.fails`（J14 原先排除）改为 `it`。阈值仍是 `REGION_MAX_DIFF` 0.005，`INCLUDE_AA` 仍是 false。重拍后 30 格 `diffRatio` 都是 0，整页差异 0，不再告警。J4、J17 的加载珠遮罩仍各命中 1 个，遮罩盒仍包住蓝、粉、橙三颗珠；珠像素已在新基线里，遮与不遮的比值都是 0。
+
+拍摄环境、字体 SHA、命令和提交 SHA 记在 `web/tests/visual/BASELINE.md`。旧/新/diff 三联图在工作区 `pixel-compare/`，不提交。UI 签字前不合。
+
+用例：`web/tests/visual/prep-states-pixel.test.ts`。附录 E 的证据行不改。

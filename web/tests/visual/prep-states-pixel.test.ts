@@ -15,7 +15,6 @@ import {
   ILLUSTRATION_SELECTOR,
   ILLUSTRATION_SIZE_TOL_PX,
   INCLUDE_AA,
-  J14_EXCLUSION,
   LAYOUT_TOL_PX,
   LOADING_DOTS_SELECTOR,
   MASK_SELECTORS,
@@ -68,7 +67,6 @@ type CellResult = {
   state: string;
   row: number;
   col: number;
-  excluded?: string;
   dx: number | null;
   dy: number | null;
   dw: number | null;
@@ -258,7 +256,7 @@ function illustrationsOk(id: CellId, images: LiveImage[]) {
 }
 
 describe('prep-states visual contract', () => {
-  it('baseline sha256 and frame match the architect PNG', () => {
+  it('baseline sha256 and frame match the reshot PNG', () => {
     const sha = createHash('sha256').update(fs.readFileSync(BASELINE_PATH)).digest('hex');
     expect(sha).toBe(BASELINE_SHA256);
     const png = PNG.sync.read(fs.readFileSync(BASELINE_PATH));
@@ -266,11 +264,13 @@ describe('prep-states visual contract', () => {
     expect(png.height).toBe(FRAME.height);
   });
 
-  it('grid has 30 cells and J14 is excluded from the pixel compare', () => {
+  it('grid has 30 cells and J14 is included in the pixel compare', () => {
     expect(PREP_STATE_CELLS).toHaveLength(30);
     expect(PREP_STATE_CELLS.filter((c) => c.row === 8)).toHaveLength(2);
     const j14 = PREP_STATE_CELLS.find((c) => c.id === 'J14');
-    expect(j14?.excluded).toBe(J14_EXCLUSION);
+    expect(j14?.id).toBe('J14');
+    expect(j14?.state).toBe('简历脱敏失败（v2.4 定稿）');
+    expect(PREP_STATE_CELLS.every((cell) => !('excluded' in cell))).toBe(true);
     expect(WHOLE_PAGE_MAX_DIFF).toBe(0.01);
     expect(REGION_POS_SIZE_TOL_PX).toBe(1);
     expect(REGION_MAX_DIFF).toBe(0.005);
@@ -576,8 +576,11 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
       const masked = regionDiff(cell, masksFor(cell, true), false);
       const openPx = beadChannels(cell, hit.beads, open.diff);
       const maskedPx = beadChannels(cell, hit.beads, masked.diff);
-      expect(masked.ratio, id).toBeLessThan(open.ratio);
-      expect(openPx.colored, `${id} unmasked bead diff`).toBeGreaterThan(0);
+      // The reshot baseline includes the current beads, so the bead box matches
+      // with or without the mask. The mask still has to cover the three beads.
+      expect(open.ratio, `${id} unmasked`).toBeLessThanOrEqual(REGION_MAX_DIFF);
+      expect(masked.ratio, `${id} masked`).toBeLessThanOrEqual(REGION_MAX_DIFF);
+      expect(openPx.colored, `${id} bead area matches baseline`).toBe(0);
       expect(maskedPx.colored, `${id} bead area is mask color`).toBe(0);
       expect(maskedPx.gray, id).toBeGreaterThan(0);
       loadingStats[id] = {
@@ -591,29 +594,7 @@ describe.skipIf(!chromiumReady())('prep-states region pixels', () => {
   });
 
   for (const cell of PREP_STATE_CELLS) {
-    const run = cell.excluded ? it : it.fails;
-    run(`${cell.id} ${cell.state}`, () => {
-      if (cell.excluded) {
-        expect(cell.excluded).toBe(J14_EXCLUSION);
-        expect(fs.existsSync(path.join(DIFF_DIR, `${cell.id}.png`))).toBe(false);
-        results.push({
-          id: cell.id,
-          state: cell.state,
-          row: cell.row,
-          col: cell.col,
-          excluded: cell.excluded,
-          dx: null,
-          dy: null,
-          dw: null,
-          dh: null,
-          diffRatio: null,
-          diffFile: null,
-          posOk: true,
-          illOk: true,
-          illDetail: 'excluded',
-        });
-        return;
-      }
+    it(`${cell.id} ${cell.state}`, () => {
       const found = live.cells[cell.id];
       const box = found?.box ?? null;
       const dx = box ? box.x - cell.x : null;
