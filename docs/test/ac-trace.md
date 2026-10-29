@@ -1553,6 +1553,22 @@ GET `/quota` 仍由 `fe-b-chat` 返回 fixtures 里的 `organize_daily`（本任
 
 用例：`web/e2e/chat-reading-empty.spec.ts`。附录 E 的 AC-10-4、AC-11-1、AC-11-3 证据行仍指向原来的 `web/tests` 用例。AC-G-11 仍指向导出重名那一条。
 
+## T48-02 AI 整理分支 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改 openapi，不改基线 PNG。没有新迁移。不改 `web/e2e/organize.spec.ts`。
+
+`web/e2e/organize-guards.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。不重复对比页主路径：不测再次确认 404，也不整页刷新。
+
+拆条：粘贴三段，取消中间一条。确认请求只带另外两条，列表只有这两条和种子条目。`POST /organize` 带 `x-organize-quota-base: fixture` 时，徽章剩余少 1，确认不再少。
+
+超时：正文含 `[mock:timeout]` 时 `POST /organize` 为 504。抽屉留下原文，附录 F `organize.timeout`（整理超时，原文已保留，未扣次数），按钮仍可点。再点一次仍是 504，`organize_daily` 徽章不变，没有新条目。
+
+用尽：页面脚本把 `GET /quota` 的 `organize_daily` 改成已用 30、剩余 0。录入抽屉里「提交 AI 整理」为 `data-cell=S36` 且禁用。「直接保存」可用，保存后条目出现，徽章仍是剩余 0。
+
+向量：直接保存的新条目在列表上是 S11，文案 key 为 `entry.embedding_pending`。`POST /search` 带 `x-mock-scenario: embed_gate` 时，语义模式跳过 `embedding_status` 不是 done 的条目，关键词模式仍命中。语义检索该标题为 0 条（S9）。随后 `GET /entries` 带 `x-mock-scenario: embed_advance`，pending 收成 done，不真等 1 分钟。S11 消失。再用另一段仍能对上正文的词做语义检索，命中 1 条，命中方式是「语义命中」。没有这两个头时检索口径不变。
+
+用例：`web/e2e/organize-guards.spec.ts`；`web/tests/knowledge-api.test.ts` 的 `embed_gate 语义跳过 pending；embed_advance 之后语义可命中`。附录 E 的 AC-06-2 到 AC-06-5 证据行仍指向原来的 `web/tests` 用例。
+
 ## T43-01 公共配置白名单
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
@@ -1844,3 +1860,20 @@ AC-05-3：上传一份以 `%PDF-` 开头、一页正文可见字为 19 的 PDF�
 AC-05-5：选择 `.docx` 时不发 `POST /files`，上传区显示附录 F `upload.bad_type`（不支持 .docx 格式）。
 
 用例：`web/e2e/kb-entry-guards.spec.ts`。附录 E 的 AC-04-2、AC-05-1、AC-05-3、AC-05-5 证据行仍指向原来的 `web/tests` 用例。
+
+## T48-02 AI 整理分支 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改 openapi，不改基线 PNG。没有新迁移。不改 `web/e2e/organize.spec.ts`。
+
+`web/e2e/organize-guards.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。不重复对比页主路径：不测再次确认 404，也不整页刷新。
+
+拆条：粘贴三段，取消中间一条。确认请求只带另外两条，列表只有这两条和种子条目。`POST /organize` 带 `x-organize-quota-base: fixture` 时，徽章剩余少 1，确认不再少。
+
+超时：正文含 `[mock:timeout]` 时 `POST /organize` 为 504。抽屉留下原文，附录 F `organize.timeout`（整理超时，原文已保留，未扣次数），按钮仍可点。再点一次仍是 504，`organize_daily` 徽章不变，没有新条目。
+
+用尽：页面脚本把 `GET /quota` 的 `organize_daily` 改成已用 30、剩余 0。录入抽屉里「提交 AI 整理」为 `data-cell=S36` 且禁用。「直接保存」可用，保存后条目出现，徽章仍是剩余 0。
+
+向量：直接保存的新条目在列表上是 S11，文案 key 为 `entry.embedding_pending`。`POST /search` 带 `x-mock-scenario: embed_gate` 时，语义模式跳过 `embedding_status` 不是 done 的条目，关键词模式仍命中。语义检索该标题为 0 条（S9）。随后 `GET /entries` 带 `x-mock-scenario: embed_advance`，pending 收成 done，不真等 1 分钟。S11 消失。再用另一段仍能对上正文的词做语义检索，命中 1 条，命中方式是「语义命中」。没有这两个头时检索口径不变。
+
+用例：`web/e2e/organize-guards.spec.ts`；`web/tests/knowledge-api.test.ts` 的 `embed_gate 语义跳过 pending；embed_advance 之后语义可命中`。附录 E 的 AC-06-2 到 AC-06-5 证据行仍指向原来的 `web/tests` 用例。
+
