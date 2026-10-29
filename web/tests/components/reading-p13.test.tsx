@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** FE-4 P13 对话部分。PPT 四步面板不在这里。 */
+import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '@/mocks/node';
@@ -231,5 +232,46 @@ describe('FE-4 P13 读书会话', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认' }));
     await waitFor(() => expect(readingEntries()).toHaveLength(ids.length * 2));
     expect(ids.every((id) => readingEntries().some((e) => e.id === id))).toBe(true);
+  });
+
+  it('AC-13-1 确认后使 spaces 与 categories 查询失效', async () => {
+    const spy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    try {
+      const dlg = await openNew();
+      fireEvent.change(screen.getByRole('textbox', { name: '书名' }), {
+        target: { value: '深度工作' },
+      });
+      fireEvent.click(within(dlg).getByRole('button', { name: '创建' }));
+      await screen.findByRole('heading', { level: 1, name: '《深度工作》' });
+      spy.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: '存入知识库' }));
+      const deposit = await screen.findByRole('dialog');
+      fireEvent.click(within(deposit).getByRole('button', { name: '确认' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      const filters = spy.mock.calls.map(
+        (call) =>
+          call[0] as
+            | {
+                queryKey?: readonly unknown[];
+                predicate?: (q: { queryKey: readonly unknown[] }) => boolean;
+              }
+            | undefined,
+      );
+      expect(filters.some((f) => f?.queryKey?.length === 1 && f.queryKey[0] === 'spaces')).toBe(
+        true,
+      );
+      expect(filters.some((f) => f?.queryKey?.length === 1 && f.queryKey[0] === 'entries')).toBe(
+        true,
+      );
+      const categories = { queryKey: ['spaces', 'space-1', 'categories'] as const };
+      const spacesOnly = { queryKey: ['spaces'] as const };
+      expect(
+        filters.some(
+          (f) => f?.predicate?.(categories) === true && f.predicate(spacesOnly) === false,
+        ),
+      ).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

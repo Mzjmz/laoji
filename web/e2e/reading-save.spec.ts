@@ -1,8 +1,8 @@
 /**
  * T42-09：读书会话存入知识库（AC-13-1）。浏览器 MSW，不走制作 PPT。
  * /reading 与知识库的操作都用 getByRole，和 T42-11 对齐。
- * 确认入库不 invalidate spaces。useSpaces 的 staleTime 是 30s，登录时拉过的列表在这 30 秒内不会重取。
- * 打开知识库前把页面时钟拨过 31 秒，分类才会出现。立刻打开的那条标 test.fail（DEFECT）。
+ * 确认后立即可见。确认成功会 invalidate spaces、categories 与 entries。
+ * 马上打开知识库就能看到以书名命名的分类，不必拨过 30 秒。
  */
 import { expect, test, type Page } from '@playwright/test';
 import { loginOnboarded } from './helpers/login';
@@ -176,10 +176,7 @@ test('AC-13-1 确认后读书空间出现书名分类与读书来源条目，删
   expect(rebuilt).not.toBe(href);
 });
 
-test.fail('确认后立刻打开知识库就能看到以书名命名的分类', async ({ page }) => {
-  // DEFECT: ReadingScreen 确认后只关掉弹层，不 invalidate ['spaces']。
-  // 登录落到 P04 时 useSpaces 已经缓存（staleTime 30s）。马上点「知识库」仍是旧列表，
-  // 读书空间和书名分类都不出现。数据已在 mock 里，拨过 30 秒的用例能看到。不改 src。
+test('确认后立刻打开知识库就能看到以书名命名的分类', async ({ page }) => {
   await loginOnboarded(page);
   await openReading(page);
   await createBook(page);

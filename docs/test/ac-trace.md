@@ -1542,3 +1542,13 @@ J10 的 1a 行（`.cite.pad`）高 34px（上下内边距 8px，12px 行高 18px
 `AskPanel` 在 `setPicked` 之前用 `setQueryData` 写入空详情，避免这次抢跑的 GET。流结束时先 `cancelQueries`，再 `query`（`staleTime: 0`）取回这次流落下的消息。不改 `turn.tsx`，`/chat` 仍走原来的 `invalidateQueries`。
 
 单测 `web/tests/components/ask-p08.test.tsx` 的「首问中断」先把发问停一拍，让详情 GET 在消息写入前出发，并在读到当时的 `messages` 之后再延迟返回，慢于中断流。页面出现 `[data-copy-key="qa.interrupted"]`，问答额度仍是 50/50。e2e `web/e2e/ask-panel.spec.ts` 的同名用例改为 `test`。附录 E 的 AC-08-4 证据行仍指向 `web/tests/chat-api.test.ts`。
+
+## T45-02 读书确认后刷新知识库缓存
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`ReadingScreen` 在存入知识库确认成功后让三类查询失效：`['spaces']`（useSpaces）、分类键 `['spaces', spaceId, 'categories']`（确认时还没有 spaceId，用 predicate 命中含 `categories` 的键）、以及 `['entries']` 前缀。登录落到 P04 时空间列表已经缓存，全局 `staleTime` 是 30 秒。失效之后马上打开知识库会重取，读书空间里出现以书名命名的分类和 `source=reading` 的条目。`reading.kb_dup` 仍是「这本书已经有 N 条笔记」，只新增不覆盖。不新增文案，不改 openapi，没有新迁移。
+
+`web/tests/components/reading-p13.test.tsx` 在确认后 spy `invalidateQueries`，断言 `['spaces']`、`['entries']` 和 categories 被失效。`web/e2e/reading-save.spec.ts` 里「确认后立刻打开知识库就能看到以书名命名的分类」由 `test.fail` 改为 `test`。拨过 31 秒再打开的用例仍在。
+
+用例：`web/tests/components/reading-p13.test.tsx`，`web/e2e/reading-save.spec.ts`。附录 E 的 AC-13-1 证据行仍指向 `web/tests/flows/flow-reading-save.test.tsx`。
