@@ -1470,3 +1470,16 @@ DEFECT：空面板的第一次提问就会中断时，右栏不出现 `qa.interr
 `getPublicConfig` 不再展开 `public_config` 全表。匿名 `GET /config/public` 只返回 openapi 具名字段：`wechat_login_enabled`、`terms_version`、`resume_upload_enabled`、`job_cards_max`、`resume_files_max`、`feature_questions_enabled`。名单导出为 `PUBLIC_CONFIG_WHITELIST`，路由和 `routes-config-public.test.ts` 引用同一份。`daily_budget`、`cost_cutoff`、`circuit_*` 和 `*_daily` 写进 `public_config` 时被丢掉。`wechat_login_enabled` 仍只在值正好是 `true` 时为真，否则 `false`。`terms_version` 不是字符串时仍是空串。`feature_questions_enabled` 仍是 `system_config` 的布尔透出。没有新迁移，不改 openapi，不加可见文案。
 
 用例：`web/tests/server/kb/routes-config-public.test.ts` 的 `AC-G-19 白名单外键被丢弃` 与 `AC-G-19 白名单键类型异常走默认值`。附录 E 的 AC-G-19 证据行仍指向原来的匿名 200 用例。
+
+## T42-10 引导与帮助页无障碍
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改基线 PNG，不改 `a11y-viewport.spec.ts`，不改 openapi。没有新迁移。
+
+`web/e2e/a11y-onboarding-help.spec.ts` 只在 Chromium 上跑。`/help` 与 `/help/resume-privacy` 未登录可开。引导页用 `web/e2e/helpers/login.ts` 的 `verify('new@example.com')`，登录后落在 `/onboarding`，不用整页跳转。三页 axe 的 serious / critical 为 0，不含 incomplete。标题从 h1 起，不跳级。
+
+岗位卡仍是 `role=checkbox` 加 `aria-checked`，可访问名称含岗位名。`smoke.spec.ts` 的 AC-03-1 继续用 `getByRole('checkbox', { name: /数据仓库/ })`。Space 与 Enter 都能勾选和取消。焦点是主色内描边。多选组的名字是页面上已有的「可多选…」。
+
+未选时主按钮保持 `disabled`，并带 `aria-disabled` 与 `aria-describedby`，指向已有的 `onboarding.need_role`（S28，「至少选择 1 个岗位才能进入」）。读屏能读到禁用和这句说明。选中后说明撤下，按钮可用。没有新句子。
+
+用例：`web/e2e/a11y-onboarding-help.spec.ts`。附录 E 的 AC-03-1、AC-03-4、AC-16-9 证据行仍指向原来的 `web/tests` 用例。
+
