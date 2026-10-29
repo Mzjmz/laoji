@@ -930,3 +930,13 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 本地一条：向本机 `bridge_job` 入队，测试进程在空闲端口拉起 next，用注入的 `runBuild` 跑一轮 claim → complete，再读真实行。`gate()` 遇到非本机 URL 就跳过。不启动 grok.exe，不调用 tasklist。结束时关掉这次拉起的 next。
 
 用例：`web/tests/server/bridge/worker.test.ts`，`web/tests/db/bridge-worker-e2e.test.ts`。附录 E 的证据行不改。
+
+## Q28-10 挂起匹配从库读
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+匹配不再用进程内的 `redactOf` 和 `pendingMatches`。卡级 `ok` / `failed` 读 `job_card.redact_status`（0017，没有 `pending`）。脱敏还没写上列时，挂起标记是 `quota_reservation` 上 `task_id=match-pending-redact` 的那一行：还没点匹配时 `phase=awaiting_retry`，不占次数；点过匹配后 `phase=running`，留下一笔 `jobprep_daily`。0002 的 phase check 只有 `running` 和 `awaiting_retry`，不新增列，也不改 check。`task_id` 用来和步骤 2 失败的 `awaiting_retry` 分开。
+
+脱敏结果落库后，`notifyRedactWritten` 在同一次请求里先把 `ok` 或 `failed` 写进引用该文件的岗位卡，再按 `job_card.redact_status` 查出这些卡。`phase=running` 且结果是 `ok` 时跑一次匹配并结算这一笔；`failed` 时只释放，不跑模型。还没点过匹配则只收起标记，不动额度。两个 `SupabasePrepReservationRepo` 共用同一个假客户端时，发起匹配的实例和写入脱敏结果的实例不是同一个对象，挂起的匹配仍能继续。没有新迁移。
+
+用例：`web/tests/server/prep/match.test.ts` 的 `AC-09-30 两个实例之间脱敏结束后挂起的匹配继续，ok 结算一次` 与 `AC-09-30 两个实例之间脱敏 failed 只释放挂起的匹配，不跑模型`。附录 E 的 AC-09-30 证据行仍指向原来的用例。

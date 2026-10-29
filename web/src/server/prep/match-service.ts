@@ -8,10 +8,13 @@ import { toLlmHttpError } from '@/server/kb/llm';
 import { HttpError, notFound } from '@/server/http/respond';
 import { LLMError } from '@/server/llm/types';
 import { existingPrepCardRepo, prepCardDb } from '@/server/prep/cards';
+import { getPrepDeps } from '@/server/prep/deps';
 import {
   bindPendingMatchRunner,
   clearPendingMatches,
+  isMatchRedactPending,
   keepPendingMatch,
+  markMatchRedactPending,
   onRedactStatusWritten,
   type PendingMatchHold,
 } from '@/server/prep/match';
@@ -42,14 +45,10 @@ const SYS =
 class MatchOutputError extends Error {}
 
 let cards: JobCardRepo | null = null;
-const redactOf = new Map<string, Exclude<RedactStatus, null>>();
 
 export function setMatchCards(repo: JobCardRepo | null): void {
   cards = repo;
-  if (!repo) {
-    redactOf.clear();
-    clearPendingMatches();
-  }
+  if (!repo) clearPendingMatches();
 }
 
 /** 开关打开时必须传入与解析、流水线相同的那份仓库。未打开仍是注入或懒创建。 */
@@ -79,15 +78,75 @@ async function repoHolding(
   return injected;
 }
 
-/** 0002 没有 redact_status。未设置时：有快照且无残留为 ok，残留为 failed。 */
-export function writeMatchRedact(cardId: string, status: RedactStatus): void {
-  if (status == null) redactOf.delete(cardId);
-  else redactOf.set(cardId, status);
+function repos(): JobCardRepo[] {
+  const out: JobCardRepo[] = [];
+  const push = (repo: JobCardRepo | null | undefined) => {
+    if (repo && !out.includes(repo)) out.push(repo);
+  };
+  push(cards);
+  push(existingPrepCardRepo());
+  if (process.env.PREP_REPO === 'supabase') {
+    try {
+      push(getPrepDeps().repo);
+    } catch {
+      // 没装配时仍用上面两份仓库。
+    }
+  }
+  return out;
 }
 
-/** 先落状态，再触发。ok 的匹配要读到 ok，不能还停在 pending。只通知这一次。 */
+function memoryOwner(cardId: string): string | null {
+  for (const repo of repos()) {
+    if (!(repo instanceof MemoryJobCardRepo)) continue;
+    const row = repo.rows.get(cardId);
+    if (row && !row.deleted_at) return row.user_id;
+  }
+  return null;
+}
+
+async function cardRepo(userId: string, cardId: string): Promise<JobCardRepo | null> {
+  for (const repo of repos()) {
+    if (await repo.get(userId, cardId)) return repo;
+  }
+  return null;
+}
+
+/** 把 ok / failed 写进 job_card.redact_status。pending 不能进这一列。 */
+export async function writeMatchRedact(
+  cardId: string,
+  status: 'ok' | 'failed',
+  userId: string,
+): Promise<void> {
+  const repo = await cardRepo(userId, cardId);
+  const row = repo ? await repo.get(userId, cardId) : null;
+  if (!repo || !row || !('writeEdit' in repo)) return;
+  await (repo as MemoryJobCardRepo).writeEdit(userId, cardId, {
+    title: row.title,
+    company: row.company,
+    jd_text: row.jd_text,
+    jd_file_id: row.jd_file_id,
+    resume_file_id: row.resume_file_id,
+    resume_snapshot: row.resume_snapshot,
+    self_intro: row.self_intro,
+    stale: row.stale,
+    updated_at: row.updated_at,
+    redact_status: status,
+    redact_fail_reason: status === 'failed' ? 'strong_rule_hit' : null,
+  });
+}
+
+/**
+ * 先落状态，再触发。ok 的匹配要读到 ok，不能还停在 pending。只通知这一次。
+ * pending 只在 quota_reservation.phase 上做标记，不写 job_card。
+ */
 export async function setMatchRedact(cardId: string, status: RedactStatus): Promise<void> {
-  writeMatchRedact(cardId, status);
+  const userId = memoryOwner(cardId);
+  if (status === 'pending') {
+    if (userId) await markMatchRedactPending(userId, cardId);
+    return;
+  }
+  if (status !== 'ok' && status !== 'failed') return;
+  if (userId) await writeMatchRedact(cardId, status, userId);
   await onRedactStatusWritten(cardId, status);
 }
 
@@ -95,15 +154,19 @@ export async function setMatchRedact(cardId: string, status: RedactStatus): Prom
  * 引用这份简历、且未软删的岗位卡。同一张卡只返回一次。
  * 匹配仓库和岗位卡仓库都看：路由写在哪边，上传终态就要通知到哪边。
  */
-export async function jobCardIdsForResumeFile(userId: string, fileId: string): Promise<string[]> {
+export async function jobCardIdsForResumeFile(
+  userId: string,
+  fileId: string,
+  redact?: 'ok' | 'failed',
+): Promise<string[]> {
   const ids: string[] = [];
-  for (const repo of [cards, existingPrepCardRepo()]) {
-    if (!repo) continue;
+  for (const repo of repos()) {
     const rows = await repo.list(userId);
     // list 按 updated_at 倒序。通知沿建卡顺序，created_at 升序把顺序排回去。
     rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
     for (const row of rows) {
       if (row.resume_file_id !== fileId) continue;
+      if (redact && row.redact_status !== redact) continue;
       if (!ids.includes(row.id)) ids.push(row.id);
     }
   }
@@ -163,17 +226,20 @@ function toCard(row: JobCardRow, redact: RedactStatus): JobCard {
   };
 }
 
-/** 只采用脱敏快照。pending 不往下走。残留或 failed 丢掉简历。 */
-function resumeOf(row: JobCardRow): {
+/** 只采用脱敏快照。pending 不往下走。残留或 failed 丢掉简历。ok/failed 读行上的列。 */
+async function resumeOf(row: JobCardRow): Promise<{
   status: RedactStatus;
   hasResume: boolean;
   text: string | null;
-} {
+}> {
   const snap = row.resume_snapshot && row.resume_snapshot.length > 0 ? row.resume_snapshot : null;
-  const forced = redactOf.get(row.id);
-  if (forced === 'pending') return { status: 'pending', hasResume: false, text: null };
+  if (row.redact_status == null && (await isMatchRedactPending(row.id))) {
+    return { status: 'pending', hasResume: false, text: null };
+  }
   const dirty = !!snap && residual(snap) > 0;
-  let status: RedactStatus = forced ?? (snap ? (dirty ? 'failed' : 'ok') : null);
+  const stored =
+    row.redact_status === 'ok' || row.redact_status === 'failed' ? row.redact_status : null;
+  let status: RedactStatus = stored ?? (snap ? (dirty ? 'failed' : 'ok') : null);
   if (status === 'ok' && (!snap || dirty)) status = dirty ? 'failed' : null;
   const hasResume = status === 'ok';
   return { status, hasResume, text: hasResume ? snap : null };
@@ -271,7 +337,7 @@ export async function generateMatch(
     if (opts.hold) await opts.hold.release();
     throw new HttpError('STATE_CONFLICT', '匹配需要岗位解析已完成', { reason: 'not_ready' });
   }
-  const red = resumeOf(row);
+  const red = await resumeOf(row);
   if (red.status === 'pending') {
     await keepPendingMatch(ctx, jobCardId, {
       requireReady: opts.requireReady,
