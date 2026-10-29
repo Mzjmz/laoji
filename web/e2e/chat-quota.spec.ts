@@ -1,11 +1,11 @@
 /**
  * T39-02：/chat 发问、流式回复、点赞/点踩（qa_feedback），以及配额。
- * 浏览器 MSW（playwright.config.ts）。登录步骤内联；T39-01 的 e2e/helpers/login.ts 尚未存在。
+ * 浏览器 MSW（playwright.config.ts）。登录用 e2e/helpers/login.ts。
  * 请求头只加在页面 fetch 上，交给已有的 MSW，Playwright 不代发、不改业务 src。
  */
 import { expect, test, type Page, type Request } from '@playwright/test';
+import { loginOnboarded } from './helpers/login';
 
-const OTP = '123456';
 const QUESTION = '检查点怎么做';
 const STREAM_REPLY = '这是通用对话，不引用知识库条目。';
 /** 附录 F quota.warn80，{功能}=问答，n = 50 − 40。 */
@@ -52,28 +52,6 @@ async function arm(page: Page, rules: ArmRule[]) {
   }, rules);
 }
 
-async function fillCode(page: Page) {
-  const code = page.getByRole('dialog').getByTestId('code');
-  await code.click();
-  await code.fill(OTP);
-  await expect(code).toHaveValue(OTP);
-}
-
-/** 老用户。会话 access token 在内存里，登录后用站内链接进 /chat，不整页 goto。 */
-async function loginOld(page: Page) {
-  await page.goto('/login');
-  await expect(page.getByTestId('email-login')).toBeVisible();
-  await page.getByTestId('terms').check();
-  await page.getByTestId('email-login').click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByTestId('email').fill('old@example.com');
-  await dialog.getByTestId('send-code').click();
-  await fillCode(page);
-  await expect(dialog.getByTestId('submit')).toBeEnabled();
-  await dialog.getByTestId('submit').click();
-  await expect(page.locator('[data-page="P04"]')).toBeVisible();
-}
-
 async function openChat(page: Page) {
   await page.getByRole('link', { name: '对话' }).click();
   await expect(page.locator('[data-page="P12"]')).toBeVisible();
@@ -110,7 +88,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('AC-08-1 /chat 发问后流式回复出现，点赞和点踩发出 qa_feedback', async ({ page }) => {
-  await loginOld(page);
+  await loginOnboarded(page);
   await openChat(page);
 
   const streamed = await sendQuestion(page, QUESTION);
@@ -162,7 +140,7 @@ test('AC-08-1 /chat 发问后流式回复出现，点赞和点踩发出 qa_feedb
 });
 
 test('AC-08-5 /quota 首次达到 80% 时提示一次 quota.warn80', async ({ page }) => {
-  await loginOld(page);
+  await loginOnboarded(page);
   await openChat(page);
   // fe-b-chat 用 x-chat-used 设定已结算次数。39 再成功一次跨过 floor(50*0.8)=40。
   // 不带头 x-mock-scenario：那个头会让本 mock 把 POST messages 让给 FE-A，qaUsed 不动。
@@ -192,7 +170,7 @@ test.fail(
     // FE-A 的 quota_exhausted 只拦岗位卡生成。聊天这条仍是 200 text/event-stream（done.warn80），
     // 不是 429 QUOTA_EXCEEDED。额度停在 50/50，不出现附录 F quota.exhausted，发送按钮和输入框保持可用。
     // 不改业务 src。
-    await loginOld(page);
+    await loginOnboarded(page);
     await openChat(page);
     await arm(page, [
       {
