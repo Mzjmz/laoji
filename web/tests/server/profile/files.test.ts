@@ -9,7 +9,9 @@ import { AVATAR_FILE_PURPOSE, type NewAvatarFile } from '@/server/profile/port';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const FILE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const OLD = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const PATH = `${USER}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg`;
+const OLD_PATH = `${USER}/dddddddd-dddd-4ddd-8ddd-dddddddddddd.jpg`;
 
 interface Call {
   table: string;
@@ -173,7 +175,9 @@ describe('upload_file 记录', () => {
   it('绑定只更新 profile.avatar_file_id，没有行则 false', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const replies: Reply[] = [
+      { data: { avatar_file_id: null }, error: null },
       { data: { id: USER }, error: null },
+      { data: null, error: null },
       { data: null, error: null },
       { data: null, error: { message: 'column avatar_file_id does not exist token=col' } },
     ];
@@ -182,18 +186,98 @@ describe('upload_file 记录', () => {
     expect(await records.bindFile(USER, FILE)).toBe(true);
     expect(calls[0]).toMatchObject({
       table: 'profile',
+      action: 'select',
+      columns: 'avatar_file_id',
+      filters: [{ column: 'id', value: USER }],
+    });
+    expect(calls[1]).toMatchObject({
+      table: 'profile',
       action: 'update',
       columns: 'id',
       filters: [{ column: 'id', value: USER }],
     });
-    expect(calls[0]?.values).toEqual({ avatar_file_id: FILE });
-    expect(calls[0]?.values).not.toHaveProperty('avatar_url');
+    expect(calls[1]?.values).toEqual({ avatar_file_id: FILE });
+    expect(calls[1]?.values).not.toHaveProperty('avatar_url');
+    expect(calls).toHaveLength(2);
     expect(await records.bindFile(USER, FILE)).toBe(false);
+    expect(calls).toHaveLength(4);
     await expect(records.bindFile(USER, FILE)).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
     const logged = spy.mock.calls.flat().join('\n');
     expect(logged).toContain('avatar_bind');
     expect(logged).not.toContain('token');
     expect(logged).not.toContain('avatar_file_id');
+  });
+
+  it('F15 头像替换：bindFile 软删不同的旧行并删除对象，同 id 不软删', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const removed: string[] = [];
+    const replies: Reply[] = [
+      { data: { avatar_file_id: OLD }, error: null },
+      {
+        data: { id: OLD, user_id: USER, storage_key: OLD_PATH, file_deleted_at: null },
+        error: null,
+      },
+      { data: { id: USER }, error: null },
+      { data: { id: OLD }, error: null },
+      { data: { avatar_file_id: FILE }, error: null },
+      { data: { id: USER }, error: null },
+      { data: { avatar_file_id: OLD }, error: null },
+      {
+        data: { id: OLD, user_id: USER, storage_key: OLD_PATH, file_deleted_at: null },
+        error: null,
+      },
+      { data: { id: USER }, error: null },
+      { data: { id: OLD }, error: null },
+    ];
+    const { db, calls } = fake(() => replies.shift() ?? { data: null, error: null });
+    (
+      db as AvatarDb & {
+        storage: {
+          from(bucket: string): {
+            remove(paths: string[]): Promise<{ error: { message?: string } | null }>;
+          };
+        };
+      }
+    ).storage = {
+      from(bucket) {
+        expect(bucket).toBe('avatars');
+        return {
+          remove(paths) {
+            removed.push(...paths);
+            if (removed.length > 1) {
+              return Promise.reject(new Error(`https://leak.example/x token=secret ${OLD_PATH}`));
+            }
+            return Promise.resolve({ error: null });
+          },
+        };
+      },
+    };
+    const records = createSupabaseAvatarRecords(db);
+    expect(await records.bindFile(USER, FILE)).toBe(true);
+    const stamp = calls[3]?.values?.file_deleted_at;
+    expect(typeof stamp).toBe('string');
+    expect(Math.abs(Date.now() - Date.parse(String(stamp)))).toBeLessThan(5000);
+    expect(calls[3]).toMatchObject({
+      table: 'upload_file',
+      action: 'update',
+      filters: [
+        { column: 'id', value: OLD },
+        { column: 'user_id', value: USER },
+        { column: 'file_deleted_at', value: null },
+      ],
+    });
+    expect(removed).toEqual([OLD_PATH]);
+    const beforeSame = calls.length;
+    expect(await records.bindFile(USER, FILE)).toBe(true);
+    expect(calls).toHaveLength(beforeSame + 2);
+    expect(calls.slice(beforeSame).every((call) => call.table === 'profile')).toBe(true);
+    expect(await records.bindFile(USER, FILE)).toBe(true);
+    const logged = spy.mock.calls.flat().join('\n');
+    expect(logged).toContain('avatar_cleanup');
+    expect(logged).not.toContain('leak.example');
+    expect(logged).not.toContain('token');
+    expect(logged).not.toContain(OLD_PATH);
+    expect(removed).toEqual([OLD_PATH, OLD_PATH]);
   });
 
   it('F15 头像替换：绑定前读出 avatar_file_id，没有则 null', async () => {
