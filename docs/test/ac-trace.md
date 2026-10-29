@@ -1404,3 +1404,15 @@ GET `/quota` 仍由 `fe-b-chat` 返回 fixtures 里的 `organize_daily`（本任
 再次确认：同一 `POST /organize/{taskId}/confirm` 再发一次返回 404，条目不增加。浏览器 mock 在读正文前先拿走任务，重叠的第二次也不再 `addEntry`。服务端同一情况是 409 `already_confirmed`；mock 仍按既有用例返回 `NOT_FOUND`。不改可见文案，不改 `fe-b-chat.ts`，没有新迁移。
 
 用例：`web/e2e/organize.spec.ts`。附录 E 的 AC-06-1 到 AC-06-4 证据行仍指向原来的 `web/tests` 用例。
+
+## T42-09 读书存入知识库 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/reading-save.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。老用户从主导航点「读书」，新建会话，书名是「虚构夜航」。点「存入知识库」再点「确认」。确认响应里三条条目的 `source_type` 都是 `reading`。不点「制作 PPT」。选择器用 `getByRole`。
+
+`useSpaces` 的 `staleTime` 是 30 秒。确认入库只关掉弹层，不 `invalidateQueries(['spaces'])`。登录时 P04 已经缓存空间列表。立刻回到知识库仍是种子空间「数据开发」，书名分类不出现。接口里分类已经在。这条标 `test.fail`（DEFECT），不改 `src/app/reading`。
+
+把页面时钟拨过 31 秒再打开知识库，列表会重取。读书系统空间下出现以书名命名的分类。三条条目标题是「虚构夜航·观点」「虚构夜航·金句」「虚构夜航·感悟」，列表来源文案是「读书」，`GET /entries` 的 `source_type` 为 `reading`。一起删除该书名分类后，分类从列表消失。回到同一读书会话再确认一次，新的 `category_id` 与删除前不同，分类和三条 `source=reading` 条目重新出现。
+
+用例：`web/e2e/reading-save.spec.ts`。附录 E 的 AC-13-1 证据行仍指向 `web/tests/flows/flow-reading-save.test.tsx`。
