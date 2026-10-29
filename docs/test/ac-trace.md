@@ -1429,3 +1429,11 @@ GET `/quota` 仍由 `fe-b-chat` 返回 fixtures 里的 `organize_daily`（本任
 
 用例：`web/e2e/reading-save.spec.ts`。附录 E 的 AC-13-1 证据行仍指向 `web/tests/flows/flow-reading-save.test.tsx`。
 
+
+## T37-04 bridge_job 真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/bridge-job.test.ts` 用 `gate()` 连本地库。没有本机 URL 时跳过，不连接远程库。用例覆盖：入队后 `bridge_claim` 得到 `running`、`attempts=1`、租约约 120 秒；两个 worker 并发领取同一行只有一个拿到；把 `claim_expires_at` 改到过去后可以再领，`attempts` 递增，第 3 次租约结束后不再出现且 `error=max_attempts`；`bridge_complete` 在 worker 不符或租约已过时不改行；成功写入 `succeeded` 与 `result` 并清空 `error`，失败按次数写入 `queued` 或 `failed` 与 `error` 且不改 `result`；`cancelled` 后不能领取；`bridge_purge` 清掉 24 小时前的 `payload_redacted` 和 `result`，保留 id、status、时间和 attempts；anon 与普通登录用户对表和三个函数的读写都被拒绝。时间只改 `claim_expires_at` 和 `created_at`，不 sleep。每次运行用 `t37-04-` 前缀的幂等键，清理只删这些行。不改源码。不新增迁移，也不对本机或远程库执行迁移。
+
+用例：`web/tests/db/bridge-job.test.ts`。
