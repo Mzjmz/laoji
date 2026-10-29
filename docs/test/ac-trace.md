@@ -1031,3 +1031,11 @@ J4、J17 的加载指示是三颗珠（蓝、粉、橙），每颗 8px，间距 
 配额 429：发问请求带头 `x-mock-scenario: quota_exhausted`，期望 429 `QUOTA_EXCEEDED`、附录 F `quota.exhausted`，以及发送按钮和输入框禁用。实测这条是 200 的 SSE（`done.warn80`），额度仍是 50/50，不出现 `quota.exhausted`，发送也不禁用。原因：`fe-b-chat` 见到 `x-mock-scenario` 就把 `POST /messages` 让给 FE-A，而 FE-A 的 `quota_exhausted` 只拦岗位卡生成。这条标 `test.fail`（DEFECT），不改业务 src。
 
 用例：`web/e2e/chat-quota.spec.ts`。附录 E 的 AC-08-1、AC-08-3、AC-08-5 证据行仍指向原来的 `web/tests` 用例。
+
+## T40-04 J11 文件 chip 与 J6 输入框
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`、`width: max-content`、`border-radius: var(--pill)`，按内容宽，不拉成整行。J6 的输入框（`[data-cell='J6'] > .inp`）固定高 48px，`flex-shrink: 0`，列 flex 不再把它压矮。报错行上方间距是卡片 `.st` 的 8px gap，报错行自身 `margin-top: 0`、`line-height: 19px`，两个输入框顶边相距 83px。J6 的 `padding-top` 是 13px，48px 描边才和基线输入框重合；其它格的 3px 下移仍留给 T40-01。只改 `web/src/app/prep/states/board.css`，不改文案、不改 key。`web/tests/visual/baseline/prep-states.png` 不重新生成。像素用例仍是 `it.fails`，留给 T40-05。T38-08 不在 origin/main，本分支不 rebase 到它。
+
+用例：`web/tests/visual/prep-states-pixel.test.ts`。附录 E 的证据行不改。

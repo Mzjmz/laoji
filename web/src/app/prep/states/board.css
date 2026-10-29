@@ -516,3 +516,29 @@ body:has(.prep-states) {
     transform: scale(calc(100cqw / 1440px));
   }
 }
+
+/* J11 文件 chip：按内容宽，胶囊，不拉成整行。 */
+.prep-states [data-cell='J11'] > .tag {
+  align-self: flex-start;
+  flex: 0 0 auto;
+  width: max-content;
+  max-width: 100%;
+  height: 24px;
+  white-space: nowrap;
+  border-radius: var(--pill);
+}
+/* J6：输入框固定 48px，列 flex 不再把它压矮。报错行上方是 .st 的 8px gap。
+   顶距 13px：48px 描边才能压上基线输入框。整板那 3px 仍由 T40-01 处理，这里只动本格。 */
+.prep-states [data-cell='J6'] {
+  padding-top: 13px;
+}
+.prep-states [data-cell='J6'] > .inp {
+  flex: 0 0 48px;
+  height: 48px;
+  min-height: 48px;
+  max-height: 48px;
+}
+.prep-states [data-cell='J6'] > .err-t {
+  margin-top: 0;
+  line-height: 19px;
+}
