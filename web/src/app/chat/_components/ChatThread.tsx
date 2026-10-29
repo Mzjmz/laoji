@@ -23,6 +23,7 @@ import {
 import { t } from '@/lib/i18n';
 import { useSpaces } from '@/lib/knowledge/queries';
 import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
+import { track } from '@/lib/track';
 import { Bubbles, Composer, Disclaimer, TurnFailure, useTurn, userContentBefore } from './turn';
 
 export function ChatThread() {
@@ -163,8 +164,19 @@ export function ChatThread() {
             if (content) void submit(content, m.id);
           }}
           onFeedback={(m: Message, feedback) => {
-            void setFeedback(m.id!, feedback).then(() =>
-              qc.invalidateQueries({ queryKey: ['conversation', id] }),
+            // 取消（null）和 PUT 失败都不上报。聊天没有岗位卡，job_card_id 恒为 null。
+            void setFeedback(m.id!, feedback).then(
+              () => {
+                if (feedback !== null) {
+                  track('qa_feedback', {
+                    value: feedback,
+                    answer_id: m.id,
+                    job_card_id: null,
+                  });
+                }
+                return qc.invalidateQueries({ queryKey: ['conversation', id] });
+              },
+              () => undefined,
             );
           }}
         />
