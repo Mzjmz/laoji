@@ -351,11 +351,25 @@ describe('对话回合渲染（AC-08-6、AC-08-9）', () => {
         expect(a.getAttribute('href') ?? '').toMatch(/^(https?:\/\/|mailto:)/i);
       }
       expect(alertSpy).not.toHaveBeenCalled();
+      expect(live.getAttribute('aria-live')).toBe('polite');
       closeStream?.();
       fireEvent.click(screen.getByRole('button', { name: '停止流式' }));
       await waitFor(() => expect(screen.queryByTestId('organizing')).toBeNull());
     } finally {
       alertSpy.mockRestore();
     }
+  });
+
+  it('流式回复区是 polite 的 live region', async () => {
+    armPartialStream();
+    renderWithProviders(<LiveTurn />);
+    fireEvent.click(screen.getByRole('button', { name: '开始流式' }));
+    const live = await screen.findByTestId('organizing');
+    expect(live.getAttribute('role')).toBe('status');
+    expect(live.getAttribute('aria-live')).toBe('polite');
+    await waitFor(() => expect(live.textContent).toContain('const n = '));
+    closeStream?.();
+    fireEvent.click(screen.getByRole('button', { name: '停止流式' }));
+    await waitFor(() => expect(screen.queryByTestId('organizing')).toBeNull());
   });
 });

@@ -463,6 +463,7 @@ export function Bubbles({
         <div
           data-testid="organizing"
           role="status"
+          aria-live="polite"
           className="flex min-w-0 flex-wrap items-center gap-2 break-words text-xs text-fg-2"
         >
           <XiaojiPose pose="think" size={48} />
