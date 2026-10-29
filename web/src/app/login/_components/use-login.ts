@@ -72,7 +72,8 @@ export function useLogin() {
       const r = await verifyOtp(s.email, s.code, terms);
       dispatch({ type: 'VERIFY_OK' });
       track('login_success', { method: 'email' });
-      router.replace(afterLoginPath(r));
+      const returnTo = new URLSearchParams(window.location.search).get('next');
+      router.replace(afterLoginPath(r, returnTo));
     } catch (e) {
       if (e instanceof ApiError) track('login_fail', { fail_reason: e.code });
       dispatch(toEvent(e, Date.now()));

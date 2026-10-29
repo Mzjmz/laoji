@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { makeQueryClient } from '@/lib/api/hooks';
 import { onSessionExpired } from '@/lib/api/session';
+import { loginHref } from '@/lib/auth/routes';
 import { registerErrorSink } from '@/lib/errors';
 import { t } from '@/lib/i18n';
 import { API_MOCKING } from '@/lib/env';
@@ -15,10 +16,15 @@ function GlobalSinks() {
   const toast = useToast();
   const router = useRouter();
   useEffect(() => {
-    registerErrorSink({ toast, toLogin: () => router.replace('/login') });
+    const toLogin = () => {
+      const pathname = window.location.pathname;
+      const search = window.location.search;
+      router.replace(loginHref(pathname + search));
+    };
+    registerErrorSink({ toast, toLogin });
     onSessionExpired(() => {
       toast(t('common.session_expired'), 'common.session_expired');
-      router.replace('/login');
+      toLogin();
     });
     return () => onSessionExpired(null);
   }, [toast, router]);
