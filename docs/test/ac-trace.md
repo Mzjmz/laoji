@@ -832,3 +832,10 @@ P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('searc
 `docs/ops/环境配置.md` 写明 Q32-05 的模型提供方变量。`LLM_PROVIDER` 默认 `xai`，生产禁止 `bridge` 和 `mock`。`EMBEDDING_PROVIDER` 默认 `xai`，生产禁止 `mock`、`deepseek` 和 `bridge`，向量为 1024 维。`LLM_BRIDGE_URL` 在生产必须为空（未设置或空串；非空拒绝启动）。所选 `LLM_PROVIDER` 或 `EMBEDDING_PROVIDER` 为 `openai` 或 `deepseek` 时，对应的 `OPENAI_API_KEY` / `DEEPSEEK_API_KEY` 必填。模型名默认值只引用 `web/.env.example`，文档不写价格。不改 `docs/ops/上线runbook.md`。没有新迁移。
 
 `web/tests/static/required-env-docs.test.ts` 解析 `web/src/server/config/required-env.ts` 里出现的全大写环境变量名（字符串字面量，以及注释里的同形名字；本文件声明的常量名不算），断言每个名字都出现在 `docs/ops/` 的某个 markdown 里。从 `docs/ops/环境配置.md` 删掉 `LLM_PROVIDER` 后，该检查失败。这个名字目前只写在这一份文档里。
+## T34-04 title_asc 游标分页与排序规则
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`SupabaseEntriesRepo.listEntries` 在 `sort=title_asc` 时用标题加 id 做游标。比较跟数据库排序规则走，和 `MemoryRepo.listEntries` 的 `localeCompare` 不必相同。`web/tests/db/kb-entries-collation.test.ts` 插入 25 条混合标题（中文、英文大小写、数字、全角、同名不同 id），按 `title_asc`、`limit=4` 翻页。每个 id 恰好出现一次，分页拼接等于 `limit=100` 的一次查询。没有本机 URL 时经 `gate()` 跳过，不连接远程库。不改查询行为，只把 `supabase/entries.ts` 的 `TODO(collation)` 改为指向该用例。没有新迁移。真库验证在 CI 本地库任务（Q29-05）。
+
+用例：`web/tests/db/kb-entries-collation.test.ts`。
