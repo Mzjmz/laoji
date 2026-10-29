@@ -70,12 +70,15 @@ export async function upload(req: Request) {
   }
   let fd: FormData;
   try {
-    fd = await req.formData();
+    // clone：条目/读书要交给后面的知识库 mock，原请求体还得能再读一次。
+    fd = await req.clone().formData();
   } catch {
     if (!st.uploadEnabled) return err(403, 'RESUME_UPLOAD_DISABLED');
     return err(400, 'VALIDATION_ERROR', { field: 'file' });
   }
   const purpose = String(fd.get('purpose') ?? 'entry') as FileRec['purpose'];
+  // 没场景时，条目和读书的上传走 fe-b-knowledge（含每页少于 20 字的 PDF）。简历和 JD 仍在这里。
+  if (!scenario && (purpose === 'entry' || purpose === 'reading')) return undefined;
   const rawCard = fd.get('job_card_id');
   const cardId = typeof rawCard === 'string' ? rawCard : '';
   const raw = fd.get('file');
