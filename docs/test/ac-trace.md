@@ -1364,3 +1364,15 @@ P04 空间栏在删除旁边增加「重命名」。读书空间也可以改。�
 `/chat` 输入框的可访问名称沿用已有占位「继续说…」。发送按钮的名称是可见文字「发送」。流式回复区（`data-testid="organizing"`，只在回复进行中出现）设置 `aria-live="polite"`。点赞、点踩的名称是可见文字「赞」「踩」，并带 `aria-pressed`。Enter 发送当前内容，Shift+Enter 换行且不发送。不新增可见文案。选择器与 `web/e2e/chat-quota.spec.ts` 一致：`composer`、按钮「发送」「赞」「踩」。
 
 用例：`web/e2e/a11y-chat.spec.ts`（chromium）；`web/tests/components/chat-render.test.tsx` 的 `流式回复区是 polite 的 live region`。附录 E 的证据行不改。
+
+## T42-04 profile 与配置真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/profile-config.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。不改源码，不加文案，没有新迁移。不改 `public_config`、`system_config` 和全局 `quota_config`。只删除本次创建的用户，级联清掉其 profile 与用户级限额行。
+
+`completeOnboarding` 用空岗位计划（跳过）：`getProfile.onboarded` 变为 true，`target_roles` 仍为空，只留下读书系统空间且没有分类。再用含数据仓库的计划调用一次，返回 null，空间与 `target_roles` 不变（AC-03-2）。`updateProfile` 写入 20 个字的昵称后能读回；21 个字被 `23514` 拒绝，原昵称还在。另一登录用户的 `getProfile` 读不到这行，`updateProfile` 被拒绝（`PGRST116`），库里的昵称不变（AC-15-4 服务端侧）。
+
+`getPublicConfig` 读到 `wechat_login_enabled=false`、`terms_version=2026-10-v1`、`resume_upload_enabled=true`，不含预算、价格表和 `feature_questions_enabled`。`getFeatureQuestionsEnabled` 为 false。`getQuotaLimits` 先读到全局默认（`qa_daily` 50 等）。用户 B 的 `qa_daily` 覆盖为 100 后，用户 A 仍是 50，用户 B 是 100。用户 A 的 `ppt_daily` 覆盖不进入用户 B（AC-16-2）。
+
+用例：`web/tests/db/profile-config.test.ts`。附录 E 的 AC-03-2、AC-15-4、AC-16-2 证据行仍指向原来的用例。
