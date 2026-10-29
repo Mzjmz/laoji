@@ -847,3 +847,11 @@ P07 首页检索成功后，`useSearch` 的 `queryFn` 调用一次 `track('searc
 `XaiProvider`（`web/src/server/llm/providers/xai.ts`）的 chat 与 stream 错误分支用假 fetch 覆盖，不改源码，不出网。429 且 `retry-after` 为 3 时抛 `UpstreamError`，kind 为 `429`，`retryAfterMs` 为 3000。`retry-after` 缺失、为 0 或非数字时没有 `retryAfterMs`。500 归为 `5xx`，400 归为 `4xx`。fetch 抛错归为 `network`。signal 已 abort 归为 `timeout`。chat 返回没有 content 归为 `malformed`。stream 把拆在两个 chunk 里的一行 data 拼回 delta；跳过非 data 行和坏 JSON；usage 取最后一次；读到 `[DONE]` 后不再读；流结束但没有 `[DONE]` 时补一个 done；body 为空归为 `malformed`；读流中途抛错归为 `network`，此时 signal 已 abort 则归为 `timeout`。错误信息不含密钥。
 
 用例：`web/tests/server/llm/xai-provider.test.ts`。
+
+## T36-02 PPT 生成服务校验分支
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`generatePptFromRepo` 走 Supabase 假客户端，`PPT_REPO=supabase`。行不存在，或通过校验后标记更新落空，都是 404。无大纲是 `VALIDATION_ERROR`，`field=outline`、`reason=required`。未选模板是 `field=template_id`、`reason=required`。`stale_flags.outline` 或 `stale_flags.template` 是 `field=stale_flags`、`reason=needs_confirm`。未知模板是 `field=template_id`、`reason=unknown`。大纲 2 页和 31 页是 `field=outline`、`reason=pages_range`。3 页和 30 页通过校验，状态写成 `generating` 并预扣 `ppt_daily`。每个校验失败和两次 404 都不预扣 `ppt_daily`，也不改行状态。不改源码、不加文案。没有新迁移。
+
+用例：`web/tests/server/ppt/generate-service-validation.test.ts`。附录 E 的 AC-12-4 证据行仍指向原来的页数用例。
