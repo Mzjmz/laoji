@@ -1296,6 +1296,19 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 
 用例：`web/e2e/kb-crud.spec.ts`。附录 E 的 AC-04 证据行仍指向原来的 `web/tests` 用例。
 
+## T47-05 空间与分类护栏 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/kb-guards.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `web/e2e/helpers/login.ts`。选择器用 `getByRole`。不重复 `kb-crud` 的改名、软删主路径，也不覆盖 AC-04-1 / AC-04-2。不改可见文案，不改 openapi，没有新迁移。
+
+已有 20 个空间：页面 `fetch` 在 `GET /spaces` 上加 `x-kb-scenario: spaces_20`。`fe-b-knowledge` 只在这个头下把当前列表补到 20，并放入读书系统空间。没带这个头、也还没补过时，种子仍是「数据开发」。补齐后「新建空间」置灰，旁边是附录 F `space.limit`（已达到 20 个空间上限，S12）。新建弹窗不打开。
+
+读书系统空间：在这 20 个里点「读书 · 系统空间」。标题是「读书」，没有「删除空间」。重命名按钮还在，本项不走改名。
+
+删除确认：不用上面的场景。打开「数据开发」的删除框，确认一开始不可用。输入「数据开发x」后确认仍不可用，不发 `DELETE /spaces/{id}`，空间还在列表里。输对名字并删除仍由 `kb-crud` 覆盖。
+
+用例：`web/e2e/kb-guards.spec.ts`。附录 E 的 AC-04-3、AC-04-4、AC-04-6 证据行仍指向原来的 `web/tests` 用例。
 
 ## T41-02 整理任务与上传文本真库
 

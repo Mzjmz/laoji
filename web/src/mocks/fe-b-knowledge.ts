@@ -27,6 +27,8 @@ async function jsonOr<T>(r: Request, ok: (b: T) => boolean): Promise<T | undefin
 export const SPACE_MAX = 20;
 export const CATEGORY_MAX = 50;
 export const ORGANIZE_DAILY = 30;
+/** GET /spaces 带这个请求头时，把列表补到 20 并含读书系统空间。种子列表不变。 */
+export const KB_SCENARIO_SPACES_20 = 'spaces_20';
 
 let seq = 0;
 const uuid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`;
@@ -195,6 +197,51 @@ function recount() {
   for (const c of st.categories) c.entry_count = alive.filter((e) => e.category_id === c.id).length;
 }
 
+function hasReadingSpace() {
+  return st.spaces.some((s) => s.is_system && s.type === 'reading');
+}
+
+/** 只在 x-kb-scenario=spaces_20 的 GET /spaces 上补齐。已是 20 且含读书时不动。 */
+function ensureSpaces20() {
+  if (st.spaces.length === SPACE_MAX && hasReadingSpace()) return;
+  if (!hasReadingSpace()) {
+    if (st.spaces.length >= SPACE_MAX) {
+      const drop = st.spaces.findIndex((s) => !s.is_system && s.type !== 'reading');
+      if (drop >= 0) st.spaces.splice(drop, 1);
+    }
+    st.spaces.push({
+      id: uuid(),
+      name: '读书',
+      type: 'reading',
+      role_key: null,
+      description: null,
+      icon: null,
+      is_system: true,
+      entry_count: 0,
+      updated_at: iso(),
+    });
+  }
+  let n = 1;
+  while (st.spaces.length < SPACE_MAX && n <= SPACE_MAX + 5) {
+    const name = `s${String(n).padStart(2, '0')}`;
+    n += 1;
+    if (st.spaces.some((s) => s.name === name)) continue;
+    st.spaces.push({
+      id: uuid(),
+      name,
+      type: 'custom',
+      role_key: null,
+      description: null,
+      icon: null,
+      is_system: false,
+      entry_count: 0,
+      updated_at: iso(),
+    });
+  }
+  recount();
+  persist();
+}
+
 const findEntry = (id: string) => st.entries.find((e) => e.id === id && !e.deleted);
 
 /**
@@ -294,7 +341,10 @@ if (!loadPersisted()) seed();
 
 export const knowledgeHandlers: HttpHandler[] = [
   // ---- spaces ----
-  http.get(p('/spaces'), () => HttpResponse.json(st.spaces)),
+  http.get(p('/spaces'), ({ request }) => {
+    if (request.headers.get('x-kb-scenario') === KB_SCENARIO_SPACES_20) ensureSpaces20();
+    return HttpResponse.json(st.spaces);
+  }),
   http.post(p('/spaces'), async ({ request }) => {
     const b = (await request.json()) as {
       name?: string;
