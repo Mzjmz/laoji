@@ -1521,3 +1521,15 @@ J10 的 1a 行（`.cite.pad`）高 34px（上下内边距 8px，12px 行高 18px
 29 格像素比较仍是 `it.fails`。J14 仍排除。格子盒 dx/dy/dw/dh 仍为 0。
 
 用例：`web/tests/visual/prep-states-pixel.test.ts` 的 `CELL_GEOMETRY is keyed by cell and selector with 0px tolerance` 与 `J9 and J10 live geometry matches CELL_GEOMETRY`。附录 E 的证据行不改。
+
+## T43-02 简历上传文件真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/resume-upload.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。请求主机不是本机就直接失败。不改业务源码，不加可见文案，没有新迁移。
+
+`supabaseFileRepo` 插入 `upload_file` 后 `getUploadFile` 读回。`parse_status` 从 pending 转到 failed（`parse_fail_reason=corrupt`）、scanned_pdf（`scanned`）、done。`listSharedResumes` 只返回当前用户 `purpose=resume`、`redact_status=ok`、`resume_deleted_at` 为空的行，按 `created_at` 倒序，字段只有 `id`、`filename`、`created_at`。别的用户、已删除、脱敏未成功、`purpose` 不是 resume 都不返回。服务角色客户端同样按 `user_id` 过滤；对方的 JWT 列出对方的 id 得到空数组。
+
+`sweepParseFailedOriginals` 用本人的仓库客户端，避免扫到别的用户。Storage 用本机 `uploads` 桶。created_at 未满 24 小时（23h59m）时原文件还在，`file_deleted_at` 为空。满 24 小时删除 failed 与 scanned_pdf 的原文件并写入 `file_deleted_at`，`delete_attempts` 仍是 0。解析已完成且 redact 仍是 pending 的旧行不删。再扫一次返回 0。本机 Storage API 拒绝删除时，原文件还在，`file_deleted_at` 仍为空，`delete_attempts` 加 1，并留下 `resume_file_delete_failed`。用户 B 的 `getUploadFile` 读不到用户 A 的行。`updateUploadFile` 返回 PGRST116，带 A 的 `user_id` 插入返回 42501，行不变。`deleteUploadFileRow` 删不掉。B 不能向 `uploads` 写入，也下载不了 A 的对象。A 自己可以下载。
+
+用例：`web/tests/db/resume-upload.test.ts`。附录 E 的 AC-09-31、AC-09-33、AC-09-48、AC-G-5 证据行仍指向原来的用例。
