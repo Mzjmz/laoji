@@ -5,7 +5,8 @@
  * 让岗位解析的场景由本文件的 page.route 注入。
  * 登录后的跳转走客户端路由。不新增可见文案，不改基线 PNG。
  */
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { COPY } from '@/lib/generated/error-map';
 import { loginOnboarded } from './helpers/login';
 
 test.use({ viewport: { width: 1280, height: 2000 }, serviceWorkers: 'block' });
@@ -379,4 +380,217 @@ test.beforeEach(async ({ page }) => {
     .getByRole('link', { name: '面试准备' })
     .click();
   await expect(page.getByRole('button', { name: '新建岗位卡' }).first()).toBeVisible();
+});
+
+async function createCard(page: Page) {
+  await page.getByRole('button', { name: '新建岗位卡' }).first().click();
+  const dialog = page.getByRole('dialog', { name: '新建岗位卡' });
+  await dialog.getByRole('textbox', { name: '岗位名' }).fill('数据开发');
+  await dialog.getByRole('textbox', { name: '公司' }).fill('示例公司');
+  await dialog.getByRole('textbox', { name: 'JD' }).fill(JD);
+  await dialog.getByRole('button', { name: '保存并解析', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('面试准备 · 数据开发')).toBeVisible();
+}
+
+/** 时钟被冻结，轮询要靠拨时间。拨完看一眼目标是否出现。 */
+async function pumpUntil(page: Page, ready: Locator) {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    if (await ready.isVisible().catch(() => false)) return;
+    await page.clock.runFor(2_000);
+  }
+  await expect(ready).toBeVisible();
+}
+
+async function openSettings(page: Page) {
+  await page
+    .getByRole('navigation', { name: '主导航' })
+    .getByRole('link', { name: '设置' })
+    .click();
+  await expect(page.getByRole('region', { name: '今日剩余额度' })).toBeVisible();
+}
+
+function jobprep(page: Page) {
+  return page.locator('[data-quota-row="jobprep_daily"]');
+}
+
+test('AC-09-17a 步骤 2 失败为 partial，拆解保留，重试此步成功', async ({ page }) => {
+  world.failAt = 'match';
+  await createCard(page);
+  await page.getByRole('button', { name: '生成', exact: true }).click();
+  const failed = page.locator('[data-cell="J10"][data-copy-key="prep.step_failed"]');
+  await pumpUntil(page, failed);
+  await expect(failed).toHaveText(COPY['prep.step_failed']);
+  await expect(page.getByTestId('breakdown')).toContainText(SUMMARY);
+  await expect(page.getByTestId('progress')).toHaveAttribute('data-progress', '0');
+  await expect(page.getByText('备战清单', { exact: true })).toHaveAttribute(
+    'data-status',
+    'skipped',
+  );
+  await expect(page.getByTestId('retry-step')).toBeEnabled();
+  await expect(page.locator('[data-copy-key="prep.failed"]')).toHaveCount(0);
+  await expect(page.locator('[data-quota="jobprep_daily"]')).toHaveText('岗位解析 今日剩余 9/10');
+
+  await page.clock.fastForward(35_000);
+  await openSettings(page);
+  await expect(jobprep(page)).toHaveAttribute('data-used', '0');
+  await expect(jobprep(page)).toHaveAttribute('data-reserved', '1');
+
+  world.failAt = null;
+  await page
+    .getByRole('navigation', { name: '主导航' })
+    .getByRole('link', { name: '面试准备' })
+    .click();
+  await expect(page.getByTestId('retry-step')).toBeEnabled();
+  await page.getByTestId('retry-step').click();
+  await pumpUntil(page, page.getByText('已完成', { exact: true }));
+  await expect(page.getByTestId('progress')).toHaveAttribute('data-progress', '100');
+  await expect(page.getByTestId('breakdown')).toContainText(SUMMARY);
+  await expect(page.locator('[data-copy-key="prep.step_failed"]')).toHaveCount(0);
+  await expect(page.getByTestId('retry-step')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '备战清单' })).toHaveAttribute('data-status', 'ok');
+
+  await page.clock.fastForward(35_000);
+  await openSettings(page);
+  await expect(jobprep(page)).toHaveAttribute('data-used', '1');
+  await expect(jobprep(page)).toHaveAttribute('data-reserved', '0');
+  await expect(jobprep(page)).toHaveAttribute('data-remaining', '9');
+});
+
+test('AC-09-17b 步骤 3 失败后重试不再改已结算次数', async ({ page }) => {
+  world.failAt = 'plan';
+  await createCard(page);
+  await page.getByRole('button', { name: '生成', exact: true }).click();
+  const failed = page.locator('[data-cell="J10"][data-copy-key="prep.step_failed"]');
+  await pumpUntil(page, failed);
+  await expect(page.getByTestId('breakdown')).toContainText(SUMMARY);
+  await expect(page.getByTestId('progress')).toHaveAttribute('data-progress', '0');
+  await expect(page.locator('[data-quota="jobprep_daily"]')).toHaveText('岗位解析 今日剩余 9/10');
+
+  world.failAt = null;
+  const quota = page.waitForResponse(
+    (response) => response.url().includes('/api/v1/quota') && response.request().method() === 'GET',
+  );
+  await page.getByTestId('retry-step').click();
+  const settled = (await (await quota).json()) as {
+    items: { key: string; used: number; reserved: number; remaining: number }[];
+  };
+  const job = settled.items.find((item) => item.key === 'jobprep_daily');
+  expect(job).toMatchObject({ used: 1, reserved: 0, remaining: 9 });
+
+  await pumpUntil(page, page.getByText('已完成', { exact: true }));
+  await expect(page.getByTestId('breakdown')).toContainText(SUMMARY);
+  await expect(page.locator('[data-quota="jobprep_daily"]')).toHaveText('岗位解析 今日剩余 9/10');
+  await page.clock.fastForward(35_000);
+  await openSettings(page);
+  await expect(jobprep(page)).toHaveAttribute('data-used', '1');
+  await expect(jobprep(page)).toHaveAttribute('data-reserved', '0');
+  await expect(jobprep(page)).toContainText('已用 1');
+  await expect(jobprep(page)).toContainText('预留 0');
+});
+
+test('AC-09-23 partial 时进度 0% 且 J10 无小己', async ({ page }) => {
+  world.failAt = 'match';
+  await createCard(page);
+  await page.getByRole('button', { name: '生成', exact: true }).click();
+  const j10 = page.locator('[data-cell="J10"][data-copy-key="prep.step_failed"]');
+  await pumpUntil(page, j10);
+  await expect(j10).toHaveText(COPY['prep.step_failed']);
+  await expect(page.getByTestId('progress')).toHaveAttribute('data-progress', '0');
+  await expect(page.getByTestId('progress')).toHaveText('0%');
+  await expect(page.getByText('已完成', { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('prep-stage').locator('img')).toHaveCount(0);
+  await expect(page.getByTestId('prep-stage').locator('[data-pose]')).toHaveCount(0);
+  await expect(j10.locator('img')).toHaveCount(0);
+});
+
+test('AC-09-25 当卡第 4 次重试提示 RETRY_LIMIT', async ({ page }) => {
+  test.setTimeout(90_000);
+  world.failAt = 'match';
+  await createCard(page);
+  await page.getByRole('button', { name: '生成', exact: true }).click();
+  const failed = page.locator('[data-copy-key="prep.step_failed"]');
+  await pumpUntil(page, failed);
+  for (let n = 0; n < 3; n += 1) {
+    await page.getByTestId('retry-step').click();
+    await expect(page.locator('[data-copy-key="prep.generating"]')).toBeVisible();
+    await pumpUntil(page, failed);
+    await expect(page.getByTestId('retry-step')).toBeEnabled();
+  }
+  const pending = page.waitForResponse(
+    (response) => response.url().includes('/retry') && response.request().method() === 'POST',
+  );
+  await page.getByTestId('retry-step').click();
+  const res = await pending;
+  expect(res.status()).toBe(429);
+  const body = (await res.json()) as { code?: string; details?: { scope?: string } };
+  expect(body.code).toBe('RETRY_LIMIT');
+  expect(body.details?.scope).toBe('card');
+  const limit = page.locator('[data-copy-key="prep.retry_limit_card"]');
+  await expect(limit.first()).toBeVisible();
+  await expect(limit.first()).toHaveText(COPY['prep.retry_limit_card']);
+  await expect(
+    page.locator('[data-cell="J16a"][data-copy-key="prep.retry_limit_card"]'),
+  ).toBeVisible();
+  await expect(page.locator('[data-quota="jobprep_daily"]')).toHaveText('岗位解析 今日剩余 9/10');
+});
+
+test('AC-09-51 同卡进行中再发显示 J24 prep.task_in_progress', async ({ page }) => {
+  world.holdBreakdown = true;
+  await createCard(page);
+  await page.getByRole('button', { name: '生成', exact: true }).click();
+  await expect.poll(() => world.releaseHold !== null).toBe(true);
+  // 第一发还停在 202 上。成功回写会清掉红字，所以先等 409 再放行。
+  const second = page.waitForResponse(
+    (response) =>
+      response.url().includes('/breakdown') &&
+      response.request().method() === 'POST' &&
+      response.status() === 409,
+  );
+  await page.getByRole('button', { name: '生成', exact: true }).click();
+  const again = await second;
+  const body = (await again.json()) as { code?: string; details?: { phase?: string } };
+  expect(body.code).toBe('TASK_IN_PROGRESS');
+  expect(body.details?.phase).toBe('running');
+  const j24 = page.locator('[data-cell="J24"][data-copy-key="prep.task_in_progress"]');
+  await expect(j24).toHaveText(COPY['prep.task_in_progress']);
+  await expect(page.getByTestId('inline-error')).toHaveAttribute(
+    'data-copy-key',
+    'prep.task_in_progress',
+  );
+  await expect(
+    page.getByRole('status').filter({ hasText: COPY['prep.task_in_progress'] }),
+  ).toBeVisible();
+  await expect(page.getByTestId('generate')).toBeDisabled();
+  world.releaseHold?.();
+  world.releaseHold = null;
+});
+
+test('AC-09-52 过受理日 24 点重试显示 J23 prep.retry_expired', async ({ page }) => {
+  world.failAt = 'match';
+  await createCard(page);
+  await page.getByRole('button', { name: '生成', exact: true }).click();
+  await pumpUntil(page, page.locator('[data-copy-key="prep.step_failed"]'));
+  world.expired = true;
+  const pending = page.waitForResponse(
+    (response) => response.url().includes('/retry') && response.request().method() === 'POST',
+  );
+  await page.getByTestId('retry-step').click();
+  const res = await pending;
+  expect(res.status()).toBe(409);
+  expect(((await res.json()) as { code?: string }).code).toBe('RETRY_EXPIRED');
+  const j23 = page.locator('[data-cell="J23"][data-copy-key="prep.retry_expired"]');
+  await expect(j23).toBeVisible();
+  await expect(j23).toHaveText(COPY['prep.retry_expired']);
+  await expect(page.getByTestId('inline-error')).toHaveAttribute(
+    'data-copy-key',
+    'prep.retry_expired',
+  );
+  await expect(page.getByTestId('retry-step')).toHaveCount(0);
+  await expect(page.getByTestId('generate')).toHaveText('重新生成');
+  await page.clock.fastForward(35_000);
+  await openSettings(page);
+  await expect(jobprep(page)).toHaveAttribute('data-used', '0');
+  await expect(jobprep(page)).toHaveAttribute('data-reserved', '0');
 });
