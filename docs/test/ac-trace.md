@@ -1261,3 +1261,21 @@ refresh 401：同一次重载里 `x-mock-scenario: refresh_unauthorized` 让 ref
 
 用例：`web/e2e/a11y-knowledge.spec.ts`；`web/tests/components/category-context-menu.test.tsx` 的 `P04 分类栏方向键移动菜单项，Esc 把焦点还回分类链接`。附录 E 的证据行不改。
 
+
+## T41-07 四页错误态 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/error-states.spec.ts` 走浏览器 MSW，只在 chromium 上跑。登录用 `e2e/helpers/login.ts`。登录后的 access token 在内存里，四个页面都从知识库走客户端链接，不用整页跳转。失败只包在页面 `fetch` 上，不改业务 src，不加可见文案。
+
+`/knowledge`：条目已经列出后，把 GET `/entries` 的 fetch 直接拒绝（网络中断），再点「创建时间」换一次排序。列表显示附录 F `common.load_failed`（没加载出来，点一下重试）和「重试」。卸掉拒绝后再点「重试」，种子条目「星型模型和雪花模型的区别」回来，失败文案消失。
+
+`/knowledge/search`：只给 POST `/search` 加 `x-mock-error: INTERNAL_ERROR`（500）。页面显示同一句 `common.load_failed` 和「重试」，不显示 `INTERNAL_ERROR`。卸掉请求头后点「重试」，出现那一条结果。
+
+`/chat`：发问时给 POST `/messages` 加一次 `x-chat-scenario: interrupt`。这是 fe-b-chat 的断流（只发一段 delta，不发 done，消息 status=interrupted）。不用 `x-mock-scenario`：那个头会把这条让给 FE-A，落不下 interrupted 消息（T39-02 已记）。页面显示附录 F `qa.interrupted`（生成中断，本次不计次数）和「重试」。重试请求带 `retry_of`、不再带这个头，回复出现，成功气泡上没有这句失败文案。
+
+`/settings/export`：导出按钮可用后，给 POST `/exports` 加一次 `x-mock-error: INTERNAL_ERROR`。通用 injector 仍在导出 handler 之前，所以这次返回 500。面板显示附录 F `common.error`（出了点问题，请稍后再试），按钮仍可点。再点一次不再带这个头，导出 handler 回 202，这句错误消失，仍停在数据导出。
+
+四处的可见文字都不含裸错误码或英文堆栈（`INTERNAL_ERROR`、`TypeError`、`Failed to fetch` 等）。
+
+用例：`web/e2e/error-states.spec.ts`。附录 E 的证据行不改。
