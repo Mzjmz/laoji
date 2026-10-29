@@ -9,7 +9,12 @@ import type { Llm } from '@/server/kb/llm';
 import { MemoryRepo } from '@/server/kb/repo/memory';
 import { ConfigProvider, LLMGateway, MockProvider, StaticConfigSource } from '@/server/llm';
 import { InMemoryLogWriter } from '@/server/llm/log';
+import { MATCH_PENDING_TASK } from '@/server/prep/match';
 import { quoteMatchesSource, setMatchCards, setMatchRedact } from '@/server/prep/match-service';
+import { setPrepReservations } from '@/server/prep/pipeline';
+import { SupabasePrepReservationRepo } from '@/server/prep/reservation-supabase';
+import { notifyRedactWritten } from '@/server/resume/upload-pipeline';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { FileRepo } from '@/server/resume/ports';
 import { makeLogger } from '@/server/resume/safe-log';
@@ -156,14 +161,80 @@ function model(cardId: string, ownId: string, foreignId: string, spark = '用Spa
   };
 }
 
+type Stored = {
+  id: string;
+  idem_key: string;
+  status: string;
+  job_card_id: string | null;
+  kind: string;
+  [key: string]: unknown;
+};
+
+/** 两个 SupabasePrepReservationRepo 共用这一份行，模拟两个实例。 */
+function quotaClient(): SupabaseClient {
+  const rows: Stored[] = [];
+  return {
+    from(table: string) {
+      if (table !== 'quota_reservation') throw new Error(table);
+      const filters: { key: string; value: unknown }[] = [];
+      let action = 'select';
+      let payload: Stored | null = null;
+      const hit = () => rows.filter((row) => filters.every((f) => row[f.key] === f.value));
+      const run = () => {
+        if (action === 'insert' && payload) {
+          const clash = rows.some(
+            (row) =>
+              row.idem_key === payload?.idem_key ||
+              (payload?.status === 'reserved' &&
+                row.status === 'reserved' &&
+                row.kind === payload.kind &&
+                row.job_card_id === payload.job_card_id),
+          );
+          if (clash) {
+            return {
+              data: null,
+              error: { code: '23505', message: 'quota_reservation_active_uq' },
+              list: [] as Stored[],
+            };
+          }
+          const copy = { ...payload };
+          rows.push(copy);
+          return { data: copy, error: null, list: [copy] };
+        }
+        const found = hit();
+        if (action === 'update' && payload) for (const row of found) Object.assign(row, payload);
+        return { data: found[0] ?? null, error: null, list: found };
+      };
+      const api: Record<string, unknown> = {
+        select: () => api,
+        insert: (body: Stored) => ((action = 'insert'), (payload = body), api),
+        update: (body: Stored) => ((action = 'update'), (payload = body), api),
+        eq: (key: string, value: unknown) => (filters.push({ key, value }), api),
+        maybeSingle: () => Promise.resolve(run()),
+        single: () => {
+          const result = run();
+          return Promise.resolve(
+            result.error || result.data == null
+              ? { data: null, error: result.error ?? { code: 'PGRST116' } }
+              : { data: result.data, error: null },
+          );
+        },
+      };
+      return api;
+    },
+  } as unknown as SupabaseClient;
+}
+
 describe('岗位解析步骤 2 匹配', () => {
   beforeEach(() => {
     setMatchCards(null);
     setDeps(null);
+    setPrepReservations(null);
   });
   afterEach(() => {
     setMatchCards(null);
     setDeps(null);
+    setPrepReservations(null);
   });
 
   it('AC-09-3 有简历快照且知识库条目属于本人时给出 0-100 整数分、三档和证据来源', async () => {
@@ -405,6 +476,48 @@ describe('岗位解析步骤 2 匹配', () => {
       status: 201,
       body: { redact_status: 'failed', redact_fail_reason: 'strong_rule_hit' },
     });
+    expect(provider.calls).toHaveLength(0);
+    expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
+  });
+
+  it('AC-09-30 两个实例之间脱敏结束后挂起的匹配继续，ok 结算一次', async () => {
+    const { repo, cards, provider, setBody } = install();
+    const { card, own, foreign } = await ready(cards, repo);
+    setBody(model(card.id, own.id, foreign.id));
+    const client = quotaClient();
+    const first = new SupabasePrepReservationRepo(client);
+    const second = new SupabasePrepReservationRepo(client);
+    setPrepReservations(first);
+    await setMatchRedact(card.id, 'pending');
+    expect((await post(card.id)).status).toBe(409);
+    expect((await post(card.id)).status).toBe(409);
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    setPrepReservations(second);
+    expect(await second.findActive('jobprep_daily', card.id)).toMatchObject({
+      phase: 'running',
+      task_id: MATCH_PENDING_TASK,
+    });
+    await notifyRedactWritten(UID, RESUME, 'ok');
+    expect(cards.rows.get(card.id)?.redact_status).toBe('ok');
+    expect(provider.calls).toHaveLength(1);
+    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
+    await notifyRedactWritten(UID, RESUME, 'ok');
+    expect(provider.calls).toHaveLength(1);
+    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
+  });
+
+  it('AC-09-30 两个实例之间脱敏 failed 只释放挂起的匹配，不跑模型', async () => {
+    const { repo, cards, provider, setBody } = install();
+    const { card, own, foreign } = await ready(cards, repo);
+    setBody(model(card.id, own.id, foreign.id));
+    const client = quotaClient();
+    setPrepReservations(new SupabasePrepReservationRepo(client));
+    await setMatchRedact(card.id, 'pending');
+    expect((await post(card.id)).status).toBe(409);
+    expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
+    setPrepReservations(new SupabasePrepReservationRepo(client));
+    await notifyRedactWritten(UID, RESUME, 'failed');
+    expect(cards.rows.get(card.id)?.redact_status).toBe('failed');
     expect(provider.calls).toHaveLength(0);
     expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
   });

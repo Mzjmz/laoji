@@ -68,13 +68,11 @@ const ALLOWLIST_LINES = [
   'prep/breakdown.ts|holds|Q28-07|解析步骤的 settle 与 release',
   'prep/retry.ts|reservations|Q28-07|重试账本的进程缓存',
   'prep/retry.ts|inflight|Q28-07|同卡重试在途互斥',
-  'prep/match-service.ts|redactOf|Q28-10|卡级脱敏状态',
-  'prep/match.ts|pendingMatches|Q28-10|脱敏未完成时挂起的匹配',
   'testConfig/store.ts|activeStore|Q28-02|测试钩子配置的进程内 store',
 ];
 
 /** 当前条数。删除白名单项时把这个数改小，不许改大。 */
-export const MAX_SERVER_MODULE_ALLOWLIST = 44;
+export const MAX_SERVER_MODULE_ALLOWLIST = 42;
 
 export const SERVER_MODULE_ALLOWLIST: readonly ModuleAllow[] = parseAllowlist(ALLOWLIST_LINES);
 
