@@ -1569,6 +1569,22 @@ GET `/quota` 仍由 `fe-b-chat` 返回 fixtures 里的 `organize_daily`（本任
 
 用例：`web/e2e/organize-guards.spec.ts`；`web/tests/knowledge-api.test.ts` 的 `embed_gate 语义跳过 pending；embed_advance 之后语义可命中`。附录 E 的 AC-06-2 到 AC-06-5 证据行仍指向原来的 `web/tests` 用例。
 
+## T48-08 已有 e2e 补 AC 标签
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+五条已有用例只改标题，并在缺断言的三条上各补一行。流程不改。
+
+`web/e2e/export.spec.ts`：「点击过期链接显示 export.link_expired」标 AC-14-4。点下载后的 GET 仍是 410 `GONE`，页面是附录 F `export.link_expired`。「配额不足显示 quota.exhausted，导出按钮禁用」标 AC-14-5。被拒绝的 `POST /exports` 状态码是 4xx（这条 mock 是 429 `QUOTA_EXCEEDED`），按钮禁用，文案是附录 F `quota.exhausted`。
+
+`web/e2e/chat-conversations.spec.ts` 的会话列表用例标 AC-10-3。搜索「检查点怎么做」之后，带「会话菜单」的列表项只剩 1 条，就是正文里有这句的会话。
+
+`web/e2e/settings-profile.spec.ts` 的额度卡用例标 AC-15-3。五行是「剩余 / 上限」（问答 50/50、AI 整理 26/30、岗位解析 8/10、押题 5/5、PPT 生成 2/3）。第六项是「导出」链接，不进这五行。卡上有「每天 0 点（北京时间）重置」。
+
+`web/e2e/ask-panel.spec.ts` 的达限用例标 AC-08-3。第 50 次结算后输入框和发送按钮禁用，页面是附录 F `quota.exhausted`。
+
+用例：上述 4 个 spec。附录 E 的 AC-08-3、AC-10-3、AC-14-4、AC-14-5、AC-15-3 证据行仍指向原来的 `web/tests` 用例。
+
 ## T43-01 公共配置白名单
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。

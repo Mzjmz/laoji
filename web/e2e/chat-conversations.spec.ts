@@ -116,7 +116,9 @@ async function showAsEarlier(page: Page, titles: string[]) {
   }, titles);
 }
 
-test('P12 新建会话、按今天和更早分组、搜索、重命名，删除后刷新仍不在列表', async ({ page }) => {
+test('AC-10-3 P12 新建会话、按今天和更早分组、搜索、重命名，删除后刷新仍不在列表', async ({
+  page,
+}) => {
   await loginOnboarded(page);
   await openChat(page);
   await expect(page.getByRole('heading', { name: '今天', exact: true })).toHaveCount(0);
@@ -161,6 +163,11 @@ test('P12 新建会话、按今天和更早分组、搜索、重命名，删除�
   expect(byNote.ok()).toBeTruthy();
   await expect(page.getByRole('button', { name: EARLIER, exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: TODAY, exact: true })).toHaveCount(0);
+  await expect(
+    page
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('button', { name: '会话菜单', exact: true }) }),
+  ).toHaveCount(1);
   await expect(
     group(page, '更早').getByRole('button', { name: EARLIER, exact: true }),
   ).toBeVisible();

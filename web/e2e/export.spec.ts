@@ -152,7 +152,7 @@ test('发起导出后先处于进行中，完成后下载 .md', async ({ page })
   expect(await readFile(saved!, 'utf8')).toBe(MARKDOWN);
 });
 
-test('点击过期链接显示 export.link_expired', async ({ page }) => {
+test('AC-14-4 点击过期链接显示 export.link_expired', async ({ page }) => {
   await loginOld(page);
   await openExport(page);
   const succeeded = page.waitForResponse(
@@ -184,7 +184,7 @@ test('点击过期链接显示 export.link_expired', async ({ page }) => {
   await expect(page.getByRole('link', { name: '下载' })).toHaveCount(0);
 });
 
-test('配额不足显示 quota.exhausted，导出按钮禁用', async ({ page }) => {
+test('AC-14-5 配额不足显示 quota.exhausted，导出按钮禁用', async ({ page }) => {
   await loginOld(page);
   await openExport(page);
   await arm(page, [
@@ -201,6 +201,7 @@ test('配额不足显示 quota.exhausted，导出按钮禁用', async ({ page })
   );
   await page.getByRole('button', { name: '导出' }).click();
   const res = await denied;
+  expect(res.status() >= 400 && res.status() < 500).toBe(true);
   expect(res.status()).toBe(429);
   const payload = (await res.json()) as { code?: string; details?: { key?: string } };
   expect(payload.code).toBe('QUOTA_EXCEEDED');
