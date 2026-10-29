@@ -394,6 +394,56 @@ describe('Q7-01 P08 问老己验收缺口', () => {
     expect(mockChat.state.qaUsed).toBe(usedBefore);
   });
 
+  it('首问中断：GET 慢于中断流仍显示 qa.interrupted，额度 50/50 不变', async () => {
+    useChatQuota();
+    const { client } = renderPanel();
+    await screen.findByRole('heading', { name: '问老己' });
+    await waitFor(() => {
+      expect(document.querySelector('[data-quota="qa_daily"]')?.textContent).toContain('50/50');
+    });
+    const quotaBefore = structuredClone(client.getQueryData(qk.quota));
+    const badgeBefore = document.querySelector('[data-quota="qa_daily"]')?.textContent;
+    expect(mockChat.state.qaUsed).toBe(0);
+
+    server.use(
+      // 先停住发问，让右栏有时间发出详情 GET，再把真正的中断流交给 fe-b-chat。
+      http.post('*/api/v1/conversations/:conversationId/messages', async () => {
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        return undefined;
+      }),
+      http.get('*/api/v1/conversations/:conversationId', async ({ params }) => {
+        const id = String(params.conversationId);
+        const conv = mockChat.state.convs.find((c) => c.id === id && !c.deleted);
+        if (!conv) return new HttpResponse(null, { status: 404 });
+        // 响应体用请求被处理时的消息。延迟返回，让这次 GET 慢于只有一段 delta 的中断流。
+        const messages = mockChat.state.messages
+          .filter((m) => m.conversation_id === id)
+          .map((m) => {
+            const rest: Record<string, unknown> = { ...m };
+            delete rest.conversation_id;
+            delete rest.answer_status;
+            return rest;
+          });
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        return HttpResponse.json({ ...conv, messages });
+      }),
+    );
+
+    mockChat.arm({ scenario: 'interrupt' });
+    fireEvent.change(screen.getByTestId('composer'), { target: { value: '首问就中断' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-copy-key="qa.interrupted"]')?.textContent).toBe(
+        COPY['qa.interrupted'],
+      );
+    });
+    expect(document.querySelector('[data-quota="qa_daily"]')?.textContent).toBe(badgeBefore);
+    expect(badgeBefore).toContain('50/50');
+    expect(mockChat.state.qaUsed).toBe(0);
+    expect(client.getQueryData(qk.quota)).toEqual(quotaBefore);
+  });
+
   it('AC-08-8 免责声明始终按 error-map 的 ai.disclaimer 渲染', async () => {
     expect(COPY).toHaveProperty('ai.disclaimer');
     const expectDisclaimer = () => {

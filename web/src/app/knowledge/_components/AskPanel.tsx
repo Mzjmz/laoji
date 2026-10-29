@@ -53,7 +53,16 @@ export function AskPanel() {
   const [text, setText] = useState('');
   const [org, setOrg] = useState<OrganizeResult | null>(null);
   const [saving, setSaving] = useState(false);
-  const turn = useTurn((convId) => qc.invalidateQueries({ queryKey: ['conversation', convId] }));
+  // 首问的详情 GET 可能还没有 data。refetchQueries 的 cancelRefetch 这时不会取消它，
+  // 空列表会被 staleTime 留住。先取消，再强制取回这次流落下的消息。
+  const turn = useTurn(async (convId) => {
+    await qc.cancelQueries({ queryKey: ['conversation', convId] });
+    await qc.query({
+      queryKey: ['conversation', convId],
+      queryFn: () => getConversation(convId),
+      staleTime: 0,
+    });
+  });
   // Request still omits unused Scope keys. Schema requires all three; fill is a follow-up.
   const scope = (): Scope =>
     (mode === 'all'
@@ -67,6 +76,8 @@ export function AskPanel() {
     if (!convId) {
       const c = await createConversation({ type: 'qa', use_kb: true, space_scope: scope() });
       convId = c.id!;
+      // 观察者挂上时数据仍新鲜，不会再发一次和流重叠的 GET。
+      qc.setQueryData(['conversation', convId], { ...c, messages: [] });
       setPicked(convId);
     } else {
       await updateConversation(convId, { use_kb: true, space_scope: scope() });

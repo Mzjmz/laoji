@@ -228,11 +228,7 @@ test('追问中断显示附录 F qa.interrupted，问答次数不变', async ({ 
   await expect(panel.getByRole('textbox', { name: '继续追问…' })).toBeEnabled();
 });
 
-test.fail('首问中断显示附录 F qa.interrupted', async ({ page }) => {
-  // DEFECT: 右栏第一次提问会先建会话并 setPicked，详情查询立刻 GET /conversations/{id}。
-  // 中断流只有一个 delta 就结束，这条 GET 和 POST /messages 重叠，回来时 messages 仍是 []。
-  // 流结束后的 invalidateQueries 撞上还在飞的那次 GET，没有第二次请求。staleTime 30s 把空列表留住。
-  // 右栏不出现回答，也不出现 qa.interrupted。额度仍是 50/50。不改业务 src。
+test('首问中断显示附录 F qa.interrupted', async ({ page }) => {
   const panel = await openAsk(page);
   await arm(page, [
     { urlIncludes: '/messages', method: 'POST', headers: { 'x-chat-scenario': 'interrupt' } },

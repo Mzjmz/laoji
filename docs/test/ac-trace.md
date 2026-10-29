@@ -1471,7 +1471,7 @@ GET `/quota` 仍由 `fe-b-chat` 返回 fixtures 里的 `organize_daily`（本任
 
 中断：先成功问一次（额度变成 49/50），再给下一次 POST messages 加 `x-chat-scenario: interrupt`（不用 `x-mock-scenario`，那个头会让 fe-b-chat 把这次请求让给后面的 handler）。流里有 delta、没有 done。右栏出现一条 `data-status=interrupted` 的回答，附录 F `qa.interrupted`（生成中断，本次不计次数），S14，额度仍是 49/50，输入框仍可编辑。
 
-DEFECT：空面板的第一次提问就会中断时，右栏不出现 `qa.interrupted`。建会话后 `setPicked` 立刻 GET `/conversations/{id}`，这条 GET 和很短的中断流重叠，响应里 `messages` 是 `[]`。流结束后的 `invalidateQueries` 撞上还在飞的那次 GET，没有第二次请求。查询 `staleTime` 30s，空列表留在右栏。额度仍是 50/50。这条标 `test.fail`，不改业务 src。
+空面板的第一次提问就会中断时，右栏出现附录 F `qa.interrupted`（生成中断，本次不计次数），额度仍是今日剩余 50/50，输入框仍可编辑。T45-01 修了详情查询和中断流抢跑：新建会话先写入空详情，流结束后取消未完成的 GET 再取一次。`web/e2e/ask-panel.spec.ts` 的「首问中断」不再是 `test.fail`。
 
 达限：请求头 `x-chat-used: 49`，成功结算成第 50 次，`done.quota_remaining` 为 0。右栏显示附录 F `quota.exhausted`（今天的问答次数用完了，明天 0 点（北京时间）恢复），徽标为今日剩余 0/50，输入框和发送按钮禁用。
 
@@ -1507,7 +1507,6 @@ DEFECT：空面板的第一次提问就会中断时，右栏不出现 `qa.interr
 
 用例：`web/e2e/a11y-onboarding-help.spec.ts`。附录 E 的 AC-03-1、AC-03-4、AC-16-9 证据行仍指向原来的 `web/tests` 用例。
 
-
 ## T44-01 J9 / J10 1px 边缘
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改基线 PNG，不加可见文案，不改 openapi。没有新迁移。
@@ -1533,3 +1532,13 @@ J10 的 1a 行（`.cite.pad`）高 34px（上下内边距 8px，12px 行高 18px
 `sweepParseFailedOriginals` 用本人的仓库客户端，避免扫到别的用户。Storage 用本机 `uploads` 桶。created_at 未满 24 小时（23h59m）时原文件还在，`file_deleted_at` 为空。满 24 小时删除 failed 与 scanned_pdf 的原文件并写入 `file_deleted_at`，`delete_attempts` 仍是 0。解析已完成且 redact 仍是 pending 的旧行不删。再扫一次返回 0。本机 Storage API 拒绝删除时，原文件还在，`file_deleted_at` 仍为空，`delete_attempts` 加 1，并留下 `resume_file_delete_failed`。用户 B 的 `getUploadFile` 读不到用户 A 的行。`updateUploadFile` 返回 PGRST116，带 A 的 `user_id` 插入返回 42501，行不变。`deleteUploadFileRow` 删不掉。B 不能向 `uploads` 写入，也下载不了 A 的对象。A 自己可以下载。
 
 用例：`web/tests/db/resume-upload.test.ts`。附录 E 的 AC-09-31、AC-09-33、AC-09-48、AC-G-5 证据行仍指向原来的用例。
+
+## T45-01 首问中断
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+问老己右栏的第一次提问会先建会话。详情查询的 key 是 `['conversation', id]`。这条 GET 若和很短的中断流重叠，回来时 `messages` 仍是 `[]`。流结束后的 `invalidateQueries` 撞上还在飞、且还没有 data 的那次 GET，不会再请求。全局 `staleTime` 30 秒把空列表留住，右栏既没有回答也没有 `qa.interrupted`。追问不受影响，因为那时详情已经稳定。
+
+`AskPanel` 在 `setPicked` 之前用 `setQueryData` 写入空详情，避免这次抢跑的 GET。流结束时先 `cancelQueries`，再 `query`（`staleTime: 0`）取回这次流落下的消息。不改 `turn.tsx`，`/chat` 仍走原来的 `invalidateQueries`。
+
+单测 `web/tests/components/ask-p08.test.tsx` 的「首问中断」先把发问停一拍，让详情 GET 在消息写入前出发，并在读到当时的 `messages` 之后再延迟返回，慢于中断流。页面出现 `[data-copy-key="qa.interrupted"]`，问答额度仍是 50/50。e2e `web/e2e/ask-panel.spec.ts` 的同名用例改为 `test`。附录 E 的 AC-08-4 证据行仍指向 `web/tests/chat-api.test.ts`。
