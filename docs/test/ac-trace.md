@@ -1552,3 +1552,17 @@ J10 的 1a 行（`.cite.pad`）高 34px（上下内边距 8px，12px 行高 18px
 `web/tests/components/reading-p13.test.tsx` 在确认后 spy `invalidateQueries`，断言 `['spaces']`、`['entries']` 和 categories 被失效。`web/e2e/reading-save.spec.ts` 里「确认后立刻打开知识库就能看到以书名命名的分类」由 `test.fail` 改为 `test`。拨过 31 秒再打开的用例仍在。
 
 用例：`web/tests/components/reading-p13.test.tsx`，`web/e2e/reading-save.spec.ts`。附录 E 的 AC-13-1 证据行仍指向 `web/tests/flows/flow-reading-save.test.tsx`。
+
+## T43-03 头像文件真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改 openapi，不改基线 PNG。没有新迁移。不改 `tests/server/profile/files.test.ts`，不改 `profile-config.test.ts`。
+
+`web/tests/db/profile-files.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。写入走 `createSupabaseAvatarRecords`（`src/server/profile/files.ts`）。`insertFile` 之后 `bindFile`，`upload_file` 的 id、user_id、purpose=avatar、mime、size、storage_key 与返回的 id 一致，`profile.avatar_file_id` 指向这行，`avatar_url` 仍为空。再次绑定后指针换成新行，新行 `file_deleted_at` 为空。
+
+别人的 JWT 读、改、删这行得到空数组，用对方的 `user_id` 插入得到 42501。不能读改对方的 `profile`。`findOwned` 用对方的用户 id 得到 null。对方不能列出、下载或删除这个对象，也不能往对方目录上传。本人 JWT 能读到自己的 `upload_file` 行。服务角色读到的行不变。
+
+超过 2MB，以及 mime 为 image/gif、image/webp，`insertFile` 抛既有 `INTERNAL_ERROR`（500），真库没有这些行。正好 2MB 的 png 可以落下。绕过该模块直接插入 image/webp 或超过 10MB 的行，列检查返回 23514，调用方看不到这个码。
+
+DEFECT：`bindFile` 只更新 `profile.avatar_file_id`。替换后旧 `upload_file.file_deleted_at` 仍是 null，avatars 桶里的旧对象还在。这条标 `it.fails`，不改 src。
+
+用例：`web/tests/db/profile-files.test.ts`。附录 E 的 AC-15-1 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。
