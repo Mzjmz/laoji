@@ -384,4 +384,77 @@ test.describe('无简历与低置信匹配态', () => {
     await expect(copyLine(panel, 'prep.match_low_conf')).toHaveCount(0);
     await expect(panel.locator('[data-pose]')).toHaveCount(0);
   });
+
+  test('AC-09-5b 显示 prep.upload_resume_cta，点击打开简历区', async ({ page }) => {
+    await createCard(page, 'self', '上传简历', '做过离线数仓和指标口径');
+    await openMatch(page);
+    const cta = page.getByRole('button', { name: COPY['prep.upload_resume_cta'] });
+    await expect(cta).toBeVisible();
+    await expect(cta).toHaveText(COPY['prep.upload_resume_cta']);
+    await cta.click();
+    // 卡已经存在，CTA 打开的是这张卡的编辑弹窗，焦点落在简历区。字段与新建弹窗相同。
+    const dialog = page.getByRole('dialog', { name: '编辑岗位卡' });
+    await expect(dialog.getByTestId('resume-field')).toBeVisible();
+    await expect(dialog.getByRole('combobox', { name: '已有简历' })).toBeFocused();
+    // data-copy-key 在上传区和附录 F 的外层。文案在里面的段落，旁边还有按钮名。
+    await expect(copyLine(dialog, 'prep.upload_hint')).toContainText(COPY['prep.upload_hint']);
+  });
+
+  test('AC-09-6 无简历无命中无自述不出分', async ({ page }) => {
+    await createCard(page, 'none', '没有依据');
+    await openMatch(page);
+    const panel = page.getByTestId('match-panel');
+    await expect(panel.locator('[data-cell="J2"]')).toBeVisible();
+    await expect(copyLine(panel, 'prep.match_guide')).toHaveText(COPY['prep.match_guide']);
+    await expect(panel.getByTestId('match-score')).toHaveCount(0);
+    await expect(panel.getByText(/\d+\/100/)).toHaveCount(0);
+    await expect(copyLine(panel, 'prep.match_no_resume')).toHaveCount(0);
+    await expect(copyLine(panel, 'prep.match_low_conf')).toHaveCount(0);
+    await expect(panel.locator('[data-pose]')).toHaveCount(0);
+  });
+
+  test('AC-09-22 分数不低于 80 且证据够 3 条时 J7 data-pose=happy', async ({ page }) => {
+    await createCard(page, 'high', '高分匹配');
+    await openMatch(page);
+    const panel = page.getByTestId('match-panel');
+    await expect(panel.getByTestId('match-score')).toHaveText('86/100');
+    const j7 = panel.locator('[data-cell="J7"]');
+    await expect(j7).toBeVisible();
+    await expect(j7.locator('[data-pose="happy"]')).toBeVisible();
+    await expect(copyLine(j7, 'prep.match_high')).toHaveText(COPY['prep.match_high']);
+    await expect(copyLine(panel, 'prep.match_low_conf')).toHaveCount(0);
+  });
+
+  test('AC-09-22 有效证据少于 3 条时显示 prep.match_low_conf', async ({ page }) => {
+    await createCard(page, 'low', '证据不足');
+    await openMatch(page);
+    const panel = page.getByTestId('match-panel');
+    const score = panel.getByTestId('match-score');
+    await expect(score).toHaveText('80/100');
+    await expect(score).toHaveAttribute('data-low', 'true');
+    const low = panel.locator('[data-cell="J12"]');
+    await expect(low).toHaveAttribute('data-copy-key', 'prep.match_low_conf');
+    await expect(low).toHaveText(COPY['prep.match_low_conf']);
+    await expect(panel.locator('[data-cell="J7"]')).toHaveCount(0);
+    await expect(panel.locator('[data-pose]')).toHaveCount(0);
+  });
+
+  test('AC-09-30 redact_status=pending 显示 prep.resume_pending，不请求模型不扣次', async ({
+    page,
+  }) => {
+    await createCard(page, 'pending', '脱敏未完成');
+    const pending = page.locator('[data-cell="J17"][data-copy-key="prep.resume_pending"]');
+    await expect(pending).toBeVisible();
+    await expect(pending).toHaveText(COPY['prep.resume_pending']);
+    const quota = page.getByTestId('quota-left');
+    await expect(quota).toHaveText(/岗位解析今日剩 \d+\/\d+/);
+    const before = await quota.textContent();
+    const generate = page.getByTestId('generate');
+    await expect(generate).toBeDisabled();
+    await generate.click({ force: true });
+    await page.waitForTimeout(800);
+    expect(await modelPosts(page)).toEqual([]);
+    expect(gate.modelPosts).toEqual([]);
+    await expect(quota).toHaveText(before ?? '');
+  });
 });
