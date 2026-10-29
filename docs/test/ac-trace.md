@@ -186,6 +186,18 @@
 | not-implemented | 2 |
 | total | 164 |
 
+## T47-08 范围护栏 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/e2e/scope-guard.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。视口 1440 宽，左栏和问老己右栏都在外壳里。登录用 `e2e/helpers/login.ts` 的老用户。登录后的跳转用主导航，不整页 goto。不重复 `web/tests/components/achievement-soon.test.tsx`：那条单测分别挂上 P04、P05、P06、P08、P14；这里在同一次浏览里走主导航。
+
+AC-G-1：知识库（含条目详情、录入抽屉、搜索）、对话、面试准备、读书、设置（账号、数据导出、协议与隐私、关于老己）。链接和按钮里没有可点的模拟面试、面试复盘、面试辅助。备战五步的这三步是 `aria-disabled` 的灰态，文案带附录 F `prep.coming_soon`（即将开放），点下去地址不变。没有 PDF 导出、复习、社交、同步入口，也没有发往 `weixin.qq.com` / `wx.qq.com` 的请求。设置里的「数据导出」是已有的 Markdown 导出，不是 PDF 导出。
+
+AC-G-2：P04、P05、P06、P08 共用左栏那一张知识园丁，P14 是成就墙。五处都只有静态「即将开放」，没有数字、Lv 或进度，卡片里没有链接或按钮。整段浏览没有 URL 含 achievement 的请求。
+
+用例：`web/e2e/scope-guard.spec.ts`。附录 E 的 AC-G-1 证据行仍指向 `web/tests/static/ac-g1-scope.test.ts`，AC-G-2 仍指向 `web/tests/components/achievement-soon.test.tsx`。
+
 ## T43-06 条目详情、删除与版本 e2e
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
