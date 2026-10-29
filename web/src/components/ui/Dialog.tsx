@@ -19,7 +19,7 @@ export interface DialogProps {
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
-/** 模态框：遮罩 rgba(0,0,0,.32)、focus trap、Esc 关闭、关闭后焦点还给触发元素。 */
+/** 模态框：遮罩 rgba(0,0,0,.32)、role=dialog、aria-modal、aria-labelledby、焦点陷阱、Esc 关闭后焦点还给触发元素。 */
 export function Dialog({
   open,
   onClose,
@@ -49,20 +49,34 @@ export function Dialog({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       const box = ref.current;
+      if (!box) return;
+      // 嵌套时只让最上层处理键盘，避免外层把 Tab / Esc 抢走。
+      const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
+      if (dialogs.length > 0 && dialogs[dialogs.length - 1] !== box) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         onClose();
-      } else if (e.key === 'Tab' && box) {
-        const els = Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE));
-        if (!els.length) return e.preventDefault();
-        const [a, z] = [els[0], els[els.length - 1]];
-        if (e.shiftKey && document.activeElement === a) {
-          e.preventDefault();
-          z.focus();
-        } else if (!e.shiftKey && document.activeElement === z) {
-          e.preventDefault();
-          a.focus();
-        }
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const els = Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => el.closest('[role="dialog"]') === box,
+      );
+      if (!els.length) {
+        e.preventDefault();
+        return;
+      }
+      const active = document.activeElement;
+      const first = els[0];
+      const last = els[els.length - 1];
+      if (!first || !last) return;
+      const inside = !!active && box.contains(active);
+      if (e.shiftKey && (active === first || !inside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !inside)) {
+        e.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener('keydown', onKey);
