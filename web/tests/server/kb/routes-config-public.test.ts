@@ -1,23 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import * as cfgR from '@/app/api/v1/config/public/route';
-import { getPublicConfig } from '@/server/kb/services/config';
+import { PUBLIC_CONFIG_WHITELIST, getPublicConfig } from '@/server/kb/services/config';
 import { UID } from './helpers';
 import { call, installMemDeps } from './route-helpers';
 
 /**
- * AC-G-19 白名单：openapi getPublicConfig 具名字段。
+ * AC-G-19 白名单：openapi getPublicConfig 具名字段，定义在 config.ts。
  * public_config 种子是前三项；feature_questions_enabled 是文档中的只读镜像。
  * job_cards_max / resume_files_max 允许出现，缺省可以不返回。
  */
-const PUBLIC_CONFIG_WHITELIST = [
-  'wechat_login_enabled',
-  'terms_version',
-  'resume_upload_enabled',
-  'job_cards_max',
-  'resume_files_max',
-  'feature_questions_enabled',
-] as const;
 
 /** 预算、熔断、截断和限额覆盖。这些键不是公开开关。 */
 const FORBIDDEN_OVERRIDES = {
@@ -87,42 +79,62 @@ describe('AC-G-19 GET /config/public', () => {
     expect(keysOutsideWhitelist(r.body)).toEqual([]);
   });
 
-  it(
-    'AC-G-19 public_config 里的 daily_budget/cost_cutoff/circuit/限额覆盖仍被返回',
-    async () => {
-      // DEFECT: AC-G-19 getPublicConfig 原样展开 public_config 的全部键。
-      // 预算、cost_cutoff、熔断和 *_daily 限额写进该表时会出现在匿名响应里。
-      // PRD v2.7 §3 F09 与 openapi GET /config/public 要求这些键不出现。
-      st.repo.publicConfig = { ...st.repo.publicConfig, ...FORBIDDEN_OVERRIDES };
-      st.repo.featureQuestionsEnabled = true;
-      const r = await call(cfgR.GET, 'GET', { token: null });
-      expect(r.status).toBe(200);
-      expect(keysOutsideWhitelist(r.body)).toEqual([]);
-      for (const key of Object.keys(FORBIDDEN_OVERRIDES)) {
-        expect(r.body).not.toHaveProperty(key);
-      }
-      expect(r.body).toEqual({
-        wechat_login_enabled: false,
-        terms_version: '2026-10-v1',
-        resume_upload_enabled: true,
-        feature_questions_enabled: true,
-      });
-    },
-  );
-
-  it.fails('AC-G-19 白名单外键被丢弃', async () => {
-    // DEFECT: AC-G-19 getPublicConfig 原样展开 public_config。
-    // daily_budget、cost_cutoff、circuit_* 和 *_daily 写进该表就进入匿名 GET /config/public 的服务返回值。
-    // openapi GET /config/public 只公开具名字段。
+  it('AC-G-19 public_config 里的 daily_budget/cost_cutoff/circuit/限额覆盖仍被返回', async () => {
+    // 预算、cost_cutoff、熔断和 *_daily 写进 public_config 时不出现在匿名响应里。
     st.repo.publicConfig = { ...st.repo.publicConfig, ...FORBIDDEN_OVERRIDES };
     st.repo.featureQuestionsEnabled = true;
-    const leaked = await getPublicConfig(st.repo);
-    expect(keysOutsideWhitelist(leaked)).toEqual([]);
+    const r = await call(cfgR.GET, 'GET', { token: null });
+    expect(r.status).toBe(200);
+    expect(keysOutsideWhitelist(r.body)).toEqual([]);
     for (const key of Object.keys(FORBIDDEN_OVERRIDES)) {
-      expect(leaked).not.toHaveProperty(key);
+      expect(r.body).not.toHaveProperty(key);
+    }
+    expect(r.body).toEqual({
+      wechat_login_enabled: false,
+      terms_version: '2026-10-v1',
+      resume_upload_enabled: true,
+      feature_questions_enabled: true,
+    });
+  });
+
+  it('AC-G-19 白名单外键被丢弃', async () => {
+    // daily_budget、cost_cutoff、circuit_* 和 *_daily 写进 public_config 时不进入匿名响应。
+    st.repo.publicConfig = { ...st.repo.publicConfig, ...FORBIDDEN_OVERRIDES };
+    st.repo.featureQuestionsEnabled = true;
+    const body = await getPublicConfig(st.repo);
+    expect(keysOutsideWhitelist(body)).toEqual([]);
+    for (const key of Object.keys(FORBIDDEN_OVERRIDES)) {
+      expect(body).not.toHaveProperty(key);
     }
     const anon = await call(cfgR.GET, 'GET', { token: null });
     expect(anon.status).toBe(200);
     expect(keysOutsideWhitelist(anon.body)).toEqual([]);
+    for (const key of Object.keys(FORBIDDEN_OVERRIDES)) {
+      expect(anon.body).not.toHaveProperty(key);
+    }
+  });
+
+  it('AC-G-19 白名单键类型异常走默认值', async () => {
+    st.repo.publicConfig = {
+      wechat_login_enabled: 'yes',
+      terms_version: 3,
+      feature_questions_enabled: 'yes',
+      resume_upload_enabled: true,
+      job_cards_max: 40,
+      resume_files_max: 8,
+    };
+    st.repo.featureQuestionsEnabled = false;
+    const expected = {
+      wechat_login_enabled: false,
+      terms_version: '',
+      resume_upload_enabled: true,
+      job_cards_max: 40,
+      resume_files_max: 8,
+      feature_questions_enabled: false,
+    };
+    expect(await getPublicConfig(st.repo)).toEqual(expected);
+    const anon = await call(cfgR.GET, 'GET', { token: null });
+    expect(anon.status).toBe(200);
+    expect(anon.body).toEqual(expected);
   });
 });
