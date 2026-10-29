@@ -2141,3 +2141,16 @@ AC-09-4：删光知识库条目后，空间 `entry_count` 为 0。有简历的�
 AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：分数 52（Hive 保留简历原文里的 quote，Spark 的 quote 不在原文所以证据为空、档位是 gap，沟通保留自述原文里的 quote）。页面显示 `52/100`，不显示编造的 quote，也不显示默认的「Spark 离线开发」。Spark 一行是「缺口」和附录 F `prep.no_evidence`。Hive、沟通仍显示留下的证据。分数来自这份响应，页面不自己按技能重算。`confidence=low` 时显示附录 F `prep.match_low_conf`。
 
 用例：`web/e2e/prep-match-edge.spec.ts`。附录 E 的 AC-09-4 证据行仍指向 `web/tests/components/prep-match-empty-kb.test.tsx`，AC-09-18 证据行仍指向 `web/tests/server/prep/match.test.ts`。
+
+
+## T50-05 埋点白名单与熔断 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。
+
+`web/e2e/track-breaker.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。直调接口用 `page.evaluate(fetch)`。熔断场景用 spec 里的 `page.route` 返回 503 `AI_CIRCUIT_OPEN`。MSW 的 service worker 会先处理页面请求，`page.route` 看不见；发熔断请求前向 worker 送 `MOCK_DEACTIVATE`，断言后 `MOCK_ACTIVATE`。不改 `web/src/mocks`。
+
+登录取样：`login_click` 与 `login_success` 的 props 只有 `method=email`，请求体里没有邮箱 `old@example.com`。搜索取样：检索词含 `jd_text`、`resume_snapshot` 和邮箱样例，`search` 的 props 只有 `mode`、`result_count`、`latency_ms`。问答取样：提问正文含 `jd_text`、`resume_text` 和邮箱样例，点赞后 `qa_feedback` 的 props 只有 `value`、`answer_id`、`job_card_id`。这三段里出现过的事件，props 键都在前端白名单内，不含邮箱、正文、JD、简历字段。
+
+熔断：设置页额度卡先记下已用和预留。`page.evaluate(fetch)` 建好会话后再进对话。下一次 `POST /conversations/{id}/messages` 由 `page.route` 回 503。页面是 S35，文案是附录 F `ai.circuit_open`，并有「重试」。三秒内没有第二发。问答额度仍是今日剩余 50/50。再读 `GET /quota` 和额度卡，已用与预留与熔断前一致。不点「重试」。
+
+用例：`web/e2e/track-breaker.spec.ts`。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。附录 E 的 AC-16-5 证据行仍指向 `web/tests/server/prep/breakdown.test.ts`。
