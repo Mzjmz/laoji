@@ -1086,3 +1086,11 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 验收行写的是 ai.failed。PRD AC-09-9 与附录 F 把岗位解析失败定为 prep.failed；ai.failed 只用于整理场景的 AI_UPSTREAM_ERROR。页面按 PRD 渲染 prep.failed，不标 DEFECT。
 
 附录 E 的 AC-09-2、AC-09-3、AC-09-8、AC-09-9、AC-09-15 证据行仍指向原来的用例。
+
+## FIX-ENV-MOCK 默认套件不读 SUPABASE_*
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/setup.ts` 在加载每个用例文件之前处理 `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`。不在 `tests/db` 里的文件会删掉这三项，所以默认 `vitest run` 不因进程里已有这些变量而改走真 Supabase，MSW 也不会拦住 `rate_limit_hit`。`tests/db` 仍把原来的变量交回 `gate()`。不改 `src`，没有新迁移。
+
+用例：`web/tests/supabase-env-isolation.test.ts`。附录 E 的证据行不改。
