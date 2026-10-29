@@ -21,6 +21,14 @@ import { ROUTES } from '@/lib/auth/routes';
 import { t } from '@/lib/i18n';
 import { track } from '@/lib/track';
 
+/** 内描边。main 的 overflow-x-hidden 会裁掉向外的焦点环。 */
+const focusRing =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2';
+
+const HEADING_ID = 'onboarding-heading';
+const CHOICES_ID = 'onboarding-choices';
+const NEED_ROLE_ID = 'onboarding-need-role';
+
 /** RoleArt 资产是 role-dev，岗位 key 是 data_dev。 */
 const ROLE_ART = {
   bigdata: 'bigdata',
@@ -76,6 +84,7 @@ export function OnboardingScreen() {
   return (
     <main
       data-page="P03"
+      aria-labelledby={HEADING_ID}
       className="flex min-h-screen w-full min-w-0 flex-col items-center justify-center overflow-x-hidden bg-bg px-4 py-8"
     >
       <section className="w-full min-w-0 max-w-3xl rounded-card bg-card p-6 shadow-card">
@@ -84,34 +93,38 @@ export function OnboardingScreen() {
           aria-hidden
           className="inline-block h-8 w-8 rounded-pill bg-primary-soft"
         />
-        <h1 className="mt-2 break-words text-title font-num text-ink">嗨，先选一下你的目标岗位</h1>
-        <p className="mt-2 break-words text-sm text-fg-2">
+        <h1 id={HEADING_ID} className="mt-2 break-words text-title font-num text-ink">
+          嗨，先选一下你的目标岗位
+        </h1>
+        <p id={CHOICES_ID} className="mt-2 break-words text-sm text-fg-2">
           可多选。老己会为每个岗位建好空间和默认分类，之后随时能改。
         </p>
-        <ul className="mt-6 grid w-full min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
-          {roleOptions().map((r) => {
-            const on = sel.includes(r.key);
-            return (
-              <li key={r.key}>
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={on}
-                  data-role-key={r.key}
-                  onClick={() => setSel((s) => toggleRole(s, r.key))}
-                  className={`flex min-h-11 w-full min-w-0 flex-col items-start gap-2 break-words rounded-card p-4 text-left ${on ? 'bg-primary-soft shadow-emboss-primary' : 'bg-muted shadow-emboss-raised'}`}
-                >
-                  <RoleArt role={ROLE_ART[r.key]} />
-                  <span className="text-base text-ink">{r.name}</span>
-                  <span className="text-xs text-fg-3">{r.subtitle}</span>
-                  <span className="text-xs text-fg-2">
-                    {on ? '已选 · ' : ''}生成空间 + {categoryCount(r)} 个默认分类
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <div role="group" aria-labelledby={CHOICES_ID}>
+          <ul className="mt-6 grid w-full min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
+            {roleOptions().map((r) => {
+              const on = sel.includes(r.key);
+              return (
+                <li key={r.key}>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={on}
+                    data-role-key={r.key}
+                    onClick={() => setSel((s) => toggleRole(s, r.key))}
+                    className={`flex min-h-11 w-full min-w-0 flex-col items-start gap-2 break-words rounded-card p-4 text-left ${focusRing} ${on ? 'bg-primary-soft shadow-emboss-primary' : 'bg-muted shadow-emboss-raised'}`}
+                  >
+                    <RoleArt role={ROLE_ART[r.key]} />
+                    <span className="text-base text-ink">{r.name}</span>
+                    <span className="text-xs text-fg-3">{r.subtitle}</span>
+                    <span className="text-xs text-fg-2">
+                      {on ? '已选 · ' : ''}生成空间 + {categoryCount(r)} 个默认分类
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
         <div className="mt-6 flex flex-col items-center gap-2">
           {phase === 'loading' ? (
             <p
@@ -149,12 +162,15 @@ export function OnboardingScreen() {
             size="lg"
             className="w-full max-w-full"
             disabled={!ok || pending}
+            aria-disabled={!ok || pending ? true : undefined}
+            aria-describedby={!ok ? NEED_ROLE_ID : undefined}
             onClick={() => void submit(sel)}
           >
             {confirmLabel(sel)}
           </Button>
           {!ok && (
             <p
+              id={NEED_ROLE_ID}
               role="alert"
               data-copy-key="onboarding.need_role"
               data-cell="S28"

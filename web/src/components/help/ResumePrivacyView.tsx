@@ -13,9 +13,12 @@ export type HelpStatus = 'ready' | 'loading' | 'error';
 export function ResumePrivacyView({
   status = 'ready',
   onRetry,
+  titleId = 'help-title',
 }: {
   status?: HelpStatus;
   onRetry?: () => void;
+  /** 页面传入，让 /help 与 /help/resume-privacy 的标题 id 分开。 */
+  titleId?: string;
 }) {
   if (status === 'loading' || status === 'error') {
     const key = status === 'loading' ? 'common.loading' : 'common.load_failed';
@@ -36,9 +39,11 @@ export function ResumePrivacyView({
 
   const doc = parseResumePrivacyMarkdown(RESUME_PRIVACY_MARKDOWN);
   return (
-    <main className="mx-auto w-full min-w-0 max-w-2xl px-4 py-8">
-      <article>
-        <h1 className="text-title text-ink">{doc.title}</h1>
+    <main aria-labelledby={titleId} className="mx-auto w-full min-w-0 max-w-2xl px-4 py-8">
+      <article aria-labelledby={titleId}>
+        <h1 id={titleId} className="text-title text-ink">
+          {doc.title}
+        </h1>
         <div className="mt-6 flex flex-col gap-4">
           {doc.qa.map((item) => (
             <section key={item.question} className="min-w-0 rounded bg-card p-4 shadow-card">
