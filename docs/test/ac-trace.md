@@ -1877,3 +1877,19 @@ AC-05-5：选择 `.docx` 时不发 `POST /files`，上传区显示附录 F `uplo
 
 用例：`web/e2e/organize-guards.spec.ts`；`web/tests/knowledge-api.test.ts` 的 `embed_gate 语义跳过 pending；embed_advance 之后语义可命中`。附录 E 的 AC-06-2 到 AC-06-5 证据行仍指向原来的 `web/tests` 用例。
 
+
+## T48-03 检索与问答护栏 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/search-qa-guards.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。登录后的跳转走客户端路由。不重复 `search.spec.ts` 的关键词、模式、空结果、翻页和加载失败，也不重复 `ask-panel.spec.ts` 的引用、中断和达限。不改业务 src，不加可见文案，不改 openapi。没有新迁移。
+
+AC-07-4：在「数据开发」之外再建「乙空间」，写入一条标题含「星型」的条目。不筛选时两条都出现，请求体没有 `space_ids`。空间筛选选「数据开发」后再搜，请求体 `space_ids` 只有该空间，结果只剩种子条目，乙空间那条不出现。
+
+AC-07-5：浏览器 MSW 没有 MockEmbedder。有状态检索把查询里的 `[mock:degraded]` 当成嵌入失败：去掉这段标记后仍按关键词命中，响应 `degraded=true`、`mode_used=keyword`。页面显示附录 F `search.degraded`（语义检索暂不可用，已切换为关键词检索），关键词结果仍在，不出现 `common.load_failed`。不用 `x-mock-scenario=search_degraded`，那个头会落到空桩，关键词结果会丢。
+
+AC-08-2：问老己（P08，视口 1440）给 POST messages 加 `x-chat-hybrid: 0.34` 和 `x-chat-vector: 0.44`。流里有 `done.no_kb_hit=true`、`quota_remaining=49`，没有 citations。气泡显示附录 F `qa.no_kb` 与 `qa.non_kb_tag`（S13），没有引用卡。徽标从今日剩余 50/50 变成 49/50。
+
+AC-08-8：问答页在还没有回答时就显示附录 F `ai.disclaimer`（AI 生成，仅供参考），且只有这一处。无依据回答之后这句还在。
+
+用例：`web/e2e/search-qa-guards.spec.ts`。附录 E 的 AC-07-4、AC-07-5、AC-08-2、AC-08-8 证据行仍指向原来的 `web/tests` 用例。
