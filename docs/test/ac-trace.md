@@ -1592,7 +1592,7 @@ J10 的 1a 行（`.cite.pad`）高 34px（上下内边距 8px，12px 行高 18px
 
 超过 2MB，以及 mime 为 image/gif、image/webp，`insertFile` 抛既有 `INTERNAL_ERROR`（500），真库没有这些行。正好 2MB 的 png 可以落下。绕过该模块直接插入 image/webp 或超过 10MB 的行，列检查返回 23514，调用方看不到这个码。
 
-DEFECT：`bindFile` 只更新 `profile.avatar_file_id`。替换后旧 `upload_file.file_deleted_at` 仍是 null，avatars 桶里的旧对象还在。这条标 `it.fails`，不改 src。
+替换后旧行写入 `file_deleted_at`，avatars 桶里的旧对象被删除。这条已从 `it.fails` 改为 `it`。
 
 用例：`web/tests/db/profile-files.test.ts`。附录 E 的 AC-15-1 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。
 
@@ -1710,4 +1710,4 @@ J24 只改本格。共用的 `.toast` 不动，J20 的药丸位置和格子 dy �
 
 换头像时 `bindAvatar` 在 `bindFile` 之前读出 `profile.avatar_file_id`。绑定成功后，旧 id 与新 id 不同才 `retireFile`（写 `file_deleted_at`）并 `discard()` 删除 avatars 对象。Supabase 的 `bindFile` 在改指针成功后也会软删不同的旧行，并尽力删除旧对象，所以直接调用 `bindFile` 的真库用例能看到同样的结果。对象删除失败只记 `avatar_cleanup`，本次绑定仍成功。同一 file id 再绑不软删。`avatar_file_id=null` 在列置空成功后同样软删旧行，不走 `bindAvatar`。`findById` 与 `signAvatarUrl` 忽略 `file_deleted_at` 非空的行。他人的 file id 仍是 404，不改任何行。
 
-用例：`web/tests/server/profile/avatar-bind.test.ts`，`web/tests/server/profile/files.test.ts`。附录 E 的 AC-15-1 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。
+用例：`web/tests/server/profile/avatar-bind.test.ts`，`web/tests/server/profile/files.test.ts`，`web/tests/db/profile-files.test.ts`。附录 E 的 AC-15-1 证据行仍指向 `web/tests/flows/flow-settings.test.tsx`。`profile-files.test.ts` 里「F15 头像替换：替换头像后旧行软删，旧对象不在」已从 `it.fails` 改为 `it`。
