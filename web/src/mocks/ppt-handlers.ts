@@ -2,7 +2,9 @@
  * PPT 有状态 mock。不要注册进 handlers.ts；单测里 server.use(...pptHandlers)。
  * 浏览器 worker 在 browser.ts 里前置这些 handler，e2e 才走 templates/projects/outline/generate。
  * 没有 GET /download，也没有 POST /download-link。
- * x-ppt-e2e 或 mockPpt.e2e：fail 让 generate 返回 502；complete 让 generating 的 GET 变为 succeeded。
+ * x-ppt-e2e 或 mockPpt.e2e：fail 让 generate 返回 502；
+ * complete 让 generating 的 GET 变为 succeeded（下载入口未过期）；
+ * expired 同样变为 succeeded，但 download_url_expires_at 已过 7 天，文件仍在。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import type { components } from '@/api/generated/schema';
@@ -36,7 +38,7 @@ let fault: 'upstream' | 'quota' | null = null;
 export const mockPpt = {
   calls,
   /** 浏览器 e2e 与请求头 x-ppt-e2e 共用。单测 reset 会清掉。 */
-  e2e: null as null | 'complete' | 'fail',
+  e2e: null as null | 'complete' | 'fail' | 'expired',
   reset() {
     projects.clear();
     calls.length = 0;
@@ -52,16 +54,20 @@ function e2eMode(request: Request): string {
   return request.headers.get('x-ppt-e2e') || mockPpt.e2e || '';
 }
 
-/** 入口未过期，完成页才会画出下载按钮。 */
-function succeeded(project: Project): Project {
+/**
+ * complete：入口还剩 7 天，完成页画出下载。
+ * expired：入口已过 7 天，文件仍留在 30 天窗口里（生成时刻按现在往回推 8 天）。
+ */
+function succeeded(project: Project, expired = false): Project {
   const at = Date.now();
+  const day = 86_400_000;
   return {
     ...project,
     status: 'succeeded',
     step: 'generate',
     error: null,
-    file_expires_at: new Date(at + 30 * 86_400_000).toISOString(),
-    download_url_expires_at: new Date(at + 7 * 86_400_000).toISOString(),
+    file_expires_at: new Date(at + (expired ? 22 : 30) * day).toISOString(),
+    download_url_expires_at: new Date(at + (expired ? -8 : 7) * day).toISOString(),
   };
 }
 
@@ -151,8 +157,9 @@ export const pptHandlers: HttpHandler[] = [
     record('GET', `/ppt/projects/${id}`);
     const project = projects.get(id);
     if (!project) return err(404, 'NOT_FOUND');
-    if (project.status === 'generating' && e2eMode(request) === 'complete') {
-      const done = succeeded(project);
+    const mode = e2eMode(request);
+    if (project.status === 'generating' && (mode === 'complete' || mode === 'expired')) {
+      const done = succeeded(project, mode === 'expired');
       projects.set(id, done);
       return HttpResponse.json(done);
     }
