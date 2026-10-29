@@ -197,8 +197,14 @@ function recount() {
 
 const findEntry = (id: string) => st.entries.find((e) => e.id === id && !e.deleted);
 
-/** 引导落库：与 auth onboarding 共用这一份空间/分类，避免 P04 仍读种子「数据开发」。 */
+/**
+ * 引导落库：与 auth onboarding 共用这一份空间/分类。
+ * 种子「数据开发」是列表夹具，不是这个新用户的空间。先清掉，P04 只留下本次岗位和读书。
+ */
 function provisionRoles(roles: { key: string; name: string; categories: string[] }[]): Space[] {
+  st.spaces = [];
+  st.categories = [];
+  st.entries = [];
   const created: Space[] = [];
   for (const r of roles) {
     const s: Space = {

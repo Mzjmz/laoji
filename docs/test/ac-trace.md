@@ -1572,6 +1572,22 @@ J10 的 1a 行（`.cite.pad`）高 34px（上下内边距 8px，12px 行高 18px
 
 单测 `web/tests/components/ask-p08.test.tsx` 的「首问中断」先把发问停一拍，让详情 GET 在消息写入前出发，并在读到当时的 `messages` 之后再延迟返回，慢于中断流。页面出现 `[data-copy-key="qa.interrupted"]`，问答额度仍是 50/50。e2e `web/e2e/ask-panel.spec.ts` 的同名用例改为 `test`。附录 E 的 AC-08-4 证据行仍指向 `web/tests/chat-api.test.ts`。
 
+## T47-04 引导分支 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改基线 PNG，不改 openapi。没有新迁移。不重复 `web/e2e/smoke.spec.ts` 的 AC-03-1（只选数据仓库）。
+
+`web/e2e/onboarding.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts` 的 `verify`。登录后的跳转走客户端路由。
+
+跳过（AC-03-2）：`POST /me/onboarding` 的 `roles` 是空数组，响应只有系统空间「读书」。P04 空间列表只有这一条，没有分类，空态是「当前分类还没有条目」（S5），没有条目卡，也不是「还没有空间，先建一个吧」。从设置退出后再登录，验证响应是已引导的老用户，地址落在 `/knowledge`，不再出现引导页。第二次发码带请求头 `x-mock-scenario=cooldown_elapsed`，mock 跳过 60 秒冷却，和单测拨时钟一样。不整页刷新。
+
+只选大数据开发（AC-03-3）：卡面上的「生成空间 + N 个默认分类」读出来是 8。确认后 P04 该空间的分类名和条数都是这 8 个，和卡面数字一致。读书空间仍在，且没有分类。数据开发和数据仓库保持未选。
+
+不选（AC-03-4）：三个岗位卡都未勾选。主按钮 `disabled`，透明度 0.5，并带已有的 `onboarding.need_role`（S28，「至少选择 1 个岗位才能进入」）。
+
+浏览器 mock 的 `provisionRoles` 在写入本次岗位和读书空间之前清掉演示种子。种子「数据开发」是列表夹具，不是这个新用户的空间。不然跳过之后 P04 仍会看到那条种子和它的条目。
+
+用例：`web/e2e/onboarding.spec.ts`。附录 E 的 AC-03-2、AC-03-3、AC-03-4 证据行仍指向原来的 `web/tests` 用例。
+
 ## T45-02 读书确认后刷新知识库缓存
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
