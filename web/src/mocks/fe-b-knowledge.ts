@@ -244,6 +244,57 @@ function ensureSpaces20() {
 
 const findEntry = (id: string) => st.entries.find((e) => e.id === id && !e.deleted);
 
+/** 与服务端扫描件门槛一致：可见字（去掉空白）少于每页 20。 */
+const SPARSE_PDF_CHARS = 20;
+
+function pdfLiteralText(raw: string): string {
+  const parts: string[] = [];
+  for (const matched of raw.matchAll(/\((?:\\.|[^\\)])*\)/g)) {
+    parts.push(
+      matched[0].slice(1, -1).replace(/\\([nrtbf()\\])/g, (_full, ch: string) => {
+        if (ch === 'n') return '\n';
+        if (ch === 'r') return '\r';
+        if (ch === 't') return '\t';
+        return ch;
+      }),
+    );
+  }
+  return parts.join('');
+}
+
+async function fileText(file: {
+  text?: () => Promise<string>;
+  arrayBuffer?: () => Promise<ArrayBuffer>;
+}): Promise<string> {
+  if (typeof file.text === 'function') {
+    try {
+      return await file.text();
+    } catch {
+      // 再试二进制
+    }
+  }
+  if (typeof file.arrayBuffer !== 'function') return '';
+  try {
+    return new TextDecoder().decode(await file.arrayBuffer());
+  } catch {
+    return '';
+  }
+}
+
+/** 以 %PDF- 开头才计字。有 /Type /Page 时只数括号里的正文；没有页对象时整份当 1 页。 */
+async function sparsePdf(file: {
+  text?: () => Promise<string>;
+  arrayBuffer?: () => Promise<ArrayBuffer>;
+}): Promise<boolean> {
+  const raw = await fileText(file);
+  if (!raw.startsWith('%PDF-')) return false;
+  const pages = raw.match(/\/Type\s*\/Page(?!s)/g);
+  const pageCount = pages && pages.length > 0 ? pages.length : 1;
+  const source = pages && pages.length > 0 ? pdfLiteralText(raw) : raw;
+  const visible = source.normalize('NFKC').replace(/\s+/g, '').length;
+  return visible < SPARSE_PDF_CHARS * pageCount;
+}
+
 /**
  * 引导落库：与 auth onboarding 共用这一份空间/分类。
  * 种子「数据开发」是列表夹具，不是这个新用户的空间。先清掉，P04 只留下本次岗位和读书。
@@ -532,7 +583,9 @@ export const knowledgeHandlers: HttpHandler[] = [
     const ext = (f.name.split('.').pop() ?? '').toLowerCase();
     if (!['md', 'txt', 'pdf'].includes(ext)) return err(415, 'UNSUPPORTED_FILE_TYPE', { ext });
     if (f.size > 10 * 1024 * 1024) return err(413, 'PAYLOAD_TOO_LARGE');
-    if (f.name.includes('scanned')) return err(422, 'SCANNED_PDF');
+    // 文件名桩留给既有单测。正文判定见 sparsePdf：扩展名是 pdf 但文件头不是 %PDF- 的情况不在这里拒绝。
+    if (f.name.includes('scanned') || (ext === 'pdf' && (await sparsePdf(f))))
+      return err(422, 'SCANNED_PDF');
     return HttpResponse.json(
       {
         id: uuid(),

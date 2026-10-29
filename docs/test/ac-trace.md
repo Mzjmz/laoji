@@ -1829,3 +1829,18 @@ AC-14-3：老用户登录后，给 `GET /entries` 加 `x-mock-scenario: export_e
 AC-16-9：登录页页脚「帮助」和新建岗位卡弹窗「了解更多」的 href 都是 `/help`。点进去是简历隐私正文（`#help-title`），6 个问题标题和答案都在。`/help/resume-privacy` 渲染同一篇 `ResumePrivacyView`，入口不改到那条路径。第 1 问的「最多保留 24 小时」与附录 F `prep.upload_hint` 一致，上传弹窗里同一句也看得见。第 5 问有「文件保留 30 天」，并整句包含附录 F `ppt.link_expired`（下载入口已关闭（生成超过 7 天），请重新生成）。第 3 问与 J14 的 `prep.resume_redact_failed` 共用「没有简历」、重新上传、上传不扣次数、免费重新生成一次。
 
 用例：`web/e2e/export-empty-help.spec.ts`。附录 E 的 AC-14-3、AC-16-9 证据行仍指向原来的 `web/tests` 用例。
+## T48-01 条目与上传护栏 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/kb-entry-guards.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。选择器用 `getByRole`。不改可见文案，不改 openapi，没有新迁移。不重复 `kb-crud.spec.ts` 的改名、软删空间和迁移后刷新，不重复 `kb-entry.spec.ts` 的保存加版本、删除条目和整理按钮，也不覆盖伪 PDF（扩展名是 pdf、文件头不是 `%PDF-`）。
+
+AC-04-2：种子分类「数据建模」另写两条条目，一共 3 条。删除时第一次不带 mode，返回 409 `mode_required`，`entry_count` 为 3。确认按钮不可用，必须选「移到其他分类」或「一起删除」。两个选项都在。选「移到其他分类」后出现目标分类，但不提交这条路径。改选「一起删除」后分类和这三条都不在列表里。
+
+AC-05-1：打开种子条目的编辑页，清空标题后「保存」不可用，并出现「标题必填」。只含空白也一样。不提交保存。
+
+AC-05-3：上传一份以 `%PDF-` 开头、一页正文可见字为 19 的 PDF。`POST /files` 返回 422 `SCANNED_PDF`，上传区显示附录 F `upload.scanned_pdf`。浏览器里 prep 的 `POST /files` 在没有场景时把 `purpose=entry` / `reading` 让给知识库 mock。知识库 mock 按页统计括号里的可见字，少于每页 20 字就按扫描件拒绝。文件名含 `scanned` 的旧桩仍返回 422。简历和 JD 上传仍走 prep。
+
+AC-05-5：选择 `.docx` 时不发 `POST /files`，上传区显示附录 F `upload.bad_type`（不支持 .docx 格式）。
+
+用例：`web/e2e/kb-entry-guards.spec.ts`。附录 E 的 AC-04-2、AC-05-1、AC-05-3、AC-05-5 证据行仍指向原来的 `web/tests` 用例。
