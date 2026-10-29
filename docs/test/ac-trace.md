@@ -940,3 +940,11 @@ Q27-10（#570）已在 origin/main。两种仓库的 J14 用例是 `it`，`cards
 脱敏结果落库后，`notifyRedactWritten` 在同一次请求里先把 `ok` 或 `failed` 写进引用该文件的岗位卡，再按 `job_card.redact_status` 查出这些卡。`phase=running` 且结果是 `ok` 时跑一次匹配并结算这一笔；`failed` 时只释放，不跑模型。还没点过匹配则只收起标记，不动额度。两个 `SupabasePrepReservationRepo` 共用同一个假客户端时，发起匹配的实例和写入脱敏结果的实例不是同一个对象，挂起的匹配仍能继续。没有新迁移。
 
 用例：`web/tests/server/prep/match.test.ts` 的 `AC-09-30 两个实例之间脱敏结束后挂起的匹配继续，ok 结算一次` 与 `AC-09-30 两个实例之间脱敏 failed 只释放挂起的匹配，不跑模型`。附录 E 的 AC-09-30 证据行仍指向原来的用例。
+
+## T38-02 OTP 限额真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/auth-otp.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。`createSupabaseAuthStore` 读真库：`otp_send_log` 按邮箱在上海日窗里计数，达到 `otp_email_daily` 后 `sendOtp` 返回 429 `RATE_LIMITED`（`email_daily`），并且不再写新行。日窗之外的行不计数。`otp_verify_attempt` 连续校验失败到 5 次后写 `invalidated_at`，之后再校验直接 `OTP_EXPIRED`，不再调用验证端口。`invite_whitelist` 未命中时 `sendOtp` 返回 403 `NOT_INVITED` 并写入 `success=false`；命中后假发码成功并新建尝试行。`verifyHits` 打满 `rate_limit_hit` 后，用 SQL 把 `rate_limit_counter.window_start` 拨回两小时，下一次重新从 1 计数，不 sleep。anon 对 `otp_send_log` 与 `otp_verify_attempt` 的读写被拒绝。发码不调用 GoTrue，也不发邮件。每次用独立邮箱和限流 key，只删本次写入的行。没有新迁移。
+
+用例：`web/tests/db/auth-otp.test.ts`。附录 E 的证据行不改。
