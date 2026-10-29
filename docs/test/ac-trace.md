@@ -1189,3 +1189,17 @@ J11 的文件 chip（`[data-cell='J11'] > .tag`）设 `align-self: flex-start`�
 DEFECT：`message` 的 RLS 只核对 `message.user_id = auth.uid()`。用户 A 用自己的 `user_id` 把消息插入用户 B 的会话时成功，不返回 42501。这条标 `it.fails`，不改 src。没有新迁移。
 
 用例：`web/tests/db/chat-conversation.test.ts`。附录 E 的 AC-10-1、AC-G-5 证据行仍指向原来的用例。
+
+## T41-03 岗位卡步骤写入真库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/tests/db/prep-steps.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。不改源码，不加文案，没有新迁移。不调用 `delete`，不写 `jd_text`，不测 retry。与 `web/tests/db/prep-repo.test.ts` 不是同一个文件。
+
+`SupabaseJobCardRepo.applyMatch`、`applyPlan`、`applyQuestions` 写入后，`get` 与返回行一致。改入参或改返回值再读，库里的 JSON 仍是写入时的副本。`applyMatch` 覆盖 resume / kb / self / none，只改 `last_error` 时分数和依据还在；分数 0 会留下。kb 配 `confidence=normal` 被真库 `23514` 拒绝，行不变。`applyPlan` 传 `checklist` 只改清单并保留 strategy；`plan_json` 与 `checklist` 同时传时清单以 `checklist` 为准。不传 `step_status` 时 `analyze_status` 不动。`applyQuestions` 不传的列保持原值，空补丁只推进 `updated_at`。非法 `questions_status` 被 `23514` 拒绝。
+
+`updateStepStatus` 按 `deriveAnalyzeStatus` 回写：running 为 generating，三步 ok 为 ready，步骤 1 ok 且后续 failed 或 skipped 为 partial，步骤 1 failed 为 failed，三步 pending 为 none。匹配分和 `jd_text` 不动。`breakdown=skipped` 以及不在枚举里的 match / plan 抛 `JobCardConstraintError`，行不变。不存在的 id 返回 null。
+
+`readUploadFile` 读本人的 resume 与 jd。换用户 id，或用另一个登录用户的 JWT 去读，都是 null。用户 B 的 `applyMatch` / `applyPlan` / `applyQuestions` / `applyBreakdown` 对用户 A 的卡返回 null，A 的行不变。只删除本次创建的用户，级联清掉其行。
+
+用例：`web/tests/db/prep-steps.test.ts`。附录 E 的证据行不改。
