@@ -1437,3 +1437,19 @@ GET `/quota` 仍由 `fe-b-chat` 返回 fixtures 里的 `organize_daily`（本任
 `web/tests/db/bridge-job.test.ts` 用 `gate()` 连本地库。没有本机 URL 时跳过，不连接远程库。用例覆盖：入队后 `bridge_claim` 得到 `running`、`attempts=1`、租约约 120 秒；两个 worker 并发领取同一行只有一个拿到；把 `claim_expires_at` 改到过去后可以再领，`attempts` 递增，第 3 次租约结束后不再出现且 `error=max_attempts`；`bridge_complete` 在 worker 不符或租约已过时不改行；成功写入 `succeeded` 与 `result` 并清空 `error`，失败按次数写入 `queued` 或 `failed` 与 `error` 且不改 `result`；`cancelled` 后不能领取；`bridge_purge` 清掉 24 小时前的 `payload_redacted` 和 `result`，保留 id、status、时间和 attempts；anon 与普通登录用户对表和三个函数的读写都被拒绝。时间只改 `claim_expires_at` 和 `created_at`，不 sleep。每次运行用 `t37-04-` 前缀的幂等键，清理只删这些行。不改源码。不新增迁移，也不对本机或远程库执行迁移。
 
 用例：`web/tests/db/bridge-job.test.ts`。
+
+## T42-07 右栏问老己 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/ask-panel.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。视口 1440 宽，问老己在外壳右栏（`aside` 里的 P08），不走窄屏折叠。登录用 `e2e/helpers/login.ts`。知识库控件用 `getByRole`：范围是 `combobox`「范围」，提问是 `textbox`「继续追问…」，发送是按钮「发送」，引用是链接，条目标题是 `heading`。不改业务 src，不加可见文案，不改 openapi。
+
+提问后 `POST /conversations/{id}/messages` 的响应是 `text/event-stream`，正文含 `event: delta` 和 `event: citations`。气泡里 1–5 条引用卡。点 `[1] 数据倾斜的处理` 进入 `/knowledge/entries/10000000-0000-4000-8000-000000000001`，详情页（P05-detail）标题是这条。fe-b-chat 的 KB 夹具 id 不在知识库种子里，规格在页面脚本之前把这三条写入 mock 已有的 `laoji:mock:kb`，id 和标题与夹具一致。
+
+中断：先成功问一次（额度变成 49/50），再给下一次 POST messages 加 `x-chat-scenario: interrupt`（不用 `x-mock-scenario`，那个头会让 fe-b-chat 把这次请求让给后面的 handler）。流里有 delta、没有 done。右栏出现一条 `data-status=interrupted` 的回答，附录 F `qa.interrupted`（生成中断，本次不计次数），S14，额度仍是 49/50，输入框仍可编辑。
+
+DEFECT：空面板的第一次提问就会中断时，右栏不出现 `qa.interrupted`。建会话后 `setPicked` 立刻 GET `/conversations/{id}`，这条 GET 和很短的中断流重叠，响应里 `messages` 是 `[]`。流结束后的 `invalidateQueries` 撞上还在飞的那次 GET，没有第二次请求。查询 `staleTime` 30s，空列表留在右栏。额度仍是 50/50。这条标 `test.fail`，不改业务 src。
+
+达限：请求头 `x-chat-used: 49`，成功结算成第 50 次，`done.quota_remaining` 为 0。右栏显示附录 F `quota.exhausted`（今天的问答次数用完了，明天 0 点（北京时间）恢复），徽标为今日剩余 0/50，输入框和发送按钮禁用。
+
+用例：`web/e2e/ask-panel.spec.ts`。附录 E 的 AC-08-1、AC-08-3、AC-08-4、AC-08-6 证据行仍指向原来的 `web/tests` 用例。
