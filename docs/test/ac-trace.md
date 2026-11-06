@@ -2436,5 +2436,4 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `docs/spec/copy-appendix-f-reconcile.md` 对照 PRD v2.7.16 附录 F（93 个键）和 `docs/spec/error-codes.json` 的 `copy`（104 个键）。附录 F 的键 json 都有，同键文案没有差异。json 多出的 11 个键，以及导出缺 `space_id` 时 `VALIDATION_ERROR` 回 422、`DELETE /files` 的 openapi 参数名 `fileId` 与路由目录 `[id]` 这两条口径，都写了 file:line 和建议选项 a / b / c。建议只留给 PM 和老板，本任务不落地。
 
 附录 E 的 AC-G-12 证据行仍指向 `web/tests/static/s11-copy-source.test.ts`。
-
-
+## T57-03 PPT MSW 与服务端 stale / step / 读书会话对齐
