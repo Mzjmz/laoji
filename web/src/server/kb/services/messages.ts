@@ -116,7 +116,8 @@ async function retrieve(ctx: Ctx, conv: ConversationRow, content: string): Promi
   let query_vec: number[] | null = null;
   let mode: 'hybrid' | 'keyword' = 'hybrid';
   try {
-    const [vec] = await ctx.embedder.embed([query], 'embedding');
+    // 关键词仍用原文 query。向量只看占位后的副本。
+    const [vec] = await ctx.embedder.embed([maskPiiPlaceholders(query)], 'embedding');
     if (!vec?.length) throw new Error('empty embedding');
     query_vec = vec;
   } catch {
@@ -240,12 +241,12 @@ export async function sendMessage(
       sysLines.push(`${e.id}\t${title}`);
     }
   }
-  // 手机、邮箱、身份证按 redact.ts 换成占位符后再进 prompt。库里的 content 仍是原文。
+  // 手机、邮箱、身份证按 redact.ts 换成占位符后再进 prompt。历史 user 与 assistant 都换。库里的 content 仍是原文。
   const messages: ChatMessage[] = [
     { role: 'system', content: sysLines.join('\n') },
     ...history.map((m) => ({
       role: m.role as 'user' | 'assistant',
-      content: m.role === 'user' ? maskPiiPlaceholders(m.content) : m.content,
+      content: maskPiiPlaceholders(m.content),
     })),
     { role: 'user', content: wrapUser(maskPiiPlaceholders(promptContent)) },
   ];

@@ -1,5 +1,6 @@
 import { invalid } from '@/server/http/respond';
 import { asObject, int, oneOf, str, strArray, uuid, type Obj } from '@/server/http/validate';
+import { maskPiiPlaceholders } from '@/server/resume/redact';
 import type { Ctx } from '../context';
 import type { Difficulty, EntryRow, SearchHitRow, SearchMode, SearchQuery } from '../repo/types';
 import { toEntry } from './entries';
@@ -117,7 +118,8 @@ export async function search(ctx: Ctx, body: unknown) {
   let query_vec: number[] | null = null;
   if (q.mode !== 'keyword') {
     try {
-      const [vec] = await ctx.embedder.embed([q.query], 'embedding');
+      // 关键词仍用原文 q.query。向量只看占位后的副本。
+      const [vec] = await ctx.embedder.embed([maskPiiPlaceholders(q.query)], 'embedding');
       if (!vec?.length) throw new Error('empty embedding');
       query_vec = vec;
     } catch {
