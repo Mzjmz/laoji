@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { hasKey } from '@/lib/i18n';
-import { LOCAL_COPY } from '@/lib/auth/copy';
 import { TermsCheckbox, focusRing } from './LoginScreen';
 import type { useLogin } from './use-login';
 
@@ -54,10 +53,7 @@ export function EmailLoginDialog({
         </div>
         {configState === 'error' && (
           <div data-testid="config-error" className="mt-4 flex items-center gap-2">
-            {/* 样式与 ErrorText 一致；文案来自本线 LOCAL_COPY（不进生成物） */}
-            <p role="alert" data-copy-key="config.load_failed" className="text-xs text-pink-deep">
-              {LOCAL_COPY['config.load_failed']}
-            </p>
+            <ErrorText copyKey="config.load_failed" />
             <Button
               type="button"
               size="sm"

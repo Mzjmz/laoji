@@ -2563,6 +2563,7 @@ P05 草稿条主按钮是 `t('entry.draft_overwrite_title')`（恢复草稿）�
 `copy-literal-scan` 删掉 `space.empty` 与 `entry.draft_overwrite_title` 两条 pre-existing 豁免。`web/src` 的白名单命中只剩 `qa.non_kb_tag`。
 
 用例：`web/tests/components/knowledge-list.test.tsx`，`web/tests/components/entry-filters.test.tsx`，`web/tests/components/entry-p05.test.tsx`，`web/tests/components/entry-delete.test.tsx`，`web/tests/static/copy-literal-scan.test.ts`。附录 E 的 AC-04-1、AC-05-4 证据行仍指向原来的用例。`appendix F hardcoded literal` 仍指向 `web/src 的命中只剩带原因的白名单`。
+
 ## T61-02 删除废弃文案键 draft_overwrite body / confirm / cancel
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。组件可见文案保持原句，本版不开新文案键，不改 openapi，不改基线 PNG。没有新迁移。
@@ -2588,3 +2589,12 @@ P05 草稿条主按钮是 `t('entry.draft_overwrite_title')`（恢复草稿）�
 `generatePptOutlineFromRepo` 已把书名、读者、章节和会话笔记放进唯一一对 `<<<USER>>>` / `<<<END>>>`，原文里的 `<<<` / `>>>` 先转义。`web/tests/server/ppt/outline-inject.test.ts` 用 MockLlm 和 MemoryPptProjectRepo 跑不少于 10 条虚构注入（忽略指令、索要系统提示、伪造 `<<<END>>>` 提前闭合）。样本分别放进书名、读者、章节和笔记。用户消息含转义后的标记，系统提示不包含样本，保存的大纲不回显系统提示，也不回显样本原文。模型失败释放预扣，额度用尽不调用模型。这两种路径都不增加 `qa_daily` 的 used 或 reserved。成功后再失败不追加扣次。
 
 用例：`web/tests/server/ppt/outline-inject.test.ts`。附录 E 的 AC-G-3 证据行仍指向 `web/tests/chat-prompt.test.ts`。
+## T62-05 config.load_failed 改走附录 F 的 t()
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案键，不改登录发码和校验，不改 openapi，不改基线 PNG。没有新迁移。
+
+邮箱登录弹层在 `/config/public` 失败时渲染 `ErrorText copyKey="config.load_failed"`。`ErrorText` 调用 `t('config.load_failed')`，根节点仍是 `role="alert"`，并带 `data-copy-key="config.load_failed"`。屏幕上的句子与附录 F 相同：「登录配置加载失败，请重试」。重试按钮和发码、登录的禁用条件不变。`LOCAL_COPY` 与 `web/src/lib/auth/copy.ts` 已删除。`web/src` 里没有 `LOCAL_COPY`。
+
+`docs/spec/copy-appendix-f-reconcile.md` 仍是 T56-05 的对账快照，里面写着当时弹层读 `LOCAL_COPY`。本任务落地该文建议的选项 a，不改那份快照，也不改附录 F 和 `error-map`。
+
+用例：`web/tests/components/login-screen.test.tsx` 的配置失败提示等于 `t('config.load_failed')`。`web/tests/errors.test.ts` 的 `config.load_failed 文案` 断言 `t('config.load_failed')` 等于附录 F。附录 E 没有单独的 `config.load_failed` 行。AC-02-1 仍指向 `web/tests/components/login-screen.test.tsx`。
