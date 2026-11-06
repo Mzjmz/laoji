@@ -1,6 +1,6 @@
 'use client';
 /** P06 录入抽屉：手写/粘贴、上传两个 tab；空间和分类下拉；「直接保存」「提交 AI 整理」。S7 上传校验、S8 整理中/超时、S36 次数用完。 */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
@@ -41,18 +41,39 @@ export function EntryDrawer() {
   const [busy, setBusy] = useState(false);
   const org = useOrganize();
   const cats = useCategories(spaceId);
+  const appliedEpoch = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!c.drawerOpen) return;
-    setSpaceId(sel.spaceId);
-    setCategoryId(sel.categoryId);
+    if (!c.drawerOpen) {
+      appliedEpoch.current = null;
+      return;
+    }
+    // 同一次打开只套用一次。用户改空间或正文后，选择结果变化不再覆盖。
+    if (appliedEpoch.current === c.drawerEpoch) return;
+    const pre = c.drawerPrefill;
+    // 没有预填空间时，等空间列表出来再落到 use-kb-selection，避免打开早于请求。
+    if (!pre?.spaceId && spaces.isPending) return;
+    appliedEpoch.current = c.drawerEpoch;
+    if (pre) {
+      setSpaceId(pre.spaceId ?? sel.spaceId);
+      setCategoryId(pre.categoryId);
+    } else {
+      setSpaceId(sel.spaceId);
+      setCategoryId(sel.categoryId);
+    }
     setText(c.drawerText);
     setFile(null);
     setUploadErr(null);
     setTab('text');
-    // 只在打开时同步一次
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [c.drawerOpen]);
+  }, [
+    c.drawerEpoch,
+    c.drawerOpen,
+    c.drawerPrefill,
+    c.drawerText,
+    sel.categoryId,
+    sel.spaceId,
+    spaces.isPending,
+  ]);
 
   const hasSource = tab === 'text' ? text.trim().length > 0 : !!file;
   const canSave = tab === 'text' && !!text.trim() && !!spaceId && !busy && !org.running;

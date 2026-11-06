@@ -1,6 +1,6 @@
 /**
  * T48-07：岗位准备护栏。浏览器 MSW，只在 Chromium 上跑。
- * AC-09-8 清单勾选刷新仍在，去补笔记打开预填页（P06 尚未交付，落到 /knowledge/new）。
+ * AC-09-8 清单勾选刷新仍在，去补笔记打开 /knowledge/new 并预填录入抽屉。
  * AC-09-10a 用 x-mock-scenario=quota_exhausted 让 GET /quota 报 jobprep 已用满。
  * AC-09-11 一分钟内第 3 次生成是 prep.too_fast，账本不加。
  * AC-09-24 引导态、J10、无简历仅供参考没有小己；新建/编辑弹窗是 mini。
@@ -183,16 +183,21 @@ test('AC-09-8 备战清单勾选刷新后仍在，去补笔记打开 P06 并预�
   await note.click();
   await expect(page).toHaveURL(/\/knowledge\/new\?/);
   const url = new URL(page.url());
+  const cardId = url.searchParams.get('job_card_id') ?? '';
+  const itemId = url.searchParams.get('checklist_item_id') ?? '';
   expect(url.searchParams.get('space_id')).toBe(PREP_SPACE_ID);
   expect(url.searchParams.get('category_id')).toBe(PREP_CATEGORY_ID);
-  expect(url.searchParams.get('job_card_id')).toBeTruthy();
+  expect(cardId).toBeTruthy();
+  expect(itemId).not.toBe('');
   await expect(page.getByRole('heading', { name: '新建笔记' })).toBeVisible();
-  await expect(page.getByTestId('prefill-space')).toHaveText(PREP_SPACE_ID);
-  await expect(page.getByTestId('prefill-category')).toHaveText(PREP_CATEGORY_ID);
-  await expect(page.getByTestId('prefill-card')).toHaveText(
-    url.searchParams.get('job_card_id') ?? '',
-  );
-  await expect(page.getByTestId('prefill-item')).not.toHaveText('');
+  const drawer = page.getByRole('dialog', { name: '录入' });
+  await expect(drawer).toBeVisible();
+  await expect(page.getByTestId('drawer-space')).toHaveValue(PREP_SPACE_ID);
+  await expect(page.getByTestId('drawer-category')).toHaveValue(PREP_CATEGORY_ID);
+  await expect(page.getByTestId('drawer-text')).toHaveValue('');
+  await expect(drawer).not.toContainText(cardId);
+  await expect(page.getByTestId('prep-return')).toHaveAttribute('href', new RegExp(cardId));
+  await expect(page.getByTestId('prep-return')).toHaveAttribute('href', new RegExp(itemId));
 });
 
 test('AC-09-10a 岗位解析用满 10 次后重新生成置灰并显示 quota.exhausted', async ({ page }) => {

@@ -9,6 +9,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { useEffect, type ReactElement, type ReactNode } from 'react';
 import { File as NodeFile } from 'node:buffer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { KnowledgeShell } from '@/app/knowledge/_components/KnowledgeShell';
 import KnowledgeNewPage from '@/app/knowledge/new/page';
 import QuestionsPage from '@/app/prep/questions/page';
 import { PrepApp } from '@/components/prep/PrepApp';
@@ -315,11 +316,20 @@ describe('岗位准备三步主流程', () => {
     expect(link.getAttribute('href')).toContain(`category_id=${PREP_CATEGORY_ID}`);
     expect(link.getAttribute('href')).toContain(`job_card_id=${id}`);
     nav.search = (link.getAttribute('href') ?? '').split('?')[1] ?? '';
-    render(<KnowledgeNewPage />);
-    expect(await screen.findByTestId('prefill-space')).toHaveProperty('textContent', PREP_SPACE_ID);
-    expect(screen.getByTestId('prefill-category').textContent).toBe(PREP_CATEGORY_ID);
-    expect(screen.getByTestId('prefill-card').textContent).toBe(id);
-    expect(screen.getByTestId('prefill-item').textContent).toBe(itemId);
+    renderApp(
+      <KnowledgeShell>
+        <KnowledgeNewPage />
+      </KnowledgeShell>,
+    );
+    await waitFor(() => {
+      expect((screen.getByTestId('drawer-space') as HTMLSelectElement).value).toBe(PREP_SPACE_ID);
+      expect((screen.getByTestId('drawer-category') as HTMLSelectElement).value).toBe(
+        PREP_CATEGORY_ID,
+      );
+    });
+    const drawerText = (screen.getByTestId('drawer-text') as HTMLTextAreaElement).value;
+    expect(drawerText).not.toContain(id);
+    expect(drawerText).not.toContain(itemId);
 
     const notes = document.querySelectorAll('[data-copy-key="ai.disclaimer"]');
     expect([...notes].some((node) => node.textContent === t('ai.disclaimer'))).toBe(true);

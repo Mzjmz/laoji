@@ -168,7 +168,7 @@ describe('Q7-14 F14 export hidden on knowledge and prep', () => {
         <KnowledgeNewPage />
       </KnowledgeShell>,
     );
-    expect(await screen.findByTestId('prefill-card')).toHaveProperty('textContent', 'card-demo');
+    expect(await screen.findByRole('dialog', { name: '录入' })).toBeTruthy();
     assertExportHidden();
   });
 
