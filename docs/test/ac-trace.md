@@ -89,12 +89,12 @@
 | AC-09-24 | automated | web/tests/prep-states-assertions.test.tsx:AC-09-24 失败态与引导态不渲染小己 |
 | AC-09-25 | automated | web/tests/prep-mock.test.ts:AC-09-25 第 4 次重试此步达卡上限，重新生成仍计 1 次 |
 | AC-09-26 | automated | web/tests/server/resume/payload-ac09-26.test.ts:AC-09-26 冒号标签样例经上传、兜底和 job_analyze 后，模型消息无十类原文且占位符齐全 |
-| AC-09-27 | automated | web/tests/server/resume/redact.test.ts:AC-09-27 MOCK_REDACT_SKIP 跳过后兜底命中 |
+| AC-09-27 | automated | web/tests/server/prep/pipeline.test.ts:AC-09-27 AC-09-32 redact failed 与 residual 命中按无简历计 1 次，载荷无简历原文，与成功路径同样 settle 一次 |
 | AC-09-28 | manual | 人工，真实，Phase 1；docs/qa/内测验收清单.md |
 | AC-09-29 | automated | web/tests/server/resume/redact.test.ts:AC-09-29 样本输出与 expected 完全一致 |
 | AC-09-30 | automated | web/tests/server/prep/match.test.ts:AC-09-30 上传脱敏成功后自动发起一次匹配且只计 1 次 |
 | AC-09-31 | automated | web/tests/server/resume/redact-ok-delete.test.ts:AC-09-31 redact_status=ok 后原文件已删除且 file_deleted_at 有值，库里只留 resume_text_redacted，模型请求只含脱敏文本 |
-| AC-09-32 | automated | web/tests/prep-mock.test.ts:AC-09-32 脱敏失败的解析按无简历计 1 次，响应 redact_status=failed |
+| AC-09-32 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-09-27 AC-09-32 redact failed 与 residual 命中都是 count 1、analyzeAs 为 no-resume，载荷没有简历原文 |
 | AC-09-33 | automated | web/tests/server/resume/cleanup-24h.test.ts:AC-09-33 解析失败原文件 24h 清理 |
 | AC-09-34 | automated | web/tests/server/resume/redact-untitled.test.ts:AC-09-34 短简历前 10 行大于前 15% 字符，第 10 行全字段替换，第 11 行只替换四类 |
 | AC-09-35 | automated | web/tests/server/resume/redact-name-variants.test.ts:AC-09-35 夹具姓名「张伟」无空格版替换为 [姓名]，共字词不替换 |
@@ -2283,8 +2283,6 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。
 `scripts/ops/health-check.mjs` 只用 Node 自带模块。它检查本机 Supabase URL、迁移头，以及关键表能否 select。`SUPABASE_URL` 的主机必须是 localhost、127.0.0.1 或 ::1，端口必须与 `supabase/config.toml` 的 api 端口一致。设置了 `SUPABASE_DB_URL` 时，主机同样必须是本机，端口必须与 db 端口一致。非本机直接失败，不发起连接，输出不带回 URL 或口令。`--dry` 只核对 URL 和仓库迁移头。默认路径请求本机 `/auth/v1/health`，再在容器 `supabase_db_<project_id>` 里用一条只读事务 select `supabase_migrations.schema_migrations` 和 profile、space、entry、conversation、message、job_card、ppt_project、public_config、system_config，然后 rollback。不写库，不推迁移。这不是 `scripts/staging/deploy.sh`，也不是巡检 SQL。
 用例：`web/tests/static/health-check.test.ts`。附录 E 的证据行不改。
-| AC-09-27 | automated | web/tests/server/prep/pipeline.test.ts:AC-09-27 AC-09-32 redact failed 与 residual 命中按无简历计 1 次，载荷无简历原文，与成功路径同样 settle 一次 |
-| AC-09-32 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-09-27 AC-09-32 redact failed 与 residual 命中都是 count 1、analyzeAs 为 no-resume，载荷没有简历原文 |
 用例：`web/e2e/prep-redact-failed.spec.ts`。附录 E 的 AC-G-16、AC-G-17 证据行仍指向 `web/tests/server/resume/pre-model-guard.test.ts`。AC-09-27、AC-09-32 的证据行在 T53-07 改到服务端计次契约。
 ## T53-07 服务端兜底计次契约
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
