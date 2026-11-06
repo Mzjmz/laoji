@@ -9,14 +9,6 @@
 import { expect, test, type Page, type Response, type Route } from '@playwright/test';
 import { loginOnboarded } from './helpers/login';
 
-type Case = (args: { page: Page }) => Promise<void>;
-/** Playwright 的预期失败是 test.fail；调用形如仓库要求的 it.fails(标题, 用例)。 */
-const it = Object.assign(test, {
-  fails(title: string, body: Case) {
-    test.fail(title, body);
-  },
-});
-
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
 /** 岗位卡弹层在 720 高时页脚会落到视口外。 */
 test.use({ viewport: { width: 1280, height: 2000 } });
@@ -226,11 +218,10 @@ test('AC-09-44 押题开关关时押题入口不显示且点击不发请求', as
 });
 
 /**
- * DEFECT: 浏览器 MSW `web/src/mocks/prep/handlers.ts` 在押题开关关闭时
- * 对 POST /job-cards/{id}/questions 返回 409 FEATURE_DISABLED。
- * 错误表与 server `postQuestions` 是 403。本任务不能改 web/src，也不在 route 里伪造 403。
+ * 押题开关默认关闭。直调 POST /job-cards/{id}/questions 走浏览器 MSW，
+ * 返回 403 FEATURE_DISABLED，与 respond.ts 的 ERROR_STATUS 一致。
  */
-it.fails('AC-09-44 押题开关关时直调返回 403', async ({ page }) => {
+test('AC-09-44 押题开关关时直调返回 403', async ({ page }) => {
   await loginOnboarded(page);
   const direct = await page.evaluate(async () => {
     const res = await fetch('/api/v1/job-cards/00000000-0000-4000-8000-000000000099/questions', {

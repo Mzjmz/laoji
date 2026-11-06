@@ -2132,7 +2132,7 @@ PRD v2.7.15 勘误：兜底命中后分析成功仍计 1 次岗位解析，重�
 
 1b/1d 默认关。生成后拆解里没有「岗位真相局」，没有 `data-testid=truth`，没有「有离线数仓经验」，也没有「即将开放」。备战清单仍在。匹配页没有「面试策略」，没有 `data-testid=strategy`，没有「用项目讲指标」。单独的 truth / strategy 路径被 route 拦住，命中数为 0。GET 岗位卡的 `breakdown.truth` 与 `plan.strategy` 为 null。
 
-押题入口不是链接。`step-2` 带 `aria-disabled` 和 `data-coming-soon`。点击不发 POST `/questions`，也不进入 `/prep/questions`。直调 POST 的预期是 403 `FEATURE_DISABLED`。浏览器 MSW 实际返回 409 `FEATURE_DISABLED`（`web/src/mocks/prep/handlers.ts`）。错误表和 `postQuestions` 是 403。这条用 `it.fails` 锁住，不改 mock，不在 route 里伪造 403。
+押题入口不是链接。`step-2` 带 `aria-disabled` 和 `data-coming-soon`。点击不发 POST `/questions`，也不进入 `/prep/questions`。直调 POST 的预期是 403 `FEATURE_DISABLED`。T50-03 合入时浏览器 MSW 返回 409，这条当时用 `it.fails` 锁住。T52-01 把 `web/src/mocks/prep/handlers.ts` 改为 403 后，这条改成普通 `test`。
 
 额度卡读的是 GET `/quota`，不是公开配置。默认问答上限是 50。刷新前用 route 把公开配置注入为 `qa_daily=5`，并把同一份热值注入 GET `/quota`。MSW 的 service worker 会直接应答页面请求，`page.route` 看不到。刷新后只给这两个 GET 加上 `accept: msw/passthrough`，请求落到网络，再由 `page.route` 和 context 的 route 注入。刷新后问答行 `data-limit` 为 5，其余上限仍是 30、10、5、3。页面里再读这两个接口，公开配置 `qa_daily` 为 5，额度 `qa_daily.limit` 为 5。
 
@@ -2214,6 +2214,6 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 
 `QuestionsView` 与 `useJobCardAction` 的押题路径按错误码处理，没有针对押题的 HTTP 409 分支。`hooks.ts` 里 retry 在 `phase` 不是 `awaiting_retry` 时仍本地拒绝 409 `STATE_CONFLICT`，这条与押题开关无关。
 
-基线 `a7b119e` 已包含 T50-03（合入 `ddeb9fa0`，原提交 `2cb8da62`）。`web/e2e/flags-config.spec.ts` 里 `it.fails`「AC-09-44 押题开关关时直调返回 403」仍锁着合入时的 409。下一提交把它改成普通 `test`，并改写上面 T50-03 一节里那句「浏览器 MSW 实际返回 409」。
+基线 `a7b119e` 已包含 T50-03（合入 `ddeb9fa0`，原提交 `2cb8da62`）。`web/e2e/flags-config.spec.ts` 的「AC-09-44 押题开关关时直调返回 403」已从 `it.fails` 改回普通 `test`。上面 T50-03 一节已改成这个结果。
 
 用例：`web/tests/prep-mock-contract.test.ts` 的 `AC-09-44: 押题开关关闭时 POST /job-cards/{id}/questions 为 403 FEATURE_DISABLED，与 respond.ts 一致`。附录 E 的 AC-09-44 证据行仍指向 `web/tests/prep-flags-ui.test.tsx`。
