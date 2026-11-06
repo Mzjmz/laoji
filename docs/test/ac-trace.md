@@ -2439,3 +2439,4 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 ## T57-03 PPT MSW 与服务端 stale / step / 读书会话对齐
 ## T57-01 聊天 MSW messages 的 retry_of 与 file_ids
 ## T57-02 聊天 MSW 会话创建与改名
+## T57-04 准备 MSW 清单 PATCH 校验对齐
