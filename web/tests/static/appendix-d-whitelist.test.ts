@@ -322,10 +322,10 @@ describe('T53-04 附录 D 与白名单', () => {
   });
 
   it('输出缺失与多余清单', () => {
-    expect(missing).toEqual(['achievement_placeholder_click', 'quota_blocked_click']);
+    expect(missing).toEqual([]);
     // cite_invalid 在 PRD §4 与 AC-08-9，不在附录 D 事件表。需 PRD 更新，不改白名单。
     expect(extra).toEqual(['cite_invalid']);
-    expect(propMissing).toEqual([{ name: 'late_result_discarded', props: ['kind'] }]);
+    expect(propMissing).toEqual([]);
     expect(propExtra).toEqual([
       { name: 'question_expand', props: ['status'] },
       { name: 'question_mark', props: ['category'] },
@@ -343,18 +343,18 @@ describe('T53-04 附录 D 与白名单', () => {
     expect(serverUnwritten).toContain('j14_free_regen_used');
   });
 
-  // DEFECT: 附录 D 有 quota_blocked_click。白名单没有，POST /events 会丢掉。前端也没有 track()。不改产品代码。
-  it.fails('DEFECT quota_blocked_click 不在 EVENT_WHITELIST', () => {
+  // T54-04：quota_blocked_click 已入白名单。
+  it('quota_blocked_click 在 EVENT_WHITELIST', () => {
     expect(EVENT_WHITELIST.quota_blocked_click).toBeDefined();
   });
 
-  // DEFECT: 附录 D 有 achievement_placeholder_click。白名单没有，POST /events 会丢掉。前端也没有 track()。不改产品代码。
-  it.fails('DEFECT achievement_placeholder_click 不在 EVENT_WHITELIST', () => {
+  // T54-05：achievement_placeholder_click 已入白名单。
+  it('achievement_placeholder_click 在 EVENT_WHITELIST', () => {
     expect(EVENT_WHITELIST.achievement_placeholder_click).toBeDefined();
   });
 
-  // DEFECT: 附录 D 的 late_result_discarded 含 kind。白名单只有 job_card_id、step，kind 会被丢掉。不改产品代码。
-  it.fails('DEFECT late_result_discarded 白名单缺少 kind', () => {
+  // T55-02：late_result_discarded 白名单含 kind。
+  it('late_result_discarded 白名单含 kind', () => {
     expect([...(EVENT_WHITELIST.late_result_discarded?.props ?? [])]).toContain('kind');
   });
 

@@ -14,10 +14,7 @@ const SRC = path.join(WEB, 'src');
 const MAP = path.join(ROOT, 'docs/qa/events-map.md');
 
 /** 仍无调用点时，Missing 表必须写明的后续单号。接上调用点后再从地图删掉。 */
-const AWAITING: Record<string, string> = {
-  quota_blocked_click: 'T54-04',
-  achievement_placeholder_click: 'T54-05',
-};
+const AWAITING: Record<string, string> = {};
 
 export type TrackCall = { file: string; line: number; name: string | null };
 
