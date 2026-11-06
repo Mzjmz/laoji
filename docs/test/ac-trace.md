@@ -2504,6 +2504,15 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `writeEntryEmbedding`、`search`、问答 `retrieve`、押题 `kbHits` 发给 `embedder.embed` 的文本先经过 `maskPiiPlaceholders`。`entry_embedding.chunk_text` 与关键词检索仍用原文。`sendMessage` 的历史 assistant 与 user 一样，进模型前换成占位符，库里的消息正文不改。`scripts/audit-pii-paths.ts` 把 `embedder.embed` 列进只读审计。姓名、地址、金额、座机、全角数字和数字间有空格的身份证仍不在 `maskPiiPlaceholders` 里替换。
 
 用例：`web/tests/server/kb/embed-pii.test.ts`、`web/tests/static/audit-pii-paths.test.ts`。附录 E 的 AC-07-1、AC-08-1 仍指向 `web/tests/flows/flow-kb-search-ask.test.tsx`。AC-G-12 仍指向 `web/tests/static/s11-copy-source.test.ts`。
+## T62-03 岗位解析、匹配、押题的注入样本
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改分隔符形态，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不调用真实模型。
+
+`buildBreakdownRequest`、`generateMatch` 组请求和 `generatePrepQuestions` 原本就用 `<jd>`、`<resume>`、`<self>`、`<entry>` 包住用户正文，并把正文里的精确闭合标签写成 `</ tag>`。这次不把 `<jd>` 改成 `<<<USER>>>`。没有发现完全没有 fence 的入口，所以没有改这些函数。
+
+`web/tests/server/prep/prompt-inject.test.ts` 对三个入口各放 12 条虚构注入。断言闭合标签不能提前结束本块，系统提示不进用户消息，MockLlm 的回答不含系统提示。岗位解析只预留 `jobprep_daily`、不结算。匹配成功结算 1 次。`generatePrepQuestions` 本身不结算；`generateJobQuestions` 成功结算 1 次 `questions_daily`。注入不会让结算多一次。他人笔记不进请求。
+
+用例：`web/tests/server/prep/prompt-inject.test.ts`。附录 E 的 AC-G-3 仍指向 `web/tests/chat-prompt.test.ts`。
 ## T59-04 qa 会话恒检索知识库
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 MSW，不改页面组件，不加可见文案，不改 schema 类型，不改响应码。没有新迁移。
