@@ -100,6 +100,15 @@ async function usage(admin: Admin, userId: string, key: string, day: string): Pr
   if (!read.data) return { used: 0, reserved: 0 };
   return { used: num(read.data.used), reserved: num(read.data.reserved) };
 }
+async function warnEvents(admin: Admin, userId: string) {
+  const read = await admin
+    .from('event')
+    .select('name,props')
+    .eq('user_id', userId)
+    .eq('name', 'quota_warn');
+  if (read.error) boom(read.error, 'event');
+  return (read.data ?? []).map((item) => ({ name: String(item.name), props: item.props }));
+}
 async function warnDays(admin: Admin, userId: string, kind: string): Promise<string[]> {
   const read = await admin
     .from('quota_warn_log')
@@ -319,23 +328,35 @@ describe('配额与 warn80 结算真库', () => {
       expect(await quota.reserve(userId, task)).toEqual(first);
       expect(await cell()).toEqual({ used: 0, reserved: 1 });
       if (!first) throw new Error('export reserve missing');
-      await quota.settle(userId, first);
+      expect(await quota.settle(userId, first)).toEqual({ remaining: 2, warn80: false });
       expect(await cell()).toEqual({ used: 1, reserved: 0 });
       expect(await logs()).toEqual([]);
+      expect(await warnEvents(admin, userId)).toEqual([]);
       await expect(quota.settle(userId, first)).rejects.toThrow('quota_settle failed');
       expect(await cell()).toEqual({ used: 1, reserved: 0 });
       expect((await reservation(admin, first.id)).status).toBe('settled');
+      expect(await warnEvents(admin, userId)).toEqual([]);
 
       const second = await take();
       expect(await logs()).toEqual([]);
-      await quota.settle(userId, second);
+      expect(await quota.settle(userId, second)).toEqual({ remaining: 1, warn80: true });
       expect(await cell()).toEqual({ used: 2, reserved: 0 });
       expect(await logs()).toEqual([day]);
-      await quota.settle(userId, await take());
+      expect(await warnEvents(admin, userId)).toEqual([
+        { name: 'quota_warn', props: { key: 'export_daily', used: 2, limit: 3 } },
+      ]);
+      expect(await quota.settle(userId, await take())).toEqual({ remaining: 0, warn80: false });
       expect(await cell()).toEqual({ used: 3, reserved: 0 });
       expect(await logs()).toEqual([day]);
+      expect(await warnEvents(admin, userId)).toHaveLength(1);
       expect(await quota.reserve(userId, crypto.randomUUID())).toBeNull();
       expect(await cell()).toEqual({ used: 3, reserved: 0 });
+      const wiped = await admin
+        .from('event')
+        .delete()
+        .eq('user_id', userId)
+        .eq('name', 'quota_warn');
+      if (wiped.error) boom(wiped.error, 'event');
     });
   }, 60_000);
 
