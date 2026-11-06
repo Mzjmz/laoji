@@ -2554,3 +2554,12 @@ P05 草稿条主按钮是 `t('entry.draft_overwrite_title')`（恢复草稿）�
 `copy-literal-scan` 删掉 `space.empty` 与 `entry.draft_overwrite_title` 两条 pre-existing 豁免。`web/src` 的白名单命中只剩 `qa.non_kb_tag`。
 
 用例：`web/tests/components/knowledge-list.test.tsx`，`web/tests/components/entry-filters.test.tsx`，`web/tests/components/entry-p05.test.tsx`，`web/tests/components/entry-delete.test.tsx`，`web/tests/static/copy-literal-scan.test.ts`。附录 E 的 AC-04-1、AC-05-4 证据行仍指向原来的用例。`appendix F hardcoded literal` 仍指向 `web/src 的命中只剩带原因的白名单`。
+## T61-02 删除废弃文案键 draft_overwrite body / confirm / cancel
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。组件可见文案保持原句，本版不开新文案键，不改 openapi，不改基线 PNG。没有新迁移。
+
+`docs/spec/error-codes.json` 的 `copy` 去掉 `entry.draft_overwrite_body`、`entry.draft_overwrite_confirm`、`entry.draft_overwrite_cancel`。键数从 104 变为 101。`entry.draft_overwrite_title`（恢复草稿）仍在。`web/scripts/gen-error-map.mjs` 重生 `web/src/lib/generated/error-map.ts` 和 `docs/spec/error-codes.md`。草稿条正文、「丢弃」和离开编辑的「取消」仍是 `EntryEditor.tsx` 里的原句。
+
+`web/tests/errors.test.ts` 只保留 `entry.draft_overwrite_title`，并锁定文案键数为 101。`web/tests/static/copy-literal-scan.test.ts` 的夹具改为写死的两字短串「取消」，不再读取已删除的 cancel 键。
+
+附录 E 的 AC-G-12 证据行仍指向 `web/tests/static/s11-copy-source.test.ts`。AC-05-4 仍指向 `web/tests/components/entry-p05.test.tsx`。

@@ -519,9 +519,7 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(COPY['category.name_exists']).toBe('分类名已存在，换一个吧');
     expect(COPY['entry.limit']).toBe('这个空间的条目满了，删掉一些再添加吧');
     expect(COPY['entry.draft_overwrite_title']).toBe('恢复草稿');
-    expect(t('entry.draft_overwrite_body', { n: 2 })).toBe('服务端已有更新（版本 2），继续将覆盖');
-    expect(COPY['entry.draft_overwrite_confirm']).toBe('继续');
-    expect(COPY['entry.draft_overwrite_cancel']).toBe('取消');
+    expect(Object.keys(COPY)).toHaveLength(101);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(
