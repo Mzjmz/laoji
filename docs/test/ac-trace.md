@@ -2438,3 +2438,4 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 附录 E 的 AC-G-12 证据行仍指向 `web/tests/static/s11-copy-source.test.ts`。
 ## T57-03 PPT MSW 与服务端 stale / step / 读书会话对齐
 ## T57-01 聊天 MSW messages 的 retry_of 与 file_ids
+## T57-02 聊天 MSW 会话创建与改名
