@@ -507,7 +507,8 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(ERROR_TABLE.some((row) => (row.code as string) === 'RESUME_REDACT_FAILED')).toBe(false);
   });
   it('config.load_failed 文案', () => {
-    expect(COPY['config.load_failed']).toBe('登录配置加载失败，请重试');
+    expect(t('config.load_failed')).toBe('登录配置加载失败，请重试');
+    expect(COPY['config.load_failed']).toBe(t('config.load_failed'));
   });
   it('加载、空态、分类重名、草稿覆盖文案', () => {
     expect(COPY['common.loading']).toBe('\u6b63\u5728\u52a0\u8f7d\u2026');

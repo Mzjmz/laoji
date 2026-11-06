@@ -338,8 +338,9 @@ describe('FE-2 P02 /config/public 门禁（条款版本只用服务端值）', (
     renderWithProviders(<LoginScreen />);
     openDialog();
     await screen.findByTestId('config-error');
-    expect(document.querySelector('[data-copy-key="config.load_failed"]')).not.toBeNull();
-    expect(screen.getByTestId('config-error').textContent).toContain('登录配置加载失败，请重试');
+    const copy = document.querySelector('[data-copy-key="config.load_failed"]');
+    expect(copy?.textContent).toBe(t('config.load_failed'));
+    expect(screen.getByTestId('config-error').textContent).toContain(t('config.load_failed'));
     expect((screen.getByTestId('send-code') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByTestId('config-retry'));
     await configReady();
