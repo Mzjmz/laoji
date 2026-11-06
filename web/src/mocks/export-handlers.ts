@@ -10,6 +10,7 @@
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import { shanghaiQuotaDay } from '@/lib/shanghai-day';
+import { shouldLogWarn80, stickyWarn80 } from '@/lib/quota-warn';
 import { mockKnowledge } from './fe-b-knowledge';
 import { MOCK_BASE, err } from './utils';
 
@@ -38,7 +39,12 @@ interface Job {
   createdAt: number;
   polls: number;
   lastPollAt: number;
+  /** 这次成功结算的一次性结果。重复轮询不再记 used。 */
+  quota?: { remaining: number; warn80: boolean };
 }
+
+/** 上海日 → 已成功结算的 export_daily。预留不进这里。warned 表示当天已经记过一次。 */
+const exportDays = new Map<string, { used: number; warned: boolean }>();
 
 type PackFile = { name: string; text: string };
 
@@ -46,6 +52,7 @@ const jobs = new Map<string, Job>();
 
 export function resetExportMock() {
   jobs.clear();
+  exportDays.clear();
 }
 
 /** 校验失败的 POST 不得留下任务。测试用来核对这一点。 */
@@ -76,6 +83,7 @@ function quota() {
 }
 
 function jobBody(job: Job, status: 'queued' | 'generating' | 'succeeded', download: string | null) {
+  const quota = status === 'succeeded' ? job.quota : undefined;
   return {
     id: job.id,
     scope: job.scope,
@@ -83,7 +91,21 @@ function jobBody(job: Job, status: 'queued' | 'generating' | 'succeeded', downlo
     download_url: download,
     expires_at:
       status === 'succeeded' ? new Date(job.createdAt + 24 * 60 * 60 * 1000).toISOString() : null,
+    ...(quota ? { quota_remaining: quota.remaining, warn80: quota.warn80 } : {}),
   };
+}
+
+/** 成功才结算 used。达线时 warn80 只对这一次为 true。同一任务再轮询不另记。 */
+function settleExport(job: Job, now: number) {
+  if (job.quota) return;
+  const day = shanghaiQuotaDay(new Date(now));
+  const row = exportDays.get(day) ?? { used: 0, warned: false };
+  row.used += 1;
+  const limit = QUOTA_LIMIT.export_daily;
+  const warn80 = shouldLogWarn80(row.used, limit, row.warned);
+  if (warn80) row.warned = true;
+  exportDays.set(day, row);
+  job.quota = { remaining: Math.max(0, limit - row.used), warn80 };
 }
 
 function downloadFor(job: Job): string {
@@ -103,6 +125,7 @@ function view(
   }
   const ready = job.polls >= 2 && now - job.createdAt >= 800;
   if (!ready) return { status: 'generating', download: null };
+  settleExport(job, now);
   return { status: 'succeeded', download: downloadFor(job) };
 }
 
@@ -399,15 +422,20 @@ function quotaByClientNow(request: Request) {
   const after = now >= SHANGHAI_RESET_MS;
   const used = after ? 0 : 3;
   const reserved = after ? 0 : 1;
+  const day = shanghaiQuotaDay(new Date(now));
+  const ledger = exportDays.get(day);
   const items = (Object.keys(QUOTA_LIMIT) as (keyof typeof QUOTA_LIMIT)[]).map((key) => {
     const limit = QUOTA_LIMIT[key];
+    const settled = key === 'export_daily' && ledger ? ledger : null;
+    const rowUsed = settled ? settled.used : used;
+    const rowReserved = settled ? 0 : reserved;
     return {
       key,
-      used,
-      reserved,
+      used: rowUsed,
+      reserved: rowReserved,
       limit,
-      remaining: Math.max(0, limit - (used + reserved)),
-      warn80: false,
+      remaining: Math.max(0, limit - (rowUsed + rowReserved)),
+      warn80: stickyWarn80(rowUsed, limit, settled?.warned === true),
     };
   });
   return HttpResponse.json({
