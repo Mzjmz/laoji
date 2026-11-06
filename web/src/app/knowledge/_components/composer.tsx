@@ -11,10 +11,24 @@ export interface OrganizeSession {
   /** 文本来源时的原文，用于「返回编辑原文」 */
   text?: string;
 }
+/** 打开抽屉时的预填。岗位卡和清单项不在这里，只用于埋点和回跳。 */
+export interface DrawerPrefill {
+  text?: string;
+  spaceId?: string;
+  categoryId?: string;
+}
+interface DrawerTarget {
+  spaceId?: string;
+  categoryId?: string;
+}
 interface Composer {
   drawerOpen: boolean;
   drawerText: string;
-  openDrawer: (text?: string) => void;
+  /** 本次打开带上的空间/分类。没有时抽屉仍用 use-kb-selection。 */
+  drawerPrefill: DrawerTarget | null;
+  /** 每次 openDrawer 加一。抽屉只在这个数变化时套用预填，避免打字时被冲掉。 */
+  drawerEpoch: number;
+  openDrawer: (textOrPrefill?: string | DrawerPrefill) => void;
   closeDrawer: () => void;
   session: OrganizeSession | null;
   setSession: (s: OrganizeSession | null) => void;
@@ -23,17 +37,31 @@ interface Composer {
 }
 const Ctx = createContext<Composer | null>(null);
 
+function asPrefill(input?: string | DrawerPrefill): DrawerPrefill {
+  if (typeof input === 'string' || input == null) return { text: input ?? '' };
+  return input;
+}
+
 export function ComposerProvider({ children }: { children: ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerText, setDrawerText] = useState('');
+  const [drawerPrefill, setDrawerPrefill] = useState<DrawerTarget | null>(null);
+  const [drawerEpoch, setDrawerEpoch] = useState(0);
   const [session, setSession] = useState<OrganizeSession | null>(null);
   const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
   const v = useMemo<Composer>(
     () => ({
       drawerOpen,
       drawerText,
-      openDrawer: (text = '') => {
-        setDrawerText(text);
+      drawerPrefill,
+      drawerEpoch,
+      openDrawer: (input) => {
+        const prefill = asPrefill(input);
+        const spaceId = prefill.spaceId || undefined;
+        const categoryId = prefill.categoryId || undefined;
+        setDrawerText(prefill.text ?? '');
+        setDrawerPrefill(spaceId || categoryId ? { spaceId, categoryId } : null);
+        setDrawerEpoch((n) => n + 1);
         setDrawerOpen(true);
       },
       closeDrawer: () => setDrawerOpen(false),
@@ -42,7 +70,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       createSpaceOpen,
       setCreateSpaceOpen,
     }),
-    [drawerOpen, drawerText, session, createSpaceOpen],
+    [drawerOpen, drawerText, drawerPrefill, drawerEpoch, session, createSpaceOpen],
   );
   return <Ctx.Provider value={v}>{children}</Ctx.Provider>;
 }

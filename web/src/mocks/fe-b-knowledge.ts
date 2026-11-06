@@ -13,6 +13,7 @@ import { MOCK_BASE, err } from './handlers';
 import { STUB } from './fixtures';
 import { API_MOCKING } from '@/lib/env';
 import type { Category, Entry, EntryInput, OrganizeResult, Space } from '@/lib/knowledge/api';
+import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/lib/prep/links';
 
 const p = (path: string) => MOCK_BASE + path;
 /** 带 FE-A 场景（?mock= / x-mock-scenario）或请求体不合本 mock 口径时返回 undefined，交给 FE-A 通用 handler */
@@ -144,6 +145,7 @@ function seed() {
   st.organizeWarnLogged = false;
   st.tasks.clear();
   const sp: Space = {
+    // 第一次 uuid() 固定是 ...0001，与备战清单预填的空间一致。
     id: uuid(),
     name: '数据开发',
     type: 'role',
@@ -154,16 +156,20 @@ function seed() {
     entry_count: 0,
     updated_at: iso(),
   };
+  if (sp.id !== PREP_SPACE_ID) sp.id = PREP_SPACE_ID;
   st.spaces.push(sp);
-  for (const [i, name] of ['数据建模', 'OLAP（ClickHouse）'].entries())
+  for (const [i, name] of ['数据建模', 'OLAP（ClickHouse）'].entries()) {
+    const next = uuid();
     st.categories.push({
-      id: uuid(),
+      // 仍调用 uuid()，种子条目 id 才停在 ...0004。展示用备战清单的分类 id。
+      id: i === 0 ? PREP_CATEGORY_ID : next,
       space_id: sp.id,
       parent_id: null,
       name,
       sort: i,
       entry_count: 0,
     });
+  }
   addEntry({
     space_id: sp.id,
     category_id: st.categories[0]!.id,

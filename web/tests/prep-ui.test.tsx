@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrepApp } from '@/components/prep/PrepApp';
 import { PREP_CELL_IDS, PrepStateBoard } from '@/components/prep/StateCells';
 import { POSE_ASSET } from '@/components/ui/Xiaoji';
+import { KnowledgeShell } from '@/app/knowledge/_components/KnowledgeShell';
 import KnowledgeNewPage from '@/app/knowledge/new/page';
 import QuestionsPage from '@/app/prep/questions/page';
 import { ToastProvider, useToast } from '@/components/ui/Toast';
@@ -228,11 +229,20 @@ describe('面试准备页面', () => {
     fireEvent.click(link);
     expect(_queue().some((ev) => ev.name === 'checklist_to_entry')).toBe(true);
     nav.search = (link.getAttribute('href') ?? '').split('?')[1] ?? '';
-    render(<KnowledgeNewPage />);
-    expect(screen.getByTestId('prefill-space').textContent).toBe(PREP_SPACE_ID);
-    expect(screen.getByTestId('prefill-category').textContent).toBe(PREP_CATEGORY_ID);
-    expect(screen.getByTestId('prefill-card').textContent).toBe(card.id);
-    expect(screen.getByTestId('prefill-item').textContent).toBe(itemId);
+    renderApp(
+      <KnowledgeShell>
+        <KnowledgeNewPage />
+      </KnowledgeShell>,
+    );
+    await waitFor(() => {
+      expect((screen.getByTestId('drawer-space') as HTMLSelectElement).value).toBe(PREP_SPACE_ID);
+      expect((screen.getByTestId('drawer-category') as HTMLSelectElement).value).toBe(
+        PREP_CATEGORY_ID,
+      );
+    });
+    const drawerText = (screen.getByTestId('drawer-text') as HTMLTextAreaElement).value;
+    expect(drawerText).not.toContain(String(card.id));
+    expect(drawerText).not.toContain(itemId);
   });
 
   it('AC-09-9 步骤 1 失败提示失败且不扣次，可以重新生成', async () => {

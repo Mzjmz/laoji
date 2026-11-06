@@ -1990,7 +1990,7 @@ AC-12-1：对话区出现范围确认卡片，右侧面板 `data-step` 为 1，�
 
 `web/e2e/prep-guards.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。老用户从主导航进 `/prep`。选择器用 `getByRole` / `getByTestId`，附录 F 用 `data-copy-key`。
 
-AC-09-8：生成完成后在匹配页勾选「补一条 Hive 分区笔记」，等 PATCH checklist 成功再整页刷新，勾选仍在。点「去补笔记」进入 `/knowledge/new`（P06 尚未交付时的预填页），查询串和页面上的空间、分类是系统空间与分类。浏览器 mock 把岗位卡写在 `localStorage`（只在 `NEXT_PUBLIC_API_MOCKING=enabled` 时），整页刷新后还能 GET 到同一张卡。单测不打开这个开关，不写 `localStorage`。
+AC-09-8：生成完成后在匹配页勾选「补一条 Hive 分区笔记」，等 PATCH checklist 成功再整页刷新，勾选仍在。点「去补笔记」进入 `/knowledge/new`，查询串是系统空间和分类，录入抽屉按查询串预填。`job_card_id` 和 `checklist_item_id` 留在查询串上用于回跳，不进抽屉正文。浏览器 mock 把岗位卡写在 `localStorage`（只在 `NEXT_PUBLIC_API_MOCKING=enabled` 时），整页刷新后还能 GET 到同一张卡。单测不打开这个开关，不写 `localStorage`。T54-01 起抽屉替换了原先的占位预填页。
 
 AC-09-10a：先生成一次，按钮变成「重新生成」。再给请求加 `x-mock-scenario: quota_exhausted` 并刷新。`GET /quota` 的 `jobprep_daily` 为 used 10、reserved 0、remaining 0，不改 mock 账本。按钮禁用，`data-cell="S36"` 的文案是附录 F `quota.exhausted`（功能为岗位解析）。
 
@@ -2295,6 +2295,17 @@ v2.7.15：脱敏失败或兜底仍命中时，丢掉简历、按无简历继续�
 `web/src/mocks/fe-b-knowledge.ts` 的 `POST /files` 在扩展名和 10MB 之后核对原始前 5 字节。扩展名是 pdf 时，这 5 字节必须严格等于 `%PDF-`。空文件、短头、`%pdf-`、前置 BOM 或垃圾、HTML/JPEG 都返回 415，顶层 `code` 为 `UNSUPPORTED_FILE_TYPE`，`details.ext` 为 `pdf`。上传区仍用附录 F `upload.bad_type`（不支持 .{ext} 格式），不出现「已上传」。不看 MIME。文件名含 `scanned` 不能跳过魔数，也不能把伪 PDF 判成扫描件。超过 10MB 仍先返回 413。带合法 `%PDF-` 头、每页可见字少于 20 的 PDF 仍是 422 `SCANNED_PDF`。md / txt 仍可上传。
 `web/tests/knowledge-api.test.ts` 的 `scanned.pdf` 夹具改为 `%PDF-1.4` 头。`web/tests/knowledge-upload-magic.test.ts` 用真实 multipart 覆盖 entry / reading，并核对 prep 里 resume / jd 已有的魔数拒绝。`web/e2e/security-render.spec.ts` 的伪 PDF 用例仍是普通 `test`。
 用例：`web/tests/knowledge-upload-magic.test.ts`。附录 E 的 AC-G-7 证据行仍指向 `web/tests/components/entry-detail-markdown.test.tsx`。
+
+## T54-01 `/knowledge/new` 打开录入抽屉并预填
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案键，不改 openapi，不改基线 PNG。没有新迁移。上传错误仍走 `uploadErrorKey`。整理次数用尽时「直接保存」仍可点，配额逻辑不改。
+
+`/knowledge/new` 不再只回显查询串。页面在已有的 `KnowledgeShell` / `ComposerProvider` 里调用 `openDrawer`。预填只有 `text`、`spaceId`、`categoryId`。`space_id` 和 `category_id` 写入抽屉的空间和分类。没有这两项时，仍用地址栏的 `space` 和 `cat`（`use-kb-selection`）。`job_card_id` 写入 `laoji.prep.card`，方便从壳层回到面试准备时选中同一张卡；和 `checklist_item_id` 一起放在「面试准备」链接的查询串上，不进抽屉标题或正文。关掉抽屉后不会立刻再打开。离开 `/knowledge/new` 时关掉抽屉，知识库列表不再被遮罩挡住。
+
+知识库种子里，数据开发空间的 id 与 `PREP_SPACE_ID` 一致，第一条分类「数据建模」的 id 与 `PREP_CATEGORY_ID` 一致。种子条目 id 仍是 `...0004`。
+
+用例：`web/tests/components/knowledge-new-prefill.test.tsx`。`web/tests/prep-ui.test.tsx` 与 `web/tests/flows/flow-prep-three-steps.test.tsx` 的 AC-09-8 改为断言抽屉里的空间和分类。`web/e2e/prep-guards.spec.ts` 同样改为抽屉。附录 E 的 AC-09-8 证据行仍指向原来的流程用例。AC-05-2、AC-05-3、AC-05-5、AC-06-4 证据行不改。
+
 ## T54-02 全局 Ctrl+K / Cmd+K 打开检索
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。无对应独立 AC 号。这是 C7d/Q3-03 残留。不改检索 API，不改 300ms debounce，不加可见文案，不改 openapi。没有新迁移。
 登录后的 `AppShell`（知识库、对话、读书、面试准备、设置）监听 `keydown`。`Ctrl` 或 `Cmd` 加物理键 `KeyK`（没有 Alt、没有 Shift、不是按住重复）时 `router.push('/knowledge/search')`。已经在 `/knowledge/search` 时聚焦 `#knowledge-search-q`，不再 push。焦点在文本输入框、多行输入或 contenteditable 里时不拦截，留给系统默认。多个外壳同时在时，窗口上只挂一个监听，后挂的覆盖先挂的。
