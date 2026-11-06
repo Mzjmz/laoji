@@ -545,10 +545,33 @@ export const chatHandlers: HttpHandler[] = [
     return new HttpResponse(null, { status: 204 });
   }),
   http.put(p('/messages/:messageId/feedback'), async ({ params, request }) => {
-    const m = st.messages.find((x) => x.id === params.messageId);
+    // 与路由 readJson、再 setFeedback（messages.ts）同一顺序。缺键不再当成清空。
+    const text = await request.text();
+    if (!text.trim()) return err(400, 'VALIDATION_ERROR', { field: 'body', reason: 'required' });
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text) as unknown;
+    } catch {
+      return err(400, 'VALIDATION_ERROR', { field: 'body', reason: 'invalid_json' });
+    }
+    const messageId = String(params.messageId);
+    if (!UUID_RE.test(messageId)) {
+      return err(400, 'VALIDATION_ERROR', { field: 'messageId', reason: 'must_be_uuid' });
+    }
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      return err(400, 'VALIDATION_ERROR', { field: 'body', reason: 'must_be_object' });
+    }
+    const b = raw as Record<string, unknown>;
+    if (!('feedback' in b)) {
+      return err(400, 'VALIDATION_ERROR', { field: 'feedback', reason: 'required' });
+    }
+    const feedback = b.feedback;
+    if (feedback !== null && feedback !== 'up' && feedback !== 'down') {
+      return err(400, 'VALIDATION_ERROR', { field: 'feedback', reason: 'invalid_enum' });
+    }
+    const m = st.messages.find((x) => x.id === messageId);
     if (!m) return err(404, 'NOT_FOUND');
-    const b = (await request.json()) as { feedback?: 'up' | 'down' | null };
-    m.feedback = b.feedback ?? null;
+    m.feedback = feedback;
     return new HttpResponse(null, { status: 204 });
   }),
   http.post(p('/conversations/:conversationId/messages'), async ({ params, request }) => {
