@@ -168,6 +168,39 @@ const session = (accessToken = 'mock-access') => ({
 const p = (path: string) => MOCK_BASE + path;
 type Body = Record<string, unknown>;
 
+/** 与 server/kb/services/onboarding.ts 的 ROLE_KEYS 相同。 */
+const ONBOARDING_ROLE_KEYS = ['bigdata', 'data_dev', 'dw'] as const;
+type OnboardingReject = { field: string; reason: string };
+
+/** 与 readJson 相同：空体 required，解析失败 invalid_json。 */
+function readOnboardingJson(text: string): { body: unknown } | OnboardingReject {
+  if (!text.trim()) return { field: 'body', reason: 'required' };
+  try {
+    return { body: JSON.parse(text) as unknown };
+  } catch {
+    return { field: 'body', reason: 'invalid_json' };
+  }
+}
+
+/**
+ * 与 completeOnboarding 相同：先要求对象和数组，再按 roles[i] 校验枚举。
+ * 合法值去重，保留第一次出现的顺序。校验失败不看是否已经引导。
+ */
+function parseOnboardingRoles(body: unknown): { roles: string[] } | OnboardingReject {
+  if (typeof body !== 'object' || body === null || Array.isArray(body))
+    return { field: 'body', reason: 'must_be_object' };
+  const raw = (body as { roles?: unknown }).roles;
+  if (!Array.isArray(raw)) return { field: 'roles', reason: 'must_be_array' };
+  const roles: string[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (typeof item !== 'string' || !(ONBOARDING_ROLE_KEYS as readonly string[]).includes(item))
+      return { field: `roles[${i}]`, reason: 'invalid_enum' };
+    if (!roles.includes(item)) roles.push(item);
+  }
+  return { roles };
+}
+
 export const authHandlers: HttpHandler[] = [
   http.post(p('/auth/otp'), async ({ request }) => {
     const b = (await request.json()) as Body;
@@ -331,15 +364,19 @@ export const authHandlers: HttpHandler[] = [
     const e = st.currentEmail;
     const u = e ? st.users.get(e) : undefined;
     if (!u) return err(401, 'UNAUTHORIZED');
-    if (u.onboarded) return err(409, 'STATE_CONFLICT');
-    const roles = ((await request.json()) as { roles: string[] }).roles ?? [];
-    if (roles.some((r) => !findRoleTemplate(r)))
-      return err(400, 'VALIDATION_ERROR', { field: 'roles' });
+    const json = readOnboardingJson(await request.text());
+    if ('field' in json)
+      return err(400, 'VALIDATION_ERROR', { field: json.field, reason: json.reason });
+    const parsed = parseOnboardingRoles(json.body);
+    if ('field' in parsed)
+      return err(400, 'VALIDATION_ERROR', { field: parsed.field, reason: parsed.reason });
+    // 校验通过后才判重复。已引导时不重建空间。
+    if (u.onboarded) return err(409, 'STATE_CONFLICT', { reason: 'already_onboarded' });
     u.onboarded = true;
-    u.roles = roles;
+    u.roles = parsed.roles;
     persistAuth();
     const spaces = mockKnowledge.provisionRoles(
-      roles.map((r) => {
+      parsed.roles.map((r) => {
         const t = findRoleTemplate(r)!;
         return { key: t.key, name: t.name, categories: [...t.categories] };
       }),
