@@ -2312,3 +2312,9 @@ v2.7.15：脱敏失败或兜底仍命中时，丢掉简历、按无简历继续�
 `AchievementSoon` 点击时调用 `track('achievement_placeholder_click', { position })`。`position` 与卡片标题相同，只有两个值：`知识园丁`（P04、P05、P06、P08 左栏那一张）和 `成就墙`（P14）。不使用另一套枚举。本基线没有 `docs/qa/events-map.md`（T54-03 的文件），位置表写在这里。
 props 只有 `position`。不带数字、等级、进度或「即将开放」正文。点击不请求成就接口。卡片仍只显示附录 F `prep.coming_soon`。服务端白名单补上同一事件，客户端上报不再被静默丢弃；白名单外的键仍丢掉。
 用例：`web/tests/components/achievement-soon.test.tsx` 的 `点击知识园丁上报一次，props 只有 position` 与 `点击成就墙上报一次，props 只有 position`。附录 E 的 AC-G-2 证据行仍指向原来的静态「即将开放」用例。
+## T54-06 Markdown 拒原始 HTML/脚本
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `web/src`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不改 `web/e2e/security-render.spec.ts`。
+`web/tests/components/markdown-raw-html.test.tsx` 直接渲染 `Markdown` 和 `EntryBody`。详解正文与 `web/e2e/security-render.spec.ts` 相同：含 `<script>window.__t47Xss=1;alert(1)</script>` 和 `<img onerror>`。这两段在 React 文本节点里，`innerHTML` 把 `<` 写成 `&lt;`。没有 `script` 元素，没有 `onerror` 属性，`window.__t47Xss` 没被写上，`alert` 没被调用。详情 `detail-content` 和编辑预览 `preview` 都走 `EntryBody`。
+`javascript:` 与 `data:` 链接（含大小写、空白、控制字符、HTML 实体）渲染成 `span`，文字是链接标签，没有 `href`。`https` 与 `mailto` 仍是 `<a>`。原始 `<a href="javascript:">` 与 `<a href="data:">` 留在文本里，不生成锚点。`Markdown.tsx` 与 `EntryBody.tsx` 没有 `dangerouslySetInnerHTML`、`innerHTML`、`document.write`、`insertAdjacentHTML`。
+e2e 详解用例仍只在 `executed` 为真时 `test.fail`。本基线这套渲染不生成可执行 DOM，不改那条断言的语义。
+用例：`web/tests/components/markdown-raw-html.test.tsx`。附录 E 的 AC-G-7 证据行仍指向 `web/tests/components/entry-detail-markdown.test.tsx`。
