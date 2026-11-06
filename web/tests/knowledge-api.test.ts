@@ -114,7 +114,13 @@ describe('files', () => {
     expect((await fail(k.uploadFile(new File(['x'], 'a.docx')))).code).toBe(
       'UNSUPPORTED_FILE_TYPE',
     );
-    expect((await fail(k.uploadFile(new File(['x'], 'scanned.pdf')))).code).toBe('SCANNED_PDF');
+    expect((await fail(k.uploadFile(new File(['<html></html>'], 'notes.pdf')))).code).toBe(
+      'UNSUPPORTED_FILE_TYPE',
+    );
+    // 合法 %PDF- 头，可见字不足每页 20。文件名里的 scanned 不再代替魔数。
+    expect((await fail(k.uploadFile(new File(['%PDF-1.4\n'], 'scanned.pdf')))).code).toBe(
+      'SCANNED_PDF',
+    );
   });
 });
 
