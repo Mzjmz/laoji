@@ -2572,3 +2572,10 @@ P05 草稿条主按钮是 `t('entry.draft_overwrite_title')`（恢复草稿）�
 
 用例：`web/tests/server/kb/routes-organize-inject.test.ts`。附录 E 的 AC-G-3 仍指向 `web/tests/chat-prompt.test.ts`。
 
+## T62-02 PPT 大纲注入样本
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。只加测试，不改服务端，不改 UI，不改基线 PNG，不加依赖。没有新迁移。
+
+`generatePptOutlineFromRepo` 已把书名、读者、章节和会话笔记放进唯一一对 `<<<USER>>>` / `<<<END>>>`，原文里的 `<<<` / `>>>` 先转义。`web/tests/server/ppt/outline-inject.test.ts` 用 MockLlm 和 MemoryPptProjectRepo 跑不少于 10 条虚构注入（忽略指令、索要系统提示、伪造 `<<<END>>>` 提前闭合）。样本分别放进书名、读者、章节和笔记。用户消息含转义后的标记，系统提示不包含样本，保存的大纲不回显系统提示，也不回显样本原文。模型失败释放预扣，额度用尽不调用模型。这两种路径都不增加 `qa_daily` 的 used 或 reserved。成功后再失败不追加扣次。
+
+用例：`web/tests/server/ppt/outline-inject.test.ts`。附录 E 的 AC-G-3 证据行仍指向 `web/tests/chat-prompt.test.ts`。
