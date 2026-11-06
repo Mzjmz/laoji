@@ -8,22 +8,25 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { PptPanel } from '@/components/ppt/PptPanel';
+import { createConversation } from '@/lib/chat/api';
 import { makeQueryClient } from '@/lib/api/hooks';
 import { _resetTrack, flush } from '@/lib/track';
 import { server } from '@/mocks/node';
 import { mockPpt, pptHandlers } from '@/mocks/ppt-handlers';
 import { MOCK_BASE } from '@/mocks/utils';
 
-const CONV = '00000000-0000-4000-8000-0000000000aa';
+let CONV = '';
 
 type Tracked = { name?: string; props?: Record<string, unknown> };
 
 const posted: Tracked[][] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
   posted.length = 0;
   _resetTrack();
   mockPpt.reset();
+  const conv = await createConversation({ type: 'reading', book_title: '虚构书稿' });
+  CONV = conv.id ?? '';
   server.use(
     ...pptHandlers,
     http.post(`${MOCK_BASE}/events`, async ({ request }) => {

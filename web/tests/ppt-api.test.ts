@@ -1,12 +1,13 @@
 /** PPT 调用层 × 未挂到 handlers.ts 的 mock。路径、请求体、错误 key。 */
 import { beforeEach, describe, expect, it } from 'vitest';
+import { createConversation } from '@/lib/chat/api';
 import { server } from '@/mocks/node';
 import { mockPpt, pptHandlers } from '@/mocks/ppt-handlers';
 import { request } from '@/lib/api/client';
 import * as ppt from '@/lib/ppt/api';
 import { ApiError } from '@/lib/errors';
 
-const CONV = '00000000-0000-4000-8000-0000000000c1';
+let CONV = '';
 const page = (title: string) => ({ title, points: ['甲要点', '乙要点'] });
 
 async function fail(p: Promise<unknown>) {
@@ -18,9 +19,11 @@ async function fail(p: Promise<unknown>) {
   throw new Error('expected failure');
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   mockPpt.reset();
   server.use(...pptHandlers);
+  const conv = await createConversation({ type: 'reading', book_title: '虚构书稿' });
+  CONV = conv.id ?? '';
 });
 
 describe('ppt api', () => {

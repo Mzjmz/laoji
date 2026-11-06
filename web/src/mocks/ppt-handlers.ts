@@ -9,21 +9,37 @@
  * day31 把已生成或生成中的项目改成第 31 天（入口与文件都已过）。
  * x-ppt-e2e: quota 只改 pptHandlers 里 GET /quota 的 ppt_daily（已用 3、剩余 0）。没有这个头时交给后面的 handler。
  * x-ppt-quota：ppt / export 给额度卡准备结算前后的 GET /quota；card 只改这一次响应。
+ * POST 只接受 mockChat 里的读书会话：没有这条会话是 404，其它类型是 400 not_reading。
+ * PATCH 会写 stale_flags；空 body、未到达的 step 都是 400。
+ * POST generate：无大纲、未选模板、stale 的大纲或模板都是 400，不进入 generating。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import type { components } from '@/api/generated/schema';
 import { shanghaiQuotaDay } from '@/lib/shanghai-day';
+import { mockChat } from './fe-b-chat';
 import { STUB } from './fixtures';
 import { MOCK_BASE, err } from './utils';
 
 type Project = components['schemas']['PptProject'];
 type Page = components['schemas']['OutlinePage'];
-type Patch = {
-  step?: Project['step'];
-  scope?: Partial<Project['scope']>;
+type Step = Project['step'];
+type Flags = Record<string, boolean>;
+/** 响应里的 template_id 在未选时仍是糖果紫。templateSelected 才是「已经点选」。 */
+interface Stored {
+  id: string;
+  conversation_id: string;
+  step: Step;
+  scope: Project['scope'];
   outline?: Page[];
-  template_id?: string;
-};
+  template_id: string;
+  templateSelected: boolean;
+  status: Project['status'];
+  stale_flags: Flags;
+  file_expires_at: string | null;
+  download_url_expires_at: string | null;
+  error: string | null;
+  hasFile: boolean;
+}
 
 export interface PptCall {
   method: string;
@@ -36,8 +52,11 @@ const TEMPLATES: components['schemas']['PptTemplate'][] = [
   { id: 'ink_wash', name: '水墨雅致', thumbnail_url: '/ppt/thumbnails/ink_wash.svg' },
   { id: 'clear_blue', name: '清爽蓝', thumbnail_url: '/ppt/thumbnails/clear_blue.svg' },
 ];
+const TEMPLATE_IDS: readonly string[] = TEMPLATES.map((item) => item.id);
+const STEPS: Step[] = ['scope', 'outline', 'template', 'generate'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const projects = new Map<string, Project>();
+const projects = new Map<string, Stored>();
 const calls: PptCall[] = [];
 const linkCounts = new Map<string, { day: string; count: number }>();
 let fault: 'upstream' | 'quota' | null = null;
@@ -88,34 +107,42 @@ function e2eMode(request: Request): string {
  * complete：入口还剩 7 天，完成页画出下载。
  * expired：入口已过 7 天，文件仍留在 30 天窗口里（生成时刻按现在往回推 8 天）。
  */
-function succeeded(project: Project, expired = false): Project {
+function succeeded(project: Stored, expired = false): Stored {
   const at = Date.now();
   const day = 86_400_000;
+  const stale_flags = { ...project.stale_flags };
+  delete stale_flags.generate;
   return {
     ...project,
     status: 'succeeded',
     step: 'generate',
     error: null,
+    hasFile: true,
+    stale_flags,
     file_expires_at: new Date(at + (expired ? 22 : 30) * day).toISOString(),
     download_url_expires_at: new Date(at + (expired ? -8 : 7) * day).toISOString(),
   };
 }
 
 /** 生成后第 31 天：入口早关，文件保留期也过了。直调下载仍是 entry_closed，不是 file_deleted。 */
-function agedDay31(project: Project): Project {
+function agedDay31(project: Stored): Stored {
   const at = Date.now();
   const day = 86_400_000;
+  const stale_flags = { ...project.stale_flags };
+  delete stale_flags.generate;
   return {
     ...project,
     status: 'succeeded',
     step: 'generate',
     error: null,
+    hasFile: true,
+    stale_flags,
     file_expires_at: new Date(at - day).toISOString(),
     download_url_expires_at: new Date(at - 24 * day).toISOString(),
   };
 }
 
-function entryClosed(project: Project, now: number): boolean {
+function entryClosed(project: Stored, now: number): boolean {
   const entry = project.download_url_expires_at
     ? Date.parse(project.download_url_expires_at)
     : Number.NaN;
@@ -212,22 +239,68 @@ async function readBody(request: Request): Promise<unknown> {
 
 const pagesRange = (field: 'scope.pages' | 'outline') =>
   err(400, 'VALIDATION_ERROR', { field, reason: 'pages_range' });
+const invalid = (field: string, reason: string) => err(400, 'VALIDATION_ERROR', { field, reason });
 
 const outOfRange = (n: number) => n < 3 || n > 30;
 
-function blank(conversationId: string): Project {
+function view(project: Stored): Project {
+  return {
+    id: project.id,
+    conversation_id: project.conversation_id,
+    step: project.step,
+    scope: project.scope,
+    ...(project.outline ? { outline: project.outline } : {}),
+    template_id: project.template_id,
+    status: project.status,
+    stale_flags: { ...project.stale_flags },
+    file_expires_at: project.file_expires_at,
+    download_url_expires_at: project.download_url_expires_at,
+    error: project.error,
+  };
+}
+
+function clearFlag(flags: Flags, key: string): Flags {
+  if (!flags[key]) return flags;
+  const next = { ...flags };
+  delete next[key];
+  return next;
+}
+
+/** 范围真的变了才把后面的步骤标过期。还没有的步骤不标。 */
+function staleAfterScope(
+  flags: Flags,
+  state: { hasOutline: boolean; templateSelected: boolean; hasFile: boolean },
+): Flags {
+  const next = { ...flags };
+  if (state.hasOutline) next.outline = true;
+  if (state.templateSelected) next.template = true;
+  if (state.hasFile) next.generate = true;
+  return next;
+}
+
+function blank(conversationId: string, bookTitle: string): Stored {
   return {
     id: crypto.randomUUID(),
     conversation_id: conversationId,
     step: 'scope',
-    scope: { book_title: '虚构书稿', audience: '团队分享', pages: 12, focus_chapters: [] },
+    scope: { book_title: bookTitle, audience: '团队分享', pages: 12, focus_chapters: [] },
     template_id: 'candy_purple',
+    templateSelected: false,
     status: 'draft',
     stale_flags: {},
     file_expires_at: null,
     download_url_expires_at: null,
     error: null,
+    hasFile: false,
   };
+}
+
+function readingBook(conversationId: string): string | ReturnType<typeof err> {
+  if (!UUID_RE.test(conversationId)) return invalid('conversation_id', 'must_be_uuid');
+  const conv = mockChat.state.convs.find((item) => item.id === conversationId && !item.deleted);
+  if (!conv) return err(404, 'NOT_FOUND');
+  if (conv.type !== 'reading') return invalid('conversation_id', 'not_reading');
+  return conv.book_title ?? '';
 }
 
 export const pptHandlers: HttpHandler[] = [
@@ -250,12 +323,15 @@ export const pptHandlers: HttpHandler[] = [
     return HttpResponse.json(TEMPLATES);
   }),
   http.post(`${MOCK_BASE}/ppt/projects`, async ({ request }) => {
-    const body = (await readBody(request)) as { conversation_id?: string };
+    const body = (await readBody(request)) as { conversation_id?: string } | undefined;
     record('POST', '/ppt/projects', body);
-    if (!body?.conversation_id) return err(400, 'VALIDATION_ERROR', { field: 'conversation_id' });
-    const project = blank(body.conversation_id);
+    const conversationId = body?.conversation_id;
+    if (!conversationId) return invalid('conversation_id', 'must_be_uuid');
+    const book = readingBook(conversationId);
+    if (typeof book !== 'string') return book;
+    const project = blank(conversationId, book);
     projects.set(project.id, project);
-    return HttpResponse.json(project, { status: 201 });
+    return HttpResponse.json(view(project), { status: 201 });
   }),
   http.post(`${MOCK_BASE}/ppt/projects/:projectId/outline`, async ({ params }) => {
     const id = String(params.projectId);
@@ -271,24 +347,33 @@ export const pptHandlers: HttpHandler[] = [
       title: `第${i + 1}页`,
       points: ['要点一', '要点二'],
     }));
-    const updated: Project = { ...project, outline, step: 'outline', stale_flags: {} };
+    const stale_flags = { ...clearFlag(project.stale_flags, 'outline') };
+    if (project.hasFile) stale_flags.generate = true;
+    const updated: Stored = { ...project, outline, step: 'outline', stale_flags };
     projects.set(id, updated);
-    return HttpResponse.json(updated);
+    return HttpResponse.json(view(updated));
   }),
   http.post(`${MOCK_BASE}/ppt/projects/:projectId/generate`, ({ params, request }) => {
     const id = String(params.projectId);
     record('POST', `/ppt/projects/${id}/generate`);
     const project = projects.get(id);
     if (!project) return err(404, 'NOT_FOUND');
-    const count = project.outline?.length ?? 0;
-    if (outOfRange(count)) return pagesRange('outline');
+    if (!project.outline) return invalid('outline', 'required');
+    if (outOfRange(project.outline.length)) return pagesRange('outline');
+    if (!project.templateSelected || !project.template_id)
+      return invalid('template_id', 'required');
+    if (project.stale_flags.outline || project.stale_flags.template) {
+      return invalid('stale_flags', 'needs_confirm');
+    }
+    if (!TEMPLATE_IDS.includes(project.template_id)) return invalid('template_id', 'unknown');
     if (e2eMode(request) === 'fail') return err(502, 'AI_UPSTREAM_ERROR');
     if (takeFault() === 'quota') {
       return err(429, 'QUOTA_EXCEEDED', { key: 'ppt_daily', limit: 3, remaining: 0 });
     }
-    const updated: Project = { ...project, status: 'generating', error: null };
+    if (project.status === 'generating') return HttpResponse.json(view(project), { status: 202 });
+    const updated: Stored = { ...project, status: 'generating', error: null };
     projects.set(id, updated);
-    return HttpResponse.json(updated, { status: 202 });
+    return HttpResponse.json(view(updated), { status: 202 });
   }),
   http.get(`${MOCK_BASE}/ppt/projects/:projectId`, ({ params, request }) => {
     const id = String(params.projectId);
@@ -299,34 +384,108 @@ export const pptHandlers: HttpHandler[] = [
     if (mode === 'day31' && (project.status === 'generating' || project.status === 'succeeded')) {
       const done = agedDay31(project);
       projects.set(id, done);
-      return HttpResponse.json(done);
+      return HttpResponse.json(view(done));
     }
     if (project.status === 'generating' && (mode === 'complete' || mode === 'expired')) {
       const done = succeeded(project, mode === 'expired');
       projects.set(id, done);
       if (mode === 'complete' && request.headers.get('x-ppt-quota') === 'ppt') notePptSettle();
-      return HttpResponse.json(done);
+      return HttpResponse.json(view(done));
     }
-    return HttpResponse.json(project);
+    return HttpResponse.json(view(project));
   }),
   http.patch(`${MOCK_BASE}/ppt/projects/:projectId`, async ({ request, params }) => {
     const id = String(params.projectId);
-    const body = (await readBody(request)) as Patch;
+    const body = (await readBody(request)) as Record<string, unknown> | undefined;
     record('PATCH', `/ppt/projects/${id}`, body);
     const project = projects.get(id);
     if (!project) return err(404, 'NOT_FOUND');
-    if (body.scope?.pages !== undefined && outOfRange(body.scope.pages))
-      return pagesRange('scope.pages');
-    if (body.outline && outOfRange(body.outline.length)) return pagesRange('outline');
-    const updated: Project = {
+    if (body === undefined) return invalid('body', 'required');
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      return invalid('body', 'must_be_object');
+    }
+    if (!['step', 'scope', 'outline', 'template_id'].some((key) => body[key] !== undefined)) {
+      return invalid('body', 'empty');
+    }
+    const scopeRaw = body.scope;
+    if (scopeRaw !== undefined) {
+      if (typeof scopeRaw !== 'object' || scopeRaw === null || Array.isArray(scopeRaw)) {
+        return invalid('scope', 'must_be_object');
+      }
+      const pages = (scopeRaw as { pages?: number }).pages;
+      if (pages !== undefined && outOfRange(pages)) return pagesRange('scope.pages');
+    }
+    const outlineRaw = body.outline;
+    if (outlineRaw !== undefined) {
+      if (!Array.isArray(outlineRaw)) return invalid('outline', 'must_be_array');
+      if (outOfRange(outlineRaw.length)) return pagesRange('outline');
+    }
+    const templateRaw = body.template_id;
+    if (
+      templateRaw !== undefined &&
+      (typeof templateRaw !== 'string' || !TEMPLATE_IDS.includes(templateRaw))
+    ) {
+      return invalid('template_id', 'invalid_enum');
+    }
+    const stepRaw = body.step;
+    if (
+      stepRaw !== undefined &&
+      (typeof stepRaw !== 'string' || !STEPS.includes(stepRaw as Step))
+    ) {
+      return invalid('step', 'invalid_enum');
+    }
+
+    let scope = project.scope;
+    let outline = project.outline;
+    let templateId = project.template_id;
+    let templateSelected = project.templateSelected;
+    let stale_flags = { ...project.stale_flags };
+    let touched = false;
+    if (scopeRaw !== undefined) {
+      const next = { ...project.scope, ...(scopeRaw as Partial<Project['scope']>) };
+      if (JSON.stringify(next) !== JSON.stringify(scope)) {
+        stale_flags = staleAfterScope(stale_flags, {
+          hasOutline: Boolean(outline),
+          templateSelected,
+          hasFile: project.hasFile,
+        });
+        touched = true;
+      }
+      scope = next;
+    }
+    if (outlineRaw !== undefined) {
+      outline = outlineRaw as Page[];
+      stale_flags = clearFlag(stale_flags, 'outline');
+      if (project.hasFile) stale_flags = { ...stale_flags, generate: true };
+      touched = true;
+    }
+    if (typeof templateRaw === 'string') {
+      if (project.hasFile && templateRaw !== templateId)
+        stale_flags = { ...stale_flags, generate: true };
+      templateId = templateRaw;
+      templateSelected = true;
+      stale_flags = clearFlag(stale_flags, 'template');
+      touched = true;
+    }
+    let step = project.step;
+    if (typeof stepRaw === 'string') {
+      step = stepRaw as Step;
+      if (step === 'outline' && !outline) return invalid('step', 'not_reached');
+      if (step === 'template' && !templateSelected) return invalid('step', 'not_reached');
+      if (step === 'generate' && project.status !== 'succeeded')
+        return invalid('step', 'not_reached');
+    }
+    const updated: Stored = {
       ...project,
-      scope: body.scope ? { ...project.scope, ...body.scope } : project.scope,
-      outline: body.outline ?? project.outline,
-      template_id: body.template_id ?? project.template_id,
-      step: body.step ?? project.step,
+      scope,
+      outline,
+      template_id: templateId,
+      templateSelected,
+      step,
+      stale_flags: touched ? stale_flags : project.stale_flags,
     };
     projects.set(id, updated);
-    return HttpResponse.json(updated);
+    return HttpResponse.json(view(updated));
   }),
 ];
 
