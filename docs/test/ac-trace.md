@@ -1886,6 +1886,14 @@ P05 恢复草稿时，若草稿 `baseVersion` 小于服务端 `version`，不再
 用例：`web/tests/db/prep-retry.test.ts`。附录 E 的证据行不改。
 
 
+## T52-02 错误码一致性扫描
+
+这些编号不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。只读扫描，不改 `handlers.ts`，不改 openapi。T52-01 合入 main 后从 allowlist 去掉 FEATURE_DISABLED 409。
+
+| check | result | evidence |
+|---|---|---|
+| error-code consistency | automated | web/tests/static/error-codes-consistency.test.ts:T52-02：MSW / respond.ts / openapi 错误码状态不一致项均在 allowlist |
+
 ## T47-09 导出空态与帮助页入口
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改 openapi，不改基线 PNG。没有新迁移。
