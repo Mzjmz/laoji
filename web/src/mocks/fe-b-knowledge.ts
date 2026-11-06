@@ -7,6 +7,12 @@
  * 没有这两个头时，检索口径与原来一样。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
+import {
+  CATEGORY_NAME_MAX,
+  ENTRY_TITLE_MAX,
+  SPACE_NAME_MAX,
+  codePointLength,
+} from '@/lib/code-point-length';
 import { shouldLogWarn80 } from '@/lib/quota-warn';
 import { shanghaiQuotaDay } from '@/lib/shanghai-day';
 import { MOCK_BASE, err } from './handlers';
@@ -418,6 +424,59 @@ export const mockKnowledge = {
 };
 if (!loadPersisted()) seed();
 
+/** 与 server/http/validate.ts 的 uuid 相同。 */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** parseEntryInput：question 500、content_md 20000。标题用 ENTRY_TITLE_MAX。 */
+const ENTRY_QUESTION_MAX = 500;
+const ENTRY_CONTENT_MAX = 20000;
+
+type FieldError = ReturnType<typeof err>;
+
+function validationError(
+  field: string,
+  reason: string,
+  extra?: Record<string, unknown>,
+): FieldError {
+  return err(400, 'VALIDATION_ERROR', extra ? { field, reason, ...extra } : { field, reason });
+}
+
+function readJsonObject(raw: unknown): { body: Record<string, unknown> } | { error: FieldError } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return { error: validationError('body', 'must_be_object') };
+  return { body: raw as Record<string, unknown> };
+}
+
+/** 与服务端 str(name, { min: 1, max, trim: true }) 的 field、reason 一致。 */
+function readName(value: unknown, max: number): { name: string } | { error: FieldError } {
+  if (typeof value !== 'string') return { error: validationError('name', 'must_be_string') };
+  const name = value.trim();
+  const len = codePointLength(name);
+  if (len < 1) return { error: validationError('name', 'min_length_1') };
+  if (len > max) return { error: validationError('name', `max_length_${max}`) };
+  return { name };
+}
+
+/**
+ * 与 parseEntryInput 的 title / question / content_md 一致。
+ * 超长另带 resource=entry（规格；服务端 resource 由 T56-03 补）。
+ */
+function readEntryText(
+  field: 'title' | 'question' | 'content_md',
+  value: unknown,
+  max: number,
+  opts: { min?: number; trim?: boolean } = {},
+): { text: string | undefined } | { error: FieldError } {
+  if (value === undefined) return { text: undefined };
+  if (typeof value !== 'string') return { error: validationError(field, 'must_be_string') };
+  const text = opts.trim ? value.trim() : value;
+  const len = codePointLength(text);
+  if (opts.min !== undefined && len < opts.min)
+    return { error: validationError(field, `min_length_${opts.min}`) };
+  if (len > max)
+    return { error: validationError(field, `max_length_${max}`, { resource: 'entry' }) };
+  return { text };
+}
+
 export const knowledgeHandlers: HttpHandler[] = [
   // ---- spaces ----
   http.get(p('/spaces'), ({ request }) => {
@@ -453,8 +512,11 @@ export const knowledgeHandlers: HttpHandler[] = [
   http.patch(p('/spaces/:spaceId'), async ({ params, request }) => {
     const s = st.spaces.find((x) => x.id === params.spaceId);
     if (!s) return err(404, 'NOT_FOUND');
-    const b = (await request.json()) as { name: string };
-    const name = b.name.trim();
+    const parsed = readJsonObject(await request.json());
+    if ('error' in parsed) return parsed.error;
+    const named = readName(parsed.body.name, SPACE_NAME_MAX);
+    if ('error' in named) return named.error;
+    const { name } = named;
     if (st.spaces.some((x) => x.name === name && x.id !== s.id))
       return err(409, 'CONFLICT_NAME_EXISTS');
     Object.assign(s, { name, updated_at: iso() });
@@ -480,7 +542,11 @@ export const knowledgeHandlers: HttpHandler[] = [
     ),
   ),
   http.post(p('/spaces/:spaceId/categories'), async ({ params, request }) => {
-    const { name } = (await request.json()) as { name: string };
+    const parsed = readJsonObject(await request.json());
+    if ('error' in parsed) return parsed.error;
+    const named = readName(parsed.body.name, CATEGORY_NAME_MAX);
+    if ('error' in named) return named.error;
+    const { name } = named;
     const mine = st.categories.filter((c) => c.space_id === params.spaceId);
     if (mine.length >= CATEGORY_MAX)
       return err(409, 'LIMIT_EXCEEDED', { resource: 'category', limit: CATEGORY_MAX });
@@ -497,14 +563,37 @@ export const knowledgeHandlers: HttpHandler[] = [
     persist();
     return HttpResponse.json(c, { status: 201 });
   }),
-  http.put(p('/spaces/:spaceId/categories/order'), async ({ request }) => {
-    const b = await jsonOr<{ category_ids: string[] }>(request, (x) =>
-      Array.isArray(x.category_ids),
-    );
-    if (!b) return;
-    const { category_ids } = b;
-    category_ids.forEach((id, i) => {
-      const c = st.categories.find((x) => x.id === id);
+  http.put(p('/spaces/:spaceId/categories/order'), async ({ params, request }) => {
+    if (fallThrough(request)) return;
+    const spaceId = params.spaceId;
+    if (typeof spaceId !== 'string' || !st.spaces.some((s) => s.id === spaceId))
+      return err(404, 'NOT_FOUND');
+    let raw: unknown;
+    try {
+      raw = await request.json();
+    } catch {
+      return validationError('body', 'must_be_object');
+    }
+    const parsed = readJsonObject(raw);
+    if ('error' in parsed) return parsed.error;
+    const ids = parsed.body.category_ids;
+    if (!Array.isArray(ids)) return validationError('category_ids', 'must_be_array');
+    for (let i = 0; i < ids.length; i += 1) {
+      const id = ids[i];
+      if (typeof id !== 'string' || !UUID_RE.test(id))
+        return validationError(`category_ids[${i}]`, 'must_be_uuid');
+    }
+    const categoryIds = ids as string[];
+    const mine = st.categories.filter((c) => c.space_id === spaceId);
+    const set = new Set(categoryIds);
+    if (
+      set.size !== categoryIds.length ||
+      set.size !== mine.length ||
+      !mine.every((c) => c.id !== undefined && set.has(c.id))
+    )
+      return validationError('category_ids', 'must_match_space_categories');
+    categoryIds.forEach((id, i) => {
+      const c = mine.find((x) => x.id === id);
       if (c) c.sort = i;
     });
     persist();
@@ -513,7 +602,11 @@ export const knowledgeHandlers: HttpHandler[] = [
   http.patch(p('/categories/:categoryId'), async ({ params, request }) => {
     const c = st.categories.find((x) => x.id === params.categoryId);
     if (!c) return err(404, 'NOT_FOUND');
-    const { name } = (await request.json()) as { name: string };
+    const parsed = readJsonObject(await request.json());
+    if ('error' in parsed) return parsed.error;
+    const named = readName(parsed.body.name, CATEGORY_NAME_MAX);
+    if ('error' in named) return named.error;
+    const { name } = named;
     if (st.categories.some((x) => x.space_id === c.space_id && x.name === name && x.id !== c.id))
       return err(409, 'CONFLICT_NAME_EXISTS');
     c.name = name;
@@ -531,6 +624,8 @@ export const knowledgeHandlers: HttpHandler[] = [
     if (b.mode === 'move') {
       if (!b.target_category_id)
         return err(400, 'VALIDATION_ERROR', { field: 'target_category_id' });
+      if (b.target_category_id === c.id)
+        return validationError('target_category_id', 'same_as_source');
       inside.forEach((e) => (e.category_id = b.target_category_id));
     } else inside.forEach((e) => (e.deleted = true));
     st.categories = st.categories.filter((x) => x !== c);
@@ -571,11 +666,24 @@ export const knowledgeHandlers: HttpHandler[] = [
     return HttpResponse.json({ items: page.map(listItem), next_cursor: next });
   }),
   http.post(p('/entries'), async ({ request }) => {
-    const b = (await request.json()) as EntryInput;
-    if (!b.title?.trim()) return err(400, 'VALIDATION_ERROR', { field: 'title' });
-    if (!b.space_id || !st.spaces.some((s) => s.id === b.space_id))
+    const parsed = readJsonObject(await request.json());
+    if ('error' in parsed) return parsed.error;
+    const b = parsed.body;
+    if (b.title === undefined) return validationError('title', 'required');
+    const title = readEntryText('title', b.title, ENTRY_TITLE_MAX, { min: 1, trim: true });
+    if ('error' in title) return title.error;
+    if (title.text === undefined) return validationError('title', 'required');
+    const question = readEntryText('question', b.question, ENTRY_QUESTION_MAX);
+    if ('error' in question) return question.error;
+    const content = readEntryText('content_md', b.content_md, ENTRY_CONTENT_MAX);
+    if ('error' in content) return content.error;
+    const spaceId = b.space_id;
+    if (typeof spaceId !== 'string' || !st.spaces.some((s) => s.id === spaceId))
       return err(400, 'VALIDATION_ERROR', { field: 'space_id' });
-    return HttpResponse.json(addEntry(b), { status: 201 });
+    const input: EntryInput = { ...(b as EntryInput), title: title.text, space_id: spaceId };
+    if (question.text !== undefined) input.question = question.text;
+    if (content.text !== undefined) input.content_md = content.text;
+    return HttpResponse.json(addEntry(input), { status: 201 });
   }),
   http.get(p('/entries/:entryId'), ({ params }) => {
     const e = findEntry(params.entryId as string);
@@ -584,7 +692,19 @@ export const knowledgeHandlers: HttpHandler[] = [
   http.patch(p('/entries/:entryId'), async ({ params, request }) => {
     const e = findEntry(params.entryId as string);
     if (!e) return err(404, 'NOT_FOUND');
-    const { version, ...patch } = (await request.json()) as EntryInput & { version: number };
+    const parsed = readJsonObject(await request.json());
+    if ('error' in parsed) return parsed.error;
+    const { version, ...rest } = parsed.body;
+    const patch = { ...rest } as EntryInput;
+    const title = readEntryText('title', patch.title, ENTRY_TITLE_MAX, { min: 1, trim: true });
+    if ('error' in title) return title.error;
+    const question = readEntryText('question', patch.question, ENTRY_QUESTION_MAX);
+    if ('error' in question) return question.error;
+    const content = readEntryText('content_md', patch.content_md, ENTRY_CONTENT_MAX);
+    if ('error' in content) return content.error;
+    if (title.text !== undefined) patch.title = title.text;
+    if (question.text !== undefined) patch.question = question.text;
+    if (content.text !== undefined) patch.content_md = content.text;
     if (version !== e.version)
       return err(409, 'STATE_CONFLICT', { reason: 'version_conflict', current_version: e.version });
     Object.assign(e, patch, {
