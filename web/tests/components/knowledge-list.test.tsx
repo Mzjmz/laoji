@@ -6,6 +6,7 @@ import { delay, http, HttpResponse } from 'msw';
 import { server } from '@/mocks/node';
 import { knowledgeHandlers, mockKnowledge } from '@/mocks/fe-b-knowledge';
 import * as k from '@/lib/knowledge/api';
+import { t } from '@/lib/i18n';
 import { renderWithProviders } from './render-with-providers';
 
 let search = new URLSearchParams();
@@ -62,7 +63,9 @@ describe('FE-3 P04 知识库列表', () => {
   it('S4 无空间：提示先建一个', async () => {
     server.use(http.get('*/api/v1/spaces', () => HttpResponse.json([])));
     renderP04();
-    expect(await screen.findByText('还没有空间，先建一个吧')).toBeTruthy();
+    const title = await screen.findByText(t('space.empty'));
+    expect(title.getAttribute('data-copy-key')).toBe('space.empty');
+    expect(title.textContent).toBe('还没有空间，先建一个吧');
   });
 
   it('空间带条目数，分类按 sort 排列（AC-04-5 排序保存后刷新顺序保持）', async () => {
@@ -99,6 +102,8 @@ describe('FE-3 P04 知识库列表', () => {
     const cats = await k.listCategories(sp!.id!);
     search = new URLSearchParams({ space: sp!.id!, cat: cats[1]!.id! });
     renderP04();
-    expect(await screen.findByText('OLAP（ClickHouse） 还是空的')).toBeTruthy();
+    const title = await screen.findByText(t('category.empty', { 分类名: 'OLAP（ClickHouse）' }));
+    expect(title.getAttribute('data-copy-key')).toBe('category.empty');
+    expect(title.textContent).toBe('OLAP（ClickHouse） 还是空的');
   });
 });

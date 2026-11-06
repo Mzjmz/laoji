@@ -6,6 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '@/mocks/node';
 import { knowledgeHandlers, mockKnowledge } from '@/mocks/fe-b-knowledge';
 import { COPY } from '@/lib/generated/error-map';
+import { t } from '@/lib/i18n';
 import { AUTOSAVE_MS, draftKey, loadDraft } from '@/lib/knowledge/draft';
 import { renderWithProviders } from './render-with-providers';
 
@@ -101,7 +102,10 @@ describe('FE-3 P05 编辑', () => {
     cleanup();
     const t2 = await openEditor();
     expect(t2.value).toBe('星型模型和雪花模型的区别');
-    fireEvent.click(await screen.findByText('恢复草稿'));
+    const restore = await screen.findByRole('button', { name: t('entry.draft_overwrite_title') });
+    expect(restore.getAttribute('data-copy-key')).toBe('entry.draft_overwrite_title');
+    expect(restore.textContent).toBe('恢复草稿');
+    fireEvent.click(restore);
     expect((screen.getByTestId('title') as HTMLInputElement).value).toBe('没保存的修改');
     expect(patches).toBe(0);
   });

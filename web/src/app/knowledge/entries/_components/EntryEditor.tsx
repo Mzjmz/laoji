@@ -55,8 +55,13 @@ export function EntryEditor({ entryId }: { entryId: string }) {
           <span className="min-w-0 break-words">
             有 {hhmm(ed.restore.savedAt)} 自动保存的草稿，和当前内容不同
           </span>
-          <Button type="button" size="sm" onClick={ed.restoreDraft}>
-            恢复草稿
+          <Button
+            type="button"
+            size="sm"
+            data-copy-key="entry.draft_overwrite_title"
+            onClick={ed.restoreDraft}
+          >
+            {t('entry.draft_overwrite_title')}
           </Button>
           <Button type="button" size="sm" variant="ghost" onClick={ed.discardDraft}>
             丢弃

@@ -5,6 +5,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { server } from '@/mocks/node';
 import { knowledgeHandlers, mockKnowledge } from '@/mocks/fe-b-knowledge';
 import * as k from '@/lib/knowledge/api';
+import { t } from '@/lib/i18n';
 import { DIFFICULTY_LABEL } from '@/lib/knowledge/labels';
 import { renderWithProviders } from './render-with-providers';
 
@@ -197,7 +198,8 @@ describe('P04 条目列表筛选', () => {
     const cats = await k.listCategories(sp!.id!);
     search = new URLSearchParams({ space: sp!.id!, cat: cats[1]!.id! });
     renderList();
-    const empty = await screen.findByText('OLAP（ClickHouse） 还是空的');
+    const empty = await screen.findByText(t('category.empty', { 分类名: 'OLAP（ClickHouse）' }));
+    expect(empty.getAttribute('data-copy-key')).toBe('category.empty');
     expect(empty.closest('[data-cell="S5"]')).toBeTruthy();
     expect(screen.getByTestId('first-entry').textContent).toBe('录入第一条');
     expect(filters().dataset.sort).toBe('updated_desc');
@@ -206,7 +208,11 @@ describe('P04 条目列表筛选', () => {
     expect(lastQuery()?.get('sort')).toBe('updated_desc');
     expect(lastQuery()?.get('cursor')).toBeNull();
     expect(lastQuery()?.get('category_id')).toBe(cats[1]!.id);
-    expect(await screen.findByText('OLAP（ClickHouse） 还是空的')).toBeTruthy();
+    expect(
+      (await screen.findByText(t('category.empty', { 分类名: 'OLAP（ClickHouse）' }))).getAttribute(
+        'data-copy-key',
+      ),
+    ).toBe('category.empty');
     expect(screen.getByTestId('first-entry').textContent).toBe('录入第一条');
     expect(screen.queryByText('没有符合筛选的条目')).toBeNull();
   });

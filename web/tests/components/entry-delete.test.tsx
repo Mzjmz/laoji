@@ -57,7 +57,10 @@ describe('Q13-03 P05 删除条目', () => {
     expect(within(dialog).getByRole('heading', { name: TITLE })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: '取消' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: '删除' })).toBeTruthy();
-    const extra = (dialog.textContent ?? '').replace(TITLE, '').replace('取消', '').replace('删除', '');
+    const extra = (dialog.textContent ?? '')
+      .replace(TITLE, '')
+      .replace('取消', '')
+      .replace('删除', '');
     expect(extra.trim()).toBe('');
     expect(deletes).toEqual([]);
   });
@@ -87,7 +90,8 @@ describe('Q13-03 P05 删除条目', () => {
     expect(deletes[0]).toContain(`/entries/${entryId}`);
     expect(row()?.deleted).toBe(true);
     await waitFor(() => expect(screen.queryByTestId('entry-card')).toBeNull());
-    expect(screen.getByText('当前分类还没有条目')).toBeTruthy();
+    const empty = screen.getByText('当前分类还没有条目');
+    expect(empty.getAttribute('data-copy-key')).toBeNull();
   });
 
   it('appendix F common.not_found：删除返回 404 显示 common.not_found', async () => {

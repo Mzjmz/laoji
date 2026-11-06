@@ -56,7 +56,8 @@ export function EntryList() {
     return (
       <div data-cell="S4">
         <EmptyState
-          title="还没有空间，先建一个吧"
+          title={t('space.empty')}
+          copyKey="space.empty"
           action={
             <Button
               type="button"
@@ -106,7 +107,8 @@ export function EntryList() {
       ) : items.length === 0 ? (
         <div data-cell="S5">
           <EmptyState
-            title={cat ? `${cat.name} 还是空的` : '当前分类还没有条目'}
+            title={cat ? t('category.empty', { 分类名: cat.name ?? '' }) : '当前分类还没有条目'}
+            copyKey={cat ? 'category.empty' : undefined}
             action={
               <Button type="button" data-testid="first-entry" onClick={() => composer.openDrawer()}>
                 录入第一条
