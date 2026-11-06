@@ -2318,3 +2318,8 @@ props 只有 `position`。不带数字、等级、进度或「即将开放」正
 `javascript:` 与 `data:` 链接（含大小写、空白、控制字符、HTML 实体）渲染成 `span`，文字是链接标签，没有 `href`。`https` 与 `mailto` 仍是 `<a>`。原始 `<a href="javascript:">` 与 `<a href="data:">` 留在文本里，不生成锚点。`Markdown.tsx` 与 `EntryBody.tsx` 没有 `dangerouslySetInnerHTML`、`innerHTML`、`document.write`、`insertAdjacentHTML`。
 e2e 详解用例仍只在 `executed` 为真时 `test.fail`。本基线这套渲染不生成可执行 DOM，不改那条断言的语义。
 用例：`web/tests/components/markdown-raw-html.test.tsx`。附录 E 的 AC-G-7 证据行仍指向 `web/tests/components/entry-detail-markdown.test.tsx`。
+## T54-07 question_expand / question_mark 对齐附录 D
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 openapi，不改服务端 `EVENT_WHITELIST`，不改基线 PNG。没有新迁移。
+附录 D 里 `question_expand` 与 `question_mark` 的属性都是 `category`、`status`。`FRONTEND_EVENTS` 与 `QuestionsView` 现在可以两样都带。题目上没有的那一侧省略，不补默认值。题干、考察点、回答要点不进 props。
+`web/tests/static/frontend-event-props.test.ts` 只读核对：每个 `FRONTEND_EVENTS` 事件的 props 都落在服务端白名单与附录 D 前端冻结表的交集里，并列出多余和缺失。`quota_blocked_click`、`achievement_placeholder_click` 仍不在服务端白名单，清单里指向 T54-04、T54-05。`question_expand` 与 `question_mark` 不再算缺失。
+用例：`web/tests/static/frontend-event-props.test.ts`、`web/tests/components/questions-track.test.tsx`。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。
