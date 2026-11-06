@@ -2371,3 +2371,16 @@ T43-08、T48-06、T48-08 里写的五行额度卡是当时的行为。
 `runPrepPipeline` 与 `retryPrepPipeline` 在三步都成功、`analyze_status=ready` 时，经 `trackPrepEvent` 写一条 `jd_analyze_done`。步骤 1 单独成功仍不写。失败、partial、迟到丢弃不写。同一 `taskId` 重放不加第二条。另一次合法整轮再写一条。props 只有 `job_card_id`、非负 `duration_ms`、`skill_count`。JD、简历快照和自述不进事件。事件写入失败时岗位卡仍返回成功，配额不重复结算。
 
 用例：`web/tests/server/prep/analyze-done-event.test.ts`。附录 E 的 AC-09-2 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。
+
+
+## T56-03 条目、昵称、会话改名的超长 resource
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `src/lib/errors.ts`，不改 error-map，不加可见文案，不改 openapi。没有新迁移。
+
+`invalid()` 的 details 只有 field 与 reason。条目的 title、question、content_md，昵称，以及会话改名，只在 reason 以 `max_length` 开头时补 resource。书名、作者、检索词、要点和过短校验不加。岗位卡的 title、company、jd_text 仍不带 resource，文案键不变。
+
+条目超长返回 400，details 含 `resource=entry`，`resolveError` 为附录 F `entry.too_long`，不再是 `prep.title_too_long`。昵称超长含 `resource=profile`，解析为 `profile.nickname_too_long`（S33）。正好卡在上限的标题、问题和昵称可以保存。会话改名超长含 `resource=conversation`，field 与 reason 仍是 `title` 与 `max_length_50`，已保存的标题不变。
+
+DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_length*`，会话改名仍解析为 `prep.title_too_long`，不是 `common.too_long`。对应用例标 `it.fails`。不改 `src/lib/errors.ts`。
+
+用例：`web/tests/server/kb/validation-resource.test.ts`。附录 E 的 AC-05-1 至 AC-05-5 证据行仍指向原来的 `web/tests` 用例。AC-G-12 仍指向 `web/tests/static/s11-copy-source.test.ts`。

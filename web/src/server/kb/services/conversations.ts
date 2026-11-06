@@ -1,4 +1,4 @@
-import { invalid, notFound } from '@/server/http/respond';
+import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { asObject, int, isUuid, oneOf, str, uuid, type Obj } from '@/server/http/validate';
 import type { Ctx } from '../context';
 import type { ConversationRow, ConvType, MessageRow, ScopeRow } from '../repo/types';
@@ -153,9 +153,26 @@ export async function getConversation(ctx: Ctx, id: string) {
   return { ...toConversation(c), messages: messages.map(toMessage) };
 }
 
+/** 只给会话改名补 resource。书名、作者仍走 str，保持 book_* 文案行。 */
+function renameTitle(v: unknown): string {
+  try {
+    return str(v, 'title', { min: 1, max: 50, trim: true });
+  } catch (e) {
+    if (
+      e instanceof HttpError &&
+      e.code === 'VALIDATION_ERROR' &&
+      typeof e.details?.reason === 'string' &&
+      e.details.reason.startsWith('max_length')
+    ) {
+      throw new HttpError(e.code, e.message, { ...e.details, resource: 'conversation' });
+    }
+    throw e;
+  }
+}
+
 function patchOf(b: Obj) {
   const patch: Partial<Pick<ConversationRow, 'title' | 'use_kb' | 'space_scope'>> = {};
-  if (b.title !== undefined) patch.title = str(b.title, 'title', { min: 1, max: 50, trim: true });
+  if (b.title !== undefined) patch.title = renameTitle(b.title);
   if (b.use_kb !== undefined) patch.use_kb = bool(b.use_kb, 'use_kb');
   if (b.space_scope !== undefined) patch.space_scope = parseScope(b.space_scope);
   return patch;
