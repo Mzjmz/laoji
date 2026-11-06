@@ -2,7 +2,7 @@
  * 附录 F：读 docs/spec/error-codes.json 的 copy，扫描 web/src 的 .tsx 字面量。
  * 字面量等于任一原文，或含有不少于 6 字的原文、不少于 9 字的句段（。！？切开），
  * 且不在 t() 参数里，就失败。JSX 文本算字面量。注释和类型位置不算。
- * 不足 4 字的原文（取消 / 继续）和普通按钮撞车，不扫。
+ * 不足 4 字的串和普通按钮撞车，不扫。夹具「取消」是写死的两字短串。
  * .ts 只额外扫 src/lib/chat/api.ts（检测串白名单）。生成物和 src/server 不扫。
  * AC-G-13 的附录 E 行仍是 PPT 下载，本文件不改那一行。
  */
@@ -260,7 +260,7 @@ describe('附录 F 字面量扫描', () => {
     const source = [
       `// ${link}`,
       `type Badge = '${copy['prep.coming_soon']}';`,
-      `const cancel = '${copy['entry.draft_overwrite_cancel']}';`,
+      `const cancel = '取消';`,
       `const hard = '${link}';`,
       'export function View() {',
       `  return <p>${deleted}</p>;`,
