@@ -271,3 +271,215 @@ describe('POST /organize 来源', () => {
     expect(st.organizeUsed).toBe(23);
   });
 });
+
+describe('POST /organize/:taskId/confirm', () => {
+  const confirm = (taskId: string, body: unknown) => api(`/organize/${taskId}/confirm`, body);
+
+  it('空正文和坏 JSON 先于任务；坏 id 400，未知 uuid 404', async () => {
+    expectDetails(await raw(`/organize/${MISSING}/confirm`, '   '), 400, 'VALIDATION_ERROR', {
+      field: 'body',
+      reason: 'required',
+    });
+    expectDetails(await raw(`/organize/${MISSING}/confirm`, '{'), 400, 'VALIDATION_ERROR', {
+      field: 'body',
+      reason: 'invalid_json',
+    });
+    expectDetails(await confirm('nope', { items: [] }), 400, 'VALIDATION_ERROR', {
+      field: 'taskId',
+      reason: 'must_be_uuid',
+    });
+    expect((await confirm(MISSING, { items: [{}] })).status).toBe(404);
+    expect(obj(await confirm(MISSING, { items: [{}] })).code).toBe('NOT_FOUND');
+  });
+
+  it('未完成 409，已确认 409 且不重复入库；items 形状在这两步之后', async () => {
+    const created = await api('/organize', { source: { text: '待确认' } });
+    const taskId = obj(created).task_id!;
+    st.tasks.get(taskId)!.status = 'running';
+    expectDetails(await confirm(taskId, { items: [{ title: '待确认' }] }), 409, 'STATE_CONFLICT', {
+      reason: 'task_not_ready',
+    });
+    expect(st.tasks.get(taskId)!.confirmed).toBe(false);
+    st.tasks.get(taskId)!.status = 'succeeded';
+    const saved = await confirm(taskId, {
+      items: [{ title: '待确认', category_id: catId(), content_md: '新正文' }],
+    });
+    expect(saved.status).toBe(201);
+    expect(rows(saved)).toHaveLength(1);
+    expect(rows(saved)[0]).toMatchObject({
+      title: '待确认',
+      source_type: 'ai',
+      source_ref_id: taskId,
+      status: 'active',
+    });
+    expect(alive()).toHaveLength(2);
+    const again = await confirm(taskId, { items: [] });
+    expectDetails(again, 409, 'STATE_CONFLICT', { reason: 'already_confirmed' });
+    expect(alive()).toHaveLength(2);
+    expect(st.tasks.has(taskId)).toBe(true);
+  });
+
+  it('items 必须是 1 到 20 条，缺标题或缺分类是 400', async () => {
+    const created = await api('/organize', { source: { text: '待确认' } });
+    const taskId = obj(created).task_id!;
+    expectDetails(await confirm(taskId, { items: {} }), 400, 'VALIDATION_ERROR', {
+      field: 'items',
+      reason: 'must_be_array',
+    });
+    expectDetails(await confirm(taskId, { items: [] }), 400, 'VALIDATION_ERROR', {
+      field: 'items',
+      reason: 'min_items_1',
+    });
+    expectDetails(
+      await confirm(taskId, { items: Array.from({ length: 21 }, () => ({ title: 'x' })) }),
+      400,
+      'VALIDATION_ERROR',
+      { field: 'items', reason: 'max_items_20' },
+    );
+    expectDetails(
+      await confirm(taskId, { items: [{ category_id: catId() }] }),
+      400,
+      'VALIDATION_ERROR',
+      {
+        field: 'items[0].title',
+        reason: 'required',
+      },
+    );
+    expectDetails(await confirm(taskId, { items: [{ title: '甲' }] }), 400, 'VALIDATION_ERROR', {
+      field: 'items[0].category_id',
+      reason: 'required',
+    });
+    expect(st.tasks.get(taskId)!.confirmed).toBe(false);
+    expect(alive()).toHaveLength(1);
+  });
+
+  it('分类不存在或不在空间里是 400；条目上限 409 且保持未确认', async () => {
+    const created = await api('/organize', { source: { text: '待确认' } });
+    const taskId = obj(created).task_id!;
+    expectDetails(
+      await confirm(taskId, { items: [{ title: '甲', category_id: MISSING }] }),
+      400,
+      'VALIDATION_ERROR',
+      { field: 'category_id', reason: 'not_found' },
+    );
+    st.categories.push({
+      id: OTHER_CAT,
+      space_id: OTHER_SPACE,
+      parent_id: null,
+      name: '别处',
+      sort: 9,
+      entry_count: 0,
+    });
+    expectDetails(
+      await confirm(taskId, {
+        items: [{ title: '甲', category_id: OTHER_CAT, space_id: spaceId() }],
+      }),
+      400,
+      'VALIDATION_ERROR',
+      { field: 'category_id', reason: 'not_in_space' },
+    );
+    st.entriesMax = alive().length;
+    expectDetails(
+      await confirm(taskId, { items: [{ title: '甲', category_id: catId() }] }),
+      409,
+      'LIMIT_EXCEEDED',
+      { resource: 'entry', limit: alive().length },
+    );
+    expect(st.tasks.get(taskId)!.confirmed).toBe(false);
+    expect(alive()).toHaveLength(1);
+  });
+
+  it('replace_entry_id 原地更新；目标不存在 404', async () => {
+    const existing = st.entries[0]!;
+    const before = existing.id;
+    const created = await api('/organize', { source: { text: '新标题' } });
+    const saved = await confirm(obj(created).task_id!, {
+      replace_entry_id: before,
+      items: [{ title: '新标题', content_md: '改过' }],
+    });
+    expect(saved.status).toBe(201);
+    expect(rows(saved)).toHaveLength(1);
+    expect(rows(saved)[0]).toMatchObject({ id: before, title: '新标题', content_md: '改过' });
+    expect(rows(saved)[0]?.version).toBe(2);
+    expect(alive()).toHaveLength(1);
+    const other = await api('/organize', { source: { text: '另一条' } });
+    const missing = await confirm(obj(other).task_id!, {
+      replace_entry_id: MISSING,
+      items: [{ title: '另一条' }],
+    });
+    expect(missing.status).toBe(404);
+    expect(alive()).toHaveLength(1);
+    expect(st.tasks.get(obj(other).task_id!)!.confirmed).toBe(false);
+  });
+});
+
+describe('知识库处理器上的会话来源', () => {
+  beforeEach(() => {
+    server.use(...knowledgeHandlers);
+  });
+
+  it('空会话 400，不存在 404；读书会话给出笔记条数，确认 source_type=reading', async () => {
+    st.conversations.push({ id: CONV, type: 'chat', book_title: null, messages: [] });
+    expectDetails(
+      await api('/organize', { source: { conversation_id: CONV } }),
+      400,
+      'VALIDATION_ERROR',
+      { field: 'source.conversation_id', reason: 'empty' },
+    );
+    expect((await api('/organize', { source: { conversation_id: MISSING } })).status).toBe(404);
+    expect(st.organizeUsed).toBe(0);
+    st.conversations[0] = {
+      id: CONV,
+      type: 'reading',
+      book_title: '星型',
+      messages: ['今天的摘录'],
+    };
+    const res = await api('/organize', { source: { conversation_id: CONV } });
+    expect(res.status).toBe(200);
+    expect(obj(res).hint).toBe('这本书已经有 1 条笔记');
+    expect(obj(res).items?.[0]?.source_type).toBe('reading');
+    expect(st.tasks.get(obj(res).task_id!)?.type).toBe('reading_to_entry');
+    const saved = await api(`/organize/${obj(res).task_id}/confirm`, {
+      items: [{ title: '今天的摘录', category_id: catId() }],
+    });
+    expect(saved.status).toBe(201);
+    expect(rows(saved)[0]?.source_type).toBe('reading');
+  });
+});
+
+describe('DEFECT 不改产品代码', () => {
+  it.fails('DEFECT: POST /files 不写入解析文本，随后 file_ids 整理应为 200', async () => {
+    const fd = new FormData();
+    fd.set('file', new File(['甲段正文'], 'note.md', { type: 'text/markdown' }));
+    const up = await fetch('http://localhost/api/v1/files', { method: 'POST', body: fd });
+    expect(up.status).toBe(201);
+    const file = (await up.json()) as { id?: string };
+    const org = await api('/organize', { source: { file_ids: [file.id] } });
+    // DEFECT: files 处理器不把 extracted_text 放进整理可读的上传行。未知文件是 404。不改 POST /files。
+    expect(org.status).toBe(200);
+    expect(obj(org).original_text).toContain('甲段正文');
+  });
+
+  it.fails('DEFECT: 读书会话带第二个 source 键仍被 fe-b-chat 接成 200', async () => {
+    const created = await api('/conversations', { type: 'reading', book_title: '虚构书' });
+    expect(created.status).toBe(201);
+    const org = await api('/organize', {
+      source: { conversation_id: obj(created).id, text: '另一来源' },
+    });
+    // DEFECT: fe-b-chat 先匹配 conversation_id，不查 one_of。服务端是 400。不改 fe-b-chat。
+    expectDetails(org, 400, 'VALIDATION_ERROR', { field: 'source', reason: 'one_of' });
+  });
+
+  it.fails('DEFECT: 读书整理再次确认在 fe-b-chat 删任务后变成 404', async () => {
+    const created = await api('/conversations', { type: 'reading', book_title: '虚构书' });
+    expect(created.status).toBe(201);
+    const org = await api('/organize', { source: { conversation_id: obj(created).id } });
+    expect(org.status).toBe(200);
+    const taskId = obj(org).task_id!;
+    const first = await api(`/organize/${taskId}/confirm`, { items: [{ title: '观点' }] });
+    expect(first.status).toBe(201);
+    const again = await api(`/organize/${taskId}/confirm`, { items: [{ title: '观点' }] });
+    // DEFECT: chat 确认后删掉自己的任务，第二次落到知识库变成 404。服务端是 409 already_confirmed。
+    expectDetails(again, 409, 'STATE_CONFLICT', { reason: 'already_confirmed' });
+  });
+});
