@@ -2299,3 +2299,7 @@ v2.7.15：脱敏失败或兜底仍命中时，丢掉简历、按无简历继续�
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。无对应独立 AC 号。这是 C7d/Q3-03 残留。不改检索 API，不改 300ms debounce，不加可见文案，不改 openapi。没有新迁移。
 登录后的 `AppShell`（知识库、对话、读书、面试准备、设置）监听 `keydown`。`Ctrl` 或 `Cmd` 加物理键 `KeyK`（没有 Alt、没有 Shift、不是按住重复）时 `router.push('/knowledge/search')`。已经在 `/knowledge/search` 时聚焦 `#knowledge-search-q`，不再 push。焦点在文本输入框、多行输入或 contenteditable 里时不拦截，留给系统默认。多个外壳同时在时，窗口上只挂一个监听，后挂的覆盖先挂的。
 `web/tests/components/search-debounce.test.tsx` 曾声明不实现 Cmd-K / Ctrl-K。那条 300ms 行为不变。快捷键在 `web/tests/components/search-shortcut.test.tsx`。
+## T54-03 前端事件地图
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改服务端事件白名单。没有新迁移。
+`docs/qa/events-map.md` 列出 `FRONTEND_EVENTS` 的 15 个事件，各自对应页面和组件或 hook。`quota_blocked_click`、`achievement_placeholder_click` 没有调用点，标 `awaiting`，后续单是 T54-04 和 T54-05。`web/tests/static/frontend-events-map.test.ts` 扫描 `web/src` 的 `track('…')`：名字必须属于白名单，白名单里没有调用点的名字必须出现在地图的 Missing 表。
+用例：`web/tests/static/frontend-events-map.test.ts`。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。
