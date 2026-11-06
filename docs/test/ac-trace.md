@@ -2394,3 +2394,13 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 条目编辑保存时，服务端返回上述超长，编辑区显示附录 F `entry.too_long`。输入和本地草稿都还在，不跳转，version 不加。
 
 用例：`web/tests/mocks/knowledge-validation-parity.test.ts`；`web/tests/components/entry-editor-too-long.test.tsx`。附录 E 的 AC-04-2、AC-04-5、AC-05-1 证据行仍指向原来的用例。
+
+## T56-02 导出 MSW 的 422/404 与列表非空时的 EXPORT_EMPTY
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 ExportPanel，不加可见文案，不改 openapi。没有新迁移。
+
+`web/src/mocks/export-handlers.ts` 的 POST /exports 在现有场景之外按服务端 `createExport` 的顺序校验。`scope=space` 且 `space_id` 缺失或只有空白时返回 422 `VALIDATION_ERROR`，`details` 是 `field=space_id`、`reason=required`。`space_id` 不在当前 mock 空间里时返回 404 `NOT_FOUND`。范围内没有未删除条目时返回 422 `EXPORT_EMPTY`，不建任务。`export_empty_post` 和 `export_empty` 即使列表里还有条目，这次 POST 也返回 422 `EXPORT_EMPTY`，不建任务。`export_quota` 仍先返回 429。有条目时 `scope=all` 和自己的空间仍是 202 `queued`。
+
+竞态：GET /entries 非空，按钮可点，POST 返回 `EXPORT_EMPTY`。行内提示是附录 F `export.empty`（还没有可导出的条目），按钮置灰，没有下载链接，不轮询 `GET /exports/{exportId}`，再点也不再发 POST。
+
+用例：`web/tests/components/settings-export-empty-post.test.tsx`。附录 E 的 AC-14-3 仍指向 `web/tests/components/settings-export.test.tsx`，AC-14-4 仍指向 `web/tests/server/export/ac-f14.test.ts`。
