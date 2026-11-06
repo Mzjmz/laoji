@@ -2265,8 +2265,8 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 用例：`web/tests/static/eval-fixtures-report.test.ts`。附录 E 的 AC-09-7、AC-09-20 仍是 manual，证据仍指向 `eval/prep` 的评分夹具。本报告不代替真模型评测。
 ## T52-05 L4 脱敏路径只读审计
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改脱敏行为，不改 openapi，不改基线 PNG。没有新迁移。
-`scripts/audit-pii-paths.ts` 只读 `web/src`。它找出问答、整理、PPT 里调用 `llm.chat` 或 `llm.stream` 的函数，列出模型调用和同一函数里 `maskPiiPlaceholders` 的文件:行号。不写文件，不调模型。
-问答是 `sendMessage`（`scene` 用 `conv.type`，chat、qa、reading 共用）。当前用户消息、历史 user、知识库条目标题经过 `maskPiiPlaceholders`。历史 assistant 的 content 不经过该函数（`messages.ts` 里三元的否分支）。整理材料在 `createOrganizeBody` 里经过该函数。PPT 大纲的笔记、书名、读者、章节在 `generatePptOutline` 与 `generatePptOutlineFromRepo` 里经过该函数。`generatePpt` 与 `generatePptFromRepo` 只本地渲染，不调模型。`ppt_content` 没有组请求的调用点。
+`scripts/audit-pii-paths.ts` 只读 `web/src`。它找出问答、整理、PPT 里调用 `llm.chat` 或 `llm.stream` 的函数，列出模型调用和同一函数里 `maskPiiPlaceholders` 的文件:行号。T59-02 起也列出 `embedder.embed`。不写文件，不调模型。
+问答是 `sendMessage`（`scene` 用 `conv.type`，chat、qa、reading 共用）。当前用户消息、历史 user、知识库条目标题经过 `maskPiiPlaceholders`。历史 assistant 的 content 在 T52-05 不经过该函数（当时 `messages.ts` 的三元否分支）。T59-02 起 user 与 assistant 都经过该函数。整理材料在 `createOrganizeBody` 里经过该函数。PPT 大纲的笔记、书名、读者、章节在 `generatePptOutline` 与 `generatePptOutlineFromRepo` 里经过该函数。`generatePpt` 与 `generatePptFromRepo` 只本地渲染，不调模型。`ppt_content` 没有组请求的调用点。
 `maskPiiPlaceholders` 只替换手机、邮箱和校验通过的身份证。姓名、地址、金额、座机不在这个函数里替换。全角数字和中间有空格的身份证也不在这个函数里替换，仍由 `residual` 计数。不改这条规则。
 用例：`web/tests/static/audit-pii-paths.test.ts`、`web/tests/server/resume/mask-pii.test.ts`。附录 E 的 AC-09-27、AC-09-29 证据行仍指向原来的用例。
 ## T52-06 日志脱敏
@@ -2486,3 +2486,10 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `generateMatch` 把知识库条目（标题、问题、要点、正文）和自述在放进 entries Map 与 fence 之前交给 `maskPiiPlaceholders`。模型没带回的条目再按 id 补取时，同样先占位。`sourceOf` 用这一份占位文本校验 quote。简历仍只走 `residual`，命中就整段丢掉，不走占位。知识库行和岗位卡上的自述原文不改。
 
 用例：`web/tests/server/llm/payload-pii-audit.test.ts` 的 `L4 job_match：知识库条目含手机、邮箱、身份证，provider messages 与 llm_call_log 不含原文，占位 quote 通过校验`。附录 E 的 AC-09-3 仍指向流程用例，AC-09-7 仍是 manual。
+## T59-02 向量化与检索词发模型前占位；qa 历史 assistant 占位
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不新增脱敏规则，只调用已有的 `maskPiiPlaceholders`。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移，已有向量不回填。
+
+`writeEntryEmbedding`、`search`、问答 `retrieve`、押题 `kbHits` 发给 `embedder.embed` 的文本先经过 `maskPiiPlaceholders`。`entry_embedding.chunk_text` 与关键词检索仍用原文。`sendMessage` 的历史 assistant 与 user 一样，进模型前换成占位符，库里的消息正文不改。`scripts/audit-pii-paths.ts` 把 `embedder.embed` 列进只读审计。姓名、地址、金额、座机、全角数字和数字间有空格的身份证仍不在 `maskPiiPlaceholders` 里替换。
+
+用例：`web/tests/server/kb/embed-pii.test.ts`、`web/tests/static/audit-pii-paths.test.ts`。附录 E 的 AC-07-1、AC-08-1 仍指向 `web/tests/flows/flow-kb-search-ask.test.tsx`。AC-G-12 仍指向 `web/tests/static/s11-copy-source.test.ts`。

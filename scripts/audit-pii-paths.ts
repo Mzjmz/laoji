@@ -1,5 +1,6 @@
 // Read-only static audit. Lists whether Q&A, organize, and PPT model calls
-// pass user text through maskPiiPlaceholders. Does not write source files.
+// pass user text through maskPiiPlaceholders, and whether embedder.embed
+// arguments do too. Does not write source files.
 //
 //   node --experimental-strip-types --experimental-detect-module scripts/audit-pii-paths.ts
 import fs from "node:fs";
@@ -7,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export interface AuditRow {
-  path: "qa" | "organize" | "ppt";
+  path: "qa" | "organize" | "ppt" | "embed";
   fn: string;
   modelCall: string;
   redaction: string;
@@ -51,7 +52,7 @@ const USER_BINDINGS = new Set([
   "raw",
 ]);
 
-const PATH_ORDER = { qa: 0, organize: 1, ppt: 2 } as const;
+const PATH_ORDER = { qa: 0, organize: 1, ppt: 2, embed: 3 } as const;
 
 function isIdentPart(ch: string | undefined): boolean {
   return ch !== undefined && /[A-Za-z0-9_$]/.test(ch);
@@ -117,7 +118,41 @@ function skipTemplate(src: string, i: number): number {
   return i;
 }
 
-/** If i is a comment, string, or template, return the index after it. Otherwise return i. */
+function regexLikely(src: string, i: number): boolean {
+  const prev = prevNonSpace(src, i);
+  if (prev === "") return true;
+  if ("([{:;,=!&|?+~^>".includes(prev)) return true;
+  if (!isIdentPart(prev)) return false;
+  let j = i - 1;
+  while (j >= 0 && (src[j] === " " || src[j] === "\t" || src[j] === "\n" || src[j] === "\r"))
+    j -= 1;
+  const end = j + 1;
+  while (j >= 0 && isIdentPart(src[j]!)) j -= 1;
+  const word = src.slice(j + 1, end);
+  return /^(?:return|throw|case|typeof|void|delete|await|in|of|yield|else)$/.test(word);
+}
+
+function skipRegex(src: string, i: number): number {
+  i += 1;
+  let cls = false;
+  while (i < src.length) {
+    if (src[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (src[i] === "[" && !cls) cls = true;
+    else if (src[i] === "]" && cls) cls = false;
+    else if (src[i] === "/" && !cls) {
+      i += 1;
+      while (i < src.length && /[dgimsuy]/i.test(src[i]!)) i += 1;
+      return i;
+    } else if (src[i] === "\n") return i;
+    i += 1;
+  }
+  return i;
+}
+
+/** If i is a comment, string, template, or regex, return the index after it. Otherwise return i. */
 function skipNonCode(src: string, i: number): number {
   const c = src[i];
   const n = src[i + 1];
@@ -130,6 +165,7 @@ function skipNonCode(src: string, i: number): number {
     while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) i += 1;
     return Math.min(src.length, i + 2);
   }
+  if (c === "/" && regexLikely(src, i)) return skipRegex(src, i);
   if (c === "'" || c === '"') return skipQuoted(src, i);
   if (c === "`") return skipTemplate(src, i);
   return i;
@@ -693,6 +729,204 @@ function parseDecl(
   };
 }
 
+const SANITIZED_KEYWORDS = new Set([
+  "as",
+  "await",
+  "false",
+  "in",
+  "null",
+  "of",
+  "true",
+  "typeof",
+  "undefined",
+  "void",
+]);
+
+function templateSanitized(
+  src: string,
+  i: number,
+  sanitized: Set<string>,
+): boolean {
+  i += 1;
+  while (i < src.length) {
+    if (src[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (src[i] === "`") return true;
+    if (src[i] === "$" && src[i + 1] === "{") {
+      const close = matchPair(src, i + 1, "{", "}");
+      if (!isSanitizedExpr(src.slice(i + 2, close), sanitized)) return false;
+      i = close + 1;
+      continue;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+/** True when every dynamic text is a literal, a sanitized binding, or inside maskPiiPlaceholders. */
+function isSanitizedExpr(expr: string, sanitized: Set<string>): boolean {
+  let i = 0;
+  while (i < expr.length) {
+    const jumped = skipNonCode(expr, i);
+    if (jumped !== i) {
+      if (expr[i] === "`" && !templateSanitized(expr, i, sanitized)) return false;
+      i = jumped;
+      continue;
+    }
+    if (isWordAt(expr, i, "maskPiiPlaceholders")) {
+      const k = skipWs(expr, i + "maskPiiPlaceholders".length);
+      if (expr[k] === "(") {
+        i = matchPair(expr, k, "(", ")") + 1;
+        continue;
+      }
+    }
+    if (isIdentPart(expr[i]) && !/\d/.test(expr[i]!)) {
+      const end = skipIdent(expr, i);
+      const name = expr.slice(i, end);
+      const prev = prevNonSpace(expr, i);
+      if (prev === "." || (!SANITIZED_KEYWORDS.has(name) && !sanitized.has(name)))
+        return false;
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+function bindingsBefore(
+  src: string,
+  fn: FnSpan,
+  all: FnSpan[],
+  callAt: number,
+  sanitized: Set<string>,
+  masks: number[],
+): void {
+  const nested = nestedOf(fn, all);
+  let i = fn.bodyStart + 1;
+  while (i < callAt) {
+    const nest = inNested(i, nested);
+    if (nest) {
+      i = nest.bodyEnd + 1;
+      continue;
+    }
+    const jumped = skipNonCode(src, i);
+    if (jumped !== i) {
+      i = jumped;
+      continue;
+    }
+    if (
+      isWordAt(src, i, "const") ||
+      isWordAt(src, i, "let") ||
+      isWordAt(src, i, "var")
+    ) {
+      const parsed = parseDecl(src, i);
+      if (parsed) {
+        if (parsed.exprStart < callAt) {
+          collectMasks(src, parsed.exprStart, Math.min(parsed.end, callAt), masks);
+          if (isSanitizedExpr(parsed.expr, sanitized)) {
+            for (const name of parsed.names) sanitized.add(name);
+          } else {
+            for (const name of parsed.names) sanitized.delete(name);
+          }
+        }
+        i = Math.min(parsed.end, callAt);
+        continue;
+      }
+    }
+    if (isIdentPart(src[i]) && !/\d/.test(src[i]!)) {
+      const end = skipIdent(src, i);
+      const name = src.slice(i, end);
+      const k = skipWs(src, end);
+      if (src[k] === "=" && src[k + 1] !== "=" && src[k + 1] !== ">") {
+        const exprStart = skipWs(src, k + 1);
+        const exprEnd = readUntil(src, exprStart, (ch) => ch === ";");
+        if (exprStart < callAt) {
+          collectMasks(src, exprStart, Math.min(exprEnd, callAt), masks);
+          if (isSanitizedExpr(src.slice(exprStart, exprEnd), sanitized))
+            sanitized.add(name);
+          else sanitized.delete(name);
+        }
+        i = Math.min(exprEnd, callAt);
+        continue;
+      }
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+}
+
+function embedCalls(src: string, fn: FnSpan, all: FnSpan[]): number[] {
+  const calls: number[] = [];
+  const nested = nestedOf(fn, all);
+  let i = fn.bodyStart + 1;
+  while (i < fn.bodyEnd) {
+    const nest = inNested(i, nested);
+    if (nest) {
+      i = nest.bodyEnd + 1;
+      continue;
+    }
+    const jumped = skipNonCode(src, i);
+    if (jumped !== i) {
+      i = jumped;
+      continue;
+    }
+    if (src.startsWith(".embedder.embed", i)) {
+      const k = skipWs(src, i + ".embedder.embed".length);
+      if (src[k] === "(") calls.push(i);
+    }
+    i += 1;
+  }
+  return calls;
+}
+
+function firstArg(src: string, openParen: number): { start: number; end: number } {
+  const start = skipWs(src, openParen + 1);
+  const end = readUntil(src, start, (ch) => ch === "," || ch === ")");
+  return { start, end };
+}
+
+function embedRowFor(file: SrcFile, fn: FnSpan, all: FnSpan[]): AuditRow | null {
+  const calls = embedCalls(file.text, fn, all);
+  if (!calls.length) return null;
+  const masks: number[] = [];
+  let through: "yes" | "no" = "yes";
+  let cited = calls[0]!;
+  for (const callAt of calls) {
+    const sanitized = new Set<string>();
+    const local: number[] = [];
+    bindingsBefore(file.text, fn, all, callAt, sanitized, local);
+    const paren = skipWs(file.text, callAt + ".embedder.embed".length);
+    const arg = firstArg(file.text, paren);
+    collectMasks(file.text, arg.start, arg.end, local);
+    masks.push(...local);
+    if (!isSanitizedExpr(file.text.slice(arg.start, arg.end), sanitized)) {
+      through = "no";
+      cited = callAt;
+      break;
+    }
+  }
+  const redaction = [
+    ...new Set(masks.map((at) => cite(file.rel, file.text, at))),
+  ].join(", ");
+  const where = cite(file.rel, file.text, cited);
+  const note =
+    through === "yes"
+      ? "embed 入参只由字面量或 maskPiiPlaceholders 的结果组成。"
+      : `embedder.embed 的入参没有包进 maskPiiPlaceholders：${where}。`;
+  return {
+    path: "embed",
+    fn: fn.name,
+    modelCall: cite(file.rel, file.text, cited),
+    redaction: redaction || "—",
+    through,
+    note,
+  };
+}
+
 function kindOf(rel: string): "qa" | "organize" | "ppt" | null {
   const norm = rel.replaceAll("\\", "/");
   if (norm.endsWith("web/src/server/kb/services/messages.ts")) return "qa";
@@ -828,6 +1062,8 @@ export function auditSources(files: SrcFile[]): AuditRow[] {
     for (const fn of fns) {
       const row = rowFor(file, fn, fns);
       if (row) rows.push(row);
+      const embed = embedRowFor(file, fn, fns);
+      if (embed) rows.push(embed);
     }
   }
   rows.push(...naRows(files, rows));
@@ -864,7 +1100,7 @@ export function formatAuditTable(rows: AuditRow[]): string {
   const lines = [
     "# L4 PII 路径审计",
     "",
-    "只读。不改源码，不调用模型。脱敏函数是 web/src/server/resume/redact.ts 的 maskPiiPlaceholders。",
+    "只读。不改源码，不调用模型。脱敏函数是 web/src/server/resume/redact.ts 的 maskPiiPlaceholders。llm.chat / llm.stream 与 embedder.embed 都列在下面。",
     "",
     "| 路径 | 函数 | 模型调用 | 脱敏调用 | 是否经过 | 说明 |",
     "|---|---|---|---|---|---|",
