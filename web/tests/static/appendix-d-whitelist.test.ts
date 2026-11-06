@@ -337,7 +337,7 @@ describe('T53-04 附录 D 与白名单', () => {
 
   it('服务端未写只放过 j14_free_regen_used（T53-01）', () => {
     const outside = sorted(serverUnwritten.filter((name) => !(name in SERVER_WRITE_ALLOW)));
-    expect(outside).toEqual(['jd_analyze_done']);
+    expect(outside).toEqual([]);
     expect(SERVER_WRITE_ALLOW).toEqual({ j14_free_regen_used: 'T53-01' });
     expect(serverWrites.has('j14_free_regen_used')).toBe(false);
     expect(serverUnwritten).toContain('j14_free_regen_used');
@@ -358,8 +358,7 @@ describe('T53-04 附录 D 与白名单', () => {
     expect([...(EVENT_WHITELIST.late_result_discarded?.props ?? [])]).toContain('kind');
   });
 
-  // DEFECT: 附录 D 与白名单都有 jd_analyze_done。web/src/server 没有写入。不改产品代码。
-  it.fails('DEFECT jd_analyze_done 服务端未写', () => {
+  it('jd_analyze_done 服务端已写', () => {
     expect(serverWrites.has('jd_analyze_done')).toBe(true);
   });
 });

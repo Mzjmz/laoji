@@ -2363,3 +2363,11 @@ T43-08、T48-06、T48-08 里写的五行额度卡是当时的行为。
 `late_result_discarded` 按附录 D 带 `job_card_id`、`kind`、`step`。`kind` 由调用方按本轮配额传入：现有 jobprep 的 match 与 plan 传 `jobprep_daily`，不把 `step` 写成 `kind`，函数本身也不写死成一种 kind。白名单只多这一个键。JD、简历、题目、邮箱正文仍不在允许键里；这个事件也按面试准备规则丢掉放进允许键的长字符串。客户端上报这条服务端事件仍被丢弃。
 清理先胜出时，匹配不写入岗位卡，`jobprep_daily` 不结算，事件过滤后仍是上述三个字段。清单迟到写入同样带 `kind=jobprep_daily`，已勾选的项还在。
 用例：`web/tests/server/prep/lease-fence.test.ts`、`web/tests/server/prep/checklist-repo-parity.test.ts`。附录 E 的 AC-09-49 仍指向原来的围栏用例，AC-09-13 仍指向 `web/tests/track.test.ts`。AC-OPS-2 仍是人工，staging。巡检看这条事件时可以按 kind 区分配额，不把审计失败改成放行正文。
+
+## T55-03 整轮解析成功写 jd_analyze_done
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改前端，不改白名单，不加可见文案，不改 openapi。没有新迁移，没有新列。
+
+`runPrepPipeline` 与 `retryPrepPipeline` 在三步都成功、`analyze_status=ready` 时，经 `trackPrepEvent` 写一条 `jd_analyze_done`。步骤 1 单独成功仍不写。失败、partial、迟到丢弃不写。同一 `taskId` 重放不加第二条。另一次合法整轮再写一条。props 只有 `job_card_id`、非负 `duration_ms`、`skill_count`。JD、简历快照和自述不进事件。事件写入失败时岗位卡仍返回成功，配额不重复结算。
+
+用例：`web/tests/server/prep/analyze-done-event.test.ts`。附录 E 的 AC-09-2 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。
