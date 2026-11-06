@@ -1,14 +1,18 @@
 /**
  * PPT 有状态 mock。不要注册进 handlers.ts；单测里 server.use(...pptHandlers)。
  * 浏览器 worker 在 browser.ts 里前置这些 handler，e2e 才走 templates/projects/outline/generate。
- * 没有 GET /download，也没有 POST /download-link。
+ * pptHandlers 没有 GET /download，也没有 POST /download-link（AC-12-5 仍这样断言）。
+ * 现签在 pptLinkHandlers：没有请求头 x-ppt-link=fresh 时放行，交给后面的桩。
  * x-ppt-e2e 或 mockPpt.e2e：fail 让 generate 返回 502；
  * complete 让 generating 的 GET 变为 succeeded（下载入口未过期）；
- * expired 同样变为 succeeded，但 download_url_expires_at 已过 7 天，文件仍在。
- * x-ppt-e2e: quota 只改 GET /quota 的 ppt_daily（已用 3、剩余 0）。没有这个头时交给后面的 handler。
+ * expired 同样变为 succeeded，但 download_url_expires_at 已过 7 天，文件仍在；
+ * day31 把已生成或生成中的项目改成第 31 天（入口与文件都已过）。
+ * x-ppt-e2e: quota 只改 pptHandlers 里 GET /quota 的 ppt_daily（已用 3、剩余 0）。没有这个头时交给后面的 handler。
+ * x-ppt-quota：ppt / export 给额度卡准备结算前后的 GET /quota；card 只改这一次响应。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import type { components } from '@/api/generated/schema';
+import { shanghaiQuotaDay } from '@/lib/shanghai-day';
 import { STUB } from './fixtures';
 import { MOCK_BASE, err } from './utils';
 
@@ -35,7 +39,30 @@ const TEMPLATES: components['schemas']['PptTemplate'][] = [
 
 const projects = new Map<string, Project>();
 const calls: PptCall[] = [];
+const linkCounts = new Map<string, { day: string; count: number }>();
 let fault: 'upstream' | 'quota' | null = null;
+
+type QuotaArm = 'ppt' | 'export';
+const quotaState = {
+  arm: null as QuotaArm | null,
+  pptUsed: 1,
+  pptWarn: false,
+  pptSettled: false,
+  exportUsed: 1,
+  exportWarn: false,
+  exportSettled: false,
+};
+
+function resetQuota() {
+  quotaState.arm = null;
+  quotaState.pptUsed = 1;
+  quotaState.pptWarn = false;
+  quotaState.pptSettled = false;
+  quotaState.exportUsed = 1;
+  quotaState.exportWarn = false;
+  quotaState.exportSettled = false;
+  linkCounts.clear();
+}
 
 export const mockPpt = {
   calls,
@@ -46,6 +73,7 @@ export const mockPpt = {
     calls.length = 0;
     fault = null;
     this.e2e = null;
+    resetQuota();
   },
   fail(next: 'upstream' | 'quota' | null) {
     fault = next;
@@ -70,6 +98,100 @@ function succeeded(project: Project, expired = false): Project {
     error: null,
     file_expires_at: new Date(at + (expired ? 22 : 30) * day).toISOString(),
     download_url_expires_at: new Date(at + (expired ? -8 : 7) * day).toISOString(),
+  };
+}
+
+/** 生成后第 31 天：入口早关，文件保留期也过了。直调下载仍是 entry_closed，不是 file_deleted。 */
+function agedDay31(project: Project): Project {
+  const at = Date.now();
+  const day = 86_400_000;
+  return {
+    ...project,
+    status: 'succeeded',
+    step: 'generate',
+    error: null,
+    file_expires_at: new Date(at - day).toISOString(),
+    download_url_expires_at: new Date(at - 24 * day).toISOString(),
+  };
+}
+
+function entryClosed(project: Project, now: number): boolean {
+  const entry = project.download_url_expires_at
+    ? Date.parse(project.download_url_expires_at)
+    : Number.NaN;
+  if (!Number.isFinite(entry) || now >= entry) return true;
+  const file = project.file_expires_at ? Date.parse(project.file_expires_at) : Number.NaN;
+  return Number.isFinite(file) && now >= file;
+}
+
+function ensureArm(kind: QuotaArm) {
+  if (quotaState.arm === kind) return;
+  quotaState.arm = kind;
+  quotaState.pptUsed = 1;
+  quotaState.pptWarn = false;
+  quotaState.pptSettled = false;
+  quotaState.exportUsed = kind === 'export' ? 3 : 1;
+  quotaState.exportWarn = false;
+  quotaState.exportSettled = false;
+}
+
+/** 这次生成是 ppt_daily 第 2 次成功结算：used=2，warn80 打开，剩余 1。轮询重复打到也只记一次。 */
+function notePptSettle() {
+  ensureArm('ppt');
+  if (quotaState.pptSettled) return;
+  quotaState.pptSettled = true;
+  quotaState.pptUsed = 2;
+  quotaState.pptWarn = true;
+}
+
+/** export_daily 上限 5，第 4 次成功结算跨过 floor(5*0.8)=4。重复提交只记一次。 */
+function noteExportSettle() {
+  ensureArm('export');
+  if (quotaState.exportSettled) return;
+  quotaState.exportSettled = true;
+  quotaState.exportUsed = 4;
+  quotaState.exportWarn = true;
+}
+
+function quotaItem(
+  key: string,
+  used: number,
+  reserved: number,
+  limit: number,
+  warn80: boolean,
+  remaining = Math.max(0, limit - (used + reserved)),
+) {
+  return { key, used, reserved, limit, remaining, warn80 };
+}
+
+function armedQuota() {
+  return {
+    date: '2026-10-23',
+    reset_at: '2026-10-23T16:00:00Z',
+    items: [
+      quotaItem('qa_daily', 0, 0, 50, false),
+      quotaItem('organize_daily', 0, 0, 30, false),
+      quotaItem('jobprep_daily', 2, 0, 10, false),
+      quotaItem('questions_daily', 0, 0, 5, false),
+      quotaItem('ppt_daily', quotaState.pptUsed, 0, 3, quotaState.pptWarn),
+      quotaItem('export_daily', quotaState.exportUsed, 0, 5, quotaState.exportWarn),
+    ],
+  };
+}
+
+/** AC-16-10：响应里的 remaining 故意偏大，额度卡按上限−(已结算+预留) 自己算。 */
+function cardQuota() {
+  return {
+    date: '2026-10-23',
+    reset_at: '2026-10-23T16:00:00Z',
+    items: [
+      quotaItem('qa_daily', 0, 0, 50, false),
+      quotaItem('organize_daily', 0, 0, 30, false),
+      quotaItem('jobprep_daily', 7, 1, 10, false, 99),
+      quotaItem('questions_daily', 0, 0, 5, false),
+      quotaItem('ppt_daily', 1, 1, 3, false, 99),
+      quotaItem('export_daily', 0, 0, 5, false),
+    ],
   };
 }
 
@@ -174,9 +296,15 @@ export const pptHandlers: HttpHandler[] = [
     const project = projects.get(id);
     if (!project) return err(404, 'NOT_FOUND');
     const mode = e2eMode(request);
+    if (mode === 'day31' && (project.status === 'generating' || project.status === 'succeeded')) {
+      const done = agedDay31(project);
+      projects.set(id, done);
+      return HttpResponse.json(done);
+    }
     if (project.status === 'generating' && (mode === 'complete' || mode === 'expired')) {
       const done = succeeded(project, mode === 'expired');
       projects.set(id, done);
+      if (mode === 'complete' && request.headers.get('x-ppt-quota') === 'ppt') notePptSettle();
       return HttpResponse.json(done);
     }
     return HttpResponse.json(project);
@@ -199,6 +327,53 @@ export const pptHandlers: HttpHandler[] = [
     };
     projects.set(id, updated);
     return HttpResponse.json(updated);
+  }),
+];
+
+const SIGN_HOST = 'https://storage.local.test';
+
+/**
+ * 浏览器 e2e 才挂。没有 x-ppt-link / x-ppt-quota 时返回 undefined，后面的桩照旧。
+ * pptHandlers 里的 GET /quota（x-ppt-e2e=quota）仍在后面，两条互不吞掉。
+ * 不放进 pptHandlers，单测「mock 不挂下载路由」保持不变。
+ */
+export const pptLinkHandlers: HttpHandler[] = [
+  http.get(`${MOCK_BASE}/quota`, ({ request }) => {
+    const mode = request.headers.get('x-ppt-quota');
+    if (mode === 'card') return HttpResponse.json(cardQuota());
+    if (mode === 'ppt' || mode === 'export') ensureArm(mode);
+    if (!quotaState.arm) return undefined;
+    return HttpResponse.json(armedQuota());
+  }),
+  http.post(`${MOCK_BASE}/exports`, ({ request }) => {
+    if (request.headers.get('x-ppt-quota') !== 'export') return undefined;
+    noteExportSettle();
+    return undefined;
+  }),
+  http.post(`${MOCK_BASE}/ppt/projects/:projectId/download-link`, ({ params, request }) => {
+    if (request.headers.get('x-ppt-link') !== 'fresh') return undefined;
+    const id = String(params.projectId);
+    record('POST', `/ppt/projects/${id}/download-link`);
+    const project = projects.get(id);
+    if (!project || project.status !== 'succeeded') return err(404, 'NOT_FOUND');
+    const now = Date.now();
+    if (entryClosed(project, now)) return err(410, 'GONE', { reason: 'entry_closed' });
+    const day = shanghaiQuotaDay();
+    const prev = linkCounts.get(id);
+    const used = prev && prev.day === day ? prev.count : 0;
+    if (used >= 10) {
+      return err(429, 'QUOTA_EXCEEDED', {
+        key: 'ppt_link_reissue',
+        limit: 10,
+        remaining: 0,
+        reset_at: '2026-10-23T16:00:00Z',
+      });
+    }
+    linkCounts.set(id, { day, count: used + 1 });
+    const exp = now + 10 * 60 * 1000;
+    const token = crypto.randomUUID().replace(/-/g, '');
+    const url = `${SIGN_HOST}/storage/v1/object/sign/ppt/${id}.pptx?token=${token}&exp=${exp}`;
+    return HttpResponse.json({ url, expires_at: new Date(exp).toISOString() });
   }),
 ];
 
