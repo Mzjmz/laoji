@@ -34,15 +34,21 @@ describe('whitelist', () => {
     expect(filterEventProps('ppt_generate', {}, 'client')).toEqual({});
     expect(EVENT_WHITELIST.late_result_discarded.source).toBe('server');
   });
-  it('quota_blocked_click 只留 key，正文丢掉', () => {
-    expect(EVENT_WHITELIST.quota_blocked_click).toEqual({ source: 'client', props: ['key'] });
+  it('achievement_placeholder_click 只留 position', () => {
+    expect(EVENT_WHITELIST.achievement_placeholder_click).toEqual({
+      source: 'client',
+      props: ['position'],
+    });
     expect(
       filterEventProps(
-        'quota_blocked_click',
-        { key: 'jobprep', text: '岗位正文', content: '笔记' },
+        'achievement_placeholder_click',
+        { position: '知识园丁', label: '知识园丁', text: '即将开放' },
         'client',
       ),
-    ).toEqual({ key: 'jobprep' });
+    ).toEqual({ position: '知识园丁' });
+    expect(
+      filterEventProps('achievement_placeholder_click', { position: '成就墙' }, 'client'),
+    ).toEqual({ position: '成就墙' });
   });
   it('短标量数组保留（roles）', () => {
     expect(filterEventProps('onboarding_complete', { roles: ['dw', 'bigdata'] }, 'client')).toEqual(

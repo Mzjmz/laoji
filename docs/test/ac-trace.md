@@ -2307,3 +2307,8 @@ v2.7.15：脱敏失败或兜底仍命中时，丢掉简历、按无简历继续�
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
 岗位解析生成（`CardStage`）、押题生成（`QuestionsView`）、PPT 生成（`GenerateStep`）、录入抽屉「提交 AI 整理」（`EntryDrawer`）在次数用尽时按钮仍是 `disabled`，样式继续置灰。按钮加 `pointer-events-none`，点击落到包装层，上报 `quota_blocked_click`。`key` 分别是 `jobprep`、`questions_daily`、`ppt_daily`、`organize_daily`。次数没用尽的点击不报这个事件，也不改原来的提交。备战五步里「即将开放」的灰步（AC-09-12）不报。服务端白名单接受客户端这条事件，props 只有 `key`。
 用例：`web/tests/components/quota-blocked-click.test.tsx`。附录 E 的 AC-OPS-1 证据行仍是「人工，staging」。AC-09-12 证据行仍指向 `web/tests/prep-states-assertions.test.tsx`。
+## T54-05 成就占位点击
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 openapi。没有新迁移。
+`AchievementSoon` 点击时调用 `track('achievement_placeholder_click', { position })`。`position` 与卡片标题相同，只有两个值：`知识园丁`（P04、P05、P06、P08 左栏那一张）和 `成就墙`（P14）。不使用另一套枚举。本基线没有 `docs/qa/events-map.md`（T54-03 的文件），位置表写在这里。
+props 只有 `position`。不带数字、等级、进度或「即将开放」正文。点击不请求成就接口。卡片仍只显示附录 F `prep.coming_soon`。服务端白名单补上同一事件，客户端上报不再被静默丢弃；白名单外的键仍丢掉。
+用例：`web/tests/components/achievement-soon.test.tsx` 的 `点击知识园丁上报一次，props 只有 position` 与 `点击成就墙上报一次，props 只有 position`。附录 E 的 AC-G-2 证据行仍指向原来的静态「即将开放」用例。
