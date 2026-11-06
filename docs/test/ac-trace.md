@@ -2240,3 +2240,7 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 问答是 `sendMessage`（`scene` 用 `conv.type`，chat、qa、reading 共用）。当前用户消息、历史 user、知识库条目标题经过 `maskPiiPlaceholders`。历史 assistant 的 content 不经过该函数（`messages.ts` 里三元的否分支）。整理材料在 `createOrganizeBody` 里经过该函数。PPT 大纲的笔记、书名、读者、章节在 `generatePptOutline` 与 `generatePptOutlineFromRepo` 里经过该函数。`generatePpt` 与 `generatePptFromRepo` 只本地渲染，不调模型。`ppt_content` 没有组请求的调用点。
 `maskPiiPlaceholders` 只替换手机、邮箱和校验通过的身份证。姓名、地址、金额、座机不在这个函数里替换。全角数字和中间有空格的身份证也不在这个函数里替换，仍由 `residual` 计数。不改这条规则。
 用例：`web/tests/static/audit-pii-paths.test.ts`、`web/tests/server/resume/mask-pii.test.ts`。附录 E 的 AC-09-27、AC-09-29 证据行仍指向原来的用例。
+## T52-06 日志脱敏
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改 openapi，没有新迁移。
+开发规范 §8 禁止日志出现手机、邮箱全文和身份证。`isSensitiveLogValue` 原本丢掉手机、邮箱和长过 64 字的字符串。18 位身份证短于这个上限，校验通过的号码（含 NFKC 与数字间空白、短横，与 `residual()` 相同）现在整段丢掉，不截断。无效 18 位号码仍保留。safe-log、llm/log、respond 都走这一处。
+用例：`web/tests/server/http/log-redact.test.ts`。附录 E 没有对应的新行。Q23-06 的证据行仍指向 `web/tests/static/log-pii.test.ts`。

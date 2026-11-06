@@ -1,7 +1,7 @@
 import { isForbiddenLogField, isSensitiveLogValue } from '@/server/http/log-redact';
 
 // BE-6 日志：开发规范 §8，只记 user_id、request_id、任务 ID、错误码、耗时、计数。
-// 白名单外的键一律丢弃。手机、邮箱和长于 64 字的字符串整段丢掉，不改短字段的截断格式。
+// 白名单外的键一律丢弃。手机、邮箱、校验通过的身份证和长于 64 字的字符串整段丢掉，不改短字段的截断格式。
 
 export type LogFields = Partial<
   Record<
