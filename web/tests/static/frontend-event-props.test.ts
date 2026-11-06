@@ -1,7 +1,7 @@
 /**
  * T54-07：只读对账。FRONTEND_EVENTS 每个事件的 props ⊆ 服务端 EVENT_WHITELIST ∩ 附录 D 冻结表。
  * 不改白名单。多余 / 缺失写在断言里，失败时 vitest 打出完整清单。
- * 已知缺口：quota_blocked_click、achievement_placeholder_click 不在服务端白名单，指向 T54-04 / T54-05。
+ * T54-04 / T54-05 已入白名单；已知缺口应为空。
  * 服务端事件与附录 D 的对账是 T53-04，本文件不重复。
  */
 import { describe, expect, it } from 'vitest';
@@ -103,9 +103,6 @@ describe('FRONTEND_EVENTS 与服务端白名单、附录 D', () => {
     const report = reconcileFrontendEvents();
     expect(report.extra, `多余 ${JSON.stringify(report.extra)}`).toEqual([]);
     expect(report.missing, `缺失 ${JSON.stringify(report.missing)}`).toEqual([]);
-    expect(report.allowlisted, `已知缺口 ${JSON.stringify(report.allowlisted)}`).toEqual([
-      { event: 'quota_blocked_click', ticket: 'T54-04', props: ['key'] },
-      { event: 'achievement_placeholder_click', ticket: 'T54-05', props: ['position'] },
-    ]);
+    expect(report.allowlisted, `已知缺口 ${JSON.stringify(report.allowlisted)}`).toEqual([]);
   });
 });
