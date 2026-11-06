@@ -274,6 +274,100 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
+type EventsFieldError = { field: string; reason: string };
+type EventsObj =
+  { ok: true; value: Record<string, unknown> } | { ok: false; error: EventsFieldError };
+type EventsStr = { ok: true; value: string } | { ok: false; error: EventsFieldError };
+
+/** 与 trackEvents（events.ts:7-9、26-49）同一套名字、条数和 props 上限。 */
+const EVENT_NAME_RE = /^[a-z][a-z0-9_]{1,63}$/;
+const EVENT_CTX_KEYS = ['page', 'app_version', 'session_id'] as const;
+const MAX_EVENT_ITEMS = 50;
+const MAX_EVENT_PROPS_BYTES = 4096;
+
+function eventsObject(v: unknown, field: string): EventsObj {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) {
+    return { ok: false, error: { field, reason: 'must_be_object' } };
+  }
+  return { ok: true, value: v as Record<string, unknown> };
+}
+
+function eventsString(v: unknown, field: string, max?: number): EventsStr {
+  if (typeof v !== 'string') return { ok: false, error: { field, reason: 'must_be_string' } };
+  if (max !== undefined && [...v].length > max) {
+    return { ok: false, error: { field, reason: `max_length_${max}` } };
+  }
+  return { ok: true, value: v };
+}
+
+/**
+ * POST /events 的 400 details。先按 readJson：空正文 required，解析失败 invalid_json。
+ * 其后与 trackEvents 第 26–49 行相同：对象、anon_id、ctx、1–50 条、名称、props、page、client_ts。
+ * 结构合法返回 null。白名单外的事件仍由调用方回 202，这里不丢弃。
+ */
+function eventsValidationDetails(text: string): EventsFieldError | null {
+  if (!text.trim()) return { field: 'body', reason: 'required' };
+  let body: unknown;
+  try {
+    body = JSON.parse(text) as unknown;
+  } catch {
+    return { field: 'body', reason: 'invalid_json' };
+  }
+  const root = eventsObject(body, 'body');
+  if (!root.ok) return root.error;
+  const b = root.value;
+  if (b.anon_id !== undefined) {
+    const anon = eventsString(b.anon_id, 'anon_id', 64);
+    if (!anon.ok) return anon.error;
+  }
+  if (b.ctx !== undefined) {
+    const ctx = eventsObject(b.ctx, 'ctx');
+    if (!ctx.ok) return ctx.error;
+    for (const key of Object.keys(ctx.value)) {
+      if (!(EVENT_CTX_KEYS as readonly string[]).includes(key)) {
+        return { field: `ctx.${key}`, reason: 'unknown_field' };
+      }
+    }
+    for (const key of EVENT_CTX_KEYS) {
+      const item = eventsString(ctx.value[key], `ctx.${key}`);
+      if (!item.ok) return item.error;
+    }
+  }
+  if (!Array.isArray(b.events) || b.events.length < 1) {
+    return { field: 'events', reason: 'min_items_1' };
+  }
+  if (b.events.length > MAX_EVENT_ITEMS) {
+    return { field: 'events', reason: `max_items_${MAX_EVENT_ITEMS}` };
+  }
+  for (let i = 0; i < b.events.length; i++) {
+    const row = eventsObject(b.events[i], `events[${i}]`);
+    if (!row.ok) return row.error;
+    const event = row.value;
+    if (typeof event.name !== 'string' || !EVENT_NAME_RE.test(event.name)) {
+      return { field: `events[${i}].name`, reason: 'pattern' };
+    }
+    let propsValue: Record<string, unknown> = {};
+    if (event.props !== undefined) {
+      const props = eventsObject(event.props, `events[${i}].props`);
+      if (!props.ok) return props.error;
+      propsValue = props.value;
+    }
+    if (new TextEncoder().encode(JSON.stringify(propsValue)).length > MAX_EVENT_PROPS_BYTES) {
+      return { field: `events[${i}].props`, reason: 'max_bytes_4096' };
+    }
+    if (event.page !== undefined) {
+      const page = eventsString(event.page, `events[${i}].page`, 100);
+      if (!page.ok) return page.error;
+    }
+    if (event.client_ts !== undefined) {
+      if (typeof event.client_ts !== 'string' || Number.isNaN(Date.parse(event.client_ts))) {
+        return { field: `events[${i}].client_ts`, reason: 'date_time' };
+      }
+    }
+  }
+  return null;
+}
+
 const special: HttpHandler[] = [
   // SSE：mock=sse_interrupt 发两段 delta 后断开；mock=sse_error 推 error 事件；
   // mock=sse_circuit_open 推 AI_CIRCUIT_OPEN（不 done、不计次）；mock=sse_no_kb 无 citations
@@ -417,12 +511,14 @@ const special: HttpHandler[] = [
     return HttpResponse.json(st.card);
   }),
   http.post(toMsw('/events'), async ({ request }) => {
+    const text = await request.text();
     let body: unknown = null;
     try {
-      body = await request.json();
+      if (text.trim()) body = JSON.parse(text) as unknown;
     } catch {
       body = null;
     }
+    // 限流在读正文之前（route.ts）。注入的 429 不看校验，用完次数后才按 body 回 400 或 202。
     if (events429Left > 0) {
       events429Left -= 1;
       eventPosts.push({ status: 429, body });
@@ -434,6 +530,11 @@ const special: HttpHandler[] = [
           'Retry-After': String(eventsRetryAfter),
         },
       );
+    }
+    const details = eventsValidationDetails(text);
+    if (details) {
+      eventPosts.push({ status: 400, body });
+      return err(400, 'VALIDATION_ERROR', details);
     }
     eventPosts.push({ status: 202, body });
     return new HttpResponse(null, { status: 202 });

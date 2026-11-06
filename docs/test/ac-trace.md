@@ -2529,3 +2529,11 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `analyze_status=ready` 仍进入原来的 `startAnalysis`。正常请求 202，`analyze_status=generating`，轮询到 `ready` 后结算 1 次。`x-mock-scenario=redacting` 或 `notice=pending` 仍是 409，`details.reason=redacting`，卡保持 ready，不计次。`phase=running` 仍是 409 `TASK_IN_PROGRESS`。额度已满仍是 429 `QUOTA_EXCEEDED`。
 
 用例：`web/tests/mocks/prep-match-parity.test.ts`。附录 E 的 AC-09-3 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。
+
+## T60-03 埋点 MSW POST /events 校验对齐
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `web/src/lib/track`，不改组件，不改服务端，不加可见文案，不改 openapi。没有新迁移。
+
+`web/src/mocks/handlers.ts` 的 `POST /events` 在未注入 429 时，按 `readJson` 与 `trackEvents`（`web/src/server/kb/services/events.ts` 第 26–49 行）返回 400 `VALIDATION_ERROR`。空正文是 `body` / `required`，非法 JSON 是 `body` / `invalid_json`，非对象是 `body` / `must_be_object`。`events` 不是 1–50 条数组时是 `min_items_1` 或 `max_items_50`。名称不匹配 `^[a-z][a-z0-9_]{1,63}$` 是 `events[i].name` / `pattern`。`props` 不是对象是 `must_be_object`，JSON 的 UTF-8 超过 4096 字节是 `max_bytes_4096`。`client_ts` 不是可解析的字符串是 `date_time`。`ctx` 出现时 `page`、`app_version`、`session_id` 必须是字符串，未知字段是 `unknown_field`。`anon_id` 超过 64 个码点、事件 `page` 超过 100 个码点同样 400。结构合法即 202，白名单外和仅服务端的事件名仍接受。`injectEvents429` 仍先返回 429，并带 `Retry-After`。
+
+用例：`web/tests/mocks/events-parity.test.ts`。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。
