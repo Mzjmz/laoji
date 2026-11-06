@@ -656,3 +656,234 @@ function analyzeBody(
   }
   return { masks, slots };
 }
+
+function parseDecl(
+  src: string,
+  at: number,
+): {
+  names: string[];
+  expr: string;
+  exprStart: number;
+  end: number;
+} | null {
+  let i = skipWs(src, skipIdent(src, at));
+  let names: string[] = [];
+  if (src[i] === "{" || src[i] === "[") {
+    const open = src[i]!;
+    const close = open === "{" ? "}" : "]";
+    const end = matchPair(src, i, open, close);
+    names = bindingNames(src.slice(i + 1, end));
+    i = end + 1;
+  } else if (isIdentPart(src[i]) && !/\d/.test(src[i]!)) {
+    const end = skipIdent(src, i);
+    names = [src.slice(i, end)];
+    i = end;
+  } else return null;
+  i = skipWs(src, i);
+  if (src[i] === ":") i = skipType(src, i + 1);
+  i = skipWs(src, i);
+  if (src[i] !== "=") return null;
+  const exprStart = skipWs(src, i + 1);
+  const exprEnd = readUntil(src, exprStart, (ch) => ch === ";");
+  return {
+    names,
+    expr: src.slice(exprStart, exprEnd),
+    exprStart,
+    end: exprEnd,
+  };
+}
+
+function kindOf(rel: string): "qa" | "organize" | "ppt" | null {
+  const norm = rel.replaceAll("\\", "/");
+  if (norm.endsWith("web/src/server/kb/services/messages.ts")) return "qa";
+  if (norm.endsWith("web/src/server/kb/services/organize.ts"))
+    return "organize";
+  if (norm.includes("web/src/server/ppt/")) return "ppt";
+  return null;
+}
+
+function cite(rel: string, src: string, index: number): string {
+  return `${rel}:${lineAt(src, index)}`;
+}
+
+function hasScene(src: string, scene: string): boolean {
+  let i = 0;
+  const needle = scene;
+  while (i < src.length) {
+    const jumped = skipNonCode(src, i);
+    if (jumped !== i) {
+      i = jumped;
+      continue;
+    }
+    if (src.startsWith(needle, i)) return true;
+    i += 1;
+  }
+  return false;
+}
+
+function rowFor(file: SrcFile, fn: FnSpan, all: FnSpan[]): AuditRow | null {
+  const kind = kindOf(file.rel);
+  if (!kind) return null;
+  const calls: number[] = [];
+  let i = fn.bodyStart + 1;
+  const nested = nestedOf(fn, all);
+  while (i < fn.bodyEnd) {
+    const nest = inNested(i, nested);
+    if (nest) {
+      i = nest.bodyEnd + 1;
+      continue;
+    }
+    const jumped = skipNonCode(file.text, i);
+    if (jumped !== i) {
+      i = jumped;
+      continue;
+    }
+    if (
+      file.text.startsWith(".llm.chat", i) ||
+      file.text.startsWith(".llm.stream", i)
+    ) {
+      const k = skipWs(
+        file.text,
+        i + (file.text.startsWith(".llm.chat", i) ? 9 : 11),
+      );
+      if (file.text[k] === "(") calls.push(i);
+    }
+    i += 1;
+  }
+  if (!calls.length) return null;
+  const callAt = calls[0]!;
+  const { masks, slots } = analyzeBody(file.text, fn, all, callAt);
+  const unmasked = slots.filter((slot) => slot.unmasked);
+  const through =
+    masks.length === 0 ? "no" : unmasked.length ? "partial" : "yes";
+  let note = "";
+  if (through === "yes")
+    note = "content 均为字面量，或只由 maskPiiPlaceholders 的结果组成。";
+  else if (through === "partial") {
+    const where = unmasked
+      .map((slot) => cite(file.rel, file.text, slot.index))
+      .join("、");
+    note = `有 content 未包进 maskPiiPlaceholders：${where}。`;
+    if (unmasked.some((slot) => slot.expr.includes("m.content")))
+      note += "该处否分支把 assistant 正文原样放入 messages。";
+  } else note = "模型调用前没有 maskPiiPlaceholders。";
+  if (
+    kind === "qa" &&
+    hasScene(file.text.slice(fn.bodyStart, fn.bodyEnd), "scene: conv.type")
+  )
+    note += "scene 使用 conv.type，chat、qa、reading 共用此函数。";
+  const redaction = [
+    ...new Set(masks.map((at) => cite(file.rel, file.text, at))),
+  ].join(", ");
+  return {
+    path: kind,
+    fn: fn.name,
+    modelCall: cite(file.rel, file.text, callAt),
+    redaction: redaction || "—",
+    through,
+    note,
+  };
+}
+
+function naRows(files: SrcFile[], rows: AuditRow[]): AuditRow[] {
+  const extra: AuditRow[] = [];
+  for (const file of files) {
+    if (kindOf(file.rel) !== "ppt") continue;
+    for (const fn of findFunctions(file.text)) {
+      if (fn.name !== "generatePpt" && fn.name !== "generatePptFromRepo")
+        continue;
+      if (rows.some((row) => row.fn === fn.name)) continue;
+      extra.push({
+        path: "ppt",
+        fn: fn.name,
+        modelCall: "—",
+        redaction: "—",
+        through: "n/a",
+        note: `${cite(file.rel, file.text, fn.start)} 没有 llm.chat 或 llm.stream。`,
+      });
+    }
+  }
+  const scene = files.some(
+    (file) =>
+      hasScene(file.text, "scene: 'ppt_content'") ||
+      hasScene(file.text, 'scene: "ppt_content"'),
+  );
+  if (!scene) {
+    extra.push({
+      path: "ppt",
+      fn: "ppt_content",
+      modelCall: "—",
+      redaction: "—",
+      through: "n/a",
+      note: "web/src 里没有 scene: 'ppt_content' 的模型请求。",
+    });
+  }
+  return extra;
+}
+
+export function auditSources(files: SrcFile[]): AuditRow[] {
+  const rows: AuditRow[] = [];
+  for (const file of files) {
+    const fns = findFunctions(file.text);
+    for (const fn of fns) {
+      const row = rowFor(file, fn, fns);
+      if (row) rows.push(row);
+    }
+  }
+  rows.push(...naRows(files, rows));
+  rows.sort(
+    (a, b) =>
+      PATH_ORDER[a.path] - PATH_ORDER[b.path] || a.fn.localeCompare(b.fn),
+  );
+  return rows;
+}
+
+function walkTs(dir: string, out: string[]): void {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (ent.name === "node_modules" || ent.name === ".next") continue;
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) walkTs(full, out);
+    else if (ent.name.endsWith(".ts") || ent.name.endsWith(".tsx"))
+      out.push(full);
+  }
+}
+
+export function auditPiiPaths(repoRoot: string): AuditRow[] {
+  const srcRoot = path.join(repoRoot, "web", "src");
+  const files: string[] = [];
+  walkTs(srcRoot, files);
+  return auditSources(
+    files.map((full) => ({
+      rel: path.relative(repoRoot, full).split(path.sep).join("/"),
+      text: fs.readFileSync(full, "utf8"),
+    })),
+  );
+}
+
+export function formatAuditTable(rows: AuditRow[]): string {
+  const lines = [
+    "# L4 PII 路径审计",
+    "",
+    "只读。不改源码，不调用模型。脱敏函数是 web/src/server/resume/redact.ts 的 maskPiiPlaceholders。",
+    "",
+    "| 路径 | 函数 | 模型调用 | 脱敏调用 | 是否经过 | 说明 |",
+    "|---|---|---|---|---|---|",
+    ...rows.map(
+      (row) =>
+        `| ${row.path} | ${row.fn} | ${row.modelCall} | ${row.redaction} | ${row.through} | ${row.note} |`,
+    ),
+    "",
+  ];
+  return lines.join("\n");
+}
+
+function isDirectRun(): boolean {
+  const arg = process.argv[1];
+  if (!arg) return false;
+  return path.resolve(arg) === path.resolve(fileURLToPath(import.meta.url));
+}
+
+if (isDirectRun()) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  process.stdout.write(formatAuditTable(auditPiiPaths(root)));
+}
