@@ -2654,3 +2654,11 @@ J6 仍期望 422 的用例标 `it.fails`：线上创建路由返回 400。兜底
 `analyze-done-event.test.ts` 的「partial 经失败步重试补齐后记 1 条，且不重复扣次」改回 `it`，断言不变。同文件「失败、partial 不记成功」仍通过。新增「同一重试再次请求不重复记录 jd_analyze_done」：补齐后记 1 条且 `duration_ms` 为受理后到写事件的时钟差，再次请求不增加事件、不重复扣次。
 
 用例：`web/tests/server/prep/analyze-done-event.test.ts`。附录 E 的 AC-09-2 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。AC-09-13 仍指向 `web/tests/track.test.ts`。
+
+## T66-01 J6 输入校验以 400 为准
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `server/prep/cards.ts` 的业务逻辑，不新增脱敏规则，不加可见文案，不改基线 PNG。没有新迁移。
+
+产品裁定 J6 输入校验是 400 `VALIDATION_ERROR`。`web/tests/server/resume/job-cards-send-fallback.test.ts` 把原来那条期望 422 的 `it.fails` 拆成三条通过用例：JD 少于 50 字时 `details.field=jd_text`；JD 超过 20000 字时 `details.field=jd_text` 且 `reason` 含 `max_length`；自我介绍超过 500 字时 `details.field=self_intro` 且 `reason` 含 `max_length`。三条都不调用模型。`api/openapi.yaml` 里 breakdown 的说明改为「J6 输入校验为 400 VALIDATION_ERROR；422 只用于 SCANNED_PDF」。`web/src/api/generated/schema.d.ts` 用既有 `gen:api` 重生成，只改这句说明。
+
+`resume_redact_guard_hit` 仍是 `it.fails`，留给 T66-02。附录 E 的 AC-09-1、AC-09-32、AC-G-16、AC-G-17 证据行仍指向原来的用例名。
