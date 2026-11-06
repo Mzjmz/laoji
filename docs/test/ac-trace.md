@@ -2095,6 +2095,25 @@ AC-08-9：`x-chat-scenario: cite_invalid`（正文无 `[n]`）和 `x-chat-scenar
 
 用例：`web/e2e/upload-qa-misc.spec.ts`。附录 E 的 AC-05-2、AC-06-1、AC-08-6、AC-08-9 证据行仍指向原来的 `web/tests` 用例。
 
+## T49-07 PPT 下载现签与额度提示 e2e
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+
+`web/e2e/ppt-download-quota.spec.ts` 走浏览器 MSW，只在 Chromium 上跑。登录用 `e2e/helpers/login.ts`。不重复 T43-09：不测完成页连点两次重下、不测过期页的 `ppt.link_expired`、不测文件已删。不改业务界面，不加可见文案，不改 openapi。没有新迁移。
+
+`pptHandlers` 仍然没有下载路由。它里面仍保留 T48-05 的 `GET /quota`：只有 `x-ppt-e2e: quota` 时把 `ppt_daily` 改成已用 3、剩余 0，否则返回 undefined。现签在 `pptLinkHandlers`，只在 `browser.ts` 里挂在 `pptHandlers` 前面。没有 `x-ppt-quota` 时这条同样返回 undefined，两条互不吞掉。没有请求头 `x-ppt-link: fresh` 时放行，T43-09 和 `ppt.spec.ts` 仍走 `https://example.invalid/mock.pptx`。带这个头时，7 天入口内返回 `https://storage.local.test/storage/v1/object/sign/ppt/...`，`expires_at` 为 10 分钟，URL 不含 `files.local`。本 spec 的 route 在签名未过期时返回 `.pptx`，过期后返回 403。点「下载」现签并下载，再点一次换一条新链接，不调用 `GET /download`，也不再 `POST /generate`，面板上的 `ppt_daily` 文案不变。
+
+`x-ppt-e2e: expired` 是第 8 天（入口已过、文件仍在）。`x-ppt-e2e: day31` 把项目改成第 31 天（入口和文件都已过）。两次都是页面里直调 `POST /download-link`，响应 410 `GONE`，`details.reason=entry_closed`，没有 `url`。
+
+当天前 10 次直调返回 200。第 11 次点「下载」得到 429 `QUOTA_EXCEEDED`，`details.key=ppt_link_reissue`，完成页显示附录 F `ppt.link_limit`，下载按钮还在，不出现 `quota.exhausted`，`ppt_daily` 不变。服务端事件 `ppt_download_link result=limit` 仍由 `web/tests/server/ppt/download.test.ts` 覆盖，浏览器 mock 不发这条事件。
+
+`x-ppt-quota: card` 让 `GET /quota` 的 `jobprep_daily` 为已结算 7、预留 1、上限 10，`ppt_daily` 为已结算 1、预留 1、上限 3，响应里的 `remaining` 故意写成 99。额度卡显示岗位解析 `2 / 10 剩余`、PPT 生成 `1 / 3 剩余`，按上限减已结算减预留自己算，页面上没有 99，这两行没有 `quota.warn80`。第 3 次并发受理返回 429 仍由 `web/tests/server/kb/routes-quota.test.ts` 覆盖。
+
+`x-ppt-quota: ppt` 配合 `x-ppt-e2e: complete`。生成前额度是已用 1、剩余 2/3，没有 warn80。生成成功的那次 GET 记成第 2 次结算（上限 3，80% 线是 2），`warn80` 为真，剩余 1。等过 `useQuota` 的 30 秒 staleTime 后进入设置，`ppt_daily` 行显示 `1 / 3 剩余`，并出现一次附录 F `quota.warn80`（今天的PPT 生成还剩 1 次，明天 0 点恢复）。完成页本身不弹这句。
+
+`x-ppt-quota: export` 在 `POST /exports` 时把导出记成第 4 次成功结算（上限 5，80% 线是 4），剩余 1，`warn80` 为真。导出请求仍由原来的 export handler 返回 202。页面不出现附录 F `quota.warn80`（今天的导出还剩 1 次，明天 0 点恢复）。`ExportPanel` 不读结算 warn80，额度卡不列出 `export_daily`。这条标 `it.fails`，注释写 DEFECT。问答和整理的 toast 不在本 spec 重复。
+
+用例：`web/e2e/ppt-download-quota.spec.ts`。附录 E 的 AC-12-9、AC-12-12、AC-16-6、AC-16-10、AC-G-13 证据行仍指向原来的用例。
 
 ## T50-01 配额 429 与重试上限 e2e
 
