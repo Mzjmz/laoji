@@ -21,7 +21,6 @@ import {
   notePrepStep2Failed,
   prepReservation,
   releaseExpiredPrepReservation,
-  rotatePrepReservation,
   settlePrepReservation,
   takePrepDiscarded,
 } from '@/server/prep/reservation';
@@ -521,40 +520,4 @@ export async function runPrepPipeline(
     }
     throw err;
   }
-}
-
-/**
- * 只重跑失败步。步骤 2 失败则重跑 2 和 3，成功时结算一次（若尚未结算）。
- * 步骤 3 失败只跑 3，不释放、不再扣。重试把预留 phase 改回 running。
- */
-export async function retryPrepPipeline(ctx: Ctx, jobCardId: string, routeRepo?: JobCardRepo) {
-  const repo = cards(routeRepo);
-  const row = await repo.get(ctx.userId, jobCardId);
-  if (!row) throw notFound();
-  if (row.analyze_status !== 'partial') {
-    throw new HttpError('STATE_CONFLICT', '只有部分失败可以重试', { reason: 'not_partial' });
-  }
-  const startedMs = ctx.clock.now().getTime();
-  const lease = prepReservation(jobCardId);
-  if (
-    row.step_status.match !== 'ok' &&
-    lease?.status === 'reserved' &&
-    lease.phase === 'awaiting_retry'
-  ) {
-    await rotatePrepReservation(jobCardId, ctx.clock.now().getTime());
-  }
-  const ledger = prepReservations();
-  const active = await ledger.findActive('jobprep_daily', jobCardId);
-  if (active?.phase === 'awaiting_retry') {
-    if (ledger instanceof SupabasePrepReservationRepo) {
-      await ledger.patchReserved(active.id, { phase: 'running' });
-    } else active.phase = 'running';
-  }
-  const out =
-    row.step_status.match !== 'ok'
-      ? await runFromMatch(ctx, repo, jobCardId)
-      : await runPlan(ctx, repo, jobCardId);
-  if (active) await syncReservation(active.id, await repo.get(ctx.userId, jobCardId));
-  await recordAnalyzeDone(ctx, repo, jobCardId, startedMs);
-  return out;
 }
