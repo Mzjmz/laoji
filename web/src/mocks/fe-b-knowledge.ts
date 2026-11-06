@@ -936,6 +936,161 @@ async function organizeConfirm(taskId: string, request: Request) {
   return HttpResponse.json(out, { status: 201 });
 }
 
+/** 与 server/kb/services/search.ts 的 parseSearch 同一顺序、同一 field/reason。 */
+const SEARCH_MODES = ['hybrid', 'keyword', 'semantic'] as const;
+const SEARCH_SORTS = ['relevance', 'updated'] as const;
+const SEARCH_DIFFICULTIES = ['junior', 'mid', 'senior'] as const;
+const SEARCH_QUERY_MAX = 200;
+const SEARCH_ID_MAX = 50;
+const SEARCH_TAG_ITEMS = 20;
+const SEARCH_TAG_LEN = 32;
+
+type SearchMode = (typeof SEARCH_MODES)[number];
+type SearchSort = (typeof SEARCH_SORTS)[number];
+type SearchDifficulty = (typeof SEARCH_DIFFICULTIES)[number];
+type SearchSpec = {
+  query: string;
+  mode: SearchMode;
+  sort: SearchSort;
+  offset: number;
+  limit: number;
+  space_ids?: string[];
+  category_ids?: string[];
+  tags?: string[];
+  difficulty?: SearchDifficulty;
+};
+
+function readBoundedString(
+  value: unknown,
+  field: string,
+  opts: { min?: number; max?: number; trim?: boolean },
+): { text: string } | { error: FieldError } {
+  if (typeof value !== 'string') return { error: validationError(field, 'must_be_string') };
+  const text = opts.trim ? value.trim() : value;
+  const len = codePointLength(text);
+  if (opts.min !== undefined && len < opts.min)
+    return { error: validationError(field, `min_length_${opts.min}`) };
+  if (opts.max !== undefined && len > opts.max)
+    return { error: validationError(field, `max_length_${opts.max}`) };
+  return { text };
+}
+
+function readEnumValue<T extends string>(
+  value: unknown,
+  field: string,
+  allowed: readonly T[],
+): { text: T } | { error: FieldError } {
+  if (typeof value !== 'string' || !(allowed as readonly string[]).includes(value))
+    return { error: validationError(field, 'invalid_enum') };
+  return { text: value as T };
+}
+
+/** 与 server/http/validate.ts 的 int() 相同：非空数字字符串先转成数字。 */
+function readBoundedInt(
+  value: unknown,
+  field: string,
+  opts: { min?: number; max?: number },
+): { n: number } | { error: FieldError } {
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isInteger(n))
+    return { error: validationError(field, 'must_be_integer') };
+  if (opts.min !== undefined && n < opts.min)
+    return { error: validationError(field, `min_${opts.min}`) };
+  if (opts.max !== undefined && n > opts.max)
+    return { error: validationError(field, `max_${opts.max}`) };
+  return { n };
+}
+
+function readUuidList(value: unknown, field: string): { ids: string[] } | { error: FieldError } {
+  if (!Array.isArray(value)) return { error: validationError(field, 'must_be_array') };
+  if (value.length > SEARCH_ID_MAX) return { error: validationError(field, 'max_items_50') };
+  const ids: string[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const id = value[i];
+    if (typeof id !== 'string' || !UUID_RE.test(id))
+      return { error: validationError(`${field}[${i}]`, 'must_be_uuid') };
+    ids.push(id);
+  }
+  return { ids };
+}
+
+function readSearchTags(value: unknown): { tags: string[] } | { error: FieldError } {
+  if (!Array.isArray(value)) return { error: validationError('tags', 'must_be_array') };
+  if (value.length > SEARCH_TAG_ITEMS) return { error: validationError('tags', 'max_items_20') };
+  const tags: string[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const item = readBoundedString(value[i], `tags[${i}]`, { max: SEARCH_TAG_LEN });
+    if ('error' in item) return item;
+    tags.push(item.text);
+  }
+  return { tags };
+}
+
+function parseSearchBody(raw: unknown): { spec: SearchSpec } | { error: FieldError } {
+  const parsed = readJsonObject(raw);
+  if ('error' in parsed) return parsed;
+  const b = parsed.body;
+  if (b.query === undefined) return { error: validationError('query', 'required') };
+  const query = readBoundedString(b.query, 'query', {
+    min: 1,
+    max: SEARCH_QUERY_MAX,
+    trim: true,
+  });
+  if ('error' in query) return query;
+  const mode =
+    b.mode === undefined
+      ? { text: 'hybrid' as const }
+      : readEnumValue(b.mode, 'mode', SEARCH_MODES);
+  if ('error' in mode) return mode;
+  const sort =
+    b.sort === undefined
+      ? { text: 'relevance' as const }
+      : readEnumValue(b.sort, 'sort', SEARCH_SORTS);
+  if ('error' in sort) return sort;
+  const offset = b.offset === undefined ? { n: 0 } : readBoundedInt(b.offset, 'offset', { min: 0 });
+  if ('error' in offset) return offset;
+  const limit =
+    b.limit === undefined ? { n: 20 } : readBoundedInt(b.limit, 'limit', { min: 1, max: 20 });
+  if ('error' in limit) return limit;
+  let space_ids: string[] | undefined;
+  if (b.space_ids !== undefined) {
+    const ids = readUuidList(b.space_ids, 'space_ids');
+    if ('error' in ids) return ids;
+    space_ids = ids.ids;
+  }
+  let category_ids: string[] | undefined;
+  if (b.category_ids !== undefined) {
+    const ids = readUuidList(b.category_ids, 'category_ids');
+    if ('error' in ids) return ids;
+    category_ids = ids.ids;
+  }
+  let tags: string[] | undefined;
+  if (b.tags !== undefined) {
+    const list = readSearchTags(b.tags);
+    if ('error' in list) return list;
+    tags = list.tags;
+  }
+  let difficulty: SearchDifficulty | undefined;
+  if (b.difficulty !== undefined) {
+    const value = readEnumValue(b.difficulty, 'difficulty', SEARCH_DIFFICULTIES);
+    if ('error' in value) return value;
+    difficulty = value.text;
+  }
+  return {
+    spec: {
+      query: query.text,
+      mode: mode.text,
+      sort: sort.text,
+      offset: offset.n,
+      limit: limit.n,
+      space_ids,
+      category_ids,
+      tags,
+      difficulty,
+    },
+  };
+}
+
 export const knowledgeHandlers: HttpHandler[] = [
   // ---- spaces ----
   http.get(p('/spaces'), ({ request }) => {
@@ -1226,53 +1381,47 @@ export const knowledgeHandlers: HttpHandler[] = [
   http.post(p('/organize/:taskId/confirm'), ({ params, request }) =>
     organizeConfirm(String(params.taskId), request),
   ),
-  // ---- search（关键词匹配；?mock=search_degraded 或 query 含 [mock:degraded] 时降级） ----
-  // embed_gate 不交给 FE-A：语义模式跳过尚未 done 的条目，命中方式记为 semantic。
+  // ---- search（关键词匹配；query 含 [mock:degraded] 时降级） ----
+  // ?mock= 或非 embed_gate 的 x-mock-scenario 仍交给通用桩（search_degraded 的请求体不是 query）。
+  // embed_gate：语义检索只命中 embedding_status=done，命中方式记为 semantic。
   http.post(p('/search'), async ({ request }) => {
     const gate = request.headers.get('x-mock-scenario') === 'embed_gate';
-    type SearchIn = {
-      query: string;
-      mode?: 'hybrid' | 'keyword' | 'semantic';
-      space_ids?: string[];
-      difficulty?: 'junior' | 'mid' | 'senior';
-      sort?: 'relevance' | 'updated';
-      offset?: number;
-      limit?: number;
-    };
-    let owned: SearchIn | undefined;
-    if (gate) {
-      try {
-        owned = (await request.clone().json()) as SearchIn;
-      } catch {
-        owned = undefined;
-      }
+    if (!gate && fallThrough(request)) return;
+    const text = await request.text();
+    if (!text.trim()) return validationError('body', 'required');
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text) as unknown;
+    } catch {
+      return validationError('body', 'invalid_json');
     }
-    const b =
-      gate && owned && typeof owned.query === 'string'
-        ? owned
-        : await jsonOr<SearchIn>(request, (x) => typeof x?.query === 'string');
-    if (!b) return;
-    const q = b.query.replace('[mock:degraded]', '').trim();
-    const mode = b.mode ?? 'hybrid';
-    const degraded = b.query.includes('[mock:degraded]') && mode !== 'keyword';
+    const parsed = parseSearchBody(raw);
+    if ('error' in parsed) return parsed.error;
+    const spec = parsed.spec;
+    const q = spec.query.replace('[mock:degraded]', '').trim();
+    const degraded = spec.query.includes('[mock:degraded]') && spec.mode !== 'keyword';
     const hit = st.entries.filter((e) => {
       if (e.deleted) return false;
-      if (b.space_ids?.length && !b.space_ids.includes(e.space_id!)) return false;
-      if (b.difficulty && e.difficulty !== b.difficulty) return false;
+      if (spec.space_ids?.length && !spec.space_ids.includes(e.space_id ?? '')) return false;
+      if (spec.category_ids?.length && !spec.category_ids.includes(e.category_id ?? ''))
+        return false;
+      if (spec.tags?.length && !spec.tags.every((tag) => e.tags?.includes(tag))) return false;
+      if (spec.difficulty && e.difficulty !== spec.difficulty) return false;
       if (!`${e.title}\n${e.content_md}`.includes(q)) return false;
-      if (gate && mode === 'semantic' && e.embedding_status !== 'done') return false;
+      if (gate && spec.mode === 'semantic' && e.embedding_status !== 'done') return false;
       return true;
     });
-    if (b.sort === 'updated')
+    if (spec.sort === 'updated')
       hit.sort(
         (a, c) =>
           (c.updated_at ?? '').localeCompare(a.updated_at ?? '') ||
           (a.id ?? '').localeCompare(c.id ?? ''),
       );
-    const off = b.offset ?? 0;
-    const lim = b.limit ?? 20;
+    const off = spec.offset;
+    const lim = spec.limit;
     const mark = (s: string) => s.split(q).join(`<mark>${q}</mark>`);
-    const matchType: 'keyword' | 'semantic' = gate && mode === 'semantic' ? 'semantic' : 'keyword';
+    const matchType: 'keyword' | 'semantic' =
+      gate && spec.mode === 'semantic' ? 'semantic' : 'keyword';
     return HttpResponse.json({
       items: hit.slice(off, off + lim).map((e) => ({
         entry: listItem(e),
@@ -1284,7 +1433,7 @@ export const knowledgeHandlers: HttpHandler[] = [
       })),
       has_more: off + lim < hit.length,
       total: hit.length,
-      mode_used: degraded ? 'keyword' : mode,
+      mode_used: degraded ? 'keyword' : spec.mode,
       degraded,
     });
   }),
