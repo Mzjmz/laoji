@@ -1,0 +1,8 @@
+{"case_id":"jr-01","source":"recorded","score":86,"summary":"样本甲写过离线数仓四层模型，与岗位的分层要求相符。","evidence":[{"type":"resume","quote":"建设离线数仓四层模型"},{"type":"jd","quote":"负责 ODS 到 ADS 的模型设计"}]}
+{"case_id":"jr-02","source":"recorded","score":81,"summary":"样本乙维护过 Flink 作业，和实时指标岗位相符。","evidence":[{"type":"resume","quote":"维护 Flink 作业"},{"type":"jd","quote":"使用 Flink 与 Kafka 计算实时指标"}]}
+{"case_id":"jr-03","source":"recorded","score":32,"summary":"样本丙的经历集中在报表 SQL，岗位要求的 Java 服务在简历中没有对应段落。","evidence":[{"type":"resume","quote":"编写经营报表 SQL"},{"type":"jd","quote":"使用 Java 与 Spring 开发订单接口"}]}
+{"case_id":"jr-04","source":"recorded","score":76,"summary":"样本丁整理过指标口径，并用 SQL 做过周报取数。","evidence":[{"type":"resume","quote":"在虚构公司北岸数据整理指标口径"},{"type":"jd","quote":"要求能说明口径差异"}]}
+{"case_id":"jr-05","source":"recorded","score":73,"summary":"样本戊写过数据质量规则，和岗位的告警闭环相邻。","evidence":[{"type":"resume","quote":"编写数据质量规则"},{"type":"jd","quote":"跟进告警闭环"}]}
+{"case_id":"jr-06","source":"recorded","score":68,"summary":"样本己用 Kubernetes 发布过数据服务。","evidence":[{"type":"resume","quote":"用 Kubernetes 发布数据服务"},{"type":"jd","quote":"用容器发布数据服务并参与值班"}]}
+{"case_id":"jr-07","source":"recorded","score":64,"summary":"样本庚为数仓任务补充过回归用例。","evidence":[{"type":"resume","quote":"为数仓任务补充回归用例"},{"type":"jd","quote":"为数据任务补充回归用例"}]}
+{"case_id":"jr-08","source":"recorded","score":58,"summary":"样本辛用 Python 做过特征加工。","evidence":[{"type":"resume","quote":"用 Python 做特征加工"},{"type":"jd","quote":"准备离线训练样本"}]}
