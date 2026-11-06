@@ -3,6 +3,7 @@
  * x-error-codes 的统一 Error 状态允许出现，即使该 operation 没有逐条列出。
  * http.all 注入器就是这张错误表，不记到单个 operation 上。
  * 只加测试，不改 handler。缺失项在断言里列出来。当前没有缺失，所以这条是普通 it。
+ * GET /exports/{exportId}/file 只给 mock 的 download_url 回 zip，openapi 没有这条 operation。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -222,8 +223,11 @@ describe('openapi 与 MSW 响应状态', () => {
 
   it('每个 operation 都有 MSW handler，路径都能解析', () => {
     expect(report.unresolved).toEqual([]);
-    expect(report.unmatched.map((row) => `${row.method} ${row.path}`)).toEqual([]);
     expect(report.operationsWithoutHandler).toEqual([]);
+    // 这条不是一期 paths。200 和 404 留在 unmatched，不算缺失项。
+    expect(
+      [...new Set(report.unmatched.map((row) => `${row.method} ${row.path} ${row.status}`))].sort(),
+    ).toEqual(['get /exports/{exportId}/file 200', 'get /exports/{exportId}/file 404']);
   });
 
   it('缺失项为空：MSW 状态都在 operation 的 responses 内，或属于 x-error-codes', () => {
