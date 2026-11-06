@@ -2661,4 +2661,14 @@ J6 仍期望 422 的用例标 `it.fails`：线上创建路由返回 400。兜底
 
 产品裁定 J6 输入校验是 400 `VALIDATION_ERROR`。`web/tests/server/resume/job-cards-send-fallback.test.ts` 把原来那条期望 422 的 `it.fails` 拆成三条通过用例：JD 少于 50 字时 `details.field=jd_text`；JD 超过 20000 字时 `details.field=jd_text` 且 `reason` 含 `max_length`；自我介绍超过 500 字时 `details.field=self_intro` 且 `reason` 含 `max_length`。三条都不调用模型。`api/openapi.yaml` 里 breakdown 的说明改为「J6 输入校验为 400 VALIDATION_ERROR；422 只用于 SCANNED_PDF」。`web/src/api/generated/schema.d.ts` 用既有 `gen:api` 重生成，只改这句说明。
 
-`resume_redact_guard_hit` 仍是 `it.fails`，留给 T66-02。附录 E 的 AC-09-1、AC-09-32、AC-G-16、AC-G-17 证据行仍指向原来的用例名。
+`resume_redact_guard_hit` 当时仍是 `it.fails`，由 T66-02 补记。附录 E 的 AC-09-1、AC-09-32、AC-G-16、AC-G-17 证据行仍指向原来的用例名。
+
+## T66-02 简历兜底丢弃时记 resume_redact_guard_hit
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不进 `kb/events/whitelist.ts`，不进附录 D。
+
+`logResumeRedactGuardHit` 在 `web/src/server/resume/guard-log.ts`。丢掉简历时 `console.error` 一行 JSON：`name` 为 `resume_redact_guard_hit`，`code` 为 `RESUME_REDACT_FAILED`，`reason` 为 `strong_rule_hit`、`timeout` 或 `residual`，可选 `job_card_id`。不写简历、JD 或自述。建卡和改卡在 `resolveResume` 的失败或残留分支记一条。匹配在 `resumeOf` 发现快照残留时记一条。同一次请求传同一个 ctx，只记一条。对外响应不变。
+
+`job-cards-send-fallback.test.ts` 里原先标 `it.fails` 的 `resume_redact_guard_hit` 改为通过。日志用 secrets 列表核对，不含简历、JD、自述原文。简历干净时不记这条日志。T66-01 已合入的三条 J6 400 用例保持通过。
+
+用例：`web/tests/server/resume/job-cards-send-fallback.test.ts`。附录 E 的 AC-09-27 仍指向 `pipeline.test.ts`。AC-09-32、AC-G-16、AC-G-17 仍指向原来的用例名。

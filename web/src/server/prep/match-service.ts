@@ -21,6 +21,7 @@ import {
 import { commitPrepStep, logLatePrepResult } from '@/server/prep/reservation';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { JobCardRepo, JobCardRow, StepStatus } from '@/server/prep/repo/types';
+import { logResumeRedactGuardHit } from '@/server/resume/guard-log';
 import { maskPiiPlaceholders, residual } from '@/server/resume/redact';
 import {
   scorePrepMatch,
@@ -226,8 +227,11 @@ function toCard(row: JobCardRow, redact: RedactStatus): JobCard {
   };
 }
 
-/** 只采用脱敏快照。pending 不往下走。残留或 failed 丢掉简历。ok/failed 读行上的列。 */
-async function resumeOf(row: JobCardRow): Promise<{
+/** 只采用脱敏快照。pending 不往下走。残留或 failed 丢掉简历。残留记一条内部日志。ok/failed 读行上的列。 */
+async function resumeOf(
+  row: JobCardRow,
+  scope?: object,
+): Promise<{
   status: RedactStatus;
   hasResume: boolean;
   text: string | null;
@@ -241,6 +245,7 @@ async function resumeOf(row: JobCardRow): Promise<{
     row.redact_status === 'ok' || row.redact_status === 'failed' ? row.redact_status : null;
   let status: RedactStatus = stored ?? (snap ? (dirty ? 'failed' : 'ok') : null);
   if (status === 'ok' && (!snap || dirty)) status = dirty ? 'failed' : null;
+  if (dirty) logResumeRedactGuardHit('residual', { jobCardId: row.id, scope });
   const hasResume = status === 'ok';
   return { status, hasResume, text: hasResume ? snap : null };
 }
@@ -342,7 +347,7 @@ export async function generateMatch(
     if (opts.hold) await opts.hold.release();
     throw new HttpError('STATE_CONFLICT', '匹配需要岗位解析已完成', { reason: 'not_ready' });
   }
-  const red = await resumeOf(row);
+  const red = await resumeOf(row, ctx);
   if (red.status === 'pending') {
     await keepPendingMatch(ctx, jobCardId, {
       requireReady: opts.requireReady,

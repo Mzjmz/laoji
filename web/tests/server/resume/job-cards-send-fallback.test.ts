@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as postBreakdown } from '@/app/api/v1/job-cards/[jobCardId]/breakdown/route';
 import { POST as postMatch } from '@/app/api/v1/job-cards/[jobCardId]/match/route';
+import { PATCH as patchCard } from '@/app/api/v1/job-cards/[jobCardId]/route';
 import { POST as postCards } from '@/app/api/v1/job-cards/route';
 import { clearRateLimitMemory } from '@/server/http/rate-limit';
+import { logResumeRedactGuardHit } from '@/server/resume/guard-log';
 import { MockLlm } from '@/server/kb/llm';
 import type { GatewayRequest } from '@/server/llm/gateway';
 import { setBreakdownCards, setBreakdownFlagReader } from '@/server/prep/breakdown';
@@ -106,6 +108,21 @@ function resume(over: Partial<PrepFile> = {}): string {
 
 function postCard(body: Record<string, unknown>) {
   return call(postCards, 'POST', { body });
+}
+
+function guardLogs() {
+  const lines: string[] = [];
+  const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+    lines.push(args.map((part) => (typeof part === 'string' ? part : String(part))).join(' '));
+  });
+  return {
+    hits: () => lines.filter((line) => line.includes('resume_redact_guard_hit')),
+    stop: () => spy.mockRestore(),
+  };
+}
+
+function missesSecrets(text: string, secrets: readonly string[]) {
+  for (const secret of secrets) expect(text, secret).not.toContain(secret);
 }
 
 function breakdown(id: string) {
@@ -322,14 +339,213 @@ describe('岗位解析发送前兜底', () => {
     }
   });
 
-  // DEFECT: 兜底命中不写 resume_redact_guard_hit。线上解析路由未记录该事件；openapi 仍要求内部记下原因且不记原文。
-  it.fails('DEFECT: 兜底命中的解析路由不写 resume_redact_guard_hit', async () => {
-    const snap = `熟悉 Java 并发与 JVM。电话 ${PHONE}`;
-    const row = await seed({ resume_snapshot: snap, redact_status: 'ok' });
+  it('兜底命中的解析路由写 resume_redact_guard_hit，日志不含简历、JD 和自述', async () => {
+    const resumeText = `熟悉 Java 并发与 JVM。电话 ${PHONE}`;
+    const jdText = `${JD}虚构湖仓口径说明`;
+    const selfText = '负责过排期协调';
+    const secrets = [resumeText, jdText, selfText, PHONE, '熟悉 Java', '虚构湖仓', '排期协调'];
+    const row = await seed({
+      resume_snapshot: resumeText,
+      redact_status: 'ok',
+      jd_text: jdText,
+      self_intro: selfText,
+    });
     arm(st.llm);
-    const res = await breakdown(row.id);
-    expect(res.status).toBe(202);
-    expect(st.repo.events.map((event) => event.name)).toContain('resume_redact_guard_hit');
-    expect(JSON.stringify(st.repo.events)).not.toContain(PHONE);
+    const cap = guardLogs();
+    try {
+      const res = await breakdown(row.id);
+      expect(res.status).toBe(202);
+      const hits = cap.hits();
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toBe(
+        JSON.stringify({
+          name: 'resume_redact_guard_hit',
+          code: 'RESUME_REDACT_FAILED',
+          reason: 'residual',
+          job_card_id: row.id,
+        }),
+      );
+      missesSecrets(hits[0] ?? '', secrets);
+      expect(st.repo.events.map((event) => event.name)).not.toContain('resume_redact_guard_hit');
+      expect(JSON.stringify(st.repo.events)).not.toContain(PHONE);
+    } finally {
+      cap.stop();
+    }
+  });
+
+  it('简历干净时不记 resume_redact_guard_hit', async () => {
+    const cap = guardLogs();
+    try {
+      const created = await postCard({
+        jd_text: `${JD} 联系 ${PHONE}`,
+        self_intro: '负责过排期',
+        resume_file_id: resume(),
+      });
+      expect(created.status).toBe(201);
+      expect(created.body).toMatchObject({ has_resume: true, redact_status: 'ok' });
+      arm(st.llm);
+      const res = await breakdown(created.body?.id as string);
+      expect(res.status).toBe(202);
+      expect(res.body?.match_basis).toBe('resume');
+      expect(cap.hits()).toEqual([]);
+    } finally {
+      cap.stop();
+    }
+  });
+
+  it('建卡因残留丢掉简历时记一条 residual，响应仍是 201', async () => {
+    const resumeText = `熟悉 Java 并发与 JVM。电话 ${PHONE}`;
+    const jdText = `${JD}虚构岗位职责句`;
+    const selfText = '自述不该进日志';
+    const cap = guardLogs();
+    try {
+      const created = await postCard({
+        jd_text: jdText,
+        self_intro: selfText,
+        resume_file_id: resume({ snapshot: resumeText }),
+      });
+      expect(created.status).toBe(201);
+      expect(created.body).toMatchObject({
+        redact_status: 'failed',
+        redact_fail_reason: 'strong_rule_hit',
+        has_resume: false,
+        resume_file_id: null,
+      });
+      const hits = cap.hits();
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toBe(
+        JSON.stringify({
+          name: 'resume_redact_guard_hit',
+          code: 'RESUME_REDACT_FAILED',
+          reason: 'residual',
+        }),
+      );
+      missesSecrets(hits[0] ?? '', [resumeText, jdText, selfText, PHONE, '熟悉 Java', '虚构岗位']);
+    } finally {
+      cap.stop();
+    }
+  });
+
+  it('改卡因残留丢掉简历时记一条，带 job_card_id，响应仍去掉简历', async () => {
+    const created = await postCard({ jd_text: JD, resume_file_id: resume() });
+    expect(created.status).toBe(201);
+    const id = created.body?.id as string;
+    const resumeText = `改卡残留简历。电话 ${PHONE}`;
+    const cap = guardLogs();
+    try {
+      const patched = await call(patchCard, 'PATCH', {
+        path: `/api/v1/job-cards/${id}`,
+        params: { jobCardId: id },
+        body: { resume_file_id: resume({ snapshot: resumeText }) },
+      });
+      expect(patched.status).toBe(200);
+      expect(patched.body).toMatchObject({
+        redact_status: 'failed',
+        redact_fail_reason: 'strong_rule_hit',
+        has_resume: false,
+        resume_file_id: null,
+      });
+      const hits = cap.hits();
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toBe(
+        JSON.stringify({
+          name: 'resume_redact_guard_hit',
+          code: 'RESUME_REDACT_FAILED',
+          reason: 'residual',
+          job_card_id: id,
+        }),
+      );
+      missesSecrets(hits[0] ?? '', [resumeText, PHONE, '改卡残留']);
+    } finally {
+      cap.stop();
+    }
+  });
+
+  it('上传已失败记 timeout 一条，快照被丢掉后解析不再记', async () => {
+    const resumeText = '失败简历没有手机号。熟悉 Hive 九年。';
+    const selfText = '自述原文不进日志';
+    const cap = guardLogs();
+    try {
+      const created = await postCard({
+        jd_text: JD,
+        self_intro: selfText,
+        resume_file_id: resume({
+          snapshot: resumeText,
+          redactStatus: 'failed',
+          redactFailReason: 'timeout',
+        }),
+      });
+      expect(created.status).toBe(201);
+      expect(created.body).toMatchObject({
+        redact_status: 'failed',
+        redact_fail_reason: 'timeout',
+        has_resume: false,
+      });
+      const hits = cap.hits();
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toBe(
+        JSON.stringify({
+          name: 'resume_redact_guard_hit',
+          code: 'RESUME_REDACT_FAILED',
+          reason: 'timeout',
+        }),
+      );
+      missesSecrets(hits[0] ?? '', [resumeText, selfText, JD, '熟悉 Hive']);
+      arm(st.llm);
+      const res = await breakdown(created.body?.id as string);
+      expect(res.status).toBe(202);
+      expect(cap.hits()).toHaveLength(1);
+    } finally {
+      cap.stop();
+    }
+  });
+
+  it('上传已失败且原因是 strong_rule_hit 时日志记 strong_rule_hit', async () => {
+    const resumeText = '规则命中的失败快照。熟悉 Spark。';
+    const cap = guardLogs();
+    try {
+      const created = await postCard({
+        jd_text: JD,
+        resume_file_id: resume({
+          snapshot: resumeText,
+          redactStatus: 'failed',
+          redactFailReason: 'strong_rule_hit',
+        }),
+      });
+      expect(created.status).toBe(201);
+      expect(created.body).toMatchObject({
+        redact_status: 'failed',
+        redact_fail_reason: 'strong_rule_hit',
+      });
+      const hits = cap.hits();
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toBe(
+        JSON.stringify({
+          name: 'resume_redact_guard_hit',
+          code: 'RESUME_REDACT_FAILED',
+          reason: 'strong_rule_hit',
+        }),
+      );
+      missesSecrets(hits[0] ?? '', [resumeText, '熟悉 Spark']);
+    } finally {
+      cap.stop();
+    }
+  });
+
+  it('同一个 scope 只记一条，换一个 scope 再记一条', () => {
+    const cap = guardLogs();
+    try {
+      const first = {};
+      const second = {};
+      logResumeRedactGuardHit('residual', { scope: first });
+      logResumeRedactGuardHit('timeout', { scope: first });
+      logResumeRedactGuardHit('strong_rule_hit', { scope: second });
+      const hits = cap.hits();
+      expect(hits).toHaveLength(2);
+      expect(JSON.parse(hits[0] ?? '{}')).toMatchObject({ reason: 'residual' });
+      expect(JSON.parse(hits[1] ?? '{}')).toMatchObject({ reason: 'strong_rule_hit' });
+    } finally {
+      cap.stop();
+    }
   });
 });
