@@ -25,6 +25,7 @@ import {
   type PrepReservation,
 } from '@/server/prep/pipeline';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
+import { guardResumeForModel } from '@/server/resume/pre-model-guard';
 import { err, memCtx, UID } from '../kb/helpers';
 
 const DAY = '2026-10-28';
@@ -365,5 +366,86 @@ describe('岗位解析流水线', () => {
     book.insert({ ...duplicate, id: 's1', task_id: 's1', status: 'settled', idem_key: 's1' });
     book.insert({ ...duplicate, id: 's2', task_id: 's2', status: 'settled', idem_key: 's2' });
     expect(book.tally(UID, DAY, 'jobprep_daily')).toEqual({ used: 2, reserved: 1 });
+  });
+
+  it('AC-09-27 AC-09-32 redact failed 与 residual 命中按无简历计 1 次，载荷无简历原文，与成功路径同样 settle 一次', async () => {
+    const phone = '13812345678';
+    const failedText = '失败简历原文标记句。熟悉 Hive 九年。';
+    const leakedText = `残留简历原文标记句。电话 ${phone}`;
+    const { repo, jobCards, provider, ctx } = install();
+    const book = new MemoryPrepReservationRepo();
+    setPrepReservations(book);
+    const settle = vi.spyOn(repo, 'settleQuota');
+    const sentSince = (from: number) =>
+      provider.calls
+        .slice(from)
+        .flatMap((call) => call.messages.map((message) => message.content))
+        .join('\n');
+
+    const clean = await createCard(jobCards);
+    const cleanDone = await runPrepPipeline(ctx, clean.id, 'clean');
+    expect(cleanDone).toMatchObject({ ...ready, progress: 100 });
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
+    expect(book.tally(UID, DAY, 'jobprep_daily')).toEqual({ used: 1, reserved: 0 });
+
+    const cases = [
+      {
+        taskId: 'failed',
+        snapshot: failedText,
+        redact_status: 'failed' as const,
+        redact_fail_reason: 'model_error' as const,
+        reason: 'model_error' as const,
+      },
+      {
+        taskId: 'residual',
+        snapshot: leakedText,
+        redact_status: 'ok' as const,
+        redact_fail_reason: null,
+        reason: 'strong_rule_hit' as const,
+      },
+    ];
+    for (const [index, item] of cases.entries()) {
+      // 每用户每分钟 2 次。第三条生成前清掉内存频控，只比较结算，不测频控。
+      if (index > 0) clearRateLimitMemory();
+      const decision = guardResumeForModel({
+        jdText: JD,
+        resume: {
+          snapshot: item.snapshot,
+          redactStatus: item.redact_status,
+          redactFailReason: item.redact_fail_reason,
+          parseStatus: 'done',
+        },
+      });
+      expect(decision).toMatchObject({
+        ok: true,
+        count: 1,
+        analyzeAs: 'no-resume',
+        resumeText: null,
+        dropped: true,
+        reason: item.reason,
+      });
+      const from = provider.calls.length;
+      const card = await jobCards.create({
+        user_id: UID,
+        title: '数据开发',
+        jd_text: JD,
+        resume_file_id: crypto.randomUUID(),
+        resume_snapshot: item.snapshot,
+        redact_status: item.redact_status,
+        redact_fail_reason: item.redact_fail_reason,
+      });
+      const done = await runPrepPipeline(ctx, card.id, item.taskId);
+      const n = index + 2;
+      expect(done).toMatchObject({ ...ready, progress: 100, match_basis: 'none' });
+      const sent = sentSince(from);
+      expect(sent).not.toContain(item.snapshot);
+      expect(sent).not.toContain(phone);
+      expect(sent).not.toContain('<resume');
+      expect(settle).toHaveBeenCalledTimes(n);
+      expect(usage(repo)).toEqual({ used: n, reserved: 0 });
+      expect(book.tally(UID, DAY, 'jobprep_daily')).toEqual({ used: n, reserved: 0 });
+      expect(book.rows.filter((row) => row.status === 'settled')).toHaveLength(n);
+    }
   });
 });
