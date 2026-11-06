@@ -224,7 +224,8 @@ export async function sendMessage(
   await assertRate(ctx, qaRateKey(ctx.userId), QA_RATE.limit, QA_RATE.windowSec);
   const hold = await holdQuota(ctx, 'qa_daily');
   let hits: EntryRow[] = [];
-  if (conv.use_kb) {
+  // F08：问答恒检索。对话和读书仍只看 use_kb。引用是否收下仍由下面的 conv.use_kb 决定。
+  if (conv.type === 'qa' || conv.use_kb) {
     try {
       hits = await retrieve(ctx, conv, content);
     } catch {

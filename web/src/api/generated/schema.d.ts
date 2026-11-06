@@ -2408,7 +2408,10 @@ export interface operations {
             content: {
                 "application/json": {
                     type: components["schemas"]["ConvType"];
-                    /** @default false */
+                    /**
+                     * @description qa 恒检索知识库（F08）。省略时服务端把 qa 记为 true；传入 false 仍检索。chat 与 reading 缺省 false
+                     * @default false
+                     */
                     use_kb?: boolean;
                     space_scope?: components["schemas"]["Scope"];
                     book_title?: string;
