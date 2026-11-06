@@ -2225,3 +2225,7 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 基线 `a7b119e` 已包含 T50-03（合入 `ddeb9fa0`，原提交 `2cb8da62`）。`web/e2e/flags-config.spec.ts` 的「AC-09-44 押题开关关时直调返回 403」已从 `it.fails` 改回普通 `test`。上面 T50-03 一节已改成这个结果。
 
 用例：`web/tests/prep-mock-contract.test.ts` 的 `AC-09-44: 押题开关关闭时 POST /job-cards/{id}/questions 为 403 FEATURE_DISABLED，与 respond.ts 一致`。附录 E 的 AC-09-44 证据行仍指向 `web/tests/prep-flags-ui.test.tsx`。
+## T52-03 openapi 与 MSW 响应状态
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 MSW handler，不改 openapi，不加可见文案，不改基线 PNG。没有新迁移。
+`web/tests/static/msw-status-read.ts` 静态看 `web/src/mocks` 里每个函数会返回哪些 HTTP 状态，包括 `return` 到别的文件里的 helper。`web/tests/static/msw-response-status.ts` 把它对上 `api/openapi.yaml` 的 `paths`（不含二期 `x-phase2`）和 `info.x-error-codes`。`http.all` 注入器按错误码表回统一 Error，不记到某一个 operation。某个状态算对上，要么写在该 operation 的 `responses` 里，要么是 `x-error-codes` 里出现过的状态。对不上的叫缺失项，列在用例断言里。通用桩 `ROUTES.map` 的成功状态用生成路由上的那个码。
+用例：`web/tests/static/msw-response-status.test.ts`。附录 E 的证据行不改。
