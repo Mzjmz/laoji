@@ -1,13 +1,14 @@
 'use client';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { NicknameForm } from '@/components/settings/NicknameForm';
 import { qk } from '@/lib/api/hooks';
 import { getMe } from '@/lib/auth/api';
 import { cn } from '@/lib/utils';
 import { XiaojiMini } from '@/components/ui/Xiaoji';
+import { bindSearchShortcut, handleSearchShortcut } from './search-shortcut';
 
 /* eslint-disable @next/next/no-img-element -- 静态导航图标；顶栏头像是签名 URL */
 export const NAV = [
@@ -79,6 +80,19 @@ export function AppShell({
   showAccount = true,
 }: AppShellProps) {
   const path = usePathname() ?? '';
+  const router = useRouter();
+  const pathRef = useRef(path);
+  const pushRef = useRef(router.push);
+  pathRef.current = path;
+  pushRef.current = router.push;
+  // C7d/Q3-03：每个外壳只登记一次。路径和 push 从 ref 读，避免重复绑定。
+  useEffect(() => {
+    return bindSearchShortcut((event) => {
+      handleSearchShortcut(event, pathRef.current, (href) => {
+        pushRef.current(href);
+      });
+    });
+  }, []);
   const me = useQuery({ queryKey: qk.me, queryFn: getMe, retry: false });
   const nickname = me.data?.nickname?.trim() ?? '';
   const avatarUrl = me.data?.avatar_url?.trim() ?? '';

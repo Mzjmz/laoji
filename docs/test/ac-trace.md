@@ -2295,3 +2295,7 @@ v2.7.15：脱敏失败或兜底仍命中时，丢掉简历、按无简历继续�
 `web/src/mocks/fe-b-knowledge.ts` 的 `POST /files` 在扩展名和 10MB 之后核对原始前 5 字节。扩展名是 pdf 时，这 5 字节必须严格等于 `%PDF-`。空文件、短头、`%pdf-`、前置 BOM 或垃圾、HTML/JPEG 都返回 415，顶层 `code` 为 `UNSUPPORTED_FILE_TYPE`，`details.ext` 为 `pdf`。上传区仍用附录 F `upload.bad_type`（不支持 .{ext} 格式），不出现「已上传」。不看 MIME。文件名含 `scanned` 不能跳过魔数，也不能把伪 PDF 判成扫描件。超过 10MB 仍先返回 413。带合法 `%PDF-` 头、每页可见字少于 20 的 PDF 仍是 422 `SCANNED_PDF`。md / txt 仍可上传。
 `web/tests/knowledge-api.test.ts` 的 `scanned.pdf` 夹具改为 `%PDF-1.4` 头。`web/tests/knowledge-upload-magic.test.ts` 用真实 multipart 覆盖 entry / reading，并核对 prep 里 resume / jd 已有的魔数拒绝。`web/e2e/security-render.spec.ts` 的伪 PDF 用例仍是普通 `test`。
 用例：`web/tests/knowledge-upload-magic.test.ts`。附录 E 的 AC-G-7 证据行仍指向 `web/tests/components/entry-detail-markdown.test.tsx`。
+## T54-02 全局 Ctrl+K / Cmd+K 打开检索
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。无对应独立 AC 号。这是 C7d/Q3-03 残留。不改检索 API，不改 300ms debounce，不加可见文案，不改 openapi。没有新迁移。
+登录后的 `AppShell`（知识库、对话、读书、面试准备、设置）监听 `keydown`。`Ctrl` 或 `Cmd` 加物理键 `KeyK`（没有 Alt、没有 Shift、不是按住重复）时 `router.push('/knowledge/search')`。已经在 `/knowledge/search` 时聚焦 `#knowledge-search-q`，不再 push。焦点在文本输入框、多行输入或 contenteditable 里时不拦截，留给系统默认。多个外壳同时在时，窗口上只挂一个监听，后挂的覆盖先挂的。
+`web/tests/components/search-debounce.test.tsx` 曾声明不实现 Cmd-K / Ctrl-K。那条 300ms 行为不变。快捷键在 `web/tests/components/search-shortcut.test.tsx`。
