@@ -2384,3 +2384,13 @@ T43-08、T48-06、T48-08 里写的五行额度卡是当时的行为。
 DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_length*`，会话改名仍解析为 `prep.title_too_long`，不是 `common.too_long`。对应用例标 `it.fails`。不改 `src/lib/errors.ts`。
 
 用例：`web/tests/server/kb/validation-resource.test.ts`。附录 E 的 AC-05-1 至 AC-05-5 证据行仍指向原来的 `web/tests` 用例。AC-G-12 仍指向 `web/tests/static/s11-copy-source.test.ts`。
+
+## T56-04 知识库 MSW 校验与服务端对齐
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `/files`，不改 EntryDrawer，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/src/mocks/fe-b-knowledge.ts` 六处与服务端 `spaces.ts`、`entries.ts` 对齐。空间与分类名称先 trim：空名是 `min_length_1`，超过 20 个码点是 `max_length_20`，非字符串是 `must_be_string`。都是 400 `VALIDATION_ERROR`，details 为 `{field, reason}`。分类排序：`category_ids` 不是数组为 `must_be_array`；不是该空间全部分类的排列（重复、遗漏、其他空间的 id）为 `must_match_space_categories`；某一项不是 uuid 为 `category_ids[i]` / `must_be_uuid`。删除分类 `mode=move` 且目标是自身时，details 为 `target_category_id` / `same_as_source`，分类和条目都不动。条目 POST 与 PATCH：title 1–100（trim），question 最多 500，content_md 最多 20000，按码点计。超长是 400，details 含 `field`、`reason=max_length_<n>` 和 `resource:'entry'`。合法的改名、排序、迁移和保存行为不变。
+
+条目编辑保存时，服务端返回上述超长，编辑区显示附录 F `entry.too_long`。输入和本地草稿都还在，不跳转，version 不加。
+
+用例：`web/tests/mocks/knowledge-validation-parity.test.ts`；`web/tests/components/entry-editor-too-long.test.tsx`。附录 E 的 AC-04-2、AC-04-5、AC-05-1 证据行仍指向原来的用例。
