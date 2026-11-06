@@ -2511,3 +2511,13 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 岗位解析、匹配、押题、问答、整理、PPT 大纲在组 GatewayRequest 时把这次替换次数写入 `redacted_count`。网关照旧写入 `llm_call_log`，不写正文。匹配步在 T59-01 之后对 JD、自述和知识库条目占位并计数；问答在 T59-02 之后对历史 user 与 assistant、当前提问和候选条目标题都计数。没有三类号码时次数是 0。
 
 用例：`web/tests/server/llm/payload-pii-audit.test.ts`、`web/tests/server/resume/mask-pii.test.ts`。附录 E 的 AC-09-26、AC-09-27、AC-09-29 证据行仍指向原来的用例。上面 FIX-Q1905 的四行证据也不改。
+
+## T60-01 准备 MSW match 在未完成时补 reason=not_ready
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改服务端，不改 MatchView / CardStage，不加可见文案，不改 openapi。没有新迁移。
+
+`web/src/mocks/prep/handlers.ts` 的 `POST /job-cards/:jobCardId/match` 在 `analyze_status` 不是 `ready` 时返回 409 `STATE_CONFLICT`，`details` 为 `{ reason: 'not_ready' }`。这与服务端 `generateMatch` 在 `requireReady` 且 `analyze_status` 不是 `ready` 时的 details 一致。`none`、`generating`、`partial`、`failed` 都走这条。这次请求不改卡、不占配额。不存在的卡仍是 404 `NOT_FOUND`，details 为 `{}`。未完成时即使带脱敏场景，也先返回 `not_ready`。
+
+`analyze_status=ready` 仍进入原来的 `startAnalysis`。正常请求 202，`analyze_status=generating`，轮询到 `ready` 后结算 1 次。`x-mock-scenario=redacting` 或 `notice=pending` 仍是 409，`details.reason=redacting`，卡保持 ready，不计次。`phase=running` 仍是 409 `TASK_IN_PROGRESS`。额度已满仍是 429 `QUOTA_EXCEEDED`。
+
+用例：`web/tests/mocks/prep-match-parity.test.ts`。附录 E 的 AC-09-3 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。
