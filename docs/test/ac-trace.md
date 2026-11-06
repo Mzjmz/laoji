@@ -2469,3 +2469,12 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 合法的 hybrid、keyword 和 query 里的 `[mock:degraded]` 仍按原来的关键词命中与降级口径。`?mock=` 和非 embed_gate 的 `x-mock-scenario` 仍交给通用桩，所以 `?mock=search_degraded` 的 `{q:'x'}` 仍是降级的 200。embed_gate 仍只在语义模式跳过尚未 done 的条目。带上的 space_ids、category_ids、tags、difficulty 会收窄结果；空数组不收窄。
 
 用例：`web/tests/mocks/search-validation-parity.test.ts`。附录 E 的 AC-07-1 证据行仍指向 `web/tests/flows/flow-kb-search-ask.test.tsx`。AC-07-4 证据行仍指向 `web/tests/components/search-p07.test.tsx`。AC-07-5 证据行仍指向 `web/tests/client-stream.test.ts`。
+## T58-04 PPT MSW 大纲的章节与页数前置
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改服务端，不改 PptPanel / ScopeStep，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/src/mocks/ppt-handlers.ts` 的 POST `/ppt/projects/:id/outline` 与 `generatePptOutline` 一样先查页数再查章节。`scope.pages` 缺省按 12。小于 3 或大于 30 返回 400 `VALIDATION_ERROR`，`details` 为 `field=scope.pages`、`reason=pages_range`。`focus_chapters` 缺失或为空返回 400，`details` 为 `field=scope.focus_chapters`、`reason=min_items_1`。页数越界先于空章节。这两类 400 不写大纲、不改 step，也不消耗 `mockPpt.fail`。项目不存在仍是 404。合法选章后仍按页数写出「第 N 页 / 要点一、要点二」，`step=outline`，只清掉 `stale_flags.outline`（已有文件时仍标 `generate`）。创建项目时章节仍可以为空。PATCH 仍拒绝 2 与 31。不改 T57-03 的 generate / stale / step / 读书会话校验。
+
+`web/tests/ppt-api.test.ts` 的 AC-12-6 在打 502 / 429 之前先写入一章。组件测和 e2e 走范围确认，本身会先选章。
+
+用例：`web/tests/mocks/ppt-outline-parity.test.ts`。附录 E 的 AC-12-2 证据行仍指向 `web/tests/server/ppt/scope-outline.test.ts`，AC-12-4 仍指向 `web/tests/server/ppt/projects-ac12.test.ts`。

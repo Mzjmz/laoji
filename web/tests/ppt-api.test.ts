@@ -79,6 +79,9 @@ describe('ppt api', () => {
 
   it('AC-12-6 大纲 POST /outline：502 为 ppt.failed，429 为 quota.exhausted', async () => {
     const created = await ppt.createProject(CONV);
+    await ppt.saveOutline(created.id, {
+      scope: { book_title: '虚构书稿', audience: '团队分享', pages: 12, focus_chapters: ['第1章'] },
+    });
     mockPpt.fail('upstream');
     const upstream = await fail(ppt.generateOutline(created.id));
     expect(upstream).toMatchObject({ status: 502, code: 'AI_UPSTREAM_ERROR' });
