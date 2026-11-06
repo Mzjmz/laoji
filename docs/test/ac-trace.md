@@ -2521,3 +2521,10 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `analyze_status=ready` 仍进入原来的 `startAnalysis`。正常请求 202，`analyze_status=generating`，轮询到 `ready` 后结算 1 次。`x-mock-scenario=redacting` 或 `notice=pending` 仍是 409，`details.reason=redacting`，卡保持 ready，不计次。`phase=running` 仍是 409 `TASK_IN_PROGRESS`。额度已满仍是 429 `QUOTA_EXCEEDED`。
 
 用例：`web/tests/mocks/prep-match-parity.test.ts`。附录 E 的 AC-09-3 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。
+## T60-02 聊天 MSW 点赞点踩校验对齐
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改聊天组件，不改服务端，不加可见文案，不改 openapi。没有新迁移。
+
+`web/src/mocks/fe-b-chat.ts` 的 PUT `/messages/:messageId/feedback` 与服务端 `setFeedback` 同一顺序，正文先按路由 `readJson` 读取。空正文是 400，`field=body`、`reason=required`。坏 JSON 是 `body` / `invalid_json`。`messageId` 不是 uuid 是 `messageId` / `must_be_uuid`。正文不是对象是 `body` / `must_be_object`。缺 `feedback` 键是 `feedback` / `required`。值不是 `up`、`down` 或 `null` 是 `feedback` / `invalid_enum`。这些 400 都不改已有的 feedback。`up`、`down`、`null` 仍是 204，并写入该消息。消息不存在是 404，且只在校验通过之后。
+
+用例：`web/tests/mocks/chat-feedback-parity.test.ts`。附录 E 的 AC-08 证据行仍指向原来的用例。Q35-02 的 `qa_feedback` 仍只在 PUT 成功之后上报，组件测仍是 `web/tests/components/chat-feedback-track.test.tsx`。
