@@ -284,6 +284,25 @@ async function fileText(file: {
   }
 }
 
+/** 原始前 5 字节，按 Latin-1。读不到时返回空串，调用方按不是 PDF 拒绝。 */
+async function pdfMagic(file: {
+  slice?: (start: number, end?: number) => { arrayBuffer: () => Promise<ArrayBuffer> };
+  arrayBuffer?: () => Promise<ArrayBuffer>;
+}): Promise<string> {
+  try {
+    const buf =
+      typeof file.slice === 'function'
+        ? await file.slice(0, 5).arrayBuffer()
+        : typeof file.arrayBuffer === 'function'
+          ? await file.arrayBuffer()
+          : null;
+    if (!buf) return '';
+    return String.fromCharCode(...new Uint8Array(buf).subarray(0, 5));
+  } catch {
+    return '';
+  }
+}
+
 /** 以 %PDF- 开头才计字。有 /Type /Page 时只数括号里的正文；没有页对象时整份当 1 页。 */
 async function sparsePdf(file: {
   text?: () => Promise<string>;
@@ -593,9 +612,12 @@ export const knowledgeHandlers: HttpHandler[] = [
     const ext = (f.name.split('.').pop() ?? '').toLowerCase();
     if (!['md', 'txt', 'pdf'].includes(ext)) return err(415, 'UNSUPPORTED_FILE_TYPE', { ext });
     if (f.size > 10 * 1024 * 1024) return err(413, 'PAYLOAD_TOO_LARGE');
-    // 文件名桩留给既有单测。正文判定见 sparsePdf：扩展名是 pdf 但文件头不是 %PDF- 的情况不在这里拒绝。
-    if (f.name.includes('scanned') || (ext === 'pdf' && (await sparsePdf(f))))
-      return err(422, 'SCANNED_PDF');
+    // 与服务端 validateFile 相同：扩展名是 pdf 时，原始前 5 字节必须是 %PDF-。
+    // 不看 MIME。文件名里的 scanned 不能代替魔数，伪 PDF 也不能当成扫描件。
+    if (ext === 'pdf' && (await pdfMagic(f)) !== '%PDF-') {
+      return err(415, 'UNSUPPORTED_FILE_TYPE', { ext });
+    }
+    if (ext === 'pdf' && (await sparsePdf(f))) return err(422, 'SCANNED_PDF');
     return HttpResponse.json(
       {
         id: uuid(),

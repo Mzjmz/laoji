@@ -2273,3 +2273,8 @@ v2.7.15：脱敏失败或兜底仍命中时，丢掉简历、按无简历继续�
 `web/tests/server/resume/pre-model-guard.test.ts` 对两条入口各跑一次 `runGuardedAnalysis`。redact failed（快照无手机号，`redactFailReason=model_error`）和 residual 命中（`redactStatus=ok` 但快照仍有手机号）都是 `count: 1`、`analyzeAs=no-resume`、`resumeText: null`、`dropped: true`。交给模型的载荷没有简历原文，也没有手机号。
 `web/tests/server/prep/pipeline.test.ts` 用 `MemoryRepo` 和 `MemoryPrepReservationRepo`。先跑一张无简历的成功卡，`settleQuota` 1 次，已用 1、预留 0，预留行 settled 1 条。再跑 redact failed 和 residual 两张卡：兜底决策同样是 `count: 1`、`analyzeAs=no-resume`、`resumeText: null`；流水线走到完成，`match_basis=none`；这几步的模型消息不含简历原文、手机号和 `<resume`。每张卡再 settle 一次，与成功路径相同。mock 预留账本的 used 同步加 1，reserved 保持 0。
 用例：`web/tests/server/prep/pipeline.test.ts`、`web/tests/server/resume/pre-model-guard.test.ts`。附录 E 的 AC-09-27 指向流水线那一条，AC-09-32 指向发送前兜底那一条。上传夹具和浏览器 MSW 的旧用例仍在，不再作为这两行的证据。
+## T53-08 知识库 MSW 伪 PDF
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改服务端，不加可见文案，不改 openapi。没有新迁移。
+`web/src/mocks/fe-b-knowledge.ts` 的 `POST /files` 在扩展名和 10MB 之后核对原始前 5 字节。扩展名是 pdf 时，这 5 字节必须严格等于 `%PDF-`。空文件、短头、`%pdf-`、前置 BOM 或垃圾、HTML/JPEG 都返回 415，顶层 `code` 为 `UNSUPPORTED_FILE_TYPE`，`details.ext` 为 `pdf`。上传区仍用附录 F `upload.bad_type`（不支持 .{ext} 格式），不出现「已上传」。不看 MIME。文件名含 `scanned` 不能跳过魔数，也不能把伪 PDF 判成扫描件。超过 10MB 仍先返回 413。带合法 `%PDF-` 头、每页可见字少于 20 的 PDF 仍是 422 `SCANNED_PDF`。md / txt 仍可上传。
+`web/tests/knowledge-api.test.ts` 的 `scanned.pdf` 夹具改为 `%PDF-1.4` 头。`web/tests/knowledge-upload-magic.test.ts` 用真实 multipart 覆盖 entry / reading，并核对 prep 里 resume / jd 已有的魔数拒绝。`web/e2e/security-render.spec.ts` 的伪 PDF 用例仍是普通 `test`。
+用例：`web/tests/knowledge-upload-magic.test.ts`。附录 E 的 AC-G-7 证据行仍指向 `web/tests/components/entry-detail-markdown.test.tsx`。
