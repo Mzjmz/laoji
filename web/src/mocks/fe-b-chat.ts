@@ -74,6 +74,11 @@ export const KB: (Citation & { hybrid: number; vector: number })[] = [
 ];
 
 export type ChatScenario = 'interrupt' | 'upstream' | 'cite_invalid' | 'cite_oob' | 'inject';
+/** 附件行。未登记的 id 按不存在处理（404）。读书上传桩要先 putFile 再发送。 */
+export interface MockUpload {
+  parse_status: 'pending' | 'done' | 'failed' | 'scanned_pdf';
+  file_deleted_at?: string | null;
+}
 interface Arm {
   scenario?: ChatScenario;
   hybrid?: number;
@@ -100,6 +105,7 @@ interface State {
     file_ids?: string[];
   } | null;
   tasks: Map<string, { book: string; items: EntryInput[] }>;
+  files: Map<string, MockUpload>;
 }
 const st: State = {
   convs: [],
@@ -110,6 +116,7 @@ const st: State = {
   prompts: [],
   lastSend: null,
   tasks: new Map(),
+  files: new Map(),
 };
 let seq = 0;
 let armed: Arm | null = null;
@@ -129,6 +136,7 @@ function reset() {
   st.prompts = [];
   st.lastSend = null;
   st.tasks.clear();
+  st.files = new Map();
 }
 
 export const mockChat = {
@@ -143,6 +151,10 @@ export const mockChat = {
     if (c) c.updated_at = '2020-01-01T00:00:00.000Z';
   },
   answerStatus: (id: string) => st.messages.find((m) => m.id === id)?.answer_status,
+  /** 登记一条附件，供 POST messages 按服务端规则查 parse_status / 删除。 */
+  putFile(id: string, file: MockUpload) {
+    st.files.set(id, file);
+  },
 };
 reset();
 
@@ -259,6 +271,54 @@ const notesOf = (categoryId: string) =>
  * 最近 CTX_ROUNDS 个已完成轮，再加当前用户消息。
  * 一轮 = 一条用户消息 + 它的助手回复。当前这轮不占名额，也不按消息条数切，避免拆开一轮。
  */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * retry_of 与 messages.ts 对齐：非法 uuid 400；不存在或不属于本会话 404；
+ * 不是 assistant，或 status 不是 interrupted / failed → 409 not_interrupted。
+ * failed 仍放行：upstream 场景把回答写成 failed，AC-08-4 组件测会重试并期望 200。
+ * 服务端未出 delta 时不写消息，出过 delta 时 status 是 interrupted，没有这条 failed 行。
+ */
+function retryGuard(conversationId: string, retryOf: unknown) {
+  if (retryOf === undefined) return undefined;
+  if (typeof retryOf !== 'string' || !UUID_RE.test(retryOf)) {
+    return err(400, 'VALIDATION_ERROR', { field: 'retry_of', reason: 'must_be_uuid' });
+  }
+  const prev = st.messages.find((m) => m.id === retryOf);
+  if (!prev || prev.conversation_id !== conversationId) return err(404, 'NOT_FOUND');
+  if (prev.role !== 'assistant' || (prev.status !== 'interrupted' && prev.status !== 'failed')) {
+    return err(409, 'STATE_CONFLICT', { reason: 'not_interrupted' });
+  }
+  return undefined;
+}
+
+/** file_ids：非数组、超过 5 个、非 uuid、不存在或已删、未解析完。重复 id 先去重。 */
+function fileGuard(fileIds: unknown) {
+  if (fileIds === undefined) return undefined;
+  if (!Array.isArray(fileIds)) {
+    return err(400, 'VALIDATION_ERROR', { field: 'file_ids', reason: 'must_be_array' });
+  }
+  if (fileIds.length > 5) {
+    return err(400, 'VALIDATION_ERROR', { field: 'file_ids', reason: 'max_items_5' });
+  }
+  const ids: string[] = [];
+  for (let i = 0; i < fileIds.length; i += 1) {
+    const id = fileIds[i];
+    if (typeof id !== 'string' || !UUID_RE.test(id)) {
+      return err(400, 'VALIDATION_ERROR', { field: `file_ids[${i}]`, reason: 'must_be_uuid' });
+    }
+    if (!ids.includes(id)) ids.push(id);
+  }
+  for (const id of ids) {
+    const file = st.files.get(id);
+    if (!file || file.file_deleted_at) return err(404, 'NOT_FOUND');
+    if (file.parse_status !== 'done') {
+      return err(409, 'STATE_CONFLICT', { reason: 'file_not_ready', file_id: id });
+    }
+  }
+  return undefined;
+}
+
 function contextWindow(messages: Stored[]): Stored[] {
   const current = messages[messages.length - 1];
   if (!current) return [];
@@ -367,24 +427,26 @@ export const chatHandlers: HttpHandler[] = [
     if (!c) return undefined;
     const body = (await request.json()) as {
       content?: string;
-      retry_of?: string;
-      file_ids?: string[];
+      retry_of?: unknown;
+      file_ids?: unknown;
     };
     const content = body.content ?? '';
     const max = c.type === 'reading' ? NOTE_MAX : CHAT_MAX;
     if (!content.trim() || Array.from(content).length > max)
       return err(400, 'VALIDATION_ERROR', { field: 'content' });
-    if (body.retry_of && !st.messages.some((m) => m.id === body.retry_of && m.role === 'assistant'))
-      return err(400, 'VALIDATION_ERROR', { field: 'retry_of' });
+    const retryErr = retryGuard(c.id!, body.retry_of);
+    if (retryErr) return retryErr;
+    const fileErr = fileGuard(body.file_ids);
+    if (fileErr) return fileErr;
     const arm = takeArm(request);
     bindQuotaDay();
     if (arm.used != null) st.qaUsed = arm.used;
     if (st.qaUsed >= QA_DAILY_LIMIT) return err(429, 'QUOTA_EXCEEDED', qaQuotaDetails());
     st.lastSend = {
       content,
-      retry_of: body.retry_of,
+      retry_of: typeof body.retry_of === 'string' ? body.retry_of : undefined,
       conversationId: c.id,
-      file_ids: body.file_ids,
+      file_ids: Array.isArray(body.file_ids) ? (body.file_ids as string[]) : undefined,
     };
     // Schema requires citations, no_kb_hit, card_type, card_payload, feedback. User rows still omit them (Q6-13 follow-up).
     const user = {

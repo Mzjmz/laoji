@@ -129,12 +129,11 @@ describe('FE-4 P13 读书会话', () => {
   it('笔记文件作为第一句附件发送', async () => {
     // jsdom 的 FormData 与 undici fetch 不兼容，mock 里解析 multipart 会失败；这里只验证前端把 file_id 带进第一句
     server.use(
-      http.post('*/api/v1/files', () =>
-        HttpResponse.json(
-          { id: '00000000-0000-4000-8000-00000000f001', status: 'ready' },
-          { status: 201 },
-        ),
-      ),
+      http.post('*/api/v1/files', () => {
+        const id = '00000000-0000-4000-8000-00000000f001';
+        mockChat.putFile(id, { parse_status: 'done' });
+        return HttpResponse.json({ id, status: 'ready' }, { status: 201 });
+      }),
     );
     const dlg = await openNew();
     fireEvent.change(screen.getByRole('textbox', { name: '书名' }), {
