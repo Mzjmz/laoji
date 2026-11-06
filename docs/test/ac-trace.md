@@ -2230,3 +2230,7 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 `web/tests/static/msw-status-read.ts` 静态看 `web/src/mocks` 里每个函数会返回哪些 HTTP 状态，包括 `return` 到别的文件里的 helper。`web/tests/static/msw-response-status.ts` 把它对上 `api/openapi.yaml` 的 `paths`（不含二期 `x-phase2`）和 `info.x-error-codes`。`http.all` 注入器按错误码表回统一 Error，不记到某一个 operation。某个状态算对上，要么写在该 operation 的 `responses` 里，要么是 `x-error-codes` 里出现过的状态。对不上的叫缺失项，列在用例断言里。通用桩 `ROUTES.map` 的成功状态用生成路由上的那个码。
 用例：`web/tests/static/msw-response-status.test.ts`。附录 E 的证据行不改。
 `web/tests/static/msw-status-read.ts` 静态看 `web/src/mocks` 里每个函数会返回哪些 HTTP 状态，包括 `return` 到别的文件里的 helper。`web/tests/static/msw-response-status.ts` 把它对上 `api/openapi.yaml` 的 `paths`（不含二期 `x-phase2`）和 `info.x-error-codes`。`http.all` 注入器按错误码表回统一 Error，不记到某一个 operation。某个状态算对上，要么写在该 operation 的 `responses` 里，要么是 `x-error-codes` 里出现过的状态。对不上的叫缺失项，列在用例断言里。通用桩 `ROUTES.map` 的成功状态用生成路由上的那个码。`GET /exports/{exportId}/file` 只给 mock 的 `download_url` 回 zip，openapi 没有这条 operation，用例把它单独列出来，不算缺失项。
+## T52-04 脱敏 JD / 简历夹具与评测报告
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+`eval/injection` 与 `eval/prep` 已在 main。本任务不调用它们，夹具放在同级的 `eval/fixtures`。岗位说明和简历是虚构的，姓名用样本甲到样本辛，没有手机、邮箱、证件号或住址。`recorded/pass.jsonl` 与 `recorded/mixed.jsonl` 是录制回答。`report.mjs` 只读这些文件，写出 Markdown 与 JSON，里面有通过率和失败样例摘要。`source` 不是 `recorded` 或 `mock`，或者带上 `--live`，脚本退出 2，不调用模型。
+用例：`web/tests/static/eval-fixtures-report.test.ts`。附录 E 的 AC-09-7、AC-09-20 仍是 manual，证据仍指向 `eval/prep` 的评分夹具。本报告不代替真模型评测。
