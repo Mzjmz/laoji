@@ -2244,3 +2244,6 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改可见文案，不改 openapi，没有新迁移。
 开发规范 §8 禁止日志出现手机、邮箱全文和身份证。`isSensitiveLogValue` 原本丢掉手机、邮箱和长过 64 字的字符串。18 位身份证短于这个上限，校验通过的号码（含 NFKC 与数字间空白、短横，与 `residual()` 相同）现在整段丢掉，不截断。无效 18 位号码仍保留。safe-log、llm/log、respond 都走这一处。
 用例：`web/tests/server/http/log-redact.test.ts`。附录 E 没有对应的新行。Q23-06 的证据行仍指向 `web/tests/static/log-pii.test.ts`。
+## T52-07 运维 runbook 与回滚演练
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
+`docs/ops/runbook.md` 写本地 Web 与本地 Docker Postgres 的启动和停止、已部署环境指向 `docs/ops/上线runbook.md` 第 1.5 节、`feature_*` 只经 service_role 改 `system_config` 的三个已有键、常见错误码排查，以及 `git revert` 之后重新部署。本地 Docker 演练只留记录模板。本文不执行这些步骤，不写 `scripts/staging/deploy.sh` 的参数。不改业务 src，不加可见文案，不改 openapi，没有新迁移。AC-OPS-1、AC-OPS-2 的证据行不改。
