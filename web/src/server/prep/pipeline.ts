@@ -435,10 +435,14 @@ function skillCount(row: JobCardRow): number {
 }
 
 /**
- * 整轮三步都成功才记 jd_analyze_done。失败、partial、迟到丢弃时分析状态不是 ready，不记。
- * 重放已完成的 taskId 走 reused，不会进到这里。事件写失败只记 code，不丢掉岗位卡，也不再动配额。
+ * 三步都是 ok 且 analyze_status=ready 才记 jd_analyze_done。失败、partial、迟到丢弃不记。
+ * runPrepPipeline 重放已完成的 taskId 走 reused，提前返回，不会进到这里。
+ * retryJobCard 只在本次重试把卡补到 ready 之后调用。卡已不是 partial 时重试直接拒绝，不会再记。
+ * startedMs：整轮从流水线受理后起算；重试从本次重试受理的 nowMs 起算（与 jd_analyze_step_retry 的 created_at 同一时刻）。
+ * props 只有 job_card_id、duration_ms、skill_count。正文经 trackPrepEvent 丢掉。
+ * 事件写失败只记 EVENT_WRITE_FAILED，不丢掉岗位卡，也不再动配额。
  */
-async function recordAnalyzeDone(
+export async function recordAnalyzeDone(
   ctx: Ctx,
   repo: JobCardRepo,
   jobCardId: string,

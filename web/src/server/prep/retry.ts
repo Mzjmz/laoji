@@ -14,6 +14,7 @@ import {
 } from '@/server/prep/breakdown';
 import { generateChecklist } from '@/server/prep/checklist';
 import { generateMatch } from '@/server/prep/match-service';
+import { recordAnalyzeDone } from '@/server/prep/pipeline';
 import {
   notePrepStep2Failed,
   openPrepReservation,
@@ -425,8 +426,12 @@ export async function retryJobCard(
       }
     }
     const runCtx = withDeadline(ctx, opts?.deadlineAt);
-    if (hold) return await runStep2(runCtx, db, row.id, hold);
-    return await generateChecklist(runCtx, db, row.id);
+    const out = hold
+      ? await runStep2(runCtx, db, row.id, hold)
+      : await generateChecklist(runCtx, db, row.id);
+    // duration_ms 从本次重试受理 nowMs 起算，与上面 jd_analyze_step_retry 的 created_at 同一时刻。
+    await recordAnalyzeDone(runCtx, db.repo, row.id, nowMs);
+    return out;
   } finally {
     if (!shared) inflight.delete(row.id);
   }

@@ -253,10 +253,7 @@ describe('jd_analyze_done', () => {
     assertNoOriginal(repo);
   });
 
-  it.fails('AC-09-2 partial 经失败步重试补齐后记 1 条，且不重复扣次', async () => {
-    // DEFECT: 线上 retryJobCard 把失败步补到 analyze_status=ready 后不写 jd_analyze_done。
-    // 这条事件只从 runPrepPipeline 的 recordAnalyzeDone 写出。重试路由不调用它。
-    // 岗位卡已是 ready，断言仍要求记 1 条且不重复扣次。不改生产逻辑。
+  it('AC-09-2 partial 经失败步重试补齐后记 1 条，且不重复扣次', async () => {
     const { repo, jobCards, ctx, setMode } = install();
     const settle = vi.spyOn(repo, 'settleQuota');
     setMode('step2');
@@ -287,6 +284,43 @@ describe('jd_analyze_done', () => {
     expect(doneEvents(repo, planCard.id)).toHaveLength(1);
     expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
     expect(settle).toHaveBeenCalledTimes(2);
+    assertNoOriginal(repo);
+  });
+
+  it('AC-09-2 同一重试再次请求不重复记录 jd_analyze_done', async () => {
+    let nowMs = ORIGIN;
+    const { repo, jobCards, ctx, setMode } = install({
+      clock: { now: () => new Date(nowMs) },
+    });
+    const settle = vi.spyOn(repo, 'settleQuota');
+    setMode('step2');
+    const card = await createCard(jobCards);
+    await runPrepPipeline(ctx, card.id, 'retry-replay');
+    expect(doneEvents(repo, card.id)).toHaveLength(0);
+    setMode('ok');
+    const llm = ctx.llm.chat.bind(ctx.llm);
+    ctx.llm.chat = async (req) => {
+      if (req.scene === 'job_plan') nowMs += 1800;
+      return llm(req);
+    };
+    const matched = await retryJobCard(ctx, card.id);
+    expect(matched).toMatchObject(ready);
+    expect(doneEvents(repo, card.id)).toEqual([
+      expect.objectContaining({
+        name: 'jd_analyze_done',
+        props: { job_card_id: card.id, duration_ms: 1800, skill_count: 3 },
+      }),
+    ]);
+    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
+    expect(settle).toHaveBeenCalledTimes(1);
+
+    await expect(retryJobCard(ctx, card.id)).rejects.toMatchObject({
+      code: 'STATE_CONFLICT',
+      details: { reason: 'not_partial' },
+    });
+    expect(doneEvents(repo, card.id)).toHaveLength(1);
+    expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
+    expect(settle).toHaveBeenCalledTimes(1);
     assertNoOriginal(repo);
   });
 
