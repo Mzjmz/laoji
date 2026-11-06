@@ -244,7 +244,8 @@ export const prepHandlers: HttpHandler[] = [
     const scenario = scenarioOf(request);
     const rec = cards.get(String(params.jobCardId));
     if (!rec) return err(404, 'NOT_FOUND');
-    if (rec.card.analyze_status !== 'ready') return err(409, 'STATE_CONFLICT');
+    if (rec.card.analyze_status !== 'ready')
+      return err(409, 'STATE_CONFLICT', { reason: 'not_ready' });
     return startAnalysis(rec, scenario);
   }),
   http.post(p('/job-cards/:jobCardId/retry'), ({ params, request }) => {
