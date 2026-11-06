@@ -2247,3 +2247,12 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 ## T52-07 运维 runbook 与回滚演练
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
 `docs/ops/runbook.md` 写本地 Web 与本地 Docker Postgres 的启动和停止、已部署环境指向 `docs/ops/上线runbook.md` 第 1.5 节、`feature_*` 只经 service_role 改 `system_config` 的三个已有键、常见错误码排查，以及 `git revert` 之后重新部署。本地 Docker 演练只留记录模板。本文不执行这些步骤，不写 `scripts/staging/deploy.sh` 的参数。不改业务 src，不加可见文案，不改 openapi，没有新迁移。AC-OPS-1、AC-OPS-2 的证据行不改。
+## T53-04 附录 D 埋点白名单静态对账
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+`web/tests/static/appendix-d-whitelist.test.ts` 只读。冻结表 `web/tests/static/fixtures/appendix-d-events.md` 与 PRD v2.7.15 附录 D 事件表同步。本机找得到 `docs/prd/当前版/PRD-v2.7.md` 时，用例再解析原文，逐格核对冻结表。仓库 git 树里没有这份 PRD，找不到时只用冻结表。
+对账对象是 `EVENT_WHITELIST`。缺失是附录 D 有、白名单没有。多余是白名单有、附录 D 事件表没有。
+缺失：`quota_blocked_click`、`achievement_placeholder_click`。这两条在 `web/src/lib/track.ts` 的 `FRONTEND_EVENTS` 里，前端没有 `track()`。白名单没有它们时，`filterEventProps` 对客户端上报返回 null，`POST /events` 会丢掉。两条都用 `it.fails` 锁住，注释标 DEFECT。不改白名单。
+多余：`cite_invalid`。PRD §4 与 AC-08-9 要求内部记录，附录 D 事件表没有这一行。服务端 `messages.ts` 会写。不从白名单删除，不改 PRD。需 PRD 更新：事件表补上这一行，或写明它是表外的内部记录。
+属性：`late_result_discarded` 附录 D 有 `kind`，白名单只有 `job_card_id`、`step`。`kind` 会被丢掉。`it.fails` 标 DEFECT。`question_expand` 白名单多 `status`，`question_mark` 白名单多 `category`。附录 D 用分号把这两个属性分给两个事件，`FRONTEND_EVENTS` 与这个分法一致。白名单是超集，不删。`ppt_generate` 按「前端 / 服务端」与两个事件对齐后是服务端；白名单是 `both`。`web/tests/server/kb/svc-events.test.ts` 已锁定客户端可以上报 `ppt_generate`。不改 source。
+服务端未写：白名单里 source 为 server 或 both 的事件，在 `web/src/server` 的 `trackServerEvent`、`emitServerEvent`、`trackPrepEvent`、`runTracked`、`trackCreated`、`trackQuota`、`insertEvent` 调用里没有该事件名。`j14_free_regen_used` 记在 allowlist，注明 T53-01。T53-01 合入并开始写入后删掉这条例外。`jd_analyze_done` 不在 allowlist。`breakdown.ts` 写明成功路径还不报这条，整轮完成也没有写入。`it.fails` 标 DEFECT。不改服务端。
+用例：`web/tests/static/appendix-d-whitelist.test.ts`。附录 E 的 AC-09-13 仍指向 `web/tests/track.test.ts`。AC-OPS-1 仍是 manual。
