@@ -19,8 +19,6 @@ type Kept = Finding & { reason: string };
 
 const REASON_TAG = 'lib/chat/api.ts qa.non_kb_tag detection string';
 const REASON_Q19 = 'remove after Q19-10';
-const REASON_TITLE = 'pre-existing entry.draft_overwrite_title';
-const REASON_EMPTY = 'pre-existing space.empty';
 
 const WEB = path.resolve(__dirname, '../..');
 const COPY_PATH = path.join(WEB, '../docs/spec/error-codes.json');
@@ -55,16 +53,6 @@ const ALLOW: Allow[] = [
     file: 'src/app/login/_components/LoginScreen.tsx',
     key: 'prep.coming_soon',
     reason: REASON_Q19,
-  },
-  {
-    file: 'src/app/knowledge/entries/_components/EntryEditor.tsx',
-    key: 'entry.draft_overwrite_title',
-    reason: REASON_TITLE,
-  },
-  {
-    file: 'src/app/knowledge/_components/EntryList.tsx',
-    key: 'space.empty',
-    reason: REASON_EMPTY,
   },
 ];
 
@@ -353,13 +341,7 @@ describe('附录 F 字面量扫描', () => {
     expect(files.some((file) => file.path.endsWith('.ts') && file.path !== API_TS)).toBe(false);
     const { kept, dropped } = applyWhitelist(scanCopyLiterals(files, phrases));
     expect(dropped.map(formatHit)).toEqual([]);
-    expect(kept.map(signature).sort()).toEqual(
-      [
-        `src/app/knowledge/_components/EntryList.tsx space.empty ${REASON_EMPTY}`,
-        `src/app/knowledge/entries/_components/EntryEditor.tsx entry.draft_overwrite_title ${REASON_TITLE}`,
-        `${API_TS} qa.non_kb_tag ${REASON_TAG}`,
-      ].sort(),
-    );
+    expect(kept.map(signature).sort()).toEqual([`${API_TS} qa.non_kb_tag ${REASON_TAG}`].sort());
     expect(kept.filter((hit) => hit.reason === REASON_Q19)).toHaveLength(0);
   });
 });

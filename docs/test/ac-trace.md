@@ -2462,6 +2462,7 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 对比页要带上分类才能确认。未选分类时确认按钮仍可点，组件测用 it.fails 标 DEFECT，不改组件。POST /files 仍不把解析文本交给整理，上传后再整理会 404，另有 it.fails。读书会话的 conversation_id 仍先被 `fe-b-chat.ts` 接走：多一个 source 键不会 400 `one_of`，再次确认在 chat 删任务后是 404 而不是 409 `already_confirmed`。这两处 it.fails 标 DEFECT，不改 fe-b-chat。问老己「存为条目」确认不带 category_id，对话框不关、不入库。`web/tests/components/ask-p08.test.tsx` 用 it.fails 标 DEFECT，不改 AskPanel。
 
 用例：`web/tests/mocks/organize-parity.test.ts`；`web/tests/components/organize-confirm-conflict.test.tsx`。附录 E 的 AC-06-1 仍指向 `web/tests/components/entry-organize-action.test.tsx`，AC-06-2 仍指向原来的 drawer 用例。`web/e2e/organize.spec.ts` 现在断言再次确认是 409 `already_confirmed`。
+
 ## T58-02 引导 MSW 的 already_onboarded 与 roles
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改登录页和引导页，不加可见文案，不改 openapi。没有新迁移。
@@ -2469,6 +2470,7 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `web/src/mocks/fe-b-auth.ts` 的 POST /me/onboarding 与服务端 `completeOnboarding` 对齐。未登录仍是 401。空体是 `body` / `required`，坏 JSON 是 `body` / `invalid_json`，数组、null、字符串是 `body` / `must_be_object`。`roles` 缺失或不是数组是 400 `VALIDATION_ERROR`，details 为 `field=roles`、`reason=must_be_array`。非法枚举是 `field=roles[i]`、`reason=invalid_enum`，下标是第一处非法值。合法值去重，保留第一次出现的顺序。校验失败不改 `onboarded`，也不重建空间。校验通过且已经引导时是 409 `STATE_CONFLICT`，details 为 `reason=already_onboarded`，已有空间和分类保持原 id。空数组仍表示跳过：只建系统空间「读书」，没有分类。岗位空间仍排在读书空间前面，和原来的成功响应一样。
 
 用例：`web/tests/mocks/onboarding-parity.test.ts`。附录 E 的 AC-03-1、AC-03-2 证据行仍指向 `web/tests/flows/flow-login-onboarding.test.tsx`。
+
 ## T58-03 检索 MSW query/mode/space_ids 校验对齐
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 SearchScreen，不改服务端，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
@@ -2478,6 +2480,7 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 合法的 hybrid、keyword 和 query 里的 `[mock:degraded]` 仍按原来的关键词命中与降级口径。`?mock=` 和非 embed_gate 的 `x-mock-scenario` 仍交给通用桩，所以 `?mock=search_degraded` 的 `{q:'x'}` 仍是降级的 200。embed_gate 仍只在语义模式跳过尚未 done 的条目。带上的 space_ids、category_ids、tags、difficulty 会收窄结果；空数组不收窄。
 
 用例：`web/tests/mocks/search-validation-parity.test.ts`。附录 E 的 AC-07-1 证据行仍指向 `web/tests/flows/flow-kb-search-ask.test.tsx`。AC-07-4 证据行仍指向 `web/tests/components/search-p07.test.tsx`。AC-07-5 证据行仍指向 `web/tests/client-stream.test.ts`。
+
 ## T58-04 PPT MSW 大纲的章节与页数前置
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改服务端，不改 PptPanel / ScopeStep，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
@@ -2537,3 +2540,17 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `web/src/mocks/handlers.ts` 的 `POST /events` 在未注入 429 时，按 `readJson` 与 `trackEvents`（`web/src/server/kb/services/events.ts` 第 26–49 行）返回 400 `VALIDATION_ERROR`。空正文是 `body` / `required`，非法 JSON 是 `body` / `invalid_json`，非对象是 `body` / `must_be_object`。`events` 不是 1–50 条数组时是 `min_items_1` 或 `max_items_50`。名称不匹配 `^[a-z][a-z0-9_]{1,63}$` 是 `events[i].name` / `pattern`。`props` 不是对象是 `must_be_object`，JSON 的 UTF-8 超过 4096 字节是 `max_bytes_4096`。`client_ts` 不是可解析的字符串是 `date_time`。`ctx` 出现时 `page`、`app_version`、`session_id` 必须是字符串，未知字段是 `unknown_field`。`anon_id` 超过 64 个码点、事件 `page` 超过 100 个码点同样 400。结构合法即 202，白名单外和仅服务端的事件名仍接受。`injectEvents429` 仍先返回 429，并带 `Retry-After`。
 
 用例：`web/tests/mocks/events-parity.test.ts`。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。
+
+## T61-01 P04/P05 空态与草稿条改用附录 F
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 MSW，不改服务端，不改 `docs/spec/error-codes.json`，不加新文案键，不改 openapi，不改基线 PNG。没有新迁移。
+
+S4 无空间：`EntryList` 的空态标题是 `t('space.empty')`（还没有空间，先建一个吧）。`EmptyState` 的 `copyKey` 写成 `space.empty`，渲染为 `data-copy-key`。
+
+S5 选中分类且没有条目：标题是 `t('category.empty', { 分类名: cat.name ?? '' })`。`Category.name` 在类型上可缺，缺了就填空串。有名字时逐字是「{分类名} 还是空的」，`copyKey` 为 `category.empty`。没有选中分类时仍是「当前分类还没有条目」，不带 `data-copy-key`。
+
+P05 草稿条主按钮是 `t('entry.draft_overwrite_title')`（恢复草稿），按钮带 `data-copy-key="entry.draft_overwrite_title"`。草稿条正文和「丢弃」仍是原来的字，不新开键。
+
+`copy-literal-scan` 删掉 `space.empty` 与 `entry.draft_overwrite_title` 两条 pre-existing 豁免。`web/src` 的白名单命中只剩 `qa.non_kb_tag`。
+
+用例：`web/tests/components/knowledge-list.test.tsx`，`web/tests/components/entry-filters.test.tsx`，`web/tests/components/entry-p05.test.tsx`，`web/tests/components/entry-delete.test.tsx`，`web/tests/static/copy-literal-scan.test.ts`。附录 E 的 AC-04-1、AC-05-4 证据行仍指向原来的用例。`appendix F hardcoded literal` 仍指向 `web/src 的命中只剩带原因的白名单`。
