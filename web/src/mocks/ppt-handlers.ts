@@ -97,6 +97,12 @@ export const mockPpt = {
   fail(next: 'upstream' | 'quota' | null) {
     fault = next;
   },
+  /** 单测直接改已存 scope.pages。PATCH 已拒绝 2 与 31，outline 仍对仓储越界返回 pages_range。 */
+  setScopePages(id: string, pages: number) {
+    const project = projects.get(id);
+    if (!project) throw new Error('missing ppt project');
+    project.scope = { ...project.scope, pages };
+  },
 };
 
 function e2eMode(request: Request): string {
@@ -338,12 +344,17 @@ export const pptHandlers: HttpHandler[] = [
     record('POST', `/ppt/projects/${id}/outline`);
     const project = projects.get(id);
     if (!project) return err(404, 'NOT_FOUND');
+    // 与 generatePptOutline 相同：先页数，再章节。400 不消耗 fault，也不写大纲。
+    const pages = project.scope.pages ?? 12;
+    const chapters = project.scope.focus_chapters ?? [];
+    if (pages < 3 || pages > 30) return pagesRange('scope.pages');
+    if (!chapters.length) return invalid('scope.focus_chapters', 'min_items_1');
     const next = takeFault();
     if (next === 'upstream') return err(502, 'AI_UPSTREAM_ERROR');
     if (next === 'quota') {
       return err(429, 'QUOTA_EXCEEDED', { key: 'qa_daily', limit: 50, remaining: 0 });
     }
-    const outline: Page[] = Array.from({ length: project.scope.pages }, (_, i) => ({
+    const outline: Page[] = Array.from({ length: pages }, (_, i) => ({
       title: `第${i + 1}页`,
       points: ['要点一', '要点二'],
     }));
