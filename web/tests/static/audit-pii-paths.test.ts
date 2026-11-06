@@ -16,7 +16,7 @@ describe('L4 脱敏路径只读审计', () => {
   const rows = auditPiiPaths(ROOT);
 
   it('问答、整理、PPT 的模型调用带文件:行号，且该行就是调用点', () => {
-    const models = rows.filter((row) => row.through !== 'n/a');
+    const models = rows.filter((row) => row.path !== 'embed' && row.through !== 'n/a');
     expect(models.map((row) => row.fn).sort()).toEqual([
       'createOrganizeBody',
       'generatePptOutline',
@@ -32,13 +32,33 @@ describe('L4 脱敏路径只读审计', () => {
         expect(lineOf(cite)).toContain('maskPiiPlaceholders');
       }
     }
-    expect(models.find((row) => row.fn === 'sendMessage')?.through).toBe('partial');
+    expect(models.find((row) => row.fn === 'sendMessage')?.through).toBe('yes');
     expect(models.find((row) => row.fn === 'createOrganizeBody')?.through).toBe('yes');
     expect(models.find((row) => row.fn === 'generatePptOutline')?.through).toBe('yes');
     expect(models.find((row) => row.fn === 'generatePptOutlineFromRepo')?.through).toBe('yes');
     const qa = models.find((row) => row.fn === 'sendMessage');
-    expect(qa?.note).toContain('assistant');
+    expect(qa?.note).toContain('maskPiiPlaceholders');
     expect(qa?.note).toContain('conv.type');
+  });
+
+  it('embedder.embed 的入参经过 maskPiiPlaceholders', () => {
+    const embeds = rows.filter((row) => row.path === 'embed');
+    expect(embeds.map((row) => `${row.fn} ${row.modelCall.split(':')[0]}`).sort()).toEqual([
+      'kbHits web/src/server/prep/questions-service.ts',
+      'retrieve web/src/server/kb/services/messages.ts',
+      'search web/src/server/kb/services/search.ts',
+      'writeEntryEmbedding web/src/server/kb/embed.ts',
+    ]);
+    for (const row of embeds) {
+      expect(row.through).toBe('yes');
+      expect(row.modelCall).toMatch(/^web\/src\/.+\.ts:\d+$/);
+      expect(lineOf(row.modelCall)).toMatch(/\.embedder\.embed\s*\(/);
+      expect(row.redaction).not.toBe('—');
+      for (const cite of row.redaction.split(', ')) {
+        expect(cite).toMatch(/^web\/src\/.+\.ts:\d+$/);
+        expect(lineOf(cite)).toContain('maskPiiPlaceholders');
+      }
+    }
   });
 
   it('PPT 渲染和 ppt_content 没有模型调用', () => {
@@ -89,5 +109,39 @@ describe('L4 脱敏路径只读审计', () => {
     const row = found.find((item) => item.fn === 'createOrganizeBody');
     expect(row?.through).toBe('yes');
     expect(row?.redaction).toMatch(/:\d+$/);
+  });
+
+  it('embedder.embed 入参未包 maskPiiPlaceholders 时记为 no', () => {
+    const found = auditSources([
+      {
+        rel: 'web/src/server/kb/embed.ts',
+        text: `
+          export async function writeEntryEmbedding() {
+            const chunk_text = entryEmbedText(entry);
+            await ctx.embedder.embed([chunk_text], 'embedding');
+          }
+        `,
+      },
+    ]);
+    const row = found.find((item) => item.fn === 'writeEntryEmbedding');
+    expect(row?.path).toBe('embed');
+    expect(row?.through).toBe('no');
+  });
+
+  it('先占位再传入 embedder.embed 时记为 yes', () => {
+    const found = auditSources([
+      {
+        rel: 'web/src/server/kb/services/search.ts',
+        text: `
+          export async function search() {
+            const query = maskPiiPlaceholders(q.query);
+            await ctx.embedder.embed([query], 'embedding');
+          }
+        `,
+      },
+    ]);
+    const row = found.find((item) => item.fn === 'search');
+    expect(row?.through).toBe('yes');
+    expect(row?.redaction).toMatch(/search\.ts:\d+$/);
   });
 });
