@@ -308,7 +308,7 @@ async function skipPlan(
     ? await notePrepStep2Failed(id, token, now)
     : markPrepStep2Failed(id) !== null;
   if (!noted) {
-    await logLatePrepResult(ctx.repo, ctx.userId, id, 'match');
+    await logLatePrepResult(ctx.repo, ctx.userId, id, 'match', 'jobprep_daily');
     const current = await repo.get(ctx.userId, id);
     if (!current) throw notFound();
     return toJobCard(current);

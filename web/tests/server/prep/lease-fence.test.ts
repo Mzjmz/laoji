@@ -1,6 +1,7 @@
 /** AC-09-49：结算与过期清理互斥；迟到结果不写卡、不结算。 */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setDeps } from '@/server/kb/context';
+import { filterEventProps } from '@/server/kb/events/whitelist';
 import { MockEmbedder } from '@/server/kb/embed';
 import type { Llm } from '@/server/kb/llm';
 import { MemoryRepo } from '@/server/kb/repo/memory';
@@ -261,7 +262,14 @@ describe('AC-09-49 步骤写入', () => {
     expect(saved?.step_status.match).not.toBe('ok');
     expect(out.analyze_status).not.toBe('ready');
     expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
-    expect(repo.events.some((event) => event.name === 'late_result_discarded')).toBe(true);
+    const late = repo.events.filter((event) => event.name === 'late_result_discarded');
+    expect(late).toHaveLength(1);
+    expect(late[0]?.props).toEqual({
+      job_card_id: card.id,
+      kind: 'jobprep_daily',
+      step: 'match',
+    });
+    expect(JSON.stringify(late[0]?.props)).not.toContain(JD);
     expect(prepReservation(card.id)?.status).toBe('released');
   });
 
@@ -280,6 +288,52 @@ describe('AC-09-49 步骤写入', () => {
     expect(prepReservation(card.id)?.phase).toBe('awaiting_retry');
     const late = repo.events.filter((event) => event.name === 'late_result_discarded');
     expect(late).toHaveLength(1);
-    expect(late[0]?.props).toMatchObject({ job_card_id: card.id, step: 'match' });
+    expect(late[0]?.props).toEqual({
+      job_card_id: card.id,
+      kind: 'jobprep_daily',
+      step: 'match',
+    });
+  });
+
+  it('AC-09-49 白名单保留 jobprep 的 kind，丢掉 JD、简历、题目和邮箱正文', () => {
+    const body = {
+      jd_text: JD,
+      resume_text: `简历${'文'.repeat(40)}`,
+      question_text: `题目${'文'.repeat(40)}`,
+      content: `邮箱正文${'文'.repeat(40)}`,
+      email: 'probe.user@fictional.test',
+    };
+    expect(
+      filterEventProps(
+        'late_result_discarded',
+        { job_card_id: 'card-match', kind: 'jobprep_daily', step: 'match', ...body },
+        'server',
+      ),
+    ).toEqual({ job_card_id: 'card-match', kind: 'jobprep_daily', step: 'match' });
+    expect(
+      filterEventProps(
+        'late_result_discarded',
+        { job_card_id: 'card-plan', kind: 'jobprep_daily', step: 'plan', ...body },
+        'server',
+      ),
+    ).toEqual({ job_card_id: 'card-plan', kind: 'jobprep_daily', step: 'plan' });
+    expect(
+      filterEventProps(
+        'late_result_discarded',
+        { job_card_id: 'card-q', kind: 'questions_daily', step: 'questions', ...body },
+        'server',
+      ),
+    ).toEqual({ job_card_id: 'card-q', kind: 'questions_daily', step: 'questions' });
+    const stuffed = '岗'.repeat(55);
+    expect(
+      filterEventProps(
+        'late_result_discarded',
+        { job_card_id: 'card-match', kind: stuffed, step: stuffed },
+        'server',
+      ),
+    ).toEqual({ job_card_id: 'card-match' });
+    expect(
+      filterEventProps('late_result_discarded', { kind: 'jobprep_daily', step: 'match' }, 'client'),
+    ).toBeNull();
   });
 });

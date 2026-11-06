@@ -451,7 +451,7 @@ export async function generateMatch(
           write: () => repo.applyMatch(ctx.userId, jobCardId, okPatch),
         }).then(async (outcome) => {
           if (outcome.ok) return outcome.value;
-          await logLatePrepResult(ctx.repo, ctx.userId, jobCardId, 'match');
+          await logLatePrepResult(ctx.repo, ctx.userId, jobCardId, 'match', 'jobprep_daily');
           return null;
         })
       : await (async () => {
@@ -496,7 +496,7 @@ export async function generateMatch(
           write: () => repo.applyMatch(ctx.userId, jobCardId, failPatch),
         }).then(async (outcome) => {
           if (outcome.ok) return outcome.value;
-          await logLatePrepResult(ctx.repo, ctx.userId, jobCardId, 'match');
+          await logLatePrepResult(ctx.repo, ctx.userId, jobCardId, 'match', 'jobprep_daily');
           return null;
         })
       : await repo.applyMatch(ctx.userId, jobCardId, failPatch);

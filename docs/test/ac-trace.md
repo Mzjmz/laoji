@@ -2323,3 +2323,8 @@ e2e 详解用例仍只在 `executed` 为真时 `test.fail`。本基线这套渲�
 附录 D 里 `question_expand` 与 `question_mark` 的属性都是 `category`、`status`。`FRONTEND_EVENTS` 与 `QuestionsView` 现在可以两样都带。题目上没有的那一侧省略，不补默认值。题干、考察点、回答要点不进 props。
 `web/tests/static/frontend-event-props.test.ts` 只读核对：每个 `FRONTEND_EVENTS` 事件的 props 都落在服务端白名单与附录 D 前端冻结表的交集里，并列出多余和缺失。`quota_blocked_click`、`achievement_placeholder_click` 仍不在服务端白名单，清单里指向 T54-04、T54-05。`question_expand` 与 `question_mark` 不再算缺失。
 用例：`web/tests/static/frontend-event-props.test.ts`、`web/tests/components/questions-track.test.tsx`。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。
+## T55-02 迟到丢弃补 kind
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 openapi，不加可见文案。没有新迁移。
+`late_result_discarded` 按附录 D 带 `job_card_id`、`kind`、`step`。`kind` 由调用方按本轮配额传入：现有 jobprep 的 match 与 plan 传 `jobprep_daily`，不把 `step` 写成 `kind`，函数本身也不写死成一种 kind。白名单只多这一个键。JD、简历、题目、邮箱正文仍不在允许键里；这个事件也按面试准备规则丢掉放进允许键的长字符串。客户端上报这条服务端事件仍被丢弃。
+清理先胜出时，匹配不写入岗位卡，`jobprep_daily` 不结算，事件过滤后仍是上述三个字段。清单迟到写入同样带 `kind=jobprep_daily`，已勾选的项还在。
+用例：`web/tests/server/prep/lease-fence.test.ts`、`web/tests/server/prep/checklist-repo-parity.test.ts`。附录 E 的 AC-09-49 仍指向原来的围栏用例，AC-09-13 仍指向 `web/tests/track.test.ts`。AC-OPS-2 仍是人工，staging。巡检看这条事件时可以按 kind 区分配额，不把审计失败改成放行正文。

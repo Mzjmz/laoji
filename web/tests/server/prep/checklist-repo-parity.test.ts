@@ -282,7 +282,10 @@ describe('清单仓储', () => {
     expect(unset.trace.cross.status).toBe(404);
     expect(unset.trace.usage).toEqual({ used: 1, reserved: 0 });
     expect(unset.trace.events).toEqual([
-      { name: 'late_result_discarded', props: { job_card_id: CARD, step: 'plan' } },
+      {
+        name: 'late_result_discarded',
+        props: { job_card_id: CARD, kind: 'jobprep_daily', step: 'plan' },
+      },
     ]);
     expect(unset.queries).toEqual([]);
     expect(memory.queries).toEqual([]);
