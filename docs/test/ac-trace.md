@@ -2234,3 +2234,9 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
 `eval/injection` 与 `eval/prep` 已在 main。本任务不调用它们，夹具放在同级的 `eval/fixtures`。岗位说明和简历是虚构的，姓名用样本甲到样本辛，没有手机、邮箱、证件号或住址。`recorded/pass.jsonl` 与 `recorded/mixed.jsonl` 是录制回答。`report.mjs` 只读这些文件，写出 Markdown 与 JSON，里面有通过率和失败样例摘要。`source` 不是 `recorded` 或 `mock`，或者带上 `--live`，脚本退出 2，不调用模型。
 用例：`web/tests/static/eval-fixtures-report.test.ts`。附录 E 的 AC-09-7、AC-09-20 仍是 manual，证据仍指向 `eval/prep` 的评分夹具。本报告不代替真模型评测。
+## T52-05 L4 脱敏路径只读审计
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改脱敏行为，不改 openapi，不改基线 PNG。没有新迁移。
+`scripts/audit-pii-paths.ts` 只读 `web/src`。它找出问答、整理、PPT 里调用 `llm.chat` 或 `llm.stream` 的函数，列出模型调用和同一函数里 `maskPiiPlaceholders` 的文件:行号。不写文件，不调模型。
+问答是 `sendMessage`（`scene` 用 `conv.type`，chat、qa、reading 共用）。当前用户消息、历史 user、知识库条目标题经过 `maskPiiPlaceholders`。历史 assistant 的 content 不经过该函数（`messages.ts` 里三元的否分支）。整理材料在 `createOrganizeBody` 里经过该函数。PPT 大纲的笔记、书名、读者、章节在 `generatePptOutline` 与 `generatePptOutlineFromRepo` 里经过该函数。`generatePpt` 与 `generatePptFromRepo` 只本地渲染，不调模型。`ppt_content` 没有组请求的调用点。
+`maskPiiPlaceholders` 只替换手机、邮箱和校验通过的身份证。姓名、地址、金额、座机不在这个函数里替换。全角数字和中间有空格的身份证也不在这个函数里替换，仍由 `residual` 计数。不改这条规则。
+用例：`web/tests/static/audit-pii-paths.test.ts`、`web/tests/server/resume/mask-pii.test.ts`。附录 E 的 AC-09-27、AC-09-29 证据行仍指向原来的用例。
