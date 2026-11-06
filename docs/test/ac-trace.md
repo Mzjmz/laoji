@@ -2453,3 +2453,10 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 对比页要带上分类才能确认。未选分类时确认按钮仍可点，组件测用 it.fails 标 DEFECT，不改组件。POST /files 仍不把解析文本交给整理，上传后再整理会 404，另有 it.fails。读书会话的 conversation_id 仍先被 `fe-b-chat.ts` 接走：多一个 source 键不会 400 `one_of`，再次确认在 chat 删任务后是 404 而不是 409 `already_confirmed`。这两处 it.fails 标 DEFECT，不改 fe-b-chat。问老己「存为条目」确认不带 category_id，对话框不关、不入库。`web/tests/components/ask-p08.test.tsx` 用 it.fails 标 DEFECT，不改 AskPanel。
 
 用例：`web/tests/mocks/organize-parity.test.ts`；`web/tests/components/organize-confirm-conflict.test.tsx`。附录 E 的 AC-06-1 仍指向 `web/tests/components/entry-organize-action.test.tsx`，AC-06-2 仍指向原来的 drawer 用例。`web/e2e/organize.spec.ts` 现在断言再次确认是 409 `already_confirmed`。
+## T58-02 引导 MSW 的 already_onboarded 与 roles
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改登录页和引导页，不加可见文案，不改 openapi。没有新迁移。
+
+`web/src/mocks/fe-b-auth.ts` 的 POST /me/onboarding 与服务端 `completeOnboarding` 对齐。未登录仍是 401。空体是 `body` / `required`，坏 JSON 是 `body` / `invalid_json`，数组、null、字符串是 `body` / `must_be_object`。`roles` 缺失或不是数组是 400 `VALIDATION_ERROR`，details 为 `field=roles`、`reason=must_be_array`。非法枚举是 `field=roles[i]`、`reason=invalid_enum`，下标是第一处非法值。合法值去重，保留第一次出现的顺序。校验失败不改 `onboarded`，也不重建空间。校验通过且已经引导时是 409 `STATE_CONFLICT`，details 为 `reason=already_onboarded`，已有空间和分类保持原 id。空数组仍表示跳过：只建系统空间「读书」，没有分类。岗位空间仍排在读书空间前面，和原来的成功响应一样。
+
+用例：`web/tests/mocks/onboarding-parity.test.ts`。附录 E 的 AC-03-1、AC-03-2 证据行仍指向 `web/tests/flows/flow-login-onboarding.test.tsx`。
