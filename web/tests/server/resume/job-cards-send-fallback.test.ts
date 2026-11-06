@@ -1,0 +1,311 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { POST as postBreakdown } from '@/app/api/v1/job-cards/[jobCardId]/breakdown/route';
+import { POST as postMatch } from '@/app/api/v1/job-cards/[jobCardId]/match/route';
+import { POST as postCards } from '@/app/api/v1/job-cards/route';
+import { clearRateLimitMemory } from '@/server/http/rate-limit';
+import { MockLlm } from '@/server/kb/llm';
+import type { GatewayRequest } from '@/server/llm/gateway';
+import { setBreakdownCards, setBreakdownFlagReader } from '@/server/prep/breakdown';
+import { prepCardDb, setPrepCardDb, type PrepFile } from '@/server/prep/cards';
+import { setMatchCards, setMatchRedact } from '@/server/prep/match-service';
+import { MemoryPrepReservationRepo, setPrepReservations } from '@/server/prep/pipeline';
+import type { CardRedactFailReason, CardRedactStatus } from '@/server/prep/repo/types';
+import { UID } from '../kb/helpers';
+import { call, installMemDeps } from '../kb/route-helpers';
+
+const st = installMemDeps();
+const JD = '岗'.repeat(50);
+const PHONE = '13812345678';
+const CLEAN = '熟悉 Java 并发与 JVM 调优，做过容量规划';
+const DAY = '2026-10-28';
+const SKILLS = [
+  { name: 'Hive', kind: 'hard' as const, weight: 40 },
+  { name: 'Spark', kind: 'hard' as const, weight: 30 },
+  { name: '沟通', kind: 'soft' as const, weight: 30 },
+];
+const BREAKDOWN = {
+  summary: '这个岗位要做离线数仓和指标口径。',
+  skills: SKILLS,
+  career_paths: [
+    { track: 'tech_expert', desc: '深耕计算引擎' },
+    { track: 'biz_expert', desc: '对齐指标口径' },
+    { track: 'general', desc: '数据质量可迁移' },
+  ],
+};
+const MATCH = {
+  skills: [
+    { name: 'Hive', level: 'gap', evidence: [] },
+    { name: 'Spark', level: 'partial', evidence: [] },
+    { name: '沟通', level: 'mastered', evidence: [] },
+  ],
+};
+const PLAN = { checklist: [{ text: '补一条指标口径笔记' }] };
+const ZERO = { tokens_in: 0, tokens_cached: 0, tokens_out: 0 };
+
+beforeEach(() => {
+  setPrepCardDb(null);
+  const repo = prepCardDb().repo;
+  setBreakdownCards(repo);
+  setMatchCards(repo);
+  setBreakdownFlagReader(async () => ({
+    feature_p1_1b_enabled: false,
+    feature_p1_1d_enabled: false,
+  }));
+  setPrepReservations(new MemoryPrepReservationRepo());
+  clearRateLimitMemory();
+});
+afterEach(() => {
+  setMatchCards(null);
+  setBreakdownCards(null);
+  setBreakdownFlagReader(null);
+  setPrepReservations(null);
+  setPrepCardDb(null);
+});
+
+function arm(llm: MockLlm): GatewayRequest[] {
+  const reqs: GatewayRequest[] = [];
+  llm.chat = async (req) => {
+    reqs.push(req);
+    llm.lastReq = req;
+    llm.calls += 1;
+    const content =
+      req.scene === 'job_match'
+        ? JSON.stringify(MATCH)
+        : req.scene === 'job_plan'
+          ? JSON.stringify(PLAN)
+          : JSON.stringify(BREAKDOWN);
+    return { content, model: 'grok-4.3', attempts: 1, usage: { ...ZERO }, cost_usd: 0 };
+  };
+  return reqs;
+}
+
+function joined(reqs: GatewayRequest[]): string {
+  return reqs.map((req) => req.messages.map((message) => message.content).join('\n')).join('\n');
+}
+
+function used(): number {
+  return st.repo.usage.get(`${UID}:${DAY}`)?.find((row) => row.key === 'jobprep_daily')?.used ?? 0;
+}
+
+function resume(over: Partial<PrepFile> = {}): string {
+  const id = crypto.randomUUID();
+  prepCardDb().files.set(id, {
+    id,
+    userId: UID,
+    purpose: 'resume',
+    parseStatus: 'done',
+    redactStatus: 'ok',
+    redactFailReason: null,
+    extractedText: null,
+    snapshot: CLEAN,
+    deleted: false,
+    ...over,
+  });
+  return id;
+}
+
+function postCard(body: Record<string, unknown>) {
+  return call(postCards, 'POST', { body });
+}
+
+function breakdown(id: string) {
+  return call(postBreakdown, 'POST', {
+    path: `/api/v1/job-cards/${id}/breakdown`,
+    params: { jobCardId: id },
+  });
+}
+
+async function seed(over: {
+  resume_snapshot?: string | null;
+  redact_status?: CardRedactStatus;
+  redact_fail_reason?: CardRedactFailReason;
+  self_intro?: string | null;
+  jd_text?: string;
+}) {
+  return prepCardDb().repo.create({
+    user_id: UID,
+    title: '数据开发',
+    jd_text: over.jd_text ?? JD,
+    resume_file_id: crypto.randomUUID(),
+    resume_snapshot: over.resume_snapshot ?? null,
+    redact_status: over.redact_status,
+    redact_fail_reason: over.redact_fail_reason,
+    self_intro: over.self_intro,
+  });
+}
+
+describe('岗位解析发送前兜底', () => {
+  it('AC-09-32 / AC-G-16 兜底仍命中：不把简历文本交给模型，按无简历计 1 次', async () => {
+    const leaked = `熟悉 Java 并发与 JVM。电话 ${PHONE}`;
+    const created = await postCard({ jd_text: JD, resume_file_id: resume({ snapshot: leaked }) });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      redact_status: 'failed',
+      redact_fail_reason: 'strong_rule_hit',
+      has_resume: false,
+      resume_file_id: null,
+    });
+    expect(JSON.stringify(created.body)).not.toContain(PHONE);
+    expect(prepCardDb().repo.rows.get(created.body?.id as string)?.resume_snapshot).toBeNull();
+    expect(used()).toBe(0);
+    const row = await seed({ resume_snapshot: leaked, redact_status: 'ok' });
+    const reqs = arm(st.llm);
+    const res = await breakdown(row.id);
+    expect(res.status).toBe(202);
+    expect(res.body?.match_basis).toBe('none');
+    expect(used()).toBe(1);
+    const text = joined(reqs);
+    expect(text).not.toContain(PHONE);
+    expect(text).not.toContain('熟悉 Java');
+    expect(text).not.toContain('<resume');
+    expect(JSON.stringify(st.repo.events)).not.toContain(PHONE);
+  });
+
+  it('AC-G-17 上传时已失败（无快照）同样按无简历计 1 次，模型看不到原文', async () => {
+    const created = await postCard({
+      jd_text: `${JD} 联系 ${PHONE}`,
+      resume_file_id: resume({
+        snapshot: `电话 ${PHONE}`,
+        redactStatus: 'failed',
+        redactFailReason: 'timeout',
+      }),
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      redact_status: 'failed',
+      redact_fail_reason: 'timeout',
+      has_resume: false,
+    });
+    expect(prepCardDb().repo.rows.get(created.body?.id as string)?.resume_snapshot).toBeNull();
+    const reqs = arm(st.llm);
+    const res = await breakdown(created.body?.id as string);
+    expect(res.status).toBe(202);
+    expect(res.body?.match_basis).toBe('none');
+    expect(used()).toBe(1);
+    const text = joined(reqs);
+    expect(text).toContain('[手机]');
+    expect(text).not.toContain(PHONE);
+    expect(text).not.toContain('<resume');
+    expect(JSON.stringify(st.repo.events)).not.toContain(PHONE);
+  });
+
+  // DEFECT: 岗位卡创建对过短 JD、过长 JD、过长自述返回 400。解析和匹配不再把 J6 收成 422。
+  it.fails('J6 非法输入仍是 422，不调用模型', async () => {
+    const before = st.llm.calls;
+    const short = await postCard({ jd_text: '短' });
+    const long = await postCard({ jd_text: '岗'.repeat(20_001) });
+    const self = await postCard({ jd_text: JD, self_intro: '字'.repeat(501) });
+    expect(st.llm.calls).toBe(before);
+    expect(short.status).toBe(422);
+    expect(long.status).toBe(422);
+    expect(self.status).toBe(422);
+  });
+
+  it('扫描件仍是 422，正文里的手机号也不改走 J14，不调用模型', async () => {
+    const before = st.llm.calls;
+    const res = await postCard({
+      jd_text: JD,
+      resume_file_id: resume({
+        snapshot: `电话 ${PHONE}`,
+        redactStatus: 'failed',
+        parseStatus: 'scanned_pdf',
+      }),
+    });
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({ code: 'SCANNED_PDF' });
+    expect(st.llm.calls).toBe(before);
+    expect(JSON.stringify(res.body)).not.toContain(PHONE);
+    expect(used()).toBe(0);
+  });
+
+  it('脱敏进行中是 409，不按 J14 计次，不调用模型', async () => {
+    const before = st.llm.calls;
+    const pending = await postCard({
+      jd_text: JD,
+      resume_file_id: resume({ redactStatus: 'pending', snapshot: null }),
+    });
+    expect(pending).toMatchObject({
+      status: 409,
+      body: { code: 'STATE_CONFLICT', details: { reason: 'redacting' } },
+    });
+    expect(used()).toBe(0);
+    const row = await seed({ redact_status: null, resume_snapshot: null });
+    await prepCardDb().repo.applyBreakdown(UID, row.id, {
+      step_status: { breakdown: 'ok', match: 'ok', plan: 'ok' },
+      breakdown_json: { summary: '一句', skills: SKILLS },
+    });
+    await setMatchRedact(row.id, 'pending');
+    const match = await call(postMatch, 'POST', {
+      path: `/api/v1/job-cards/${row.id}/match`,
+      params: { jobCardId: row.id },
+    });
+    expect(match).toMatchObject({
+      status: 409,
+      body: { code: 'STATE_CONFLICT', details: { reason: 'redacting' } },
+    });
+    expect(st.llm.calls).toBe(before);
+    expect(used()).toBe(0);
+  });
+
+  it('干净简历仍按简历分析，JD 里的手机号只替换不拒绝', async () => {
+    const created = await postCard({
+      jd_text: `${JD} 联系 ${PHONE}`,
+      self_intro: '负责过排期',
+      resume_file_id: resume(),
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ has_resume: true, redact_status: 'ok' });
+    const reqs = arm(st.llm);
+    const res = await breakdown(created.body?.id as string);
+    expect(res.status).toBe(202);
+    expect(res.body?.match_basis).toBe('resume');
+    expect(used()).toBe(1);
+    const text = joined(reqs);
+    expect(text).toContain(CLEAN);
+    expect(text).toContain('[手机]');
+    expect(text).not.toContain(PHONE);
+    expect(JSON.stringify(st.repo.events)).not.toContain(PHONE);
+  });
+
+  it('AC-09-27 AC-09-32 redact failed 与 residual 命中都是 count 1、analyzeAs 为 no-resume，载荷没有简历原文', async () => {
+    const failedText = '失败简历原文标记句。熟悉 Hive 九年。';
+    const leakedText = `残留简历原文标记句。电话 ${PHONE}`;
+    const cases = [
+      {
+        snapshot: failedText,
+        redact_status: 'failed' as const,
+        redact_fail_reason: 'model_error' as const,
+      },
+      { snapshot: leakedText, redact_status: 'ok' as const, redact_fail_reason: null },
+    ];
+    const reqs = arm(st.llm);
+    for (const item of cases) {
+      const row = await seed({
+        resume_snapshot: item.snapshot,
+        redact_status: item.redact_status,
+        redact_fail_reason: item.redact_fail_reason,
+      });
+      const from = reqs.length;
+      const before = used();
+      const res = await breakdown(row.id);
+      expect(res.status).toBe(202);
+      expect(res.body?.match_basis).not.toBe('resume');
+      expect(used()).toBe(before + 1);
+      const text = joined(reqs.slice(from));
+      expect(text).not.toContain(item.snapshot);
+      expect(text).not.toContain(PHONE);
+      expect(text).not.toContain('<resume');
+    }
+  });
+
+  // DEFECT: 兜底命中不写 resume_redact_guard_hit。线上解析路由未记录该事件；openapi 仍要求内部记下原因且不记原文。
+  it.fails('DEFECT: 兜底命中的解析路由不写 resume_redact_guard_hit', async () => {
+    const snap = `熟悉 Java 并发与 JVM。电话 ${PHONE}`;
+    const row = await seed({ resume_snapshot: snap, redact_status: 'ok' });
+    arm(st.llm);
+    const res = await breakdown(row.id);
+    expect(res.status).toBe(202);
+    expect(st.repo.events.map((event) => event.name)).toContain('resume_redact_guard_hit');
+    expect(JSON.stringify(st.repo.events)).not.toContain(PHONE);
+  });
+});

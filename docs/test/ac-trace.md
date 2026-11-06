@@ -94,7 +94,7 @@
 | AC-09-29 | automated | web/tests/server/resume/redact.test.ts:AC-09-29 样本输出与 expected 完全一致 |
 | AC-09-30 | automated | web/tests/server/prep/match.test.ts:AC-09-30 上传脱敏成功后自动发起一次匹配且只计 1 次 |
 | AC-09-31 | automated | web/tests/server/resume/redact-ok-delete.test.ts:AC-09-31 redact_status=ok 后原文件已删除且 file_deleted_at 有值，库里只留 resume_text_redacted，模型请求只含脱敏文本 |
-| AC-09-32 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-09-27 AC-09-32 redact failed 与 residual 命中都是 count 1、analyzeAs 为 no-resume，载荷没有简历原文 |
+| AC-09-32 | automated | web/tests/server/resume/job-cards-send-fallback.test.ts:AC-09-27 AC-09-32 redact failed 与 residual 命中都是 count 1、analyzeAs 为 no-resume，载荷没有简历原文 |
 | AC-09-33 | automated | web/tests/server/resume/cleanup-24h.test.ts:AC-09-33 解析失败原文件 24h 清理 |
 | AC-09-34 | automated | web/tests/server/resume/redact-untitled.test.ts:AC-09-34 短简历前 10 行大于前 15% 字符，第 10 行全字段替换，第 11 行只替换四类 |
 | AC-09-35 | automated | web/tests/server/resume/redact-name-variants.test.ts:AC-09-35 夹具姓名「张伟」无空格版替换为 [姓名]，共字词不替换 |
@@ -169,8 +169,8 @@
 | AC-G-13 | automated | web/tests/server/ppt/download.test.ts:AC-G-13 当天第 11 次 429，上海日界重置，不计 ppt_daily |
 | AC-G-14 | manual | 人工；docs/qa/内测验收清单.md |
 | AC-G-15 | automated | web/tests/server/ppt/generate-guards.test.ts:AC-G-15: 并发两次 POST generate 只预扣一次且不重复结算 |
-| AC-G-16 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-09-32 / AC-G-16 兜底仍命中：不把简历文本交给模型，按无简历计 1 次 |
-| AC-G-17 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-G-17 上传时已失败（无快照）同样按无简历计 1 次，模型看不到原文 |
+| AC-G-16 | automated | web/tests/server/resume/job-cards-send-fallback.test.ts:AC-09-32 / AC-G-16 兜底仍命中：不把简历文本交给模型，按无简历计 1 次 |
+| AC-G-17 | automated | web/tests/server/resume/job-cards-send-fallback.test.ts:AC-G-17 上传时已失败（无快照）同样按无简历计 1 次，模型看不到原文 |
 | AC-G-18 | automated | web/tests/server/prep/config-snapshot-ag18.test.ts:AC-G-18 受理后中途打开 1b/1d/questions 并下调 jobprep_daily：本轮只读快照，关闭项不生成，结算仍用旧限额 |
 | AC-OPS-1 | manual | 人工，staging；docs/qa/内测验收清单.md |
 | AC-OPS-2 | manual | 人工，staging |
@@ -2301,13 +2301,13 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。
 `scripts/ops/health-check.mjs` 只用 Node 自带模块。它检查本机 Supabase URL、迁移头，以及关键表能否 select。`SUPABASE_URL` 的主机必须是 localhost、127.0.0.1 或 ::1，端口必须与 `supabase/config.toml` 的 api 端口一致。设置了 `SUPABASE_DB_URL` 时，主机同样必须是本机，端口必须与 db 端口一致。非本机直接失败，不发起连接，输出不带回 URL 或口令。`--dry` 只核对 URL 和仓库迁移头。默认路径请求本机 `/auth/v1/health`，再在容器 `supabase_db_<project_id>` 里用一条只读事务 select `supabase_migrations.schema_migrations` 和 profile、space、entry、conversation、message、job_card、ppt_project、public_config、system_config，然后 rollback。不写库，不推迁移。这不是 `scripts/staging/deploy.sh`，也不是巡检 SQL。
 用例：`web/tests/static/health-check.test.ts`。附录 E 的证据行不改。
-用例：`web/e2e/prep-redact-failed.spec.ts`。附录 E 的 AC-G-16、AC-G-17 证据行仍指向 `web/tests/server/resume/pre-model-guard.test.ts`。AC-09-27、AC-09-32 的证据行在 T53-07 改到服务端计次契约。
+用例：`web/e2e/prep-redact-failed.spec.ts`。附录 E 的 AC-G-16、AC-G-17 证据行仍指向 `web/tests/server/resume/job-cards-send-fallback.test.ts`。AC-09-27、AC-09-32 的证据行在 T53-07 改到服务端计次契约。
 ## T53-07 服务端兜底计次契约
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
 v2.7.15：脱敏失败或兜底仍命中时，丢掉简历、按无简历继续，分析成功照常计 1 次岗位解析。
-`web/tests/server/resume/pre-model-guard.test.ts` 对两条入口各跑一次 `runGuardedAnalysis`。redact failed（快照无手机号，`redactFailReason=model_error`）和 residual 命中（`redactStatus=ok` 但快照仍有手机号）都是 `count: 1`、`analyzeAs=no-resume`、`resumeText: null`、`dropped: true`。交给模型的载荷没有简历原文，也没有手机号。
+`web/tests/server/resume/job-cards-send-fallback.test.ts` 对两条入口各跑一次 `runGuardedAnalysis`。redact failed（快照无手机号，`redactFailReason=model_error`）和 residual 命中（`redactStatus=ok` 但快照仍有手机号）都是 `count: 1`、`analyzeAs=no-resume`、`resumeText: null`、`dropped: true`。交给模型的载荷没有简历原文，也没有手机号。
 `web/tests/server/prep/pipeline.test.ts` 用 `MemoryRepo` 和 `MemoryPrepReservationRepo`。先跑一张无简历的成功卡，`settleQuota` 1 次，已用 1、预留 0，预留行 settled 1 条。再跑 redact failed 和 residual 两张卡：兜底决策同样是 `count: 1`、`analyzeAs=no-resume`、`resumeText: null`；流水线走到完成，`match_basis=none`；这几步的模型消息不含简历原文、手机号和 `<resume`。每张卡再 settle 一次，与成功路径相同。mock 预留账本的 used 同步加 1，reserved 保持 0。
-用例：`web/tests/server/prep/pipeline.test.ts`、`web/tests/server/resume/pre-model-guard.test.ts`。附录 E 的 AC-09-27 指向流水线那一条，AC-09-32 指向发送前兜底那一条。上传夹具和浏览器 MSW 的旧用例仍在，不再作为这两行的证据。
+用例：`web/tests/server/prep/pipeline.test.ts`、`web/tests/server/resume/job-cards-send-fallback.test.ts`。附录 E 的 AC-09-27 指向流水线那一条，AC-09-32 指向发送前兜底那一条。上传夹具和浏览器 MSW 的旧用例仍在，不再作为这两行的证据。
 ## T53-08 知识库 MSW 伪 PDF
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改服务端，不加可见文案，不改 openapi。没有新迁移。
 `web/src/mocks/fe-b-knowledge.ts` 的 `POST /files` 在扩展名和 10MB 之后核对原始前 5 字节。扩展名是 pdf 时，这 5 字节必须严格等于 `%PDF-`。空文件、短头、`%pdf-`、前置 BOM 或垃圾、HTML/JPEG 都返回 415，顶层 `code` 为 `UNSUPPORTED_FILE_TYPE`，`details.ext` 为 `pdf`。上传区仍用附录 F `upload.bad_type`（不支持 .{ext} 格式），不出现「已上传」。不看 MIME。文件名含 `scanned` 不能跳过魔数，也不能把伪 PDF 判成扫描件。超过 10MB 仍先返回 413。带合法 `%PDF-` 头、每页可见字少于 20 的 PDF 仍是 422 `SCANNED_PDF`。md / txt 仍可上传。
@@ -2633,4 +2633,14 @@ AC-09-27 / AC-09-32 那条不再调用 `guardResumeForModel`。同一行为改�
 
 `retryPrepPipeline` 已从 `web/src/server/prep/pipeline.ts` 删除。`web` 里没有 `retryPrepPipeline`。上文 T55-03 写的是当时的死函数：整轮成功才写 `jd_analyze_done`。线上 `retryJobCard` 把失败步补到 `analyze_status=ready` 后不写这条事件。`analyze-done-event.test.ts` 的「partial 经失败步重试补齐后记 1 条」因此标 `it.fails`，注释标 DEFECT。不在本项修生产逻辑。
 
-用例：`web/tests/server/prep/pipeline.test.ts`、`web/tests/server/prep/analyze-done-event.test.ts`。附录 E 的 AC-09-2 仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。AC-09-17b 仍指向 `web/tests/prep-mock.test.ts`。AC-09-23 仍指向 `web/tests/prep-states-assertions.test.tsx`。AC-09-27 仍指向流水线那一条。AC-09-32 仍指向 `web/tests/server/resume/pre-model-guard.test.ts`。AC-09-40 仍指向三步流程用例。
+用例：`web/tests/server/prep/pipeline.test.ts`、`web/tests/server/prep/analyze-done-event.test.ts`。附录 E 的 AC-09-2 仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。AC-09-17b 仍指向 `web/tests/prep-mock.test.ts`。AC-09-23 仍指向 `web/tests/prep-states-assertions.test.tsx`。AC-09-27 仍指向流水线那一条。AC-09-32 仍指向 `web/tests/server/resume/job-cards-send-fallback.test.ts`。AC-09-40 仍指向三步流程用例。
+
+## T64-01 发送前兜底改测岗位卡创建、解析和匹配
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改生产逻辑，不新增脱敏规则，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`job-cards-send-fallback.test.ts`、`redact-ok-delete.test.ts`、`payload-ac09-26.test.ts`、`job-cards-routes.test.ts` 不再调用 `runGuardedAnalysis` 或 `guardResumeForModel`。创建走 `POST /job-cards`。计次与载荷走 `POST /job-cards/{id}/breakdown`（步骤 2 的 `generateMatch`，`resumeOf` 对非空快照调用 `residual`）。脱敏进行中的匹配走 `POST /job-cards/{id}/match`。AC-09-31 把上传后的 `resume_text_redacted` 交给 `generateMatch`，用 `MockLlm.lastReq` 断言。AC-09-26 仍是上传后的脱敏快照进入 `generateBreakdown`、`generateMatch`、`generatePrepQuestions`。
+
+证据行标题不变：AC-09-26、AC-09-31、AC-09-32、AC-G-16、AC-G-17 仍指向原来的用例名。AC-09-27 仍指向 `pipeline.test.ts`。T64-02 已合入，本项不改那个文件。终审删除 `web/src/server/resume/pre-model-guard.ts`，测试文件改名为 `job-cards-send-fallback.test.ts`；`rg` 确认无 `pre-model-guard` / `guardResumeForModel` / `runGuardedAnalysis`。
+
+J6 仍期望 422 的用例标 `it.fails`：线上创建路由返回 400。兜底命中不写 `resume_redact_guard_hit` 另标 `it.fails`。两条都是缺陷记录，不改生产逻辑。
