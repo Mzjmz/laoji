@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MockLlm } from '@/server/kb/llm';
 import { createOrganize } from '@/server/kb/services/organize';
 import { sendMessage } from '@/server/kb/services/messages';
+import { clearRateLimitMemory } from '@/server/http/rate-limit';
 import { ConfigProvider, StaticConfigSource } from '@/server/llm/config';
 import { LLMGateway, type GatewayRequest } from '@/server/llm/gateway';
 import { InMemoryLogWriter } from '@/server/llm/log';
@@ -15,10 +16,15 @@ import {
   PptDb,
   updatePptProject,
 } from '@/server/ppt/projects';
-import { matchPrepSkills } from '@/server/prep/match';
+import {
+  generateBreakdown,
+  setBreakdownCards,
+  setBreakdownFlagReader,
+} from '@/server/prep/breakdown';
+import { generateMatch, setMatchCards } from '@/server/prep/match-service';
 import { planPrepChecklist } from '@/server/prep/plan';
 import { generatePrepQuestions } from '@/server/prep/questions';
-import { analyzePrepResume } from '@/server/prep/resume';
+import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { ConvType } from '@/server/kb/repo/types';
 import { UID, memCtx } from '../kb/helpers';
 
@@ -51,10 +57,8 @@ const SITES: { id: string; scenes: readonly CoveredScene[] }[] = [
   { id: 'server/ppt/projects.ts#chat#0', scenes: ['ppt_outline'] },
   { id: 'server/prep/breakdown.ts#chat#0', scenes: ['job_analyze'] },
   { id: 'server/prep/match-service.ts#chat#0', scenes: ['job_match'] },
-  { id: 'server/prep/match.ts#chat#0', scenes: ['job_match'] },
   { id: 'server/prep/plan.ts#chat#0', scenes: ['job_plan'] },
   { id: 'server/prep/questions.ts#chat#0', scenes: ['job_questions'] },
-  { id: 'server/prep/resume.ts#chat#0', scenes: ['job_analyze'] },
   {
     id: 'server/kb/llm-gateway.ts#chat#0',
     scenes: ['organize', 'ppt_outline', 'job_analyze', 'job_match', 'job_plan', 'job_questions'],
@@ -175,14 +179,41 @@ async function drivePpt(): Promise<GatewayRequest> {
   return req;
 }
 
+function resetPrep() {
+  clearRateLimitMemory();
+  setBreakdownCards(null);
+  setBreakdownFlagReader(null);
+  setMatchCards(null);
+}
+
 async function drivePrep(scene: PrepScene): Promise<GatewayRequest> {
+  resetPrep();
   const llm = new MockLlm();
   const ctx = memCtx(undefined, UID, undefined, llm);
-  const jd_text = '虚构岗位：离线数仓开发';
+  const jd_text = `虚构岗位：离线数仓开发${'岗'.repeat(40)}`;
+  const repo = new MemoryJobCardRepo(() => new Date('2026-10-28T02:00:00.000Z'));
   if (scene === 'job_analyze') {
-    await analyzePrepResume(ctx, { jd_text, resume_text: '虚构简历：熟悉 Hive SQL' });
+    setBreakdownCards(repo);
+    setBreakdownFlagReader(async () => ({
+      feature_p1_1b_enabled: false,
+      feature_p1_1d_enabled: false,
+    }));
+    const card = await repo.create({ user_id: UID, title: '数据开发', jd_text });
+    await generateBreakdown(ctx, card.id);
   } else if (scene === 'job_match') {
-    await matchPrepSkills(ctx, { jd_text, evidence: '虚构证据：做过指标口径' });
+    setMatchCards(repo);
+    const card = await repo.create({ user_id: UID, title: '数据开发', jd_text });
+    await repo.applyBreakdown(UID, card.id, {
+      step_status: { breakdown: 'ok', match: 'pending', plan: 'pending' },
+      breakdown_json: {
+        skills: [
+          { name: 'Hive', kind: 'hard', weight: 40 },
+          { name: 'Spark', kind: 'hard', weight: 30 },
+          { name: '沟通', kind: 'soft', weight: 30 },
+        ],
+      },
+    });
+    await generateMatch(ctx, card.id);
   } else if (scene === 'job_plan') {
     await planPrepChecklist(ctx, {
       source: {
@@ -280,6 +311,9 @@ async function check(scene: CoveredScene) {
 }
 
 describe('AC-16-7 reasoning_effort 调用点', () => {
+  beforeEach(resetPrep);
+  afterEach(resetPrep);
+
   it('AC-16-7 源码里的网关调用点都必须有对应用例', async () => {
     expect(enumerateBypass()).toEqual([]);
     const found = enumerateGatewayCallers().map((s) => s.id);
@@ -314,7 +348,11 @@ describe('AC-16-7 reasoning_effort 调用点', () => {
     const captured = new Map<string, GatewayRequest>();
     for (const scene of PREP_SCENES) captured.set(scene, await drivePrep(scene));
     for (const scene of PREP_SCENES) {
-      const site = prepSites.find((s) => s.window.includes(scene));
+      const site =
+        prepSites.find((s) => s.window.includes(scene)) ??
+        prepSites.find((s) =>
+          SITES.some((listed) => listed.id === s.id && listed.scenes.includes(scene)),
+        );
       const req = captured.get(scene);
       expect(site, scene).toBeTruthy();
       expect(req, scene).toMatchObject({ scene });
