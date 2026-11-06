@@ -10,8 +10,8 @@ import { t } from '@/lib/i18n';
 type QuotaItem = NonNullable<Quota['items']>[number];
 
 /**
- * 五项用量按 GET /quota 的 key 显示剩余/上限。
- * export_daily 不进这五行。F14 已交付，卡上另放「导出」，链到数据导出页。
+ * 六项用量按 GET /quota 的 key 显示剩余/上限，含 export_daily。
+ * 卡上另放「导出」，链到数据导出页。
  */
 export const QUOTA_CARD_KEYS = [
   'qa_daily',
@@ -19,6 +19,7 @@ export const QUOTA_CARD_KEYS = [
   'jobprep_daily',
   'questions_daily',
   'ppt_daily',
+  'export_daily',
 ] as const satisfies readonly QuotaKey[];
 
 /** 剩余 = 上限 −（已结算 + 预留）。与受理判定、openapi remaining 同一公式。 */

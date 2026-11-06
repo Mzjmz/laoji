@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * AC-15-3 / AC-16-3 / AC-16-10。设置页额度卡：剩余/上限，北京时间 0 点重置。
- * 剩余 = 上限 −（已结算 + 预留）。五行用量不含 export_daily。
- * F14 已在主线：额度卡另有「导出」链到 /settings/export。文案只用附录 F。
+ * 剩余 = 上限 −（已结算 + 预留）。六行用量含 export_daily。
+ * 额度卡另有「导出」链到 /settings/export。文案只用附录 F。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -43,6 +43,7 @@ const VISIBLE = [
   'jobprep_daily',
   'questions_daily',
   'ppt_daily',
+  'export_daily',
 ] as const satisfies readonly Key[];
 
 type Item = {
@@ -122,7 +123,6 @@ describe('设置页额度卡', () => {
       expect(node!.getAttribute('data-limit')).toBe(String(source.limit));
       expect(node!.textContent).toContain(`${remaining} / ${source.limit} 剩余`);
     }
-    expect(row('export_daily')).toBeNull();
     const exportLink = screen.getByRole('link', { name: '导出' });
     expect(exportLink.getAttribute('href')).toBe('/settings/export');
     expect(exportLink.closest('section')?.getAttribute('aria-label')).toBe('今日剩余额度');
@@ -149,7 +149,7 @@ describe('设置页额度卡', () => {
     expect(card?.getAttribute('data-reserved')).toBe('1');
     expect(card?.textContent).toContain('2 / 10 剩余');
     expect(document.querySelector('[data-copy-key="quota.warn80"]')).toBeNull();
-    expect(row('export_daily')).toBeNull();
+    expect(row('export_daily')?.textContent).toContain('5 / 5 剩余');
   });
 
   it('AC-16-10 提示里的 n 用上限减已结算减预留，不用响应里偏大的 remaining', async () => {
@@ -169,19 +169,56 @@ describe('设置页额度卡', () => {
     expect(card.closest('[data-quota-row]')?.getAttribute('data-remaining')).toBe('2');
     expect(screen.getByText(t('quota.warn80', { 功能: '岗位解析', n: 2 }))).toBeTruthy();
     expect(screen.queryByText(/还剩 99 次/)).toBeNull();
-    expect(screen.queryByText(/今天的导出/)).toBeNull();
-    expect(row('export_daily')).toBeNull();
+    expect(quotaRemaining(5, 4, 0)).toBe(1);
+    expect(row('export_daily')?.getAttribute('data-remaining')).toBe('1');
+    expect(row('export_daily')?.textContent).toContain('1 / 5 剩余');
+    expect(screen.getByText(t('quota.warn80', { 功能: '导出', n: 1 }))).toBeTruthy();
   });
 
   it('AC-15-3 剩余为 0 时提示 quota.exhausted，文案含北京时间 0 点', async () => {
     server.use(quotaHandler([item('qa_daily', 50, 0), item('export_daily', 5, 0)]));
     renderWithProviders(<QuotaCard />);
-    const alert = await screen.findByRole('alert');
-    expect(alert.getAttribute('data-copy-key')).toBe('quota.exhausted');
-    expect(alert.textContent).toBe(t('quota.exhausted', { 功能: '问答' }));
-    expect(alert.textContent).toContain('0 点（北京时间）');
+    await screen.findByText('0 / 5 剩余');
+    const alerts = screen.getAllByRole('alert');
+    const texts = alerts.map((node) => node.textContent);
+    expect(texts).toContain(t('quota.exhausted', { 功能: '问答' }));
+    expect(texts).toContain(t('quota.exhausted', { 功能: '导出' }));
+    for (const alert of alerts) {
+      expect(alert.getAttribute('data-copy-key')).toBe('quota.exhausted');
+      expect(alert.textContent).toContain('0 点（北京时间）');
+    }
     expect(row('qa_daily')?.textContent).toContain('0 / 50 剩余');
-    expect(row('export_daily')).toBeNull();
+    expect(row('export_daily')?.getAttribute('data-limit')).toBe('5');
+    expect(row('export_daily')?.getAttribute('data-remaining')).toBe('0');
+    expect(row('export_daily')?.textContent).toContain('0 / 5 剩余');
+  });
+
+  it('AC-15-3 导出上限 5，已用 2 显示 3/5，已用 5 显示 0/5', () => {
+    const pack = (used: number) =>
+      (Object.keys(LIMIT) as Key[]).map((key) => item(key, key === 'export_daily' ? used : 0));
+    const view = renderWithProviders(<QuotaCard items={pack(2)} />);
+    expect(document.querySelectorAll('[data-quota-row]')).toHaveLength(VISIBLE.length);
+    expect(quotaRemaining(5, 2, 0)).toBe(3);
+    expect(row('export_daily')?.getAttribute('data-limit')).toBe('5');
+    expect(row('export_daily')?.getAttribute('data-used')).toBe('2');
+    expect(row('export_daily')?.getAttribute('data-reserved')).toBe('0');
+    expect(row('export_daily')?.getAttribute('data-remaining')).toBe('3');
+    expect(row('export_daily')?.textContent).toContain('3 / 5 剩余');
+    expect(screen.getByTestId('quota-reset').textContent).toContain('每天 0 点（北京时间）重置');
+    expect(screen.getByRole('link', { name: '导出' }).getAttribute('href')).toBe(
+      '/settings/export',
+    );
+
+    view.rerender(<QuotaCard items={pack(5)} />);
+    expect(quotaRemaining(5, 5, 0)).toBe(0);
+    expect(document.querySelectorAll('[data-quota-row]')).toHaveLength(VISIBLE.length);
+    expect(row('export_daily')?.getAttribute('data-remaining')).toBe('0');
+    expect(row('export_daily')?.textContent).toContain('0 / 5 剩余');
+    expect(screen.getByText(t('quota.exhausted', { 功能: '导出' }))).toBeTruthy();
+    expect(screen.getByRole('link', { name: '导出' }).getAttribute('href')).toBe(
+      '/settings/export',
+    );
+    expect(screen.getByTestId('quota-reset').textContent).toContain('每天 0 点（北京时间）重置');
   });
 
   it('AC-16-3 跨过 Asia/Shanghai 0 点后查看，已用次数归零', async () => {
@@ -224,7 +261,9 @@ describe('设置页额度卡', () => {
       expect(node?.textContent).toContain('已用 0');
       expect(node?.textContent).toContain(`${LIMIT[key]} / ${LIMIT[key]} 剩余`);
     }
-    expect(row('export_daily')).toBeNull();
     expect(screen.getByTestId('quota-reset').textContent).toContain('0 点（北京时间）');
+    expect(screen.getByRole('link', { name: '导出' }).getAttribute('href')).toBe(
+      '/settings/export',
+    );
   });
 });

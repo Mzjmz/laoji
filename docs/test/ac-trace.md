@@ -143,7 +143,7 @@
 | AC-14-5 | automated | web/tests/components/settings-export.test.tsx:AC-14-5 当天第 6 次导出被拒绝 |
 | AC-15-1 | automated | web/tests/flows/flow-settings.test.tsx:AC-15-1 上传 3MB 头像提示 profile.avatar_too_large，且不上传 |
 | AC-15-2 | automated | web/tests/flows/flow-settings.test.tsx:AC-15-2 退出登录回到 P01，注销只有邮件说明 |
-| AC-15-3 | automated | web/tests/flows/flow-settings.test.tsx:AC-15-3 额度卡五项为剩余/上限，第六项导出可进入，跨过北京时间 0 点后已用归零 |
+| AC-15-3 | automated | web/tests/flows/flow-settings.test.tsx:AC-15-3 额度卡六项为剩余/上限，导出仍可进入，跨过北京时间 0 点后已用归零 |
 | AC-15-4 | automated | web/tests/flows/flow-settings.test.tsx:AC-15-4 昵称 21 个字提示 profile.nickname_too_long，保存合法昵称后输入框仍是新昵称 |
 | AC-16-1 | automated | web/tests/server/testConfig/config-ttl.test.ts:AC-16-1: 不发版把 qa_daily 改为 5，刷新后上限显示 5 |
 | AC-16-2 | automated | web/tests/server/kb/svc-quota-override.test.ts:AC-16-2: 用户 A 的 qa_daily 覆盖为 100 时 GET /quota 仍返回默认上限 |
@@ -2344,6 +2344,18 @@ e2e 详解用例仍只在 `executed` 为真时 `test.fail`。本基线这套渲�
 T54-01 尚未合入。`web/src/app/knowledge/new/page.tsx` 仍只回显 query，不打开 `EntryDrawer`。这条用例用 `it.fails` 锁住，标题注明等 T54-01。断言不放宽。T54-01 合入后这条会变红，再改成 `it`。
 
 用例：`web/tests/components/prep-checklist-to-entry.test.tsx`。附录 E 的 AC-09-8 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。
+
+
+
+## T55-01 额度卡六项含导出剩余/上限
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。附录 E 的 AC-15-3 证据行改指更新后的用例名。不改 `ExportPanel`，不改导出结算，不改 openapi。没有新迁移。不加可见文案。导出仍用已有的「导出」。
+
+`QuotaCard` 的 `QUOTA_CARD_KEYS` 含 `export_daily`。六个 `data-quota-row` 都显示剩余/上限。剩余仍是上限减已结算再减预留。导出上限 5：已用 2 为 3/5，已用 5 为 0/5。卡上仍有「每天 0 点（北京时间）重置」，以及链到 `/settings/export` 的「导出」。加载中和失败不渲染用量行，不出现 0 / 0。
+
+T43-08、T48-06、T48-08 里写的五行额度卡是当时的行为。
+
+用例：`web/tests/components/settings-quota-card.test.tsx`、`web/tests/components/quota-card-load-states.test.tsx`、`web/tests/flows/flow-settings.test.tsx`、`web/e2e/settings-profile.spec.ts`。`web/e2e/export-zip-reset.spec.ts` 的上海 0 点用例和 `web/e2e/track-breaker.spec.ts` 的额度卡行数改成六项，含 `export_daily`。
 
 
 ## T55-02 迟到丢弃补 kind

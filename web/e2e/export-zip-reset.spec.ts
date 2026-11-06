@@ -21,6 +21,7 @@ const LIMIT = {
   jobprep_daily: 10,
   questions_daily: 5,
   ppt_daily: 3,
+  export_daily: 5,
 } as const;
 
 const VISIBLE = Object.keys(LIMIT) as (keyof typeof LIMIT)[];
@@ -363,7 +364,6 @@ test('AC-16-3 page.clock 跨过 Asia/Shanghai 0 点后设置页已用归零', as
     await expect(row).toHaveAttribute('data-used', '3');
     await expect(row).toContainText('已用 3');
   }
-  await expect(card.locator('[data-quota-row="export_daily"]')).toHaveCount(0);
 
   await page.clock.setSystemTime(AFTER_RESET);
   const refetch = page.waitForResponse((response) => {
@@ -389,5 +389,4 @@ test('AC-16-3 page.clock 跨过 Asia/Shanghai 0 点后设置页已用归零', as
     await expect(row).toContainText('预留 0');
     await expect(row).toContainText(`${LIMIT[key]} / ${LIMIT[key]} 剩余`);
   }
-  await expect(card.locator('[data-quota-row="export_daily"]')).toHaveCount(0);
 });

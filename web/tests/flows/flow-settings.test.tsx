@@ -112,6 +112,7 @@ const CARD_KEYS = [
   'jobprep_daily',
   'questions_daily',
   'ppt_daily',
+  'export_daily',
 ] as const;
 
 let nickname = '老己';
@@ -297,7 +298,7 @@ describe('设置主流程', () => {
     expect(img.getAttribute('src')).toBe(OLD_AVATAR);
   });
 
-  it('AC-15-3 额度卡五项为剩余/上限，第六项导出可进入，跨过北京时间 0 点后已用归零', async () => {
+  it('AC-15-3 额度卡六项为剩余/上限，导出仍可进入，跨过北京时间 0 点后已用归零', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(BOUNDARY - 1000));
     renderFlow();
@@ -309,9 +310,9 @@ describe('设置主流程', () => {
     for (const key of CARD_KEYS) {
       const row = document.querySelector(`[data-quota-row="${key}"]`);
       expect(row?.getAttribute('data-used')).toBe('1');
+      expect(row?.getAttribute('data-limit')).toBe(String(LIMIT[key]));
       expect(row?.textContent).toContain(`${LIMIT[key] - 1} / ${LIMIT[key]}`);
     }
-    expect(document.querySelector('[data-quota-row="export_daily"]')).toBeNull();
     expect(screen.getByRole('link', { name: '导出' }).getAttribute('href')).toBe(
       '/settings/export',
     );
