@@ -2303,3 +2303,7 @@ v2.7.15：脱敏失败或兜底仍命中时，丢掉简历、按无简历继续�
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改服务端事件白名单。没有新迁移。
 `docs/qa/events-map.md` 列出 `FRONTEND_EVENTS` 的 15 个事件，各自对应页面和组件或 hook。`quota_blocked_click`、`achievement_placeholder_click` 没有调用点，标 `awaiting`，后续单是 T54-04 和 T54-05。`web/tests/static/frontend-events-map.test.ts` 扫描 `web/src` 的 `track('…')`：名字必须属于白名单，白名单里没有调用点的名字必须出现在地图的 Missing 表。
 用例：`web/tests/static/frontend-events-map.test.ts`。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。
+## T54-04 次数用尽点击上报 quota_blocked_click
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+岗位解析生成（`CardStage`）、押题生成（`QuestionsView`）、PPT 生成（`GenerateStep`）、录入抽屉「提交 AI 整理」（`EntryDrawer`）在次数用尽时按钮仍是 `disabled`，样式继续置灰。按钮加 `pointer-events-none`，点击落到包装层，上报 `quota_blocked_click`。`key` 分别是 `jobprep`、`questions_daily`、`ppt_daily`、`organize_daily`。次数没用尽的点击不报这个事件，也不改原来的提交。备战五步里「即将开放」的灰步（AC-09-12）不报。服务端白名单接受客户端这条事件，props 只有 `key`。
+用例：`web/tests/components/quota-blocked-click.test.tsx`。附录 E 的 AC-OPS-1 证据行仍是「人工，staging」。AC-09-12 证据行仍指向 `web/tests/prep-states-assertions.test.tsx`。

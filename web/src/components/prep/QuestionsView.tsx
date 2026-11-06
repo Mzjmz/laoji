@@ -2,6 +2,7 @@
 import { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
+import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
 import { qk, QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
 import { generateQuestions, patchQuestion, type QuestionStatus } from '@/lib/api/prep';
 import { t } from '@/lib/i18n';
@@ -96,21 +97,24 @@ function Regenerate({ card }: { card: PrepCard }) {
           {t('quota.exhausted', { 功能: QUOTA_LABEL.questions_daily })}
         </p>
       )}
-      <Button
-        type="button"
-        data-testid="questions-generate"
-        data-cell={exhausted ? 'S36' : undefined}
-        disabled={exhausted || busy || card.questions_status === 'generating'}
-        onClick={() => {
-          if (exhausted || busy || !card.id) return;
-          setBusy(true);
-          void generateQuestions(card.id)
-            .then(() => qc.invalidateQueries({ queryKey: qk.jobCard(card.id!) }))
-            .finally(() => setBusy(false));
-        }}
-      >
-        {again ? '重新生成' : '生成'}
-      </Button>
+      <QuotaBlockedClick blocked={exhausted} quotaKey="questions_daily">
+        <Button
+          type="button"
+          data-testid="questions-generate"
+          data-cell={exhausted ? 'S36' : undefined}
+          className={exhausted ? 'pointer-events-none' : undefined}
+          disabled={exhausted || busy || card.questions_status === 'generating'}
+          onClick={() => {
+            if (exhausted || busy || !card.id) return;
+            setBusy(true);
+            void generateQuestions(card.id)
+              .then(() => qc.invalidateQueries({ queryKey: qk.jobCard(card.id!) }))
+              .finally(() => setBusy(false));
+          }}
+        >
+          {again ? '重新生成' : '生成'}
+        </Button>
+      </QuotaBlockedClick>
     </div>
   );
 }

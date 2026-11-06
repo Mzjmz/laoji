@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { components } from '@/api/generated/schema';
 import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
 import { QUOTA_LABEL } from '@/lib/api/hooks';
 
 export type GenerateStatus = components['schemas']['PptProject']['status'];
@@ -62,14 +63,16 @@ export function GenerateStep({
       {status === 'succeeded' && <p className="mt-3 text-sm text-ink">PPT 已生成</p>}
       {status === 'failed' && <ErrorText copyKey="ppt.failed" />}
       {exhausted && <ErrorText copyKey="quota.exhausted" vars={{ 功能: QUOTA_LABEL.ppt_daily }} />}
-      <Button
-        type="button"
-        className="mt-3 min-h-11"
-        disabled={generating || exhausted}
-        onClick={request}
-      >
-        {again ? '重新生成' : '生成'}
-      </Button>
+      <QuotaBlockedClick blocked={exhausted} quotaKey="ppt_daily">
+        <Button
+          type="button"
+          className={exhausted ? 'pointer-events-none mt-3 min-h-11' : 'mt-3 min-h-11'}
+          disabled={generating || exhausted}
+          onClick={request}
+        >
+          {again ? '重新生成' : '生成'}
+        </Button>
+      </QuotaBlockedClick>
     </section>
   );
 }
