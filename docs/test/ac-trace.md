@@ -2264,3 +2264,12 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。
 `scripts/ops/health-check.mjs` 只用 Node 自带模块。它检查本机 Supabase URL、迁移头，以及关键表能否 select。`SUPABASE_URL` 的主机必须是 localhost、127.0.0.1 或 ::1，端口必须与 `supabase/config.toml` 的 api 端口一致。设置了 `SUPABASE_DB_URL` 时，主机同样必须是本机，端口必须与 db 端口一致。非本机直接失败，不发起连接，输出不带回 URL 或口令。`--dry` 只核对 URL 和仓库迁移头。默认路径请求本机 `/auth/v1/health`，再在容器 `supabase_db_<project_id>` 里用一条只读事务 select `supabase_migrations.schema_migrations` 和 profile、space、entry、conversation、message、job_card、ppt_project、public_config、system_config，然后 rollback。不写库，不推迁移。这不是 `scripts/staging/deploy.sh`，也不是巡检 SQL。
 用例：`web/tests/static/health-check.test.ts`。附录 E 的证据行不改。
+| AC-09-27 | automated | web/tests/server/prep/pipeline.test.ts:AC-09-27 AC-09-32 redact failed 与 residual 命中按无简历计 1 次，载荷无简历原文，与成功路径同样 settle 一次 |
+| AC-09-32 | automated | web/tests/server/resume/pre-model-guard.test.ts:AC-09-27 AC-09-32 redact failed 与 residual 命中都是 count 1、analyzeAs 为 no-resume，载荷没有简历原文 |
+用例：`web/e2e/prep-redact-failed.spec.ts`。附录 E 的 AC-G-16、AC-G-17 证据行仍指向 `web/tests/server/resume/pre-model-guard.test.ts`。AC-09-27、AC-09-32 的证据行在 T53-07 改到服务端计次契约。
+## T53-07 服务端兜底计次契约
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+v2.7.15：脱敏失败或兜底仍命中时，丢掉简历、按无简历继续，分析成功照常计 1 次岗位解析。
+`web/tests/server/resume/pre-model-guard.test.ts` 对两条入口各跑一次 `runGuardedAnalysis`。redact failed（快照无手机号，`redactFailReason=model_error`）和 residual 命中（`redactStatus=ok` 但快照仍有手机号）都是 `count: 1`、`analyzeAs=no-resume`、`resumeText: null`、`dropped: true`。交给模型的载荷没有简历原文，也没有手机号。
+`web/tests/server/prep/pipeline.test.ts` 用 `MemoryRepo` 和 `MemoryPrepReservationRepo`。先跑一张无简历的成功卡，`settleQuota` 1 次，已用 1、预留 0，预留行 settled 1 条。再跑 redact failed 和 residual 两张卡：兜底决策同样是 `count: 1`、`analyzeAs=no-resume`、`resumeText: null`；流水线走到完成，`match_basis=none`；这几步的模型消息不含简历原文、手机号和 `<resume`。每张卡再 settle 一次，与成功路径相同。mock 预留账本的 used 同步加 1，reserved 保持 0。
+用例：`web/tests/server/prep/pipeline.test.ts`、`web/tests/server/resume/pre-model-guard.test.ts`。附录 E 的 AC-09-27 指向流水线那一条，AC-09-32 指向发送前兜底那一条。上传夹具和浏览器 MSW 的旧用例仍在，不再作为这两行的证据。
