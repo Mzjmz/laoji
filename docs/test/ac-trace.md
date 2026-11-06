@@ -2260,3 +2260,7 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改开关默认值，不改基线 PNG。没有新迁移。
 `docs/qa/feature-flag-matrix.md` 列出 `feature_*`、`resume_upload_enabled` 和 `wechat_login_enabled`。默认值跟迁移 `0004` 种子、`TEST_CONFIG_KEYS` 和 `MemoryRepo` 初值一致。押题关闭是 403 `FEATURE_DISABLED`，灰态键 `prep.coming_soon`。简历上传关闭是 403 `RESUME_UPLOAD_DISABLED`，灰态键 `prep.resume_upload_disabled`。`feature_p1_1b_enabled` 与 `feature_p1_1d_enabled` 关闭时去掉对应段落，不回 403，没有单独灰态键。微信登录默认关，角标 `prep.coming_soon`，点击 `auth.wechat_soon`，没有错误码。
 用例：`web/tests/static/feature-flag-matrix.test.ts`。附录 E 的证据行不改。AC-09-37 仍指向 `web/tests/server/resume/routes.test.ts`。AC-09-42 仍指向 `web/tests/prep-flags-1b1d.test.tsx`。AC-09-44 仍指向 `web/tests/prep-flags-ui.test.tsx`。AC-02-1 仍指向 `web/tests/components/login-screen.test.tsx`。
+## T53-06 本地 Docker 只读健康检查
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。
+`scripts/ops/health-check.mjs` 只用 Node 自带模块。它检查本机 Supabase URL、迁移头，以及关键表能否 select。`SUPABASE_URL` 的主机必须是 localhost、127.0.0.1 或 ::1，端口必须与 `supabase/config.toml` 的 api 端口一致。设置了 `SUPABASE_DB_URL` 时，主机同样必须是本机，端口必须与 db 端口一致。非本机直接失败，不发起连接，输出不带回 URL 或口令。`--dry` 只核对 URL 和仓库迁移头。默认路径请求本机 `/auth/v1/health`，再在容器 `supabase_db_<project_id>` 里用一条只读事务 select `supabase_migrations.schema_migrations` 和 profile、space、entry、conversation、message、job_card、ppt_project、public_config、system_config，然后 rollback。不写库，不推迁移。这不是 `scripts/staging/deploy.sh`，也不是巡检 SQL。
+用例：`web/tests/static/health-check.test.ts`。附录 E 的证据行不改。
