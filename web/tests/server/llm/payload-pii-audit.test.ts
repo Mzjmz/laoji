@@ -1,7 +1,8 @@
 /**
- * L4（CI）：qa、organize、jobprep、ppt 各发一条含手机、邮箱、身份证的虚构输入。
+ * L4（CI）：qa、organize、jobprep、ppt、job_match 各发一条含手机、邮箱、身份证的虚构输入。
  * 断言打到 provider 的 messages 和 llm_call_log 行都不含这三个原文。
- * 四处都在组 GatewayRequest 前用 maskPiiPlaceholders 换成占位符。库里的原文不改。
+ * 组 GatewayRequest 前用 maskPiiPlaceholders 换成占位符。库里的原文不改。
+ * job_match 的条目与自述占位后，含占位符的 quote 仍能通过证据校验。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Llm } from '@/server/kb/llm';
@@ -20,6 +21,7 @@ import {
   setBreakdownCircuitReader,
   setBreakdownFlagReader,
 } from '@/server/prep/breakdown';
+import { generateMatch, setMatchCards } from '@/server/prep/match-service';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { PrepFeatureSnapshot } from '@/server/prep/truth-strategy';
 import {
@@ -72,8 +74,8 @@ function replyFor(scene: ChatScene): string {
   return '虚构回答，不含联系方式。';
 }
 
-function harness() {
-  const provider = new MockProvider({ reply: (req) => replyFor(req.scene) });
+function harness(reply?: () => string) {
+  const provider = new MockProvider({ reply: (req) => reply?.() ?? replyFor(req.scene) });
   const log = new InMemoryLogWriter();
   const gw = new LLMGateway({
     provider,
@@ -135,6 +137,7 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
     setBreakdownCards(null);
     setBreakdownFlagReader(null);
     setBreakdownCircuitReader(null);
+    setMatchCards(null);
   });
 
   afterEach(() => {
@@ -144,10 +147,11 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
     setBreakdownCards(null);
     setBreakdownFlagReader(null);
     setBreakdownCircuitReader(null);
+    setMatchCards(null);
   });
 
   // 提问在 wrapUser 前换成占位符。insertMessage 仍写原文。
-  it('L4 DEFECT qa：提问里的手机、邮箱、身份证原文进入 provider messages', async () => {
+  it('L4 qa：提问里的手机、邮箱、身份证原文进入 provider messages', async () => {
     const { provider, log, llm } = harness();
     const { ctx, conv } = await conversation('qa', llm);
     const raw = probeText('虚构提问：');
@@ -159,7 +163,7 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
   });
 
   // source.text 只在 user message 里换成占位符。original_text 仍是原文。
-  it('L4 DEFECT organize：材料里的手机、邮箱、身份证原文进入 provider messages', async () => {
+  it('L4 organize：材料里的手机、邮箱、身份证原文进入 provider messages', async () => {
     const { provider, log, llm } = harness();
     const ctx = memCtx(undefined, UID, undefined, llm);
     const raw = probeText('虚构整理材料：周一复盘。');
@@ -189,7 +193,7 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
   });
 
   // 笔记拼进 user message 前换成占位符。会话消息仍是原文。
-  it('L4 DEFECT ppt：笔记里的手机、邮箱、身份证原文进入 provider messages', async () => {
+  it('L4 ppt：笔记里的手机、邮箱、身份证原文进入 provider messages', async () => {
     const { provider, log, llm } = harness();
     const { ctx, conv } = await conversation('reading', llm);
     const raw = probeText('虚构读书笔记：');
@@ -216,5 +220,102 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
     const stored = await ctx.repo.listMessages(ctx.userId, conv.id);
     expect(stored.find((m) => m.role === 'user')?.content).toBe(raw);
     assertClean(provider, log, 'ppt_outline');
+  });
+
+  // 条目与自述在进 Map / fence 前占位。校验读同一份，库里的原文仍在。
+  it('L4 job_match：知识库条目含手机、邮箱、身份证，provider messages 与 llm_call_log 不含原文，占位 quote 通过校验', async () => {
+    vi.stubEnv('PREP_REPO', '');
+    let body = '{}';
+    const { provider, log, llm } = harness(() => body);
+    const ctx = memCtx(undefined, UID, undefined, llm);
+    const space = await ctx.repo.insertSpace({
+      user_id: ctx.userId,
+      name: '虚构空间',
+      type: 'custom',
+      role_key: null,
+      description: null,
+      icon: null,
+      sort: 0,
+      is_system: false,
+    });
+    const category = await ctx.repo.insertCategory({
+      user_id: ctx.userId,
+      space_id: space.id,
+      parent_id: null,
+      name: '笔记',
+      sort: 0,
+    });
+    const add = (title: string, content: string) =>
+      ctx.repo.insertEntry({
+        user_id: ctx.userId,
+        space_id: space.id,
+        category_id: category.id,
+        title,
+        question: null,
+        key_points: [],
+        content_md: content,
+        tags: [],
+        difficulty: null,
+        source_type: 'manual',
+        source_ref_id: null,
+        status: 'active',
+      });
+    const olderRaw = probeText('补取条目：');
+    const recentRaw = probeText('虚构知识库条目：');
+    const selfRaw = probeText('虚构自述：');
+    const older = await add('补取笔记', olderRaw);
+    for (let i = 0; i < 4; i += 1) await add(`填充笔记${i}`, '虚构正文，没有号码。');
+    const recent = await add('主笔记', recentRaw);
+    const quote = '联系电话 [手机]，邮箱 [邮箱]';
+    const cards = new MemoryJobCardRepo(() => new Date('2026-10-28T02:00:00.000Z'));
+    setMatchCards(cards);
+    const card = await cards.create({
+      user_id: UID,
+      title: '数据开发',
+      jd_text: `负责离线数仓与指标口径。${'岗'.repeat(40)}`,
+      self_intro: selfRaw,
+    });
+    await cards.applyBreakdown(UID, card.id, {
+      step_status: { breakdown: 'ok', match: 'pending', plan: 'pending' },
+      breakdown_json: {
+        skills: [
+          { name: 'Hive', kind: 'hard', weight: 40 },
+          { name: 'Spark', kind: 'hard', weight: 30 },
+          { name: '沟通', kind: 'soft', weight: 30 },
+        ],
+      },
+    });
+    body = JSON.stringify({
+      skills: [
+        {
+          name: 'Hive',
+          level: 'mastered',
+          evidence: [
+            { type: 'entry', ref_id: recent.id, quote },
+            { type: 'entry', ref_id: older.id, quote },
+            { type: 'self', ref_id: card.id, quote },
+          ],
+        },
+      ],
+    });
+    const saved = await generateMatch(ctx, card.id);
+    expect(saved.step_status?.match).toBe('ok');
+    const kept = (saved.match?.skills ?? []).flatMap((skill) => skill.evidence ?? []);
+    expect(kept).toEqual(
+      expect.arrayContaining([
+        { type: 'entry', ref_id: recent.id, quote },
+        { type: 'entry', ref_id: older.id, quote },
+        { type: 'self', ref_id: card.id, quote },
+      ]),
+    );
+    expect((await ctx.repo.getEntry(ctx.userId, recent.id))?.content_md).toBe(recentRaw);
+    expect((await ctx.repo.getEntry(ctx.userId, older.id))?.content_md).toBe(olderRaw);
+    expect(saved.self_intro).toBe(selfRaw);
+    const blob = blobOf(provider, log.rows);
+    expect(blob.messages).toContain(`<entry id="${recent.id}">`);
+    expect(blob.messages).toContain(`<self id="${card.id}">`);
+    expect(blob.messages).toContain(quote);
+    expect(blob.messages).not.toContain(older.id);
+    assertClean(provider, log, 'job_match');
   });
 });
