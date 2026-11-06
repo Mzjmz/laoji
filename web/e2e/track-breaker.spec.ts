@@ -98,7 +98,7 @@ async function readUsage(page: Page): Promise<Usage[]> {
 
 async function readCard(page: Page): Promise<CardRow[]> {
   const rows = page.locator('[data-quota-row]');
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(6);
   const out: CardRow[] = [];
   const count = await rows.count();
   for (let i = 0; i < count; i += 1) {

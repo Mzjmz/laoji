@@ -18,7 +18,7 @@ const PNG = Buffer.from(
 
 /**
  * 浏览器 mock 的今日剩余。qa_daily 由 fe-b-chat 覆盖成 50，其余来自 fixtures.getQuota。
- * 额度卡不列出 export_daily。
+ * 额度卡六行都含 export_daily（夹具已用 1、上限 5）。另有「导出」链接。
  */
 const REMAINING = [
   ['问答', '50 / 50 剩余', '已用 0', '预留 0'],
@@ -26,6 +26,7 @@ const REMAINING = [
   ['岗位解析', '8 / 10 剩余', '已用 2', '预留 0'],
   ['押题', '5 / 5 剩余', '已用 0', '预留 0'],
   ['PPT 生成', '2 / 3 剩余', '已用 1', '预留 0'],
+  ['导出', '4 / 5 剩余', '已用 1', '预留 0'],
 ] as const;
 
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
@@ -123,6 +124,7 @@ test('上传头像后顶栏头像更新', async ({ page }) => {
 test('AC-15-3 QuotaCard 显示各项今日剩余', async ({ page }) => {
   const card = page.getByRole('region', { name: '今日剩余额度' });
   await expect(card.getByRole('heading', { name: '今日剩余额度' })).toBeVisible();
+  await expect(card.locator('[data-quota-row]')).toHaveCount(REMAINING.length);
   await expect(card.getByRole('listitem')).toHaveCount(REMAINING.length);
   for (const [label, remaining, used, reserved] of REMAINING) {
     const row = card.getByRole('listitem').filter({ hasText: label });
@@ -130,7 +132,13 @@ test('AC-15-3 QuotaCard 显示各项今日剩余', async ({ page }) => {
     await expect(row).toContainText(used);
     await expect(row).toContainText(reserved);
   }
-  await expect(card.getByRole('listitem').filter({ hasText: '导出' })).toHaveCount(0);
-  await expect(card.getByRole('link', { name: '导出' })).toBeVisible();
+  const exported = card.locator('[data-quota-row="export_daily"]');
+  await expect(exported).toHaveAttribute('data-limit', '5');
+  await expect(exported).toHaveAttribute('data-remaining', '4');
+  await expect(exported).toHaveAttribute('data-used', '1');
+  await expect(card.getByRole('link', { name: '导出' })).toHaveAttribute(
+    'href',
+    '/settings/export',
+  );
   await expect(card.getByText('每天 0 点（北京时间）重置')).toBeVisible();
 });

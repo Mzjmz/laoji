@@ -2,7 +2,7 @@
 /**
  * AC-15-3。额度卡 GET /quota 的加载与失败。
  * 加载中和失败都不渲染剩余/上限，避免假的 0 / 0。
- * 六项：五行用量加上「导出」链接。export_daily 不进 data-quota-row，与设置页额度卡既有用例一致。
+ * 六个 data-quota-row 都显示剩余/上限，含 export_daily。另有「导出」链接。
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -29,6 +29,7 @@ const VISIBLE = [
   'jobprep_daily',
   'questions_daily',
   'ppt_daily',
+  'export_daily',
 ] as const satisfies readonly Key[];
 
 const LABELS: Record<Key, string> = {
@@ -157,7 +158,6 @@ describe('额度卡加载与失败', () => {
       expect(row!.textContent).toContain(`${source.remaining} / ${source.limit} 剩余`);
       expect(source.limit).toBeGreaterThan(0);
     }
-    expect(node.querySelector('[data-quota-row="export_daily"]')).toBeNull();
     expect(within(node).getByRole('link', { name: '导出' }).getAttribute('href')).toBe(
       '/settings/export',
     );
