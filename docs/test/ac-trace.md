@@ -2644,3 +2644,13 @@ AC-09-27 / AC-09-32 那条不再调用 `guardResumeForModel`。同一行为改�
 证据行标题不变：AC-09-26、AC-09-31、AC-09-32、AC-G-16、AC-G-17 仍指向原来的用例名。AC-09-27 仍指向 `pipeline.test.ts`。T64-02 已合入，本项不改那个文件。终审删除 `web/src/server/resume/pre-model-guard.ts`，测试文件改名为 `job-cards-send-fallback.test.ts`；`rg` 确认无 `pre-model-guard` / `guardResumeForModel` / `runGuardedAnalysis`。
 
 J6 仍期望 422 的用例标 `it.fails`：线上创建路由返回 400。兜底命中不写 `resume_redact_guard_hit` 另标 `it.fails`。两条都是缺陷记录，不改生产逻辑。
+
+## T65-01 失败步重试补齐到 ready 后补记 jd_analyze_done
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`recordAnalyzeDone` 从 `web/src/server/prep/pipeline.ts` 导出，`runPrepPipeline` 与 `retryJobCard` 共用。重试把失败步补到 `analyze_status=ready` 且三步都是 ok 时记 1 条 `jd_analyze_done`。失败、partial、迟到丢弃仍不记。整轮重放已完成的 taskId 仍在 `reused` 处返回，不进这个函数。卡已不是 partial 时再次请求重试仍是 `STATE_CONFLICT`（`reason=not_partial`），不记第二条。事件写失败仍只打 `EVENT_WRITE_FAILED`，岗位卡和配额不动。props 仍是 `job_card_id`、`duration_ms`、`skill_count`。重试的 `duration_ms` 从本次重试受理的 `nowMs` 起算，与同一次 `jd_analyze_step_retry` 的 `created_at` 是同一时刻。
+
+`analyze-done-event.test.ts` 的「partial 经失败步重试补齐后记 1 条，且不重复扣次」改回 `it`，断言不变。同文件「失败、partial 不记成功」仍通过。新增「同一重试再次请求不重复记录 jd_analyze_done」：补齐后记 1 条且 `duration_ms` 为受理后到写事件的时钟差，再次请求不增加事件、不重复扣次。
+
+用例：`web/tests/server/prep/analyze-done-event.test.ts`。附录 E 的 AC-09-2 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。AC-09-13 仍指向 `web/tests/track.test.ts`。
