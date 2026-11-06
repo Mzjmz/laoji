@@ -34,6 +34,16 @@ describe('whitelist', () => {
     expect(filterEventProps('ppt_generate', {}, 'client')).toEqual({});
     expect(EVENT_WHITELIST.late_result_discarded.source).toBe('server');
   });
+  it('quota_blocked_click 只留 key，正文丢掉', () => {
+    expect(EVENT_WHITELIST.quota_blocked_click).toEqual({ source: 'client', props: ['key'] });
+    expect(
+      filterEventProps(
+        'quota_blocked_click',
+        { key: 'jobprep', text: '岗位正文', content: '笔记' },
+        'client',
+      ),
+    ).toEqual({ key: 'jobprep' });
+  });
   it('短标量数组保留（roles）', () => {
     expect(filterEventProps('onboarding_complete', { roles: ['dw', 'bigdata'] }, 'client')).toEqual(
       {

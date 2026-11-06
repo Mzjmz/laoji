@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
+import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
 import {
   canRetryJobCard,
   POLL_MS,
@@ -269,18 +270,21 @@ export function CardStage({
               重试此步
             </Button>
           )}
-          <Button
-            type="button"
-            data-testid="generate"
-            disabled={exhausted || running || pending}
-            onClick={() => {
-              if (exhausted || running || pending) return;
-              if (awaiting) setRegen(true);
-              else void runGenerate();
-            }}
-          >
-            {card.analyze_status === 'none' ? '生成' : '重新生成'}
-          </Button>
+          <QuotaBlockedClick blocked={exhausted} quotaKey="jobprep">
+            <Button
+              type="button"
+              data-testid="generate"
+              className={exhausted ? 'pointer-events-none' : undefined}
+              disabled={exhausted || running || pending}
+              onClick={() => {
+                if (exhausted || running || pending) return;
+                if (awaiting) setRegen(true);
+                else void runGenerate();
+              }}
+            >
+              {card.analyze_status === 'none' ? '生成' : '重新生成'}
+            </Button>
+          </QuotaBlockedClick>
         </div>
       )}
       {view !== 'questions' && regen && (

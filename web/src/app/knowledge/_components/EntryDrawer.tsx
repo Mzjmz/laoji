@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
+import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
 import { Drawer } from '@/components/ui/Drawer';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Input, Textarea } from '@/components/ui/Input';
@@ -223,16 +224,18 @@ export function EntryDrawer() {
             >
               直接保存
             </Button>
-            <Button
-              type="button"
-              data-testid="organize"
-              data-cell={org.exhausted ? 'S36' : undefined}
-              className={touchTarget}
-              disabled={!canOrganize}
-              onClick={() => void organize()}
-            >
-              提交 AI 整理
-            </Button>
+            <QuotaBlockedClick blocked={org.exhausted} quotaKey="organize_daily">
+              <Button
+                type="button"
+                data-testid="organize"
+                data-cell={org.exhausted ? 'S36' : undefined}
+                className={cn(touchTarget, org.exhausted && 'pointer-events-none')}
+                disabled={!canOrganize}
+                onClick={() => void organize()}
+              >
+                提交 AI 整理
+              </Button>
+            </QuotaBlockedClick>
           </div>
         </div>
       </div>
