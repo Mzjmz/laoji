@@ -2460,3 +2460,12 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `web/src/mocks/fe-b-auth.ts` 的 POST /me/onboarding 与服务端 `completeOnboarding` 对齐。未登录仍是 401。空体是 `body` / `required`，坏 JSON 是 `body` / `invalid_json`，数组、null、字符串是 `body` / `must_be_object`。`roles` 缺失或不是数组是 400 `VALIDATION_ERROR`，details 为 `field=roles`、`reason=must_be_array`。非法枚举是 `field=roles[i]`、`reason=invalid_enum`，下标是第一处非法值。合法值去重，保留第一次出现的顺序。校验失败不改 `onboarded`，也不重建空间。校验通过且已经引导时是 409 `STATE_CONFLICT`，details 为 `reason=already_onboarded`，已有空间和分类保持原 id。空数组仍表示跳过：只建系统空间「读书」，没有分类。岗位空间仍排在读书空间前面，和原来的成功响应一样。
 
 用例：`web/tests/mocks/onboarding-parity.test.ts`。附录 E 的 AC-03-1、AC-03-2 证据行仍指向 `web/tests/flows/flow-login-onboarding.test.tsx`。
+## T58-03 检索 MSW query/mode/space_ids 校验对齐
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 SearchScreen，不改服务端，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/src/mocks/fe-b-knowledge.ts` 的 POST /search 按服务端 `parseSearch` 的顺序校验。空体是 `body/required`，坏 JSON 是 `body/invalid_json`，非对象是 `body/must_be_object`。query 缺省是 `required`，非字符串是 `must_be_string`，trim 后空是 `min_length_1`，超过 200 个码点是 `max_length_200`。mode 只接受 hybrid、keyword、semantic，sort 只接受 relevance、updated，difficulty 只接受 junior、mid、senior，否则 `invalid_enum`。offset 是不小于 0 的整数，limit 是 1–20 的整数，非空数字字符串先转成数字。space_ids 与 category_ids 必须是数组、最多 50 个、元素为 uuid。tags 必须是数组、最多 20 个、每项字符串最多 32 个码点。都是 400 `VALIDATION_ERROR`，details 为 `{field, reason}`。先失败的字段先返回。
+
+合法的 hybrid、keyword 和 query 里的 `[mock:degraded]` 仍按原来的关键词命中与降级口径。`?mock=` 和非 embed_gate 的 `x-mock-scenario` 仍交给通用桩，所以 `?mock=search_degraded` 的 `{q:'x'}` 仍是降级的 200。embed_gate 仍只在语义模式跳过尚未 done 的条目。带上的 space_ids、category_ids、tags、difficulty 会收窄结果；空数组不收窄。
+
+用例：`web/tests/mocks/search-validation-parity.test.ts`。附录 E 的 AC-07-1 证据行仍指向 `web/tests/flows/flow-kb-search-ask.test.tsx`。AC-07-4 证据行仍指向 `web/tests/components/search-p07.test.tsx`。AC-07-5 证据行仍指向 `web/tests/client-stream.test.ts`。
