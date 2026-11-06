@@ -1,7 +1,9 @@
 /**
  * 设置页导出的浏览器 MSW。挂在 allHandlers 里，盖住 generated 的空桩。
- * 场景只看 x-mock-scenario 或 ?mock=：export_quota、export_expired、export_pack。
- * export_empty 只作用在 GET /entries，返回空列表，让设置页走空态。不改导出任务。
+ * 场景只看 x-mock-scenario 或 ?mock=：export_quota、export_expired、export_pack、export_empty、export_empty_post。
+ * export_empty 在 GET /entries 上返回空列表，让设置页走空态。
+ * POST /exports 另外对齐服务端：scope=space 缺 space_id 是 422；未知空间是 404；范围内没有未删除条目是 422 EXPORT_EMPTY，不建任务。
+ * export_empty 与 export_empty_post 让这次 POST 也返回 422 EXPORT_EMPTY，即使列表里还有条目。
  * 其它场景返回 undefined，交给后面的 handler。不改业务请求。
  * export_pack 的下载是 zip：空间/分类/标题.md，YAML front matter。
  * GET /quota 只在带 x-client-now 时按上海日界回答；否则仍交给后面的 handler。
@@ -13,6 +15,8 @@ import { MOCK_BASE, err } from './utils';
 
 const DOWNLOAD_PATH = '/export.md';
 const OURS = new Set(['', 'ok', 'export_quota', 'export_expired', 'export_pack']);
+/** 这两个场景只改 POST：即使范围内还有条目，也按空库拒绝，不建任务。 */
+const POST_EMPTY = new Set(['export_empty', 'export_empty_post']);
 /** 附录 E 的上海日界。page.clock 跨过这一刻时已用归零。 */
 const SHANGHAI_RESET_MS = Date.parse('2026-10-23T16:00:00.000Z');
 const ILLEGAL = /[\\/:*?"<>|\u0000-\u001f\u007f]/g;
@@ -42,6 +46,11 @@ const jobs = new Map<string, Job>();
 
 export function resetExportMock() {
   jobs.clear();
+}
+
+/** 校验失败的 POST 不得留下任务。测试用来核对这一点。 */
+export function exportMockJobCount(): number {
+  return jobs.size;
 }
 
 function scenarioOf(req: Request): string {
@@ -354,6 +363,33 @@ function zipResponse(files: PackFile[]) {
   });
 }
 
+function ownsSpace(spaceId: string): boolean {
+  return mockKnowledge.state.spaces.some((space) => space.id === spaceId);
+}
+
+/** 与 countEntries 一样，软删条目不计入。scope=all 忽略 space_id。 */
+function countAlive(scope: 'all' | 'space', spaceId: string): number {
+  return mockKnowledge.state.entries.filter((entry) => {
+    if (entry.deleted) return false;
+    return scope === 'all' || entry.space_id === spaceId;
+  }).length;
+}
+
+/**
+ * 顺序与 createExport 相同：先缺 space_id，再他人空间，再空库。
+ * 拒绝时不写入 jobs。
+ */
+function rejectExport(body: Record<string, unknown>, scenario: string) {
+  const scope = body.scope === 'space' ? 'space' : 'all';
+  const raw = typeof body.space_id === 'string' ? body.space_id : '';
+  if (scope === 'space' && raw.trim() === '') {
+    return err(422, 'VALIDATION_ERROR', { field: 'space_id', reason: 'required' });
+  }
+  if (scope === 'space' && !ownsSpace(raw)) return err(404, 'NOT_FOUND');
+  if (POST_EMPTY.has(scenario) || countAlive(scope, raw) === 0) return err(422, 'EXPORT_EMPTY');
+  return undefined;
+}
+
 /** 页面 Date.now() 经 x-client-now 进来。服务工作线程的时钟不跟 page.clock 走。 */
 function quotaByClientNow(request: Request) {
   const raw = request.headers.get('x-client-now');
@@ -389,9 +425,11 @@ export const exportHandlers: HttpHandler[] = [
   http.get(`${MOCK_BASE}/quota`, ({ request }) => quotaByClientNow(request)),
   http.post(`${MOCK_BASE}/exports`, async ({ request }) => {
     const scenario = scenarioOf(request);
-    if (!OURS.has(scenario)) return undefined;
+    if (!OURS.has(scenario) && !POST_EMPTY.has(scenario)) return undefined;
     if (scenario === 'export_quota') return quota();
     const body = await readJson(request);
+    const rejected = rejectExport(body, scenario);
+    if (rejected) return rejected;
     const id = crypto.randomUUID();
     const job: Job = {
       id,
