@@ -2607,3 +2607,11 @@ P05 草稿条主按钮是 `t('entry.draft_overwrite_title')`（恢复草稿）�
 `daily.yml` 的 `retention-days` 是 7，上线 runbook 第 2 节写保留 14 天。不改这两处。对应用例标 `it.fails`，注释标 DEFECT。
 
 用例：`web/tests/static/rollback-restore-doc.test.ts`。附录 E 的 AC-OPS-1、AC-OPS-2 仍是人工，staging。
+
+## T63-01 AC-09-26 payload 改测线上 job_analyze / job_match
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改生产逻辑行为，不新增脱敏规则，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`payload-ac09-26` 的 job_analyze / job_match 与 `reasoning-effort-callsites` 的同名分支改为驱动 `generateBreakdown`（`buildBreakdownRequest` + `maskPiiPlaceholders`）和 `generateMatch`（`fence()` + 掩码）。断言仍是模型消息无十类原文、占位符齐全，`reasoning=low`。scene 用 `MockLlm.lastReq`。删掉只被测试引用的 `analyzePrepResume` 与 `matchPrepSkills`。
+
+用例：`web/tests/server/resume/payload-ac09-26.test.ts`、`web/tests/server/llm/reasoning-effort-callsites.test.ts`。附录 E 的 AC-09-26 证据行仍指向原来的用例名。

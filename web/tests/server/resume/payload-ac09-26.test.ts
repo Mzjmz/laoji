@@ -1,23 +1,36 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '@/server/kb/context';
+import { MockLlm } from '@/server/kb/llm';
+import { clearRateLimitMemory } from '@/server/http/rate-limit';
 import {
-  ConfigProvider,
-  InMemoryLogWriter,
-  LLMGateway,
-  MockProvider,
-  StaticConfigSource,
-  type GatewayRequest,
-} from '@/server/llm';
-import { analyzePrepResume } from '@/server/prep/resume';
-import { matchPrepSkills } from '@/server/prep/match';
+  generateBreakdown,
+  setBreakdownCards,
+  setBreakdownFlagReader,
+} from '@/server/prep/breakdown';
+import { generateMatch, setMatchCards } from '@/server/prep/match-service';
 import { generatePrepQuestions } from '@/server/prep/questions';
+import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import { makeLogger } from '@/server/resume/safe-log';
 import { runGuardedAnalysis, type ModelPayload } from '@/server/resume/pre-model-guard';
 import { handleUpload, type PipelineDeps } from '@/server/resume/upload-pipeline';
+import { memCtx, UID } from '../kb/helpers';
 import { makeFakes } from './fakes';
 
 const JD = '岗'.repeat(60);
-const PLACEHOLDERS = ['[姓名]', '[手机]', '[邮箱]', '[证件号]', '[出生日期]', '[联系方式]'] as const;
+const PLACEHOLDERS = [
+  '[姓名]',
+  '[手机]',
+  '[邮箱]',
+  '[证件号]',
+  '[出生日期]',
+  '[联系方式]',
+] as const;
+const RESUME_FILE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const SKILLS = [
+  { name: 'Hive', kind: 'hard' as const, weight: 40 },
+  { name: 'Spark', kind: 'hard' as const, weight: 30 },
+  { name: '沟通', kind: 'soft' as const, weight: 30 },
+];
 
 let key = 0;
 function setup() {
@@ -32,7 +45,53 @@ function setup() {
   return deps;
 }
 
-/** 上传 → 发送前兜底 → 假网关。返回模型消息拼接文本。 */
+function resetPrep() {
+  clearRateLimitMemory();
+  setBreakdownCards(null);
+  setBreakdownFlagReader(null);
+  setMatchCards(null);
+}
+
+function cards() {
+  return new MemoryJobCardRepo(() => new Date('2026-10-28T02:00:00.000Z'));
+}
+
+/** 线上 job_analyze：脱敏快照作为 JD 进入 generateBreakdown（buildBreakdownRequest + 掩码）。 */
+async function sendAnalyze(ctx: Ctx, payload: ModelPayload) {
+  const repo = cards();
+  setBreakdownCards(repo);
+  setBreakdownFlagReader(async () => ({
+    feature_p1_1b_enabled: false,
+    feature_p1_1d_enabled: false,
+  }));
+  const card = await repo.create({
+    user_id: ctx.userId,
+    title: '数据开发',
+    jd_text: payload.resumeText ?? payload.jdText,
+  });
+  await generateBreakdown(ctx, card.id);
+}
+
+/** 线上 job_match：脱敏快照作为 resume_snapshot 进入 generateMatch（fence + 掩码）。 */
+async function sendMatch(ctx: Ctx, payload: ModelPayload) {
+  const repo = cards();
+  setMatchCards(repo);
+  const card = await repo.create({
+    user_id: ctx.userId,
+    title: '数据开发',
+    jd_text: payload.jdText,
+    resume_file_id: RESUME_FILE,
+    resume_snapshot: payload.resumeText ?? '',
+    redact_status: 'ok',
+  });
+  await repo.applyBreakdown(ctx.userId, card.id, {
+    step_status: { breakdown: 'ok', match: 'pending', plan: 'pending' },
+    breakdown_json: { skills: SKILLS },
+  });
+  await generateMatch(ctx, card.id);
+}
+
+/** 上传 → 发送前兜底 → 线上入口。scene 取 MockLlm.lastReq。 */
 async function modelText(
   resume: string,
   send: (ctx: Ctx, payload: ModelPayload) => Promise<unknown>,
@@ -47,21 +106,15 @@ async function modelText(
   expect(res.status).toBe(201);
   if (res.status !== 201) throw new Error('upload failed');
   const snapshot = res.body.resume_text_redacted;
-  expect(res.body).toMatchObject({ redact_status: 'ok', parse_status: 'done', extracted_text: null });
+  expect(res.body).toMatchObject({
+    redact_status: 'ok',
+    parse_status: 'done',
+    extracted_text: null,
+  });
   if (!snapshot) throw new Error('missing snapshot');
 
-  const provider = new MockProvider({ reply: () => '{"ok":true}' });
-  const gw = new LLMGateway({
-    provider,
-    config: new ConfigProvider(new StaticConfigSource({}), 0),
-    log: new InMemoryLogWriter(),
-    env: { APP_ENV: 'dev' },
-    sleep: async () => {},
-  });
-  const ctx = {
-    userId: 'u1',
-    llm: { chat: (req: GatewayRequest) => gw.chat(req) },
-  } as Ctx;
+  const llm = new MockLlm();
+  const ctx = memCtx(undefined, UID, undefined, llm);
   const decision = await runGuardedAnalysis(
     {
       jdText: JD,
@@ -79,10 +132,11 @@ async function modelText(
     redact_status: 'ok',
     dropped: false,
   });
-  expect(provider.calls.length).toBeGreaterThan(0);
+  const req = llm.lastReq;
+  if (!req) throw new Error('MockLlm.lastReq missing');
   return {
-    text: provider.calls.map((call) => call.messages.map((m) => m.content).join('\n')).join('\n'),
-    scenes: provider.calls.map((call) => call.scene),
+    text: req.messages.map((m) => m.content).join('\n'),
+    scenes: [req.scene],
   };
 }
 
@@ -145,10 +199,11 @@ data:image/png;base64,PHOTO_BLOB_suwan7c
 `;
 
 describe('AC-09-26 简历脱敏后的模型 payload', () => {
+  beforeEach(resetPrep);
+  afterEach(resetPrep);
+
   it('AC-09-26 冒号标签样例经上传、兜底和 job_analyze 后，模型消息无十类原文且占位符齐全', async () => {
-    const got = await modelText(COLON, (ctx, payload) =>
-      analyzePrepResume(ctx, { jd_text: payload.jdText, resume_text: payload.resumeText ?? '' }),
-    );
+    const got = await modelText(COLON, sendAnalyze);
     expect(got.scenes).toEqual(['job_analyze']);
     assertRedacted(
       got.text,
@@ -171,9 +226,7 @@ describe('AC-09-26 简历脱敏后的模型 payload', () => {
   });
 
   it('AC-09-26 表格配对样例发往 job_match 的 payload 同样只留占位符', async () => {
-    const got = await modelText(TABLE, (ctx, payload) =>
-      matchPrepSkills(ctx, { jd_text: payload.jdText, evidence: payload.resumeText ?? '' }),
-    );
+    const got = await modelText(TABLE, sendMatch);
     expect(got.scenes).toEqual(['job_match']);
     assertRedacted(
       got.text,
