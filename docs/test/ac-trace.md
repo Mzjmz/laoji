@@ -2502,3 +2502,12 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `api/openapi.yaml` 里该请求字段只加了 description，写明 qa 恒检索。`type` 仍是 boolean，`default` 仍是 false。
 
 用例：`web/tests/server/kb/qa-use-kb.test.ts`。附录 E 的 AC-08-1 证据行仍指向 `web/tests/flows/flow-kb-search-ask.test.tsx`。AC-10-2 仍指向 `web/tests/chat-api.test.ts`。
+## T59-03 llm_call_log.redacted_count
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改脱敏规则，不改 openapi，不加可见文案，不改基线 PNG。没有新迁移。
+
+`maskPiiCounted` 复用 `maskPiiPlaceholders` 的三条正则，返回占位文本和替换次数。`maskPiiPlaceholders` 的替换结果不变；传入 tally 时把次数累加进去。姓名、地址、金额、座机、全角数字、数字之间有空格的身份证仍不替换，次数也不加。
+
+岗位解析、匹配、押题、问答、整理、PPT 大纲在组 GatewayRequest 时把这次替换次数写入 `redacted_count`。网关照旧写入 `llm_call_log`，不写正文。匹配步在 T59-01 之后对 JD、自述和知识库条目占位并计数；问答在 T59-02 之后对历史 user 与 assistant、当前提问和候选条目标题都计数。没有三类号码时次数是 0。
+
+用例：`web/tests/server/llm/payload-pii-audit.test.ts`、`web/tests/server/resume/mask-pii.test.ts`。附录 E 的 AC-09-26、AC-09-27、AC-09-29 证据行仍指向原来的用例。上面 FIX-Q1905 的四行证据也不改。

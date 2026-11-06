@@ -11,7 +11,11 @@ import { LLMError } from '@/server/llm/types';
 import { maskPiiPlaceholders } from '@/server/resume/redact';
 import { prepCardDb } from '@/server/prep/cards';
 import { getPrepDeps } from '@/server/prep/deps';
-import { clearPrepReservations, openPrepReservation, publishPrepLease } from '@/server/prep/reservation';
+import {
+  clearPrepReservations,
+  openPrepReservation,
+  publishPrepLease,
+} from '@/server/prep/reservation';
 import { type JobCardRepo, type JobCardRow, type StepStatus } from '@/server/prep/repo/types';
 import { readPrepFlags } from '@/server/prep/flags';
 import {
@@ -310,7 +314,8 @@ export async function generateBreakdown(
     // 步骤 1 的请求只读刚落库的快照，不读受理之后的实时开关。
     const flags = prepFeaturesFromSnapshot(acceptedRow.config_snapshot);
     // 手机、邮箱、身份证按 redact.ts 换成占位符后再进 prompt。库里的 jd_text 仍是原文。
-    const built = buildBreakdownRequest(maskPiiPlaceholders(row.jd_text ?? ''), flags);
+    const maskTally = { count: 0 };
+    const built = buildBreakdownRequest(maskPiiPlaceholders(row.jd_text ?? '', maskTally), flags);
     const result = await ctx.llm.chat({
       scene: built.scene,
       step: built.step,
@@ -321,6 +326,7 @@ export async function generateBreakdown(
       user_id: ctx.userId,
       job_card_id: jobCardId,
       counted: false,
+      redacted_count: maskTally.count,
       deadlineAt: opts?.deadlineAt,
     });
     const accepted = assertBreakdownCore(acceptBreakdown(result.content, flags));

@@ -18,6 +18,8 @@ export interface PrepQuestionInput {
   self_intro?: string;
   entries?: QuestionSource[];
   job_card_id?: string;
+  /** 组这次请求时的替换次数。不记原文。 */
+  redacted_count?: number;
 }
 
 const SYS =
@@ -72,6 +74,7 @@ export function generatePrepQuestions(ctx: Ctx, input: PrepQuestionInput) {
     reasoning: 'low',
     expect_json: true,
     counted: false,
+    redacted_count: input.redacted_count,
     json_schema: SCHEMA,
     messages: [
       { role: 'system', content: SYS },

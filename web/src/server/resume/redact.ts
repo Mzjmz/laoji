@@ -361,12 +361,29 @@ export function residual(text: string): number {
   );
 }
 
+/** 累加同一次请求里的替换次数。只记次数，不记原文。 */
+export interface PiiMaskTally {
+  count: number;
+}
+
+/**
+ * 与 maskPiiPlaceholders 同一条手机、邮箱、校验通过的身份证规则。
+ * 返回占位文本和替换次数。不扩大规则，不做 NFKC。
+ */
+export function maskPiiCounted(text: string): { text: string; count: number } {
+  let count = 0;
+  const next = text
+    .replace(phoneRe(), () => (count++, '[手机]'))
+    .replace(emailRe(), () => (count++, '[邮箱]'))
+    .replace(idcardRe(), (m) => (idChecksumOk(m) ? (count++, '[证件号]') : m));
+  return { text: next, count };
+}
+
 /** 自述 / JD 发送前把手机、邮箱、身份证换成占位符。简历命中则整段丢掉，不走这里。 */
-export function maskPiiPlaceholders(text: string): string {
-  return text
-    .replace(phoneRe(), '[手机]')
-    .replace(emailRe(), '[邮箱]')
-    .replace(idcardRe(), (m) => (idChecksumOk(m) ? '[证件号]' : m));
+export function maskPiiPlaceholders(text: string, tally?: PiiMaskTally): string {
+  const hit = maskPiiCounted(text);
+  if (tally) tally.count += hit.count;
+  return hit.text;
 }
 
 /** AC-09-29 经历区逐字比对 */

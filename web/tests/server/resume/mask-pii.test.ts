@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { idChecksumOk, maskPiiPlaceholders, residual } from '@/server/resume/redact';
+import {
+  idChecksumOk,
+  maskPiiCounted,
+  maskPiiPlaceholders,
+  residual,
+} from '@/server/resume/redact';
 
 /** 与 redact.test.ts 同一对校验位：合法替换，非法 18 位保留。虚构号码，不是真实证件。 */
 const ID_OK = '310115199506121234';
@@ -64,5 +69,44 @@ describe('maskPiiPlaceholders 现有规则', () => {
     expect(maskPiiPlaceholders(spaced)).toBe(spaced);
     expect(residual(wide)).toBeGreaterThan(0);
     expect(residual(spaced)).toBeGreaterThan(0);
+  });
+});
+
+describe('maskPiiCounted 只记现有三条规则的替换次数', () => {
+  const raw = `虚构提问：联系电话 ${PHONE}，邮箱 ${EMAIL}，证件号 ${ID_OK}。`;
+
+  it('三次替换的文本与 maskPiiPlaceholders 相同，次数为 3', () => {
+    const hit = maskPiiCounted(raw);
+    expect(hit.count).toBe(3);
+    expect(hit.text).toBe(maskPiiPlaceholders(raw));
+    expect(hit.text).toBe('虚构提问：联系电话 [手机]，邮箱 [邮箱]，证件号 [证件号]。');
+  });
+
+  it('没有三类号码时次数为 0，原文不变', () => {
+    const plain = '虚构岗位：负责离线数仓与指标口径。';
+    expect(maskPiiCounted(plain)).toEqual({ text: plain, count: 0 });
+    expect(maskPiiCounted('')).toEqual({ text: '', count: 0 });
+    expect(maskPiiCounted('已去掉 [手机] [邮箱] [证件号]').count).toBe(0);
+  });
+
+  it('两个手机号记 2，校验失败的身份证记 0', () => {
+    expect(maskPiiCounted(`${PHONE} 和 13900139000`).count).toBe(2);
+    expect(maskPiiCounted(`批次 ${ID_BAD}`)).toEqual({ text: `批次 ${ID_BAD}`, count: 0 });
+  });
+
+  it('全角数字和带空格的身份证不计入次数', () => {
+    const wide = '联系：１３８-００１３-８０００';
+    const spaced = '310115 199506121234';
+    expect(maskPiiCounted(wide)).toEqual({ text: wide, count: 0 });
+    expect(maskPiiCounted(spaced)).toEqual({ text: spaced, count: 0 });
+  });
+
+  it('可选 tally 累加次数，不改变占位结果', () => {
+    const tally = { count: 0 };
+    expect(maskPiiPlaceholders(raw, tally)).toBe(maskPiiPlaceholders(raw));
+    expect(maskPiiPlaceholders(`电话 ${PHONE}`, tally)).toBe('电话 [手机]');
+    expect(tally.count).toBe(4);
+    const again = maskPiiCounted(maskPiiCounted(raw).text);
+    expect(again.count).toBe(0);
   });
 });

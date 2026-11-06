@@ -247,15 +247,16 @@ export async function generatePptOutline(ctx: Ctx, db: PptDb, id: string) {
   if (!chapters.length) throw invalid('scope.focus_chapters', 'min_items_1');
   if (!(await ctx.repo.getConversation(ctx.userId, p.conversationId))) throw notFound();
   // 手机、邮箱、身份证按 redact.ts 换成占位符后再进 prompt。会话笔记仍是原文。
+  const maskTally = { count: 0 };
   const notes = (await ctx.repo.listMessages(ctx.userId, p.conversationId))
-    .map((m) => maskPiiPlaceholders(m.content))
+    .map((m) => maskPiiPlaceholders(m.content, maskTally))
     .filter(Boolean)
     .join('\n\n');
   const max = (await ctx.repo.getQuotaLimits(ctx.userId)).max_input_chars ?? 20000;
   const body = [
-    `book: ${maskPiiPlaceholders(p.scope.book_title ?? '')}`,
-    `audience: ${maskPiiPlaceholders(p.scope.audience ?? '')}`,
-    `chapters: ${chapters.map((chapter) => maskPiiPlaceholders(chapter)).join('、')}`,
+    `book: ${maskPiiPlaceholders(p.scope.book_title ?? '', maskTally)}`,
+    `audience: ${maskPiiPlaceholders(p.scope.audience ?? '', maskTally)}`,
+    `chapters: ${chapters.map((chapter) => maskPiiPlaceholders(chapter, maskTally)).join('、')}`,
     cut(notes, max),
   ].join('\n');
   const hold = await holdQuota(ctx, 'qa_daily');
@@ -264,6 +265,7 @@ export async function generatePptOutline(ctx: Ctx, db: PptDb, id: string) {
       scene: 'ppt_outline',
       user_id: ctx.userId,
       expect_json: true,
+      redacted_count: maskTally.count,
       messages: [
         {
           role: 'system',

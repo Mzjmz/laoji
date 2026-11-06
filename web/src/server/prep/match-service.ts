@@ -250,8 +250,8 @@ function entryText(e: EntryRow): string {
 }
 
 /** 进 Map、fence 和 sourceOf 的是同一份。不回写条目。 */
-function maskedEntryText(e: EntryRow): string {
-  return maskPiiPlaceholders(entryText(e));
+function maskedEntryText(e: EntryRow, tally?: { count: number }): string {
+  return maskPiiPlaceholders(entryText(e), tally);
 }
 
 function weightsOf(row: JobCardRow): MatchWeight[] {
@@ -364,9 +364,10 @@ export async function generateMatch(
       last_error: null,
     });
     const top = await ctx.repo.listEntries(ctx.userId, { sort: 'updated_desc', limit: 5 });
-    const entries = new Map(top.map((e) => [e.id, maskedEntryText(e)]));
-    const self = row.self_intro?.trim() ? maskPiiPlaceholders(row.self_intro) : null;
-    const parts = [fence('jd', maskPiiPlaceholders(row.jd_text ?? ''))];
+    const maskTally = { count: 0 };
+    const entries = new Map(top.map((e) => [e.id, maskedEntryText(e, maskTally)]));
+    const self = row.self_intro?.trim() ? maskPiiPlaceholders(row.self_intro, maskTally) : null;
+    const parts = [fence('jd', maskPiiPlaceholders(row.jd_text ?? '', maskTally))];
     if (resume) parts.push(fence('resume', resume.text, resume.id));
     if (self) parts.push(fence('self', self, row.id));
     for (const e of top) parts.push(fence('entry', entries.get(e.id) ?? '', e.id));
@@ -384,6 +385,7 @@ export async function generateMatch(
       user_id: ctx.userId,
       job_card_id: jobCardId,
       counted: false,
+      redacted_count: maskTally.count,
     });
     let parsed: MatchSkillInput[];
     try {
@@ -402,7 +404,7 @@ export async function generateMatch(
     ];
     if (missing.length) {
       for (const e of await ctx.repo.getEntriesByIds(ctx.userId, missing))
-        entries.set(e.id, maskedEntryText(e));
+        entries.set(e.id, maskedEntryText(e, maskTally));
     }
     let dropped = 0;
     let kept = 0;
