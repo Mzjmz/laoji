@@ -164,7 +164,7 @@ update system_config
 
 负责：运维。生产回滚先由总控PM报老板批准。架构师合并 revert 的 PR。库的结构问题交给 L1。
 
-回滚不改已合并的迁移文件，不 `db push`，不 `db reset`，不在本文执行任何迁移。数据恢复（下载 `db-backup`、解密、先在 staging `pg_restore`）以 `docs/ops/回滚与恢复.md` 为准，不在本节做。
+回滚不改已合并的迁移文件，不 `db push`，不 `db reset`，不在本文执行任何迁移。数据恢复（下载 `db-backup`、解密、先在 staging `pg_restore`）以 `docs/ops/回滚与恢复.md` 为准，不在本节做。staging 未开放前不执行演练，该文只备操作说明。
 
 ### 4.1 应用：git revert 然后重新部署
 
@@ -177,13 +177,13 @@ update system_config
 5. 按上线 runbook 第 1.5 节，用合并后的 main 重新部署目标环境。滚动结束前不要验收：新旧实例会同时在。
 6. `GET /api/health` 与 `GET /api/health?deep=1` 都是 200。再看当初促使回滚的那个 `code` 是否消失。记录时间、操作人、revert 的 sha、合并后的 sha。不记密钥。
 
-上一版部署还在、需要先把流量切回去时，用 `docs/ops/回滚与恢复.md` 的 Promote。Promote 之后仍完成上面的 revert 并合并，避免下一次按 main 部署又把坏修订带回来。
+上一版部署还在、需要先把流量切回去时，用 `docs/ops/回滚与恢复.md` 第 1 节的 Promote。生产 Promote 须老板批准。Promote 之后仍完成上面的 revert 并合并，避免下一次按 main 部署又把坏修订带回来。
 
 ### 4.2 库
 
 已合并的迁移只前滚。要改结构时由 L1 写新的修复迁移，文件头写明回滚方式。本文不写那份 SQL，也不执行。
 
-应用 revert 不把已经写入的行改回去。需要从 `db-backup` 恢复时走回滚与恢复文档，先 staging，生产另批。
+应用 revert 不把已经写入的行改回去。需要从 `db-backup` 恢复时走 `docs/ops/回滚与恢复.md` 第 3 节，先 staging，生产另批。staging 未开放前不执行演练。
 
 ### 4.3 本地 Docker 演练记录模板
 
