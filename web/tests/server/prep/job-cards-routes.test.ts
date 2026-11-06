@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import * as cardR from '@/app/api/v1/job-cards/[jobCardId]/route';
 import * as postR from '@/app/api/v1/job-cards/route';
 import { resolveError, type ApiErrorBody } from '@/lib/errors';
-import { guardResumeForModel } from '@/server/resume/pre-model-guard';
 import { prepCardDb, setPrepCardDb, type PrepFile } from '@/server/prep/cards';
 import { UID } from '../kb/helpers';
 import { call, installMemDeps } from '../kb/route-helpers';
@@ -273,9 +272,10 @@ describe('POST/GET /job-cards 与 GET/PATCH /job-cards/{id}', () => {
     expect(res.status).toBe(201);
   });
 
-  it('AC-09-1 DEFECT: guardResumeForModel 对过短 JD 返回 422，岗位卡契约是 400', () => {
-    const r = guardResumeForModel({ jdText: '短' });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.status).toBe(400);
+  it('AC-09-1 短 JD 在创建路由上返回 400', async () => {
+    const res = await call(postR.POST, 'POST', { body: { jd_text: '短' } });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_ERROR', details: { field: 'jd_text' } });
+    expect(st.llm.calls).toBe(0);
   });
 });

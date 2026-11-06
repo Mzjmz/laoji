@@ -11,7 +11,6 @@ import { generateMatch, setMatchCards } from '@/server/prep/match-service';
 import { generatePrepQuestions } from '@/server/prep/questions';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import { makeLogger } from '@/server/resume/safe-log';
-import { runGuardedAnalysis, type ModelPayload } from '@/server/resume/pre-model-guard';
 import { handleUpload, type PipelineDeps } from '@/server/resume/upload-pipeline';
 import { memCtx, UID } from '../kb/helpers';
 import { makeFakes } from './fakes';
@@ -56,8 +55,10 @@ function cards() {
   return new MemoryJobCardRepo(() => new Date('2026-10-28T02:00:00.000Z'));
 }
 
+type Sent = { resumeText: string | null; jdText: string; selfIntro: string | null };
+
 /** 线上 job_analyze：脱敏快照作为 JD 进入 generateBreakdown（buildBreakdownRequest + 掩码）。 */
-async function sendAnalyze(ctx: Ctx, payload: ModelPayload) {
+async function sendAnalyze(ctx: Ctx, payload: Sent) {
   const repo = cards();
   setBreakdownCards(repo);
   setBreakdownFlagReader(async () => ({
@@ -73,7 +74,7 @@ async function sendAnalyze(ctx: Ctx, payload: ModelPayload) {
 }
 
 /** 线上 job_match：脱敏快照作为 resume_snapshot 进入 generateMatch（fence + 掩码）。 */
-async function sendMatch(ctx: Ctx, payload: ModelPayload) {
+async function sendMatch(ctx: Ctx, payload: Sent) {
   const repo = cards();
   setMatchCards(repo);
   const card = await repo.create({
@@ -91,10 +92,10 @@ async function sendMatch(ctx: Ctx, payload: ModelPayload) {
   await generateMatch(ctx, card.id);
 }
 
-/** 上传 → 发送前兜底 → 线上入口。scene 取 MockLlm.lastReq。 */
+/** 上传后的脱敏快照直接进入线上入口。scene 取 MockLlm.lastReq。 */
 async function modelText(
   resume: string,
-  send: (ctx: Ctx, payload: ModelPayload) => Promise<unknown>,
+  send: (ctx: Ctx, payload: Sent) => Promise<unknown>,
 ): Promise<{ text: string; scenes: string[] }> {
   const res = await handleUpload(setup(), {
     userId: 'u1',
@@ -115,23 +116,7 @@ async function modelText(
 
   const llm = new MockLlm();
   const ctx = memCtx(undefined, UID, undefined, llm);
-  const decision = await runGuardedAnalysis(
-    {
-      jdText: JD,
-      selfIntro: '熟悉数仓建模',
-      resume: { snapshot, redactStatus: 'ok', parseStatus: 'done' },
-    },
-    async (payload) => {
-      expect(payload.resumeText).toBe(snapshot);
-      await send(ctx, payload);
-    },
-  );
-  expect(decision).toMatchObject({
-    ok: true,
-    analyzeAs: 'resume',
-    redact_status: 'ok',
-    dropped: false,
-  });
+  await send(ctx, { resumeText: snapshot, jdText: JD, selfIntro: '熟悉数仓建模' });
   const req = llm.lastReq;
   if (!req) throw new Error('MockLlm.lastReq missing');
   return {

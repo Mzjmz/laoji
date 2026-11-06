@@ -166,7 +166,7 @@ Batch 5-7 tasks still not done: `Q7-13-copy-key-usage` and `Q7-14-export-hidden`
 | AC-G-14 | needs real model, manual or boss | Q5-11-beta-acceptance-checklist |
 | AC-G-15 | in queue BE8-3-jobcard-tests | BE8-3-jobcard-tests |
 | AC-G-16 | in queue BE8-3-fu-ac-gaps | BE8-3-fu-ac-gaps |
-| AC-G-17 | tested on main | web/tests/server/resume/pre-model-guard.test.ts:AC-G-17 上传时已失败（无快照）同样按无简历计 1 次，模型看不到原文 |
+| AC-G-17 | tested on main | web/tests/server/resume/job-cards-send-fallback.test.ts:AC-G-17 上传时已失败（无快照）同样按无简历计 1 次，模型看不到原文 |
 | AC-G-18 | in queue P1-21-truth-strategy | P1-21-truth-strategy |
 | AC-OPS-1 | needs real model, manual or boss | Q5-11-beta-acceptance-checklist |
 | AC-OPS-2 | needs real model, manual or boss | Q4-10-ops-inspection-sql |

@@ -1,7 +1,7 @@
 /**
  * AC-09-41 / AC-G-17 的 mock 缺口。
  * prep-mock 只覆盖一轮，并用 setNotice 假装第二次 J14。
- * pre-model-guard 的 AC-G-17 是发送前兜底，不覆盖重传计次。
+ * AC-G-17 发送前兜底（岗位卡解析路径）不覆盖重传计次。
  * 这里锁普通重传、J14 后免费一次、多轮之后按正常配额。文案只用附录 F 已有 key。
  */
 import { describe, expect, it } from 'vitest';

@@ -4,11 +4,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MockLlm } from '@/server/kb/llm';
+import { generateMatch, setMatchCards } from '@/server/prep/match-service';
+import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import { sweepParseFailedOriginals } from '@/server/resume/cleanup';
 import type { UploadFileRow } from '@/server/resume/ports';
-import { runGuardedAnalysis, type ModelPayload } from '@/server/resume/pre-model-guard';
 import { makeLogger } from '@/server/resume/safe-log';
 import { handleUpload, type PipelineDeps } from '@/server/resume/upload-pipeline';
+import { memCtx, UID } from '../kb/helpers';
 import { makeFakes } from './fakes';
 
 const sample = fs.readFileSync(
@@ -44,42 +47,52 @@ function alerts(logs: string[], fileId: string) {
   });
 }
 
-async function modelOf(row: UploadFileRow, original: string) {
-  const calls: ModelPayload[] = [];
-  const got = await runGuardedAnalysis(
-    {
-      jdText: JD,
-      resume: {
-        snapshot: row.resume_text_redacted,
-        redactStatus: row.redact_status,
-        parseStatus: row.parse_status,
-        extractedText: original,
-      },
-    },
-    (payload) => {
-      calls.push(payload);
-    },
-  );
-  return { got, calls };
+const SKILLS = [
+  { name: 'Hive', kind: 'hard' as const, weight: 40 },
+  { name: 'Spark', kind: 'hard' as const, weight: 30 },
+  { name: '沟通', kind: 'soft' as const, weight: 30 },
+];
+
+/** 脱敏文本作为 resume_snapshot 进入 generateMatch。scene 与正文取 MockLlm.lastReq。 */
+async function modelTextOf(row: UploadFileRow): Promise<{ scene: string; text: string }> {
+  const snapshot = row.resume_text_redacted;
+  if (!snapshot) throw new Error('missing snapshot');
+  const llm = new MockLlm();
+  const ctx = memCtx(undefined, UID, undefined, llm);
+  const repo = new MemoryJobCardRepo(() => new Date('2026-10-28T02:00:00.000Z'));
+  setMatchCards(repo);
+  try {
+    const card = await repo.create({
+      user_id: UID,
+      title: '数据开发',
+      jd_text: JD,
+      resume_file_id: row.id,
+      resume_snapshot: snapshot,
+      redact_status: row.redact_status === 'ok' ? 'ok' : 'failed',
+    });
+    await repo.applyBreakdown(UID, card.id, {
+      step_status: { breakdown: 'ok', match: 'pending', plan: 'pending' },
+      breakdown_json: { skills: SKILLS },
+    });
+    await generateMatch(ctx, card.id, { charge: false, requireReady: false });
+    const req = llm.lastReq;
+    if (!req) throw new Error('MockLlm.lastReq missing');
+    return { scene: req.scene, text: req.messages.map((message) => message.content).join('\n') };
+  } finally {
+    setMatchCards(null);
+  }
 }
 
-function assertOnlyRedacted(row: UploadFileRow, calls: ModelPayload[]) {
+function assertOnlyRedacted(row: UploadFileRow, text: string) {
   expect(row.extracted_text).toBeNull();
   expect(row.resume_text_redacted).toEqual(expect.any(String));
   expect(row.resume_text_redacted).toContain('[手机]');
-  const payload = JSON.stringify(calls);
-  expect(calls).toEqual([
-    {
-      resumeText: row.resume_text_redacted,
-      jdText: JD,
-      selfIntro: null,
-      analyzeAs: 'resume',
-    },
-  ]);
-  expect(payload).not.toContain(sample);
+  expect(text).toContain(row.resume_text_redacted);
+  expect(text).toContain('<resume');
+  expect(text).not.toContain(sample);
   for (const secret of SECRETS) {
     expect(row.resume_text_redacted).not.toContain(secret);
-    expect(payload).not.toContain(secret);
+    expect(text).not.toContain(secret);
   }
 }
 
@@ -107,9 +120,9 @@ describe('AC-09-31 脱敏成功后删除原文件', () => {
     expect(f.rows.get(row.id)?.resume_text_redacted).toBe(row.resume_text_redacted);
     expect(alerts(f.logs, row.id)).toHaveLength(0);
 
-    const { got, calls } = await modelOf(row, sample);
-    expect(got).toMatchObject({ ok: true, analyzeAs: 'resume', dropped: false });
-    assertOnlyRedacted(row, calls);
+    const { scene, text } = await modelTextOf(row);
+    expect(scene).toBe('job_match');
+    assertOnlyRedacted(row, text);
 
     const later = new Date(new Date(row.created_at).getTime() + RETAIN_MS);
     expect(await sweepParseFailedOriginals(deps, later)).toBe(0);
@@ -143,8 +156,8 @@ describe('AC-09-31 脱敏成功后删除原文件', () => {
     expect(f.logs.join('\n')).not.toContain(sample);
     for (const secret of SECRETS) expect(f.logs.join('\n')).not.toContain(secret);
 
-    const { calls } = await modelOf(row, sample);
-    assertOnlyRedacted(row, calls);
+    const { text } = await modelTextOf(row);
+    assertOnlyRedacted(row, text);
     expect(f.objects.has(row.storage_key)).toBe(true);
   });
 });
@@ -206,8 +219,8 @@ describe('AC-09-31 删除失败的 24h 清理', () => {
     expect(alerts(f.logs, row.id)).toHaveLength(1);
     const kept = f.rows.get(row.id);
     if (!kept) throw new Error('row');
-    const { calls } = await modelOf(kept, sample);
-    assertOnlyRedacted(kept, calls);
+    const { text } = await modelTextOf(kept);
+    assertOnlyRedacted(kept, text);
     expect(await sweepParseFailedOriginals(deps, at)).toBe(0);
   });
 });
