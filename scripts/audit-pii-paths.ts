@@ -267,3 +267,392 @@ function nestedOf(fn: FnSpan, all: FnSpan[]): FnSpan[] {
 function inNested(index: number, nested: FnSpan[]): FnSpan | undefined {
   return nested.find((fn) => index >= fn.start && index <= fn.bodyEnd);
 }
+
+function isTainted(expr: string, tainted: Set<string>): boolean {
+  let i = 0;
+  while (i < expr.length) {
+    const jumped = skipNonCode(expr, i);
+    if (jumped !== i) {
+      if (expr[i] === "`") {
+        if (templateTainted(expr, i, tainted)) return true;
+      }
+      i = jumped;
+      continue;
+    }
+    if (isWordAt(expr, i, "maskPiiPlaceholders")) {
+      const k = skipWs(expr, i + "maskPiiPlaceholders".length);
+      if (expr[k] === "(") {
+        i = matchPair(expr, k, "(", ")") + 1;
+        continue;
+      }
+    }
+    if (expr[i] === ".") {
+      const k = skipWs(expr, i + 1);
+      if (isIdentPart(expr[k]) && !/\d/.test(expr[k]!)) {
+        const end = skipIdent(expr, k);
+        if (TAINT_PROPS.has(expr.slice(k, end))) return true;
+        i = end;
+        continue;
+      }
+    }
+    if (isIdentPart(expr[i]) && !/\d/.test(expr[i]!)) {
+      const end = skipIdent(expr, i);
+      const name = expr.slice(i, end);
+      if (prevNonSpace(expr, i) !== "." && tainted.has(name)) {
+        const k = skipWs(expr, end);
+        if (expr.startsWith(".map", k)) {
+          const p = skipWs(expr, k + ".map".length);
+          if (expr[p] === "(") {
+            const close = matchPair(expr, p, "(", ")");
+            if (expr.slice(p + 1, close).includes("maskPiiPlaceholders")) {
+              i = close + 1;
+              continue;
+            }
+          }
+        }
+        return true;
+      }
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+  return false;
+}
+
+function templateTainted(
+  src: string,
+  i: number,
+  tainted: Set<string>,
+): boolean {
+  i += 1;
+  while (i < src.length) {
+    if (src[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (src[i] === "`") return false;
+    if (src[i] === "$" && src[i + 1] === "{") {
+      const close = matchPair(src, i + 1, "{", "}");
+      if (isTainted(src.slice(i + 2, close), tainted)) return true;
+      i = close + 1;
+      continue;
+    }
+    i += 1;
+  }
+  return false;
+}
+
+function readUntil(
+  src: string,
+  i: number,
+  stop: (ch: string, depth: number) => boolean,
+): number {
+  let paren = 0;
+  let brace = 0;
+  let bracket = 0;
+  while (i < src.length) {
+    const jumped = skipNonCode(src, i);
+    if (jumped !== i) {
+      i = jumped;
+      continue;
+    }
+    const ch = src[i]!;
+    const depth = paren + brace + bracket;
+    if (depth === 0 && stop(ch, depth)) return i;
+    if (ch === "(") paren += 1;
+    else if (ch === ")") {
+      if (paren === 0) return i;
+      paren -= 1;
+    } else if (ch === "{") brace += 1;
+    else if (ch === "}") {
+      if (brace === 0 && paren === 0 && bracket === 0) return i;
+      brace -= 1;
+    } else if (ch === "[") bracket += 1;
+    else if (ch === "]") {
+      if (bracket === 0) return i;
+      bracket -= 1;
+    }
+    i += 1;
+  }
+  return i;
+}
+
+function skipType(src: string, i: number): number {
+  let angle = 0;
+  let paren = 0;
+  let brace = 0;
+  let bracket = 0;
+  while (i < src.length) {
+    const jumped = skipNonCode(src, i);
+    if (jumped !== i) {
+      i = jumped;
+      continue;
+    }
+    const ch = src[i]!;
+    if (ch === "=" && angle + paren + brace + bracket === 0) return i;
+    if (ch === "<") angle += 1;
+    else if (ch === ">" && src[i - 1] !== "=") angle = Math.max(0, angle - 1);
+    else if (ch === "(") paren += 1;
+    else if (ch === ")") paren -= 1;
+    else if (ch === "{") brace += 1;
+    else if (ch === "}") brace -= 1;
+    else if (ch === "[") bracket += 1;
+    else if (ch === "]") bracket -= 1;
+    else if (ch === ";" && angle + paren + brace + bracket === 0) return i;
+    i += 1;
+  }
+  return i;
+}
+
+function bindingNames(fragment: string): string[] {
+  const names: string[] = [];
+  let i = 0;
+  while (i < fragment.length) {
+    const jumped = skipNonCode(fragment, i);
+    if (jumped !== i) {
+      i = jumped;
+      continue;
+    }
+    if (isIdentPart(fragment[i]) && !/\d/.test(fragment[i]!)) {
+      const end = skipIdent(fragment, i);
+      const name = fragment.slice(i, end);
+      if (name !== "const" && name !== "let" && name !== "var")
+        names.push(name);
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+  return names;
+}
+
+function isLiteralish(expr: string): boolean {
+  const t = expr.trim();
+  if (
+    t === "''" ||
+    t === '""' ||
+    t === "``" ||
+    t === "[]" ||
+    t === "null" ||
+    t === "undefined"
+  )
+    return true;
+  return /^['"][^'"]*['"]$/.test(t) || /^-?\d/.test(t);
+}
+
+function isOpaqueCall(expr: string): boolean {
+  const t = expr.trim().replace(/^await\s+/, "");
+  return /^(?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*\s*\(/.test(t);
+}
+
+function remember(name: string, expr: string, tainted: Set<string>): void {
+  const sanitized = /^\s*(?:await\s+)?maskPiiPlaceholders\s*\(/.test(expr);
+  if (
+    isTainted(expr, tainted) ||
+    (USER_BINDINGS.has(name) &&
+      !sanitized &&
+      !isLiteralish(expr) &&
+      isOpaqueCall(expr))
+  ) {
+    tainted.add(name);
+  }
+}
+
+interface Slot {
+  index: number;
+  expr: string;
+  unmasked: boolean;
+}
+
+function collectMasks(
+  src: string,
+  from: number,
+  to: number,
+  masks: number[],
+): void {
+  let i = from;
+  while (i < to) {
+    const jumped = skipNonCode(src, i);
+    if (jumped !== i) {
+      if (src[i] === "`") collectMasksInTemplate(src, i, masks);
+      i = jumped;
+      continue;
+    }
+    if (isWordAt(src, i, "maskPiiPlaceholders")) masks.push(i);
+    i += 1;
+  }
+}
+
+function collectMasksInTemplate(src: string, i: number, masks: number[]): void {
+  i += 1;
+  while (i < src.length) {
+    if (src[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (src[i] === "`") return;
+    if (src[i] === "$" && src[i + 1] === "{") {
+      const close = matchPair(src, i + 1, "{", "}");
+      collectMasks(src, i + 2, close, masks);
+      i = close + 1;
+      continue;
+    }
+    i += 1;
+  }
+}
+
+function scanTemplateRange(
+  src: string,
+  i: number,
+  tainted: Set<string>,
+  masks: number[],
+  slots: Slot[],
+): void {
+  i += 1;
+  while (i < src.length) {
+    if (src[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (src[i] === "`") return;
+    if (src[i] === "$" && src[i + 1] === "{") {
+      const close = matchPair(src, i + 1, "{", "}");
+      scanRange(src, i + 2, close, tainted, masks, slots);
+      i = close + 1;
+      continue;
+    }
+    i += 1;
+  }
+}
+
+function scanRange(
+  src: string,
+  from: number,
+  to: number,
+  tainted: Set<string>,
+  masks: number[],
+  slots: Slot[],
+): void {
+  let i = from;
+  while (i < to) {
+    const jumped = skipNonCode(src, i);
+    if (jumped !== i) {
+      if (src[i] === "`") scanTemplateRange(src, i, tainted, masks, slots);
+      i = jumped;
+      continue;
+    }
+    if (isIdentPart(src[i]) && !/\d/.test(src[i]!)) {
+      const end = skipIdent(src, i);
+      const name = src.slice(i, end);
+      const k = skipWs(src, end);
+      if (
+        name === "content" &&
+        src[k] === ":" &&
+        (prevNonSpace(src, i) === "{" || prevNonSpace(src, i) === ",")
+      ) {
+        const exprStart = skipWs(src, k + 1);
+        const exprEnd = readUntil(
+          src,
+          exprStart,
+          (ch) => ch === "," || ch === "}",
+        );
+        const expr = src.slice(exprStart, exprEnd);
+        collectMasks(src, exprStart, exprEnd, masks);
+        slots.push({ index: i, expr, unmasked: isTainted(expr, tainted) });
+        i = exprEnd;
+        continue;
+      }
+      if (name === "maskPiiPlaceholders" && src[k] === "(") masks.push(i);
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+}
+
+function analyzeBody(
+  src: string,
+  fn: FnSpan,
+  all: FnSpan[],
+  callAt: number,
+): { masks: number[]; slots: Slot[] } {
+  const nested = nestedOf(fn, all);
+  const tainted = new Set<string>();
+  const masks: number[] = [];
+  const slots: Slot[] = [];
+  let i = fn.bodyStart + 1;
+  while (i < callAt) {
+    const nest = inNested(i, nested);
+    if (nest) {
+      i = nest.bodyEnd + 1;
+      continue;
+    }
+    const jumped = skipNonCode(src, i);
+    if (jumped !== i) {
+      i = jumped;
+      continue;
+    }
+    if (
+      isWordAt(src, i, "const") ||
+      isWordAt(src, i, "let") ||
+      isWordAt(src, i, "var")
+    ) {
+      const parsed = parseDecl(src, i);
+      if (parsed) {
+        scanRange(src, parsed.exprStart, parsed.end, tainted, masks, slots);
+        for (const name of parsed.names) remember(name, parsed.expr, tainted);
+        i = parsed.end;
+        continue;
+      }
+    }
+    if (isIdentPart(src[i]) && !/\d/.test(src[i]!)) {
+      const end = skipIdent(src, i);
+      const name = src.slice(i, end);
+      const k = skipWs(src, end);
+      if (src.startsWith(".push", k)) {
+        const p = skipWs(src, k + ".push".length);
+        if (src[p] === "(") {
+          const close = matchPair(src, p, "(", ")");
+          collectMasks(src, p + 1, close, masks);
+          if (isTainted(src.slice(p + 1, close), tainted)) tainted.add(name);
+          i = close + 1;
+          continue;
+        }
+      }
+      if (src[k] === "=" && src[k + 1] !== "=" && src[k + 1] !== ">") {
+        const exprStart = skipWs(src, k + 1);
+        const exprEnd = readUntil(src, exprStart, (ch) => ch === ";");
+        scanRange(src, exprStart, exprEnd, tainted, masks, slots);
+        remember(name, src.slice(exprStart, exprEnd), tainted);
+        i = exprEnd;
+        continue;
+      }
+      if (name === "content" && src[k] === ":") {
+        const prev = prevNonSpace(src, i);
+        if (prev === "{" || prev === ",") {
+          const exprStart = skipWs(src, k + 1);
+          const exprEnd = readUntil(
+            src,
+            exprStart,
+            (ch) => ch === "," || ch === "}",
+          );
+          const expr = src.slice(exprStart, exprEnd);
+          collectMasks(src, exprStart, exprEnd, masks);
+          slots.push({ index: i, expr, unmasked: isTainted(expr, tainted) });
+          i = exprEnd;
+          continue;
+        }
+      }
+      if (name === "maskPiiPlaceholders" && src[k] === "(") {
+        masks.push(i);
+        i = matchPair(src, k, "(", ")") + 1;
+        continue;
+      }
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+  return { masks, slots };
+}
