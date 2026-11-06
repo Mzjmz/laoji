@@ -163,6 +163,7 @@ async function createOrganizeBody(ctx: Ctx, body: unknown, props: Record<string,
   }
   await assertRate(ctx, organizeRateKey(ctx.userId), ORGANIZE_RATE.limit, ORGANIZE_RATE.windowSec);
   const hold = await holdQuota(ctx, 'organize_daily');
+  const maskTally = { count: 0 };
   try {
     const req: GatewayRequest = {
       scene: 'organize',
@@ -177,9 +178,10 @@ async function createOrganizeBody(ctx: Ctx, body: unknown, props: Record<string,
         // 手机、邮箱、身份证按 redact.ts 换成占位符后再进 prompt。original_text 仍是原文。
         {
           role: 'user',
-          content: `allow_split: ${allow ? 'true' : 'false'}\n${maskPiiPlaceholders(text)}`,
+          content: `allow_split: ${allow ? 'true' : 'false'}\n${maskPiiPlaceholders(text, maskTally)}`,
         },
       ],
+      redacted_count: maskTally.count,
     };
     const result = await ctx.llm.chat(req);
     let parsed: unknown;

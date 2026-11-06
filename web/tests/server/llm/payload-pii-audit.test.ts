@@ -3,6 +3,7 @@
  * 断言打到 provider 的 messages 和 llm_call_log 行都不含这三个原文。
  * 组 GatewayRequest 前用 maskPiiPlaceholders 换成占位符。库里的原文不改。
  * job_match 的条目与自述占位后，含占位符的 quote 仍能通过证据校验。
+ * llm_call_log.redacted_count 等于这次替换次数。日志行没有正文。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Llm } from '@/server/kb/llm';
@@ -22,6 +23,7 @@ import {
   setBreakdownFlagReader,
 } from '@/server/prep/breakdown';
 import { generateMatch, setMatchCards } from '@/server/prep/match-service';
+import { generateJobQuestions, setQuestionCards } from '@/server/prep/questions-service';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
 import type { PrepFeatureSnapshot } from '@/server/prep/truth-strategy';
 import {
@@ -99,7 +101,13 @@ function blobOf(provider: MockProvider, rows: LlmCallLogRow[]): { messages: stri
   return { messages, rows: JSON.stringify(rows) };
 }
 
-/** 调用必须发生。原文出现在 messages 或日志行里即失败。 */
+/**
+ * L4（CI）：qa、organize、jobprep、ppt、job_match 各发一条含手机、邮箱、身份证的虚构输入。
+ * 断言打到 provider 的 messages 和 llm_call_log 行都不含这三个原文。
+ * 组 GatewayRequest 前用 maskPiiPlaceholders 换成占位符。库里的原文不改。
+ * job_match 的条目与自述占位后，含占位符的 quote 仍能通过证据校验。
+ * llm_call_log.redacted_count 等于这次替换次数。日志行没有正文。
+ */
 function assertClean(provider: MockProvider, log: InMemoryLogWriter, scene: ChatScene) {
   expect(provider.calls.length).toBeGreaterThan(0);
   expect(log.rows.length).toBeGreaterThan(0);
@@ -138,6 +146,7 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
     setBreakdownFlagReader(null);
     setBreakdownCircuitReader(null);
     setMatchCards(null);
+    setQuestionCards(null);
   });
 
   afterEach(() => {
@@ -148,6 +157,7 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
     setBreakdownFlagReader(null);
     setBreakdownCircuitReader(null);
     setMatchCards(null);
+    setQuestionCards(null);
   });
 
   // 提问在 wrapUser 前换成占位符。insertMessage 仍写原文。
@@ -317,5 +327,79 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
     expect(blob.messages).toContain(quote);
     expect(blob.messages).not.toContain(older.id);
     assertClean(provider, log, 'job_match');
+  });
+
+  it('L4 jobprep：没有手机、邮箱、身份证时 redacted_count 为 0，日志无正文', async () => {
+    const { provider, log, llm } = harness();
+    const ctx = memCtx(undefined, UID, undefined, llm);
+    const cards = new MemoryJobCardRepo(() => new Date('2026-10-28T02:00:00.000Z'));
+    setBreakdownCards(cards);
+    setBreakdownFlagReader(async () => OFF);
+    const jd = `负责离线数仓与指标口径的虚构岗位。${'岗'.repeat(40)}`;
+    const card = await cards.create({
+      user_id: UID,
+      title: '数据开发',
+      jd_text: jd,
+    });
+    const saved = await generateBreakdown(ctx, card.id);
+    expect(saved.step_status?.breakdown).toBe('ok');
+    expect(provider.calls.length).toBeGreaterThan(0);
+    expect(log.rows.length).toBeGreaterThan(0);
+    expect(log.rows.every((row) => row.redacted_count === 0)).toBe(true);
+    expect(log.rows.every((row) => row.scene === 'job_analyze')).toBe(true);
+    const rows = JSON.stringify(log.rows);
+    expect(rows).not.toContain('离线数仓');
+    expect(rows).not.toContain('messages');
+    expect(
+      provider.calls.some((call) =>
+        call.messages.some((message) => message.content.includes('离线数仓')),
+      ),
+    ).toBe(true);
+  });
+
+  it('L4 job_match：JD 里的三个虚构号码写入 redacted_count', async () => {
+    vi.stubEnv('PREP_REPO', '');
+    let body = JSON.stringify({
+      skills: [{ name: 'Hive', level: 'mastered', evidence: [] }],
+    });
+    const { provider, log, llm } = harness(() => body);
+    const ctx = memCtx(undefined, UID, undefined, llm);
+    const cards = new MemoryJobCardRepo(() => new Date('2026-10-28T02:00:00.000Z'));
+    setMatchCards(cards);
+    const card = await cards.create({
+      user_id: UID,
+      title: '数据开发',
+      jd_text: probeText('负责离线数仓与指标口径的虚构岗位。'),
+    });
+    await cards.applyBreakdown(UID, card.id, {
+      step_status: { breakdown: 'ok', match: 'pending', plan: 'pending' },
+      breakdown_json: {
+        skills: [
+          { name: 'Hive', kind: 'hard', weight: 40 },
+          { name: 'Spark', kind: 'hard', weight: 30 },
+          { name: '沟通', kind: 'soft', weight: 30 },
+        ],
+      },
+    });
+    const saved = await generateMatch(ctx, card.id);
+    expect(saved.step_status?.match).toBe('ok');
+    assertClean(provider, log, 'job_match');
+  });
+
+  it('L4 job_questions：JD 里的三个虚构号码写入 redacted_count', async () => {
+    vi.stubEnv('PREP_REPO', '');
+    const { provider, log, llm } = harness();
+    const ctx = memCtx(undefined, UID, undefined, llm);
+    ctx.repo.featureQuestionsEnabled = true;
+    const cards = new MemoryJobCardRepo(() => new Date('2026-10-28T02:00:00.000Z'));
+    setQuestionCards(cards);
+    const card = await cards.create({
+      user_id: UID,
+      title: '数据开发',
+      jd_text: probeText('负责离线数仓与指标口径的虚构押题岗位。'),
+    });
+    const res = await generateJobQuestions(ctx, card.id);
+    expect(res.status).toBe(202);
+    assertClean(provider, log, 'job_questions');
   });
 });

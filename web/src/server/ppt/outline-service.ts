@@ -94,15 +94,16 @@ export async function generatePptOutlineFromRepo(ctx: Ctx, repo: PptProjectRepo,
   if (pages < 3 || pages > 30) pagesRange('scope.pages');
   if (!chapters.length) throw invalid('scope.focus_chapters', 'min_items_1');
   if (!(await ctx.repo.getConversation(ctx.userId, row.conversation_id))) throw notFound();
+  const maskTally = { count: 0 };
   const notes = (await ctx.repo.listMessages(ctx.userId, row.conversation_id))
-    .map((m) => maskPiiPlaceholders(m.content))
+    .map((m) => maskPiiPlaceholders(m.content, maskTally))
     .filter(Boolean)
     .join('\n\n');
   const max = (await ctx.repo.getQuotaLimits(ctx.userId)).max_input_chars ?? 20000;
   const body = [
-    `book: ${maskPiiPlaceholders(scope.book_title ?? '')}`,
-    `audience: ${maskPiiPlaceholders(scope.audience ?? '')}`,
-    `chapters: ${chapters.map((chapter) => maskPiiPlaceholders(chapter)).join('、')}`,
+    `book: ${maskPiiPlaceholders(scope.book_title ?? '', maskTally)}`,
+    `audience: ${maskPiiPlaceholders(scope.audience ?? '', maskTally)}`,
+    `chapters: ${chapters.map((chapter) => maskPiiPlaceholders(chapter, maskTally)).join('、')}`,
     cut(notes, max),
   ].join('\n');
   const hold = await holdQuota(ctx, 'qa_daily');
@@ -111,6 +112,7 @@ export async function generatePptOutlineFromRepo(ctx: Ctx, repo: PptProjectRepo,
       scene: 'ppt_outline',
       user_id: ctx.userId,
       expect_json: true,
+      redacted_count: maskTally.count,
       messages: [
         {
           role: 'system',

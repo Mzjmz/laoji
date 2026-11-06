@@ -186,18 +186,20 @@ export async function generateJobQuestions(
       config_snapshot: snapshot,
     });
     const resume = resumeOf(row);
-    const self = row.self_intro?.trim() ? maskPiiPlaceholders(row.self_intro) : '';
+    const maskTally = { count: 0 };
+    const self = row.self_intro?.trim() ? maskPiiPlaceholders(row.self_intro, maskTally) : '';
     const hits = await kbHits(ctx, row.jd_text ?? '');
     const generic = resume == null && hits.size === 0 && self === '';
     const result = await generatePrepQuestions(ctx, {
-      jd_text: maskPiiPlaceholders(row.jd_text ?? ''),
-      resume_text: resume ? maskPiiPlaceholders(resume.text) : undefined,
+      jd_text: maskPiiPlaceholders(row.jd_text ?? '', maskTally),
+      resume_text: resume ? maskPiiPlaceholders(resume.text, maskTally) : undefined,
       resume_id: resume?.id,
       self_intro: generic ? undefined : self || undefined,
       entries: generic
         ? undefined
-        : [...hits].map(([id, text]) => ({ id, text: maskPiiPlaceholders(text) })),
+        : [...hits].map(([id, text]) => ({ id, text: maskPiiPlaceholders(text, maskTally) })),
       job_card_id: jobCardId,
+      redacted_count: maskTally.count,
     });
     const accepted = acceptQuestions(
       result.content,
