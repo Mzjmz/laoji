@@ -1,10 +1,13 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getServiceClient } from '@/server/db/supabase';
+import { trackServerEvent, type EventSink } from '@/server/kb/services/events';
+import type { EventRow } from '@/server/kb/repo/types';
 import type {
   ExportJob,
   ExportPorts,
   ExportQuota,
+  ExportQuotaSettle,
   ExportScope,
   ExportStatus,
   JobPatch,
@@ -57,6 +60,22 @@ function rpcOk(data: unknown): boolean {
   if (Array.isArray(data)) return rpcOk(data[0]);
   if (data && typeof data === 'object') return Object.values(data).some((v) => v === true);
   return false;
+}
+function num(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+}
+function dayOf(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const day = v.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+}
+function eventSink(svc: SupabaseClient): EventSink {
+  return {
+    async insertEvents(rows: EventRow[]) {
+      const { error } = await svc.from('event').insert(rows);
+      if (error) throw new Error('event insert failed');
+    },
+  };
 }
 
 class SupabaseJobs implements JobStore {
@@ -153,12 +172,92 @@ class SupabaseQuota implements ExportQuota {
     return { id, lease };
   }
 
-  async settle(_userId: string, reservation: QuotaReservation): Promise<void> {
+  /** 结算前看 quota_warn_log 有没有这一行。0015 的插入是 on conflict do nothing，不返回是否写入。 */
+  private async warnLogged(userId: string, day: string): Promise<boolean> {
+    const log = await this.svc
+      .from('quota_warn_log')
+      .select('kind')
+      .eq('user_id', userId)
+      .eq('kind', 'export_daily')
+      .eq('quota_date', day)
+      .maybeSingle();
+    if (log.error) throw new Error('quota_settle failed');
+    return !!log.data;
+  }
+
+  private async reservationDay(userId: string, id: string): Promise<string | null> {
+    const prior = await this.svc
+      .from('quota_reservation')
+      .select('quota_date')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (prior.error) throw new Error('quota_settle failed');
+    return dayOf((prior.data as { quota_date?: unknown } | null)?.quota_date);
+  }
+
+  private async usageOf(userId: string, day: string): Promise<{ used: number; reserved: number }> {
+    const usage = await this.svc
+      .from('quota_usage')
+      .select('used,reserved')
+      .eq('user_id', userId)
+      .eq('date', day)
+      .eq('key', 'export_daily')
+      .maybeSingle();
+    if (usage.error) throw new Error('quota_settle failed');
+    const row = usage.data as { used?: unknown; reserved?: unknown } | null;
+    return { used: num(row?.used), reserved: num(row?.reserved) };
+  }
+
+  /** 用户覆盖优先，否则全局默认。与 0015 quota_settle 读 quota_config 的顺序相同。 */
+  private async limitOf(userId: string): Promise<number> {
+    const over = await this.svc
+      .from('quota_config')
+      .select('default_value')
+      .eq('key', 'export_daily')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (over.error) throw new Error('quota_settle failed');
+    if (over.data) return num((over.data as { default_value?: unknown }).default_value);
+    const base = await this.svc
+      .from('quota_config')
+      .select('default_value')
+      .eq('key', 'export_daily')
+      .is('user_id', null)
+      .maybeSingle();
+    if (base.error) throw new Error('quota_settle failed');
+    return num((base.data as { default_value?: unknown } | null)?.default_value);
+  }
+
+  /**
+   * quota_settle 成功后，按结算前后 quota_warn_log 是否新出现这一行返回 warn80。
+   * 同一笔再结算仍抛错（RPC 返回 false）。warn80 为真时写一条 quota_warn，props 只有 key、used、limit。
+   * 埋点失败不改变返回值。
+   */
+  async settle(userId: string, reservation: QuotaReservation): Promise<ExportQuotaSettle> {
+    const day = await this.reservationDay(userId, reservation.id);
+    const loggedBefore = day ? await this.warnLogged(userId, day) : false;
     const { data, error } = await this.svc.rpc('quota_settle', {
       p_id: reservation.id,
       p_token: reservation.lease,
     });
     if (error || !rpcOk(data)) throw new Error('quota_settle failed');
+    if (!day) return { remaining: 0, warn80: false };
+    const usage = await this.usageOf(userId, day);
+    const limit = await this.limitOf(userId);
+    const warn80 = !loggedBefore && (await this.warnLogged(userId, day));
+    if (warn80) {
+      try {
+        await trackServerEvent(eventSink(this.svc), userId, 'quota_warn', {
+          key: 'export_daily',
+          used: usage.used,
+          limit,
+        });
+      } catch {
+        // 埋点失败不改变结算结果。
+      }
+    }
+    return { remaining: Math.max(0, limit - usage.used - usage.reserved), warn80 };
   }
 
   async release(_userId: string, reservation: QuotaReservation): Promise<void> {

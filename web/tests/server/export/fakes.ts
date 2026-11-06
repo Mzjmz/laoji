@@ -1,10 +1,22 @@
+import { shouldLogWarn80 } from '@/lib/quota-warn';
+import { shanghaiDate } from '@/server/kb/clock';
+import type { QuotaUsageRow } from '@/server/kb/repo/types';
+import { trackServerEvent, type EventSink } from '@/server/kb/services/events';
 import type {
   ExportJob,
   ExportPorts,
+  ExportQuotaSettle,
   JobPatch,
   NewExportJob,
   QuotaReservation,
 } from '@/server/export/ports';
+
+/** 与 MemoryRepo 的 warns / usage 同一形状，settle 写入后 GET /quota 能读到 export_daily.warn80。 */
+export interface ExportWarnSink extends EventSink {
+  warns: Map<string, string[]>;
+  usage: Map<string, QuotaUsageRow[]>;
+  now(): Date;
+}
 
 export class MemoryJobs {
   rows = new Map<string, ExportJob>();
@@ -56,13 +68,26 @@ type QuotaRow = { userId: string; taskId: string; status: 'reserved' | 'settled'
 /** 口径同 quota_reserve：当日 settled+reserved >= limit 则拒绝；释放后不再计入。 */
 export class MemoryQuota {
   rows = new Map<string, QuotaRow>();
+  /** 没接 kb repo 时，自己记当日是否已经写过 warn，保证 settle 的返回值仍去重。 */
+  private readonly localWarns = new Set<string>();
 
-  constructor(private readonly limitOf: (userId: string) => Promise<number>) {}
+  constructor(
+    private readonly limitOf: (userId: string) => Promise<number>,
+    private readonly sink?: ExportWarnSink,
+  ) {}
 
   private used(userId: string): number {
     let n = 0;
     for (const row of this.rows.values()) {
       if (row.userId === userId && row.status !== 'released') n += 1;
+    }
+    return n;
+  }
+
+  private count(userId: string, status: QuotaRow['status']): number {
+    let n = 0;
+    for (const row of this.rows.values()) {
+      if (row.userId === userId && row.status === status) n += 1;
     }
     return n;
   }
@@ -80,10 +105,52 @@ export class MemoryQuota {
     return { id, lease: id };
   }
 
-  async settle(userId: string, reservation: QuotaReservation): Promise<void> {
+  /**
+   * 成功结算才记 warn。口径与 MemoryRepo.settleQuota 相同：
+   * used 达到线且当天 warns 还没有 export_daily 时写入，并记一条 quota_warn。
+   * 预留和释放不进这里。同一笔再 settle 抛错，不另写。
+   */
+  async settle(userId: string, reservation: QuotaReservation): Promise<ExportQuotaSettle> {
     const row = this.rows.get(reservation.id);
     if (!row || row.userId !== userId || row.status !== 'reserved') throw new Error('settle');
     row.status = 'settled';
+    const limit = await this.limitOf(userId);
+    const used = this.count(userId, 'settled');
+    const reserved = this.count(userId, 'reserved');
+    const day = shanghaiDate(this.sink ? this.sink.now() : new Date());
+    const wk = `${userId}:${day}`;
+    const kinds = this.sink?.warns.get(wk) ?? [];
+    const logged = this.sink ? kinds.includes('export_daily') : this.localWarns.has(wk);
+    const warn80 = shouldLogWarn80(used, limit, logged);
+    if (this.sink) {
+      const rows = this.sink.usage.get(wk) ?? [];
+      let usage = rows.find((item) => item.key === 'export_daily');
+      if (!usage) {
+        usage = { key: 'export_daily', used: 0, reserved: 0 };
+        rows.push(usage);
+        this.sink.usage.set(wk, rows);
+      }
+      usage.used = used;
+      usage.reserved = reserved;
+      if (warn80) {
+        kinds.push('export_daily');
+        this.sink.warns.set(wk, kinds);
+      }
+    } else if (warn80) {
+      this.localWarns.add(wk);
+    }
+    if (warn80 && this.sink) {
+      try {
+        await trackServerEvent(this.sink, userId, 'quota_warn', {
+          key: 'export_daily',
+          used,
+          limit,
+        });
+      } catch {
+        // 埋点失败不改变结算结果。
+      }
+    }
+    return { remaining: Math.max(0, limit - used - reserved), warn80 };
   }
 
   async release(userId: string, reservation: QuotaReservation): Promise<void> {
@@ -93,7 +160,10 @@ export class MemoryQuota {
   }
 }
 
-export function memoryPorts(limitOf: (userId: string) => Promise<number>): {
+export function memoryPorts(
+  limitOf: (userId: string) => Promise<number>,
+  sink?: ExportWarnSink,
+): {
   ports: ExportPorts;
   jobs: MemoryJobs;
   storage: MemoryStorage;
@@ -101,6 +171,6 @@ export function memoryPorts(limitOf: (userId: string) => Promise<number>): {
 } {
   const jobs = new MemoryJobs();
   const storage = new MemoryStorage();
-  const quota = new MemoryQuota(limitOf);
+  const quota = new MemoryQuota(limitOf, sink);
   return { ports: { jobs, storage, quota }, jobs, storage, quota };
 }

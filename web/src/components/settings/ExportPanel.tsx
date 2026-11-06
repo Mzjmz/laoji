@@ -1,17 +1,21 @@
 'use client';
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { components } from '@/api/generated/schema';
 import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { QUOTA_LABEL } from '@/lib/api/hooks';
+import { useToast } from '@/components/ui/Toast';
+import { QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
 import { request } from '@/lib/api/client';
 import { ApiError } from '@/lib/errors';
 import { t } from '@/lib/i18n';
 import { listEntries } from '@/lib/knowledge/api';
 import { useSpaces } from '@/lib/knowledge/queries';
 
-type ExportJob = components['schemas']['ExportJob'];
+type ExportJob = components['schemas']['ExportJob'] & {
+  quota_remaining?: number;
+  warn80?: boolean;
+};
 type ExportBody = { scope: 'all' } | { scope: 'space'; space_id: string };
 
 function limitVars(error: ApiError | null): Record<string, string | number> {
@@ -42,6 +46,9 @@ function exportLiveText(input: {
  */
 export function ExportPanel() {
   const spaces = useSpaces();
+  const quota = useQuota();
+  const toast = useToast();
+  const warnedJob = useRef<string | null>(null);
   const [scope, setScope] = useState<'all' | 'space'>('all');
   const [spaceId, setSpaceId] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -84,6 +91,19 @@ export function ExportPanel() {
       return false;
     },
   });
+
+  useEffect(() => {
+    const data = job.data;
+    if (!data?.id || data.status !== 'succeeded') return;
+    if (warnedJob.current === data.id) return;
+    warnedJob.current = data.id;
+    if (data.warn80 !== true || typeof data.quota_remaining !== 'number') return;
+    if (quota.applyRemaining('export_daily', data.quota_remaining, true))
+      toast(
+        t('quota.warn80', { 功能: QUOTA_LABEL.export_daily, n: data.quota_remaining }),
+        'quota.warn80',
+      );
+  }, [job.data, quota, toast]);
 
   const postError = create.error instanceof ApiError ? create.error : null;
   const jobError = job.error instanceof ApiError ? job.error : null;

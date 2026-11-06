@@ -6,7 +6,14 @@ import { shanghaiDate, shanghaiDayEnd } from '@/server/kb/clock';
 import { trackServerEvent } from '@/server/kb/services/events';
 import { ownSpace } from '@/server/kb/services/spaces';
 import { collectMarkdown } from './markdown';
-import type { ExportJob, ExportJobView, ExportPorts, ExportScope, QuotaReservation } from './ports';
+import type {
+  ExportJob,
+  ExportJobView,
+  ExportPorts,
+  ExportQuotaSettle,
+  ExportScope,
+  QuotaReservation,
+} from './ports';
 import { buildZip } from './zip';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -49,13 +56,32 @@ async function quotaExceeded(ctx: Ctx): Promise<HttpError> {
   });
 }
 
-function view(job: ExportJob, url: string | null): ExportJobView {
+/**
+ * 这次成功结算的一次性 warn80。Map 在实例上，不放模块级。
+ * 先写入，再把任务标成 succeeded，轮询看见成功时结果已经在。
+ */
+class SettleNotices {
+  private readonly byJob = new Map<string, ExportQuotaSettle>();
+
+  put(id: string, quota: ExportQuotaSettle): void {
+    this.byJob.set(id, quota);
+  }
+
+  get(id: string): ExportQuotaSettle | undefined {
+    return this.byJob.get(id);
+  }
+}
+
+const settleNotice = new SettleNotices();
+
+function view(job: ExportJob, url: string | null, quota?: ExportQuotaSettle): ExportJobView {
   return {
     id: job.id,
     scope: job.scope,
     status: job.status,
     download_url: url,
     expires_at: job.expires_at,
+    ...(quota ? { quota_remaining: quota.remaining, warn80: quota.warn80 } : {}),
   };
 }
 
@@ -99,6 +125,7 @@ export async function runExport(
 ): Promise<void> {
   const nowIso = () => ctx.clock.now().toISOString();
   let entryCount = 0;
+  let charged = false;
   try {
     await ports.jobs.update(ctx.userId, job.id, { status: 'generating', started_at: nowIso() });
     const files = await collectMarkdown(ctx, job.scope, job.space_id);
@@ -109,6 +136,14 @@ export async function runExport(
     );
     const path = `${ctx.userId}/${job.id}.zip`;
     await ports.storage.upload(path, zip);
+    let settled: ExportQuotaSettle | null = null;
+    try {
+      settled = await ports.quota.settle(ctx.userId, reservation);
+      charged = true;
+    } catch {
+      console.error(JSON.stringify({ code: 'EXPORT_QUOTA_SETTLE_FAILED' }));
+    }
+    if (settled) settleNotice.put(job.id, settled);
     const expires = new Date(ctx.clock.now().getTime() + DAY_MS).toISOString();
     await ports.jobs.update(ctx.userId, job.id, {
       status: 'succeeded',
@@ -118,11 +153,6 @@ export async function runExport(
       expires_at: expires,
     });
     await reportExport(ctx, job.scope, entryCount, true);
-    try {
-      await ports.quota.settle(ctx.userId, reservation);
-    } catch {
-      console.error(JSON.stringify({ code: 'EXPORT_QUOTA_SETTLE_FAILED' }));
-    }
   } catch {
     try {
       await ports.jobs.update(ctx.userId, job.id, {
@@ -134,7 +164,7 @@ export async function runExport(
       console.error(JSON.stringify({ code: 'EXPORT_JOB_FAIL_WRITE' }));
     }
     await reportExport(ctx, job.scope, entryCount, false);
-    await releaseQuiet(ports, ctx.userId, reservation);
+    if (!charged) await releaseQuiet(ports, ctx.userId, reservation);
   }
 }
 
@@ -205,5 +235,6 @@ export async function getExport(
     job.status === 'succeeded' && job.storage_path
       ? await ports.storage.signedUrl(job.storage_path, SIGNED_URL_SEC)
       : null;
-  return view(job, url);
+  const quota = job.status === 'succeeded' ? settleNotice.get(job.id) : undefined;
+  return view(job, url, quota);
 }

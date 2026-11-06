@@ -52,10 +52,20 @@ export interface QuotaReservation {
   lease: string;
 }
 
+/**
+ * 与 holdQuota.settle 同口径。
+ * warn80 只在这次成功结算首次把 used 带到 max(1, floor(limit×0.8)) 时为 true。
+ * 预留、释放、同日之后的结算都是 false。remaining = limit − (used + reserved)，且 ≥ 0。
+ */
+export interface ExportQuotaSettle {
+  remaining: number;
+  warn80: boolean;
+}
+
 /** 对齐 quota_reserve / quota_settle / quota_release。reserve 返回 null 表示超额。 */
 export interface ExportQuota {
   reserve(userId: string, taskId: string): Promise<QuotaReservation | null>;
-  settle(userId: string, reservation: QuotaReservation): Promise<void>;
+  settle(userId: string, reservation: QuotaReservation): Promise<ExportQuotaSettle>;
   release(userId: string, reservation: QuotaReservation): Promise<void>;
 }
 
@@ -65,11 +75,17 @@ export interface ExportPorts {
   quota: ExportQuota;
 }
 
-/** OpenAPI ExportJob。 */
+/**
+ * OpenAPI ExportJob。
+ * quota_remaining / warn80 只在这次成功结算之后带上，供前端提示一次 quota.warn80。
+ * 不改 openapi：ExportJob 没有 additionalProperties: false，多这两个字段仍合法。
+ */
 export interface ExportJobView {
   id: string;
   scope: ExportScope;
   status: ExportStatus;
   download_url: string | null;
   expires_at: string | null;
+  quota_remaining?: number;
+  warn80?: boolean;
 }
