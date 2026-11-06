@@ -359,7 +359,7 @@ describe('L4 发模型请求体不含手机、邮箱、身份证原文', () => {
 
   it('L4 job_match：JD 里的三个虚构号码写入 redacted_count', async () => {
     vi.stubEnv('PREP_REPO', '');
-    let body = JSON.stringify({
+    const body = JSON.stringify({
       skills: [{ name: 'Hive', level: 'mastered', evidence: [] }],
     });
     const { provider, log, llm } = harness(() => body);
