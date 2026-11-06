@@ -2,6 +2,7 @@
  * T47-03：登录错误态。浏览器 MSW，只在 Chromium 上跑。
  * 发码冷却用页面时钟和请求头 x-mock-now，不真等 60 秒。
  * 验证码过期用 x-mock-scenario=otp_expired。同 IP 第 21 次由 fe-b-auth 计数。
+ * S37：disabled@example.com 的发码和校验都由 fe-b-auth 返回 403 ACCOUNT_DISABLED。
  * 不改业务 src，不加可见文案。
  */
 import { expect, test, type Page, type Response } from '@playwright/test';
@@ -234,6 +235,73 @@ test('AC-01-6 第 1–4 次 auth.code_wrong，第 6 次正确码仍失效', asyn
     t('auth.code_invalidated'),
   );
   await expect(page.locator('[data-page="P03"], [data-page="P04"]')).toHaveCount(0);
+});
+
+/** 置灰后再点。disabled 按钮的强制点击不应再发出登录请求。 */
+async function expectNoFurtherAuthPost(page: Page, click: () => Promise<void>) {
+  const leaked = page
+    .waitForRequest(
+      (req) =>
+        req.method() === 'POST' &&
+        /\/api\/v1\/auth\/(otp|verify)$/.test(new URL(req.url()).pathname),
+      { timeout: 1_000 },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
+  await click();
+  expect(await leaked).toBe(false);
+}
+
+test('S37 发码停用显示 auth.account_disabled，按钮置灰且不再请求', async ({ page }) => {
+  const dialog = await openEmailDialog(page);
+  await dialog.getByTestId('email').fill('disabled@example.com');
+  const pending = waitOtp(page);
+  await dialog.getByTestId('send-code').click();
+  const denied = await pending;
+  expect(denied.status()).toBe(403);
+  expect(await denied.json()).toMatchObject({ code: 'ACCOUNT_DISABLED' });
+  const alert = dialog.locator('[data-copy-key="auth.account_disabled"]');
+  await expect(alert).toHaveText(t('auth.account_disabled'));
+  await expect(dialog.locator('[data-cell="S37"]')).toBeVisible();
+  const send = dialog.getByTestId('send-code');
+  const submit = dialog.getByTestId('submit');
+  await expect(send).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await expect(page.locator('[data-page="P03"], [data-page="P04"]')).toHaveCount(0);
+  await expectNoFurtherAuthPost(page, async () => {
+    await send.click({ force: true });
+    await submit.click({ force: true });
+  });
+});
+
+test('S37 校验停用显示 auth.account_disabled，按钮置灰且不再请求', async ({ page }) => {
+  const dialog = await openEmailDialog(page);
+  await dialog.getByTestId('email').fill('new@example.com');
+  const sent = waitOtp(page);
+  await dialog.getByTestId('send-code').click();
+  expect((await sent).status()).toBe(204);
+  await expect(dialog.getByTestId('send-code')).toHaveText(/\d+s 后重发/);
+  await dialog.getByTestId('email').fill('disabled@example.com');
+  await dialog.getByTestId('code').fill(OTP);
+  const pending = waitVerify(page);
+  await dialog.getByTestId('submit').click();
+  const denied = await pending;
+  expect(denied.status()).toBe(403);
+  expect(await denied.json()).toMatchObject({ code: 'ACCOUNT_DISABLED' });
+  const alert = dialog.locator('[data-copy-key="auth.account_disabled"]');
+  await expect(alert).toHaveText(t('auth.account_disabled'));
+  await expect(dialog.locator('[data-cell="S37"]')).toBeVisible();
+  const send = dialog.getByTestId('send-code');
+  const submit = dialog.getByTestId('submit');
+  await expect(send).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await expect(page.locator('[data-page="P03"], [data-page="P04"]')).toHaveCount(0);
+  await expectNoFurtherAuthPost(page, async () => {
+    await send.click({ force: true });
+    await submit.click({ force: true });
+  });
 });
 
 test('AC-01-10 白名单外按格式、频控、邀请名单的顺序校验', async ({ page }) => {

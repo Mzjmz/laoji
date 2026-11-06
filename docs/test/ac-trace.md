@@ -2404,3 +2404,17 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 竞态：GET /entries 非空，按钮可点，POST 返回 `EXPORT_EMPTY`。行内提示是附录 F `export.empty`（还没有可导出的条目），按钮置灰，没有下载链接，不轮询 `GET /exports/{exportId}`，再点也不再发 POST。
 
 用例：`web/tests/components/settings-export-empty-post.test.tsx`。附录 E 的 AC-14-3 仍指向 `web/tests/components/settings-export.test.tsx`，AC-14-4 仍指向 `web/tests/server/export/ac-f14.test.ts`。
+
+## T56-01 S37 停用账号的发码与校验
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `otp-machine`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/src/mocks/fe-b-auth.ts` 的 `POST /auth/verify` 对 `disabled@example.com` 返回 403 `ACCOUNT_DISABLED`。判断放在协议版本之后、读取 OTP 之前，与服务端 `verifyOtp` 的停用位置一致（协议 → verify_ip 频控 → 停用 → OTP）。本 mock 的校验没有 verify_ip 计数。未发码、或验证码是发给别的邮箱的，也返回停用，而不是 `OTP_INVALID`。发码路径原来就在频控之后返回同一个码。
+
+发码或校验返回 S37 时，弹层红字是附录 F `auth.account_disabled`（`data-copy-key`，包在 `data-cell=S37`）。获取验证码和登录都置灰，再点不发 `/api/v1/auth/otp` 或 `/auth/verify`。校验这条先向 `new@example.com` 发码，再把邮箱改成停用账号后提交，从而打到 verify 的停用分支。
+
+服务端返回 400 `TERMS_NOT_AGREED` 时（客户端已经勾选协议，请求确实发出），弹层显示 `auth.terms_required`，协议勾选 `data-shake` 变为 1 并带 `animate-shake`。发码和校验各一条。这和未勾选时的客户端拦截不同。
+
+`web/e2e/login-errors.spec.ts` 的两条 S37 只在 Chromium 上跑，页面操作走浏览器 MSW，不用 Playwright 的 request。附录 E 的 AC-01-10 仍指向 `web/tests/auth-api.test.ts` 的白名单外用例，AC-01-11 仍指向同一文件里的发码停用用例。
+
+用例：`web/tests/components/login-screen.test.tsx`，`web/e2e/login-errors.spec.ts`。

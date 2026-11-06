@@ -6,7 +6,7 @@
  * 约定的测试邮箱（都在 mock 白名单内，除 outsider）：
  *   old@example.com      老用户（已完成引导）→ P04
  *   new@example.com      新用户 → P03
- *   disabled@example.com 账号停用 → 403 ACCOUNT_DISABLED（S37）
+ *   disabled@example.com 账号停用 → 403 ACCOUNT_DISABLED（S37）。发码和校验都返回。
  *   sendfail@example.com 邮件发送失败 → 502 EMAIL_SEND_FAILED（S26）
  *   outsider@example.com 白名单外 → 403 NOT_INVITED（S25）
  * 正确验证码固定 MOCK_OTP；mockAuth.expire(email) 让当前码过期（S3）。
@@ -148,6 +148,11 @@ function requestNow(request: Request): number {
   return st.clock();
 }
 
+/** 约定的停用账号。发码在频控之后返回；校验在读 OTP 之前返回。 */
+function isDisabledAccount(email: string): boolean {
+  return email === 'disabled@example.com';
+}
+
 /** 记一次已过频控门的发码。调用前先判断冷却、日限和小时限。 */
 function recordSend(email: string, now: number) {
   st.lastSend.set(email, now);
@@ -195,7 +200,7 @@ export const authHandlers: HttpHandler[] = [
       recordSend(email, now);
       return err(403, 'NOT_INVITED');
     }
-    if (email === 'disabled@example.com') {
+    if (isDisabledAccount(email)) {
       recordSend(email, now);
       return err(403, 'ACCOUNT_DISABLED');
     }
@@ -210,6 +215,10 @@ export const authHandlers: HttpHandler[] = [
       .trim()
       .toLowerCase();
     if (!b.agreed_terms_version) return err(400, 'TERMS_NOT_AGREED');
+    // 顺序同服务端 verifyOtp：协议版本 → verify_ip 频控 → 停用 → OTP。
+    // 本 mock 的校验没有 verify_ip 计数（发码频控在 /auth/otp）。停用仍放在读 OTP 之前，
+    // 未发码或码属于别的邮箱时返回 ACCOUNT_DISABLED，而不是 OTP_INVALID。
+    if (isDisabledAccount(email)) return err(403, 'ACCOUNT_DISABLED');
     const row = st.otp.get(email);
     if (!row) return err(400, 'OTP_INVALID', { remaining_attempts: MAX_FAIL }); // 白名单外/未发码同样 OTP_INVALID
     // e2e 不真等 10 分钟：头 x-mock-scenario=otp_expired 走 reason=expired。

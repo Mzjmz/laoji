@@ -18,6 +18,7 @@ const replace = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace, push: vi.fn() }) }));
 import { LoginScreen } from '@/app/login/_components/LoginScreen';
 import { OnboardingScreen } from '@/app/onboarding/_components/OnboardingScreen';
+import { t } from '@/lib/i18n';
 
 const requests: string[] = [];
 beforeEach(() => {
@@ -37,6 +38,15 @@ afterEach(() => {
 });
 const nonConfig = () =>
   requests.filter((p) => !p.endsWith('/config/public') && !p.endsWith('/events'));
+const authPosts = () =>
+  requests.filter((p) => p.endsWith('/auth/otp') || p.endsWith('/auth/verify'));
+
+async function openAgreedDialog() {
+  renderWithProviders(<LoginScreen />);
+  fireEvent.click(screen.getByTestId('terms'));
+  fireEvent.click(screen.getByTestId('email-login'));
+  await configReady();
+}
 
 describe('FE-2 P01 登录页', () => {
   it('AC-01-1 未勾选协议点邮箱登录：提示 auth.terms_required，不开弹层、无请求', async () => {
@@ -154,6 +164,115 @@ describe('FE-2 P01 登录页', () => {
       fireEvent.click(send);
     });
     await waitFor(() => expect(otpCount()).toBe(before + 1));
+  });
+
+  it('S37 发码 ACCOUNT_DISABLED：显示 auth.account_disabled，发码和登录按钮置灰，再点不发请求', async () => {
+    await openAgreedDialog();
+    fireEvent.change(screen.getByTestId('email'), { target: { value: 'disabled@example.com' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send-code'));
+    });
+    await waitFor(() => {
+      const alert = document.querySelector('[data-copy-key="auth.account_disabled"]');
+      expect(alert?.textContent).toBe(t('auth.account_disabled'));
+      expect(alert?.closest('[data-cell="S37"]')).not.toBeNull();
+    });
+    const send = screen.getByTestId('send-code') as HTMLButtonElement;
+    const submit = screen.getByTestId('submit') as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(submit.disabled).toBe(true);
+    const before = authPosts().length;
+    expect(before).toBe(1);
+    await act(async () => {
+      fireEvent.click(send);
+      fireEvent.click(submit);
+    });
+    expect(authPosts()).toHaveLength(before);
+  });
+
+  it('S37 校验 ACCOUNT_DISABLED：显示 auth.account_disabled，发码和登录按钮置灰，再点不发请求', async () => {
+    await openAgreedDialog();
+    fireEvent.change(screen.getByTestId('email'), { target: { value: 'new@example.com' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send-code'));
+    });
+    await waitFor(() => expect(screen.getByTestId('send-code').textContent).toMatch(/s 后重发/));
+    fireEvent.change(screen.getByTestId('email'), { target: { value: 'disabled@example.com' } });
+    fireEvent.change(screen.getByTestId('code'), { target: { value: MOCK_OTP } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('submit'));
+    });
+    await waitFor(() => {
+      const alert = document.querySelector('[data-copy-key="auth.account_disabled"]');
+      expect(alert?.textContent).toBe(t('auth.account_disabled'));
+      expect(alert?.closest('[data-cell="S37"]')).not.toBeNull();
+    });
+    const send = screen.getByTestId('send-code') as HTMLButtonElement;
+    const submit = screen.getByTestId('submit') as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(submit.disabled).toBe(true);
+    expect(replace).not.toHaveBeenCalled();
+    const before = authPosts().length;
+    expect(before).toBe(2);
+    await act(async () => {
+      fireEvent.click(send);
+      fireEvent.click(submit);
+    });
+    expect(authPosts()).toHaveLength(before);
+  });
+
+  it('服务端 TERMS_NOT_AGREED：请求已发出，显示 auth.terms_required 并抖动', async () => {
+    server.use(
+      http.post('*/auth/otp', () =>
+        HttpResponse.json(
+          { code: 'TERMS_NOT_AGREED', message: 'x', details: {}, request_id: 't56' },
+          { status: 400 },
+        ),
+      ),
+    );
+    await openAgreedDialog();
+    fireEvent.change(screen.getByTestId('email'), { target: { value: 'new@example.com' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send-code'));
+    });
+    await waitFor(() => {
+      const alert = document.querySelector('[role="dialog"] [data-copy-key="auth.terms_required"]');
+      expect(alert?.textContent).toBe(t('auth.terms_required'));
+    });
+    const box = document.querySelector('[role="dialog"] [data-shake]');
+    expect(box?.getAttribute('data-shake')).toBe('1');
+    expect(box?.className).toContain('animate-shake');
+    expect(requests.filter((p) => p.endsWith('/auth/otp'))).toHaveLength(1);
+  });
+
+  it('服务端校验 TERMS_NOT_AGREED：请求已发出，显示 auth.terms_required 并抖动', async () => {
+    server.use(
+      http.post('*/auth/verify', () =>
+        HttpResponse.json(
+          { code: 'TERMS_NOT_AGREED', message: 'x', details: {}, request_id: 't56' },
+          { status: 400 },
+        ),
+      ),
+    );
+    await openAgreedDialog();
+    fireEvent.change(screen.getByTestId('email'), { target: { value: 'new@example.com' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send-code'));
+    });
+    await waitFor(() => expect(screen.getByTestId('send-code').textContent).toMatch(/s 后重发/));
+    fireEvent.change(screen.getByTestId('code'), { target: { value: MOCK_OTP } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('submit'));
+    });
+    await waitFor(() => {
+      const alert = document.querySelector('[role="dialog"] [data-copy-key="auth.terms_required"]');
+      expect(alert?.textContent).toBe(t('auth.terms_required'));
+    });
+    const box = document.querySelector('[role="dialog"] [data-shake]');
+    expect(box?.getAttribute('data-shake')).toBe('1');
+    expect(box?.className).toContain('animate-shake');
+    expect(requests.filter((p) => p.endsWith('/auth/verify'))).toHaveLength(1);
+    expect(replace).not.toHaveBeenCalled();
   });
 });
 
