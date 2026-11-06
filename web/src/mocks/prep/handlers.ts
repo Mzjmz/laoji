@@ -242,8 +242,8 @@ export const prepHandlers: HttpHandler[] = [
   }),
   http.post(p('/job-cards/:jobCardId/questions'), ({ params, request }) => {
     noteBrowserFeatures(request);
-    if (!st.questions && scenarioOf(request) !== 'ok') return err(409, 'FEATURE_DISABLED');
-    if (!st.questions) return err(409, 'FEATURE_DISABLED');
+    // 开关关闭一律 403。scenario=ok 也不放行。状态与 respond.ts FEATURE_DISABLED 一致。
+    if (!st.questions) return err(403, 'FEATURE_DISABLED');
     // 只在浏览器 e2e 带头时落题。单测打开开关后仍只回 generating，不改已有题目。
     if (browserFeature(request, 'questions')) {
       const rec = cards.get(String(params.jobCardId));

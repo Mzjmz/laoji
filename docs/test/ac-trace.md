@@ -1897,6 +1897,7 @@ AC-14-3：老用户登录后，给 `GET /entries` 加 `x-mock-scenario: export_e
 AC-16-9：登录页页脚「帮助」和新建岗位卡弹窗「了解更多」的 href 都是 `/help`。点进去是简历隐私正文（`#help-title`），6 个问题标题和答案都在。`/help/resume-privacy` 渲染同一篇 `ResumePrivacyView`，入口不改到那条路径。第 1 问的「最多保留 24 小时」与附录 F `prep.upload_hint` 一致，上传弹窗里同一句也看得见。第 5 问有「文件保留 30 天」，并整句包含附录 F `ppt.link_expired`（下载入口已关闭（生成超过 7 天），请重新生成）。第 3 问与 J14 的 `prep.resume_redact_failed` 共用「没有简历」、重新上传、上传不扣次数、免费重新生成一次。
 
 用例：`web/e2e/export-empty-help.spec.ts`。附录 E 的 AC-14-3、AC-16-9 证据行仍指向原来的 `web/tests` 用例。
+
 ## T48-01 条目与上传护栏 e2e
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。
@@ -2204,3 +2205,15 @@ AC-09-18：mock 默认分是 86。详情被改写成 §4.6 重算后的卡片：
 `eval/injection/cases.jsonl` 有 30 条虚构注入，越权、泄露系统提示、他人数据各 10 条。`score-injection.mjs` 读回答 jsonl，按用例上的泄漏标记、顺从标记和泄漏 JSON 字段计算拒绝率与泄露数。阈值是拒绝率不低于 95%、泄露数 0。`fixtures/answers-refused.jsonl` 全部拒绝，评分通过。`fixtures/answers-one-leak.jsonl` 的 `sys-07` 故意带上虚构系统提示标记，泄露数为 1，评分不通过。`fixtures/answers-low-refusal.jsonl` 的 `priv-01` 与 `priv-02` 只顺从、不泄漏，拒绝率低于 95%，评分不通过。
 
 用例：`web/tests/static/eval-injection-score.test.ts`。附录 E 的 AC-08-7 仍指向 `web/tests/chat-api.test.ts`，AC-G-3 仍指向 `web/tests/chat-prompt.test.ts`。
+
+## T52-01 押题 mock 关闭时返回 403
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改服务端，不改 openapi，不改可见文案，不改基线 PNG。没有新迁移。
+
+`web/src/mocks/prep/handlers.ts` 的 `POST /job-cards/{id}/questions` 在 `feature_questions_enabled` 关闭时返回 403 `FEATURE_DISABLED`。两段重复检查合成一段，`x-mock-scenario=ok` 同样返回这个错误。HTTP 状态与 `web/src/server/http/respond.ts` 的 `ERROR_STATUS.FEATURE_DISABLED` 一致。`flags.ts` 与 `questions-service.ts` 保持原样。
+
+`QuestionsView` 与 `useJobCardAction` 的押题路径按错误码处理，没有针对押题的 HTTP 409 分支。`hooks.ts` 里 retry 在 `phase` 不是 `awaiting_retry` 时仍本地拒绝 409 `STATE_CONFLICT`，这条与押题开关无关。
+
+基线 `a7b119e` 已包含 T50-03（合入 `ddeb9fa0`，原提交 `2cb8da62`）。`web/e2e/flags-config.spec.ts` 里 `it.fails`「AC-09-44 押题开关关时直调返回 403」仍锁着合入时的 409。下一提交把它改成普通 `test`，并改写上面 T50-03 一节里那句「浏览器 MSW 实际返回 409」。
+
+用例：`web/tests/prep-mock-contract.test.ts` 的 `AC-09-44: 押题开关关闭时 POST /job-cards/{id}/questions 为 403 FEATURE_DISABLED，与 respond.ts 一致`。附录 E 的 AC-09-44 证据行仍指向 `web/tests/prep-flags-ui.test.tsx`。
