@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Q18-02 P07：输入停顿 300ms 后检索（F07）。回车和搜索按钮立即提交并取消等待。不实现 Cmd-K / Ctrl-K。 */
+/** Q18-02 P07：输入停顿 300ms 后检索（F07）。回车和搜索按钮立即提交并取消等待。Cmd-K / Ctrl-K 不在本文件（曾声明不实现）；C7d/Q3-03 残留见 search-shortcut.test.tsx。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { server } from '@/mocks/node';
