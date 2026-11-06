@@ -123,7 +123,15 @@ describe('Q7-04 OrganizeCompare', () => {
   });
 
   it('AC-06-2 拆成 3 条只勾 2 条，确认请求体恰好是这 2 条，额度只计 1 次', async () => {
-    await organizeToCompare('甲\n\n乙\n\n丙');
+    const categoryId = st.categories[0]!.id!;
+    search = new URLSearchParams({ cat: categoryId });
+    await openDrawer();
+    await waitFor(() =>
+      expect((screen.getByTestId('drawer-category') as HTMLSelectElement).value).toBe(categoryId),
+    );
+    paste('甲\n\n乙\n\n丙');
+    await clickAct('organize');
+    await screen.findByTestId('organize-items');
     const items = screen.getAllByTestId('organize-item');
     expect(items).toHaveLength(3);
     fireEvent.click(within(items[1]!).getByRole('checkbox'));
@@ -141,6 +149,7 @@ describe('Q7-04 OrganizeCompare', () => {
         difficulty: null,
         source_type: 'paste',
         space_id: spaceId(),
+        category_id: categoryId,
       },
       {
         title: '丙',
@@ -150,6 +159,7 @@ describe('Q7-04 OrganizeCompare', () => {
         difficulty: null,
         source_type: 'paste',
         space_id: spaceId(),
+        category_id: categoryId,
       },
     ]);
     expect(entryPosts).toEqual([]);

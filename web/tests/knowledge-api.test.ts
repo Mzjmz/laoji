@@ -130,13 +130,16 @@ describe('organize（同步）+ confirm', () => {
     expect(r.items).toHaveLength(2);
     expect(r.duplicates?.[0]).toMatchObject({ item_index: 0, title: '星型模型和雪花模型的区别' });
     expect(r.quota_remaining).toBe(ORGANIZE_DAILY - 1);
+    const space = (await k.listSpaces())[0]!;
+    const category = (await k.listCategories(space.id!))[0]!;
     const saved = await k.confirmOrganize(r.task_id!, {
-      items: [{ ...r.items![1]!, space_id: (await k.listSpaces())[0]!.id! }],
+      items: [{ ...r.items![1]!, space_id: space.id!, category_id: category.id! }],
     });
     expect(saved[0]!.status).toBe('active');
-    expect((await fail(k.confirmOrganize(r.task_id!, { items: [r.items![0]!] }))).code).toBe(
-      'NOT_FOUND',
-    );
+    expect(saved[0]!.source_type).toBe('ai');
+    const again = await fail(k.confirmOrganize(r.task_id!, { items: [r.items![0]!] }));
+    expect(again.code).toBe('STATE_CONFLICT');
+    expect(again.details).toEqual({ reason: 'already_confirmed' });
   });
   it('超时 AI_TIMEOUT', async () => {
     expect((await fail(runOrganize({ source: { text: '[mock:timeout]' } }))).code).toBe(
