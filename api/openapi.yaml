@@ -983,7 +983,12 @@ paths:
               required: [type]
               properties:
                 type: { $ref: "#/components/schemas/ConvType" }
-                use_kb: { type: boolean, default: false }
+                use_kb:
+                  {
+                    type: boolean,
+                    default: false,
+                    description: "qa 恒检索知识库（F08）。省略时服务端把 qa 记为 true；传入 false 仍检索。chat 与 reading 缺省 false",
+                  }
                 space_scope: { $ref: "#/components/schemas/Scope" }
                 book_title: { type: string, minLength: 1, maxLength: 50 }
                 book_author: { type: string, maxLength: 50 }

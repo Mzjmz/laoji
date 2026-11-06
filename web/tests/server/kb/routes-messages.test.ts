@@ -266,7 +266,8 @@ describe('POST /conversations/{id}/messages', () => {
 
   it('done.warn80：额度 5 已用 3，本次结算首次到 80%', async () => {
     setQa(3, 5);
-    const id = await create({ type: 'qa' });
+    // 问答省略 use_kb 时会检索。这条只锁 warn80，显式关掉以免空库把 no_kb_hit 变成 true。
+    const id = await create({ type: 'qa', use_kb: false });
     const first = eventsOf((await send(id, { content: '一' })).text);
     expect(first.at(-1)?.data).toMatchObject({
       warn80: true,

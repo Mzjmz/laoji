@@ -2493,3 +2493,12 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `writeEntryEmbedding`、`search`、问答 `retrieve`、押题 `kbHits` 发给 `embedder.embed` 的文本先经过 `maskPiiPlaceholders`。`entry_embedding.chunk_text` 与关键词检索仍用原文。`sendMessage` 的历史 assistant 与 user 一样，进模型前换成占位符，库里的消息正文不改。`scripts/audit-pii-paths.ts` 把 `embedder.embed` 列进只读审计。姓名、地址、金额、座机、全角数字和数字间有空格的身份证仍不在 `maskPiiPlaceholders` 里替换。
 
 用例：`web/tests/server/kb/embed-pii.test.ts`、`web/tests/static/audit-pii-paths.test.ts`。附录 E 的 AC-07-1、AC-08-1 仍指向 `web/tests/flows/flow-kb-search-ask.test.tsx`。AC-G-12 仍指向 `web/tests/static/s11-copy-source.test.ts`。
+## T59-04 qa 会话恒检索知识库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 MSW，不改页面组件，不加可见文案，不改 schema 类型，不改响应码。没有新迁移。
+
+`POST /conversations` 省略 `use_kb` 时，qa 记 true，chat 与 reading 仍记 false。请求里显式给出的布尔值原样保存。`sendMessage` 在 `type === 'qa' || use_kb` 时检索。qa 创建时传入 false，或之后 PATCH 成 false，仍检索，候选写入系统提示。引用是否发出、`no_kb_hit` 仍看存下来的 `use_kb`，与既有「未开知识库则忽略引用」一致。chat 缺省 false 不检索；`use_kb` 为 true 时仍检索并带引用。
+
+`api/openapi.yaml` 里该请求字段只加了 description，写明 qa 恒检索。`type` 仍是 boolean，`default` 仍是 false。
+
+用例：`web/tests/server/kb/qa-use-kb.test.ts`。附录 E 的 AC-08-1 证据行仍指向 `web/tests/flows/flow-kb-search-ask.test.tsx`。AC-10-2 仍指向 `web/tests/chat-api.test.ts`。

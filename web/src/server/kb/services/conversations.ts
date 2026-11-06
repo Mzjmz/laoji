@@ -119,7 +119,8 @@ export async function createConversation(ctx: Ctx, body: unknown) {
   } else if (b.book_title !== undefined || b.book_author !== undefined) {
     throw invalid('book_title', 'not_allowed');
   }
-  const use_kb = b.use_kb === undefined ? false : bool(b.use_kb, 'use_kb');
+  // F08：问答省略 use_kb 时恒开。对话和读书仍缺省关闭。显式 true/false 原样保存。
+  const use_kb = b.use_kb === undefined ? type === 'qa' : bool(b.use_kb, 'use_kb');
   const space_scope =
     b.space_scope === undefined ? { mode: 'all' as const } : parseScope(b.space_scope);
   await verifyScope(ctx, space_scope);
