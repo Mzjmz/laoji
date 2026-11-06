@@ -79,15 +79,43 @@ type Fields = Partial<
   >
 >;
 
+/**
+ * 超长才补 resource。field 与 reason 仍是 str 抛出的那一对。
+ * min_length、类型错误不带 resource，避免改掉非超长文案。
+ */
+function strWithResource(
+  v: unknown,
+  field: string,
+  o: { min?: number; max?: number; trim?: boolean },
+  resource: 'entry',
+): string {
+  try {
+    return str(v, field, o);
+  } catch (e) {
+    if (
+      e instanceof HttpError &&
+      e.code === 'VALIDATION_ERROR' &&
+      typeof e.details?.reason === 'string' &&
+      e.details.reason.startsWith('max_length')
+    ) {
+      throw new HttpError(e.code, e.message, { ...e.details, resource });
+    }
+    throw e;
+  }
+}
+
 /** 按 EntryInput（openapi 2.2.0 / F05 字段长度）解析，只取出现的字段。 */
 export function parseEntryInput(b: Obj): Fields {
   const f: Fields = {};
   if (b.space_id !== undefined) f.space_id = uuid(b.space_id, 'space_id');
   if (b.category_id !== undefined) f.category_id = uuid(b.category_id, 'category_id');
-  if (b.title !== undefined) f.title = str(b.title, 'title', { min: 1, max: 100, trim: true });
-  if (b.question !== undefined) f.question = str(b.question, 'question', { max: 500 });
+  if (b.title !== undefined)
+    f.title = strWithResource(b.title, 'title', { min: 1, max: 100, trim: true }, 'entry');
+  if (b.question !== undefined)
+    f.question = strWithResource(b.question, 'question', { max: 500 }, 'entry');
   if (b.key_points !== undefined) f.key_points = strArray(b.key_points, 'key_points', 10, 100);
-  if (b.content_md !== undefined) f.content_md = str(b.content_md, 'content_md', { max: 20000 });
+  if (b.content_md !== undefined)
+    f.content_md = strWithResource(b.content_md, 'content_md', { max: 20000 }, 'entry');
   if (b.tags !== undefined) f.tags = strArray(b.tags, 'tags', 10, 10);
   if (b.difficulty !== undefined)
     f.difficulty =

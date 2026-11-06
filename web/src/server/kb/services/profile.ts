@@ -26,12 +26,28 @@ export async function getMe(ctx: Ctx) {
   return await toProfile(p);
 }
 
+/** 昵称超长才补 resource=profile。过短与类型错误仍只有 field、reason。 */
+function nicknameOf(v: unknown): string {
+  try {
+    return str(v, 'nickname', { min: 1, max: 20, trim: true });
+  } catch (e) {
+    if (
+      e instanceof HttpError &&
+      e.code === 'VALIDATION_ERROR' &&
+      typeof e.details?.reason === 'string' &&
+      e.details.reason.startsWith('max_length')
+    ) {
+      throw new HttpError(e.code, e.message, { ...e.details, resource: 'profile' });
+    }
+    throw e;
+  }
+}
+
 /** PATCH /me（F15 设置）：昵称 1–20 字（去首尾空格后）。头像只绑 file id，URL 现签。 */
 export async function updateMe(ctx: Ctx, body: unknown) {
   const b = asObject(body);
   const patch: { nickname?: string; avatar_file_id?: null; avatar_url?: null } = {};
-  if (b.nickname !== undefined)
-    patch.nickname = str(b.nickname, 'nickname', { min: 1, max: 20, trim: true });
+  if (b.nickname !== undefined) patch.nickname = nicknameOf(b.nickname);
   const fileId = b.avatar_file_id;
   if (fileId === undefined && patch.nickname === undefined) throw invalid('body', 'empty_patch');
   let releaseId: string | null = null;

@@ -249,7 +249,11 @@ describe('AC-10-1 AC-G-11 ConvList 重命名长度', () => {
     expect(rejected).toBeInstanceOf(HttpError);
     expect(rejected?.status).toBe(400);
     expect(rejected?.code).toBe('VALIDATION_ERROR');
-    expect(rejected?.details).toEqual({ field: 'title', reason: 'max_length_50' });
+    expect(rejected?.details).toEqual({
+      field: 'title',
+      reason: 'max_length_50',
+      resource: 'conversation',
+    });
     const body = {
       code: 'VALIDATION_ERROR' as const,
       message: rejected?.message ?? '',
