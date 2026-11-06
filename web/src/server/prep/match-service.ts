@@ -249,6 +249,11 @@ function entryText(e: EntryRow): string {
   return [e.title, e.question, ...e.key_points, e.content_md].filter(Boolean).join('\n');
 }
 
+/** 进 Map、fence 和 sourceOf 的是同一份。不回写条目。 */
+function maskedEntryText(e: EntryRow): string {
+  return maskPiiPlaceholders(entryText(e));
+}
+
 function weightsOf(row: JobCardRow): MatchWeight[] {
   const raw = row.breakdown_json?.skills;
   if (!Array.isArray(raw)) return [];
@@ -321,7 +326,7 @@ function sourceOf(
   return ev.type === 'entry' ? (entries.get(ev.ref_id ?? '') ?? null) : null;
 }
 
-/** 步骤 2。只把 resume_snapshot 发给模型；quote 不在来源里就丢；分数用 Q12-06。上传开关关闭也不改这一步。 */
+/** 步骤 2。只把 resume_snapshot 发给模型。条目和自述先占位，quote 对同一份文本校验，对不上就丢。分数用 Q12-06。上传开关关闭也不改这一步。 */
 export async function generateMatch(
   ctx: Ctx,
   jobCardId: string,
@@ -359,11 +364,11 @@ export async function generateMatch(
       last_error: null,
     });
     const top = await ctx.repo.listEntries(ctx.userId, { sort: 'updated_desc', limit: 5 });
-    const entries = new Map(top.map((e) => [e.id, entryText(e)]));
-    const self = row.self_intro?.trim() ? row.self_intro : null;
+    const entries = new Map(top.map((e) => [e.id, maskedEntryText(e)]));
+    const self = row.self_intro?.trim() ? maskPiiPlaceholders(row.self_intro) : null;
     const parts = [fence('jd', maskPiiPlaceholders(row.jd_text ?? ''))];
     if (resume) parts.push(fence('resume', resume.text, resume.id));
-    if (self) parts.push(fence('self', maskPiiPlaceholders(self), row.id));
+    if (self) parts.push(fence('self', self, row.id));
     for (const e of top) parts.push(fence('entry', entries.get(e.id) ?? '', e.id));
     parts.push(`skills:\n${weights.map((w) => w.name).join('\n')}`);
     const result = await ctx.llm.chat({
@@ -397,7 +402,7 @@ export async function generateMatch(
     ];
     if (missing.length) {
       for (const e of await ctx.repo.getEntriesByIds(ctx.userId, missing))
-        entries.set(e.id, entryText(e));
+        entries.set(e.id, maskedEntryText(e));
     }
     let dropped = 0;
     let kept = 0;

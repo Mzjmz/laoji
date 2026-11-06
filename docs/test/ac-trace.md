@@ -295,14 +295,15 @@ F14：`web/tests/server/export/cleanup.test.ts`。`expires_at < now` 且 `storag
 
 ## FIX-Q1905 L4 payload
 
-这些检查不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。qa、organize、ppt 与 jobprep 一样，在组 GatewayRequest 前把手机、邮箱、身份证换成占位符。库里的提问、材料、笔记仍是原文。
+这些检查不在附录 E 的 164 条里。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。qa、organize、ppt、jobprep 与 job_match 在组 GatewayRequest 前把手机、邮箱、身份证换成占位符。库里的提问、材料、笔记、知识库条目和自述仍是原文。匹配的证据校验读同一份占位文本。
 
 | check | result | evidence |
 |---|---|---|
-| L4 qa | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 DEFECT qa：提问里的手机、邮箱、身份证原文进入 provider messages |
-| L4 organize | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 DEFECT organize：材料里的手机、邮箱、身份证原文进入 provider messages |
+| L4 qa | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 qa：提问里的手机、邮箱、身份证原文进入 provider messages |
+| L4 organize | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 organize：材料里的手机、邮箱、身份证原文进入 provider messages |
 | L4 jobprep | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 jobprep：一条含手机、邮箱、身份证的 JD，provider messages 与 llm_call_log 不含原文 |
-| L4 ppt | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 DEFECT ppt：笔记里的手机、邮箱、身份证原文进入 provider messages |
+| L4 ppt | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 ppt：笔记里的手机、邮箱、身份证原文进入 provider messages |
+| L4 job_match | automated | web/tests/server/llm/payload-pii-audit.test.ts:L4 job_match：知识库条目含手机、邮箱、身份证，provider messages 与 llm_call_log 不含原文，占位 quote 通过校验 |
 
 ## Q20-01 production Llm.chat
 
@@ -2478,3 +2479,10 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `web/tests/ppt-api.test.ts` 的 AC-12-6 在打 502 / 429 之前先写入一章。组件测和 e2e 走范围确认，本身会先选章。
 
 用例：`web/tests/mocks/ppt-outline-parity.test.ts`。附录 E 的 AC-12-2 证据行仍指向 `web/tests/server/ppt/scope-outline.test.ts`，AC-12-4 仍指向 `web/tests/server/ppt/projects-ac12.test.ts`。
+## T59-01 匹配步知识库条目发模型前占位
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不新增脱敏规则，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`generateMatch` 把知识库条目（标题、问题、要点、正文）和自述在放进 entries Map 与 fence 之前交给 `maskPiiPlaceholders`。模型没带回的条目再按 id 补取时，同样先占位。`sourceOf` 用这一份占位文本校验 quote。简历仍只走 `residual`，命中就整段丢掉，不走占位。知识库行和岗位卡上的自述原文不改。
+
+用例：`web/tests/server/llm/payload-pii-audit.test.ts` 的 `L4 job_match：知识库条目含手机、邮箱、身份证，provider messages 与 llm_call_log 不含原文，占位 quote 通过校验`。附录 E 的 AC-09-3 仍指向流程用例，AC-09-7 仍是 manual。
