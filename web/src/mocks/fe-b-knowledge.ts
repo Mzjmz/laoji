@@ -52,6 +52,26 @@ export const toExcerpt = (md = '') =>
     .trim()
     .slice(0, 120);
 
+/** 整理读的上传行。POST /files 不写这里（本项不改 files）。测试直接塞行。 */
+export interface MockOrganizeUpload {
+  id: string;
+  parse_status: string;
+  extracted_text: string | null;
+  file_deleted_at: string | null;
+}
+/** 只给知识库整理处理器用。读书会话仍先被 fe-b-chat 接走。 */
+export interface MockOrganizeConversation {
+  id: string;
+  type: string;
+  book_title: string | null;
+  messages: string[];
+}
+export interface MockOrganizeTask {
+  result: OrganizeResult;
+  status: 'succeeded' | 'running' | 'failed';
+  confirmed: boolean;
+  type: 'organize' | 'split' | 'reading_to_entry';
+}
 interface State {
   spaces: Space[];
   categories: Category[];
@@ -60,7 +80,13 @@ interface State {
   /** organizeUsed 所属的上海日。空串表示还没对齐过，第一次不把测试注入的次数清掉。 */
   organizeDay: string;
   organizeWarnLogged: boolean;
-  tasks: Map<string, OrganizeResult>;
+  tasks: Map<string, MockOrganizeTask>;
+  uploads: MockOrganizeUpload[];
+  conversations: MockOrganizeConversation[];
+  /** null = 不限制，与 entries_max 未配置相同。 */
+  entriesMax: number | null;
+  /** 整理正文码点上限。缺省 20000，与 max_input_chars 缺省相同。 */
+  maxInputChars: number;
 }
 const st: State = {
   spaces: [],
@@ -70,6 +96,10 @@ const st: State = {
   organizeDay: '',
   organizeWarnLogged: false,
   tasks: new Map(),
+  uploads: [],
+  conversations: [],
+  entriesMax: null,
+  maxInputChars: 20000,
 };
 /** 开发 mock 跨整页刷新共享的知识库。单测不打开 API_MOCKING，不写 localStorage。 */
 const KB_KEY = 'laoji:mock:kb';
@@ -127,6 +157,10 @@ function loadPersisted(): boolean {
     st.organizeDay = data.organizeDay ?? '';
     st.organizeWarnLogged = data.organizeWarnLogged === true;
     st.tasks = new Map();
+    st.uploads = [];
+    st.conversations = [];
+    st.entriesMax = null;
+    st.maxInputChars = 20000;
     return true;
   } catch {
     return false;
@@ -150,6 +184,10 @@ function seed() {
   st.organizeDay = '';
   st.organizeWarnLogged = false;
   st.tasks.clear();
+  st.uploads = [];
+  st.conversations = [];
+  st.entriesMax = null;
+  st.maxInputChars = 20000;
   const sp: Space = {
     // 第一次 uuid() 固定是 ...0001，与备战清单预填的空间一致。
     id: uuid(),
@@ -477,6 +515,214 @@ function readEntryText(
   return { text };
 }
 
+const SOURCE_KEYS = ['text', 'file_ids', 'entry_id', 'conversation_id'] as const;
+type SourceKey = (typeof SOURCE_KEYS)[number];
+
+function normOrganize(s: string): string {
+  return s.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function objectBody(
+  raw: unknown,
+  field: string,
+): { body: Record<string, unknown> } | { error: FieldError } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return { error: validationError(field, 'must_be_object') };
+  return { body: raw as Record<string, unknown> };
+}
+
+function readUuid(value: unknown, field: string): { id: string } | { error: FieldError } {
+  if (typeof value !== 'string' || !UUID_RE.test(value))
+    return { error: validationError(field, 'must_be_uuid') };
+  return { id: value };
+}
+
+/** 有正文时仍只用 content_md，详情对比页的原文保持不变。没有正文才拼标题。 */
+function entryOrganizeText(e: Entry): string {
+  if (typeof e.content_md === 'string' && e.content_md) return e.content_md;
+  return [e.title, e.question, e.content_md].filter((part): part is string => !!part).join('\n\n');
+}
+
+function resolveText(raw: unknown): { text: string } | { error: FieldError } {
+  if (typeof raw !== 'string') return { error: validationError('source.text', 'must_be_string') };
+  const len = codePointLength(raw);
+  if (len < 1) return { error: validationError('source.text', 'min_length_1') };
+  if (len > ENTRY_CONTENT_MAX) return { error: validationError('source.text', 'max_length_20000') };
+  return { text: raw };
+}
+
+function resolveEntry(raw: unknown): { text: string } | { error: FieldError } {
+  const id = readUuid(raw, 'source.entry_id');
+  if ('error' in id) return id;
+  const entry = findEntry(id.id);
+  if (!entry) return { error: err(404, 'NOT_FOUND') };
+  const text = entryOrganizeText(entry);
+  if (!text) return { error: validationError('source.entry_id', 'empty') };
+  return { text };
+}
+
+function resolveFileIds(raw: unknown): { text: string } | { error: FieldError } {
+  if (!Array.isArray(raw)) return { error: validationError('source.file_ids', 'must_be_array') };
+  if (raw.length < 1) return { error: validationError('source.file_ids', 'min_items_1') };
+  if (raw.length > 5) return { error: validationError('source.file_ids', 'max_items_5') };
+  const ids: string[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const id = readUuid(raw[i], `source.file_ids[${i}]`);
+    if ('error' in id) return id;
+    ids.push(id.id);
+  }
+  const parts: string[] = [];
+  for (const id of [...new Set(ids)]) {
+    const file = st.uploads.find((row) => row.id === id);
+    if (!file || file.file_deleted_at) return { error: err(404, 'NOT_FOUND') };
+    if (file.parse_status !== 'done') {
+      return { error: err(409, 'STATE_CONFLICT', { reason: 'file_not_ready', file_id: id }) };
+    }
+    parts.push(file.extracted_text ?? '');
+  }
+  const text = parts.join('\n\n').trim();
+  if (!text) return { error: validationError('source.file_ids', 'empty') };
+  return { text };
+}
+
+function resolveConversation(
+  raw: unknown,
+): { text: string; reading: { book_title: string | null } | null } | { error: FieldError } {
+  const id = readUuid(raw, 'source.conversation_id');
+  if ('error' in id) return id;
+  const conv = st.conversations.find((row) => row.id === id.id);
+  if (!conv) return { error: err(404, 'NOT_FOUND') };
+  const text = conv.messages.filter(Boolean).join('\n\n');
+  if (!text) return { error: validationError('source.conversation_id', 'empty') };
+  return {
+    text,
+    reading: conv.type === 'reading' ? { book_title: conv.book_title } : null,
+  };
+}
+
+function readingHint(bookTitle: string | null): string | undefined {
+  if (!bookTitle) return undefined;
+  const needle = normOrganize(bookTitle);
+  if (!needle) return undefined;
+  const n = st.entries.filter((e) => {
+    if (e.deleted) return false;
+    const blob = normOrganize(`${e.title ?? ''}\n${e.question ?? ''}\n${e.content_md ?? ''}`);
+    return blob.includes(needle);
+  }).length;
+  return n > 0 ? `这本书已经有 ${n} 条笔记` : undefined;
+}
+
+async function readRequestJson(
+  request: Request,
+): Promise<{ raw: unknown } | { error: FieldError } | undefined> {
+  if (fallThrough(request)) return undefined;
+  const text = await request.text();
+  if (!text.trim()) return { error: validationError('body', 'required') };
+  try {
+    return { raw: JSON.parse(text) as unknown };
+  } catch {
+    return { error: validationError('body', 'invalid_json') };
+  }
+}
+
+async function organizeCreate(request: Request) {
+  const loaded = await readRequestJson(request);
+  if (!loaded) return;
+  if ('error' in loaded) return loaded.error;
+  const parsed = objectBody(loaded.raw, 'body');
+  if ('error' in parsed) return parsed.error;
+  const b = parsed.body;
+  if (b.source === undefined) return validationError('source', 'required');
+  const src = objectBody(b.source, 'source');
+  if ('error' in src) return src.error;
+  const keys = SOURCE_KEYS.filter((key) => src.body[key] !== undefined);
+  if (keys.length !== 1) return validationError('source', 'one_of');
+  const key: SourceKey = keys[0]!;
+  const allow =
+    b.allow_split === undefined ? true : typeof b.allow_split === 'boolean' ? b.allow_split : null;
+  if (allow === null) return validationError('allow_split', 'must_be_boolean');
+  let text: string;
+  let reading: { book_title: string | null } | null = null;
+  if (key === 'text') {
+    const resolved = resolveText(src.body.text);
+    if ('error' in resolved) return resolved.error;
+    text = resolved.text;
+  } else if (key === 'entry_id') {
+    const resolved = resolveEntry(src.body.entry_id);
+    if ('error' in resolved) return resolved.error;
+    text = resolved.text;
+  } else if (key === 'conversation_id') {
+    const resolved = resolveConversation(src.body.conversation_id);
+    if ('error' in resolved) return resolved.error;
+    text = resolved.text;
+    reading = resolved.reading;
+  } else {
+    const resolved = resolveFileIds(src.body.file_ids);
+    if ('error' in resolved) return resolved.error;
+    text = resolved.text;
+  }
+  if (codePointLength(text) > st.maxInputChars) {
+    return err(413, 'PAYLOAD_TOO_LARGE', { field: 'source', limit: st.maxInputChars });
+  }
+  bindOrganizeDay();
+  if (st.organizeUsed >= ORGANIZE_DAILY)
+    return err(429, 'QUOTA_EXCEEDED', { key: 'organize_daily' });
+  if (text.includes('[mock:timeout]')) return err(504, 'AI_TIMEOUT');
+  const parts = (allow ? text.split(/\n{2,}/) : [text])
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(0, 20);
+  const itemSource: NonNullable<EntryInput['source_type']> =
+    key === 'text'
+      ? 'paste'
+      : key === 'entry_id'
+        ? 'ai'
+        : key === 'conversation_id'
+          ? reading
+            ? 'reading'
+            : 'paste'
+          : 'file';
+  const items: EntryInput[] = parts.map((part, i) => ({
+    title:
+      part
+        .split('\n')[0]!
+        .replace(/^#+\s*/, '')
+        .slice(0, 30) || `要点 ${i + 1}`,
+    content_md: part,
+    key_points: [part.slice(0, 20)],
+    tags: [],
+    difficulty: null,
+    source_type: itemSource,
+  }));
+  const titles = st.entries.filter((e) => !e.deleted);
+  const duplicates = items.flatMap((it, i) =>
+    titles
+      .filter(
+        (e) => e.title && it.title && (e.title.includes(it.title) || it.title.includes(e.title)),
+      )
+      .map((e) => ({ item_index: i, entry_id: e.id, title: e.title })),
+  );
+  const settled = settleOrganize();
+  const hint = reading ? readingHint(reading.book_title) : undefined;
+  const r: OrganizeResult = {
+    task_id: uuid(),
+    original_text: text,
+    items,
+    duplicates,
+    ...(hint ? { hint } : {}),
+    quota_remaining: quotaRemaining(request, settled.remaining),
+    warn80: settled.warn80,
+  };
+  st.tasks.set(r.task_id!, {
+    result: r,
+    status: 'succeeded',
+    confirmed: false,
+    type: reading ? 'reading_to_entry' : items.length > 1 ? 'split' : 'organize',
+  });
+  persist();
+  return HttpResponse.json(r);
+}
+
 export const knowledgeHandlers: HttpHandler[] = [
   // ---- spaces ----
   http.get(p('/spaces'), ({ request }) => {
@@ -762,67 +1008,16 @@ export const knowledgeHandlers: HttpHandler[] = [
     );
   }),
   http.delete(p('/files/:fileId'), () => new HttpResponse(null, { status: 204 })),
-  // ---- organize（同步） ----
-  http.post(p('/organize'), async ({ request }) => {
-    const b = await jsonOr<{
-      source: { text?: string; entry_id?: string; file_ids?: string[] };
-      allow_split?: boolean;
-    }>(request, (x) => !!x?.source);
-    if (!b) return;
-    bindOrganizeDay();
-    if (st.organizeUsed >= ORGANIZE_DAILY)
-      return err(429, 'QUOTA_EXCEEDED', { key: 'organize_daily' });
-    const text =
-      b.source.text ??
-      (b.source.entry_id ? findEntry(b.source.entry_id)?.content_md : '') ??
-      'mock file text';
-    if (text.includes('[mock:timeout]')) return err(504, 'AI_TIMEOUT');
-    const parts = (b.allow_split === false ? [text] : text.split(/\n{2,}/))
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 20);
-    const items: EntryInput[] = parts.map((s, i) => ({
-      title:
-        s
-          .split('\n')[0]!
-          .replace(/^#+\s*/, '')
-          .slice(0, 30) || `要点 ${i + 1}`,
-      content_md: s,
-      key_points: [s.slice(0, 20)],
-      tags: [],
-      difficulty: null,
-      source_type: b.source.text ? 'paste' : b.source.entry_id ? 'ai' : 'file',
-    }));
-    const titles = st.entries.filter((e) => !e.deleted);
-    const duplicates = items.flatMap((it, i) =>
-      titles
-        .filter(
-          (e) => e.title && it.title && (e.title.includes(it.title) || it.title.includes(e.title)),
-        )
-        .map((e) => ({ item_index: i, entry_id: e.id, title: e.title })),
-    );
-    const settled = settleOrganize();
-    persist();
-    const r: OrganizeResult = {
-      task_id: uuid(),
-      original_text: text,
-      items,
-      duplicates,
-      quota_remaining: quotaRemaining(request, settled.remaining),
-      warn80: settled.warn80,
-    };
-    st.tasks.set(r.task_id!, r);
-    return HttpResponse.json(r);
-  }),
+  // ---- organize（同步）。校验与冲突码对齐服务端 organize.ts。 ----
+  http.post(p('/organize'), ({ request }) => organizeCreate(request)),
   http.post(p('/organize/:taskId/confirm'), async ({ params, request }) => {
     const taskId = String(params.taskId);
     if (!st.tasks.has(taskId)) return err(404, 'NOT_FOUND');
-    // 先拿走任务。重叠的再次确认在写入前就 404，不会再 addEntry。
     st.tasks.delete(taskId);
     const b = (await request.json()) as { items: EntryInput[]; replace_entry_id?: string };
     if (b.replace_entry_id) {
-      const old = findEntry(b.replace_entry_id);
-      if (old) old.deleted = true;
+      const oldEntry = findEntry(b.replace_entry_id);
+      if (oldEntry) oldEntry.deleted = true;
     }
     const out = b.items.map((it) => addEntry({ ...it, status: 'active' }));
     return HttpResponse.json(out, { status: 201 });
