@@ -1490,7 +1490,7 @@ P04 空间栏在删除旁边增加「重命名」。读书空间也可以改。�
 
 GET `/quota` 仍由 `fe-b-chat` 返回 fixtures 里的 `organize_daily`（本任务不改该文件）。知识库整理的剩余默认从 0 起算，和这颗徽章对不上。e2e 在 MSW 启动后只给 `POST /organize` 加 `x-organize-quota-base: fixture`，响应用 fixtures 的 remaining 减去本次已用次数。没有这个头时单测口径不变。
 
-再次确认：同一 `POST /organize/{taskId}/confirm` 再发一次返回 404，条目不增加。浏览器 mock 在读正文前先拿走任务，重叠的第二次也不再 `addEntry`。服务端同一情况是 409 `already_confirmed`；mock 仍按既有用例返回 `NOT_FOUND`。不改可见文案，不改 `fe-b-chat.ts`，没有新迁移。
+再次确认：同一 `POST /organize/{taskId}/confirm` 再发一次返回 409 `STATE_CONFLICT`，`reason` 为 `already_confirmed`，条目不增加。任务留在 mock 里并标成已确认。T58-01 之前 mock 在读正文前删掉任务，第二次是 404 `NOT_FOUND`。不改可见文案，不改 `fe-b-chat.ts`，没有新迁移。
 
 用例：`web/e2e/organize.spec.ts`。附录 E 的 AC-06-1 到 AC-06-4 证据行仍指向原来的 `web/tests` 用例。
 
@@ -2443,3 +2443,13 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 ## T51-06 巡检模板与只读 SQL
 ## T51-08 职位卡删除路由真库
 ## T53-02 export_daily 结算 warn80
+
+## T58-01 整理 MSW 的校验与冲突码
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改服务端，不改 EntryDrawer、OrganizeCompare、fe-b-chat，不改 POST /files，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/src/mocks/fe-b-knowledge.ts` 的 POST /organize 与 POST /organize/:taskId/confirm 按服务端 `organize.ts` 的顺序校验。source 必须恰有 text、file_ids、entry_id、conversation_id 之一，否则 400 `one_of`。allow_split 非布尔是 400，并且在解析来源之前。file_ids 校验数组、1–5 个 uuid；未解析完是 409 `file_not_ready`（带 file_id）；已删或不存在是 404；拼接后空白是 400 `empty`。正文超过 `maxInputChars`（缺省 20000）是 413 `PAYLOAD_TOO_LARGE`，`details` 为 `{field:'source', limit}`，发生在扣次之前。确认：坏 taskId 是 400；未知任务是 404；未成功是 409 `task_not_ready`；已确认是 409 `already_confirmed`，且发生在 items 校验之前，不删任务、不重复入库。items 为 1–20 条。缺分类是 `items[i].category_id` / `required`（replace 的第一条可以不带）。分类不存在是 `not_found`，空间不符是 `not_in_space`。超过 `entriesMax` 是 409 `LIMIT_EXCEEDED`，任务保持未确认。replace 原地更新同一 id。有 content_md 的条目整理原文仍只用正文。疑似重复仍按标题互相包含，标题仍按 UTF-16 截到 30。额度 429 的 details 仍只有 `key=organize_daily`。超时仍在额度检查之后，失败不扣次。
+
+对比页要带上分类才能确认。未选分类时确认按钮仍可点，组件测用 it.fails 标 DEFECT，不改组件。POST /files 仍不把解析文本交给整理，上传后再整理会 404，另有 it.fails。读书会话的 conversation_id 仍先被 `fe-b-chat.ts` 接走：多一个 source 键不会 400 `one_of`，再次确认在 chat 删任务后是 404 而不是 409 `already_confirmed`。这两处 it.fails 标 DEFECT，不改 fe-b-chat。
+
+用例：`web/tests/mocks/organize-parity.test.ts`；`web/tests/components/organize-confirm-conflict.test.tsx`。附录 E 的 AC-06-1 仍指向 `web/tests/components/entry-organize-action.test.tsx`，AC-06-2 仍指向原来的 drawer 用例。`web/e2e/organize.spec.ts` 现在断言再次确认是 409 `already_confirmed`。

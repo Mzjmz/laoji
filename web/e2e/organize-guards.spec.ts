@@ -124,6 +124,7 @@ test('AC-06-2 拆成 3 条只勾 2 条确认：只入库 2 条，计 1 次', asy
 
   await openDrawer(page);
   await page.getByTestId('drawer-text').fill(SPLIT);
+  await page.getByTestId('drawer-category').selectOption({ label: '数据建模' });
   const pendingOrganize = organizeResponse(page);
   await page.getByTestId('organize').click();
   const organized = await pendingOrganize;

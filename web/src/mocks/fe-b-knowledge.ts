@@ -10,6 +10,7 @@ import { http, HttpResponse, type HttpHandler } from 'msw';
 import {
   CATEGORY_NAME_MAX,
   ENTRY_TITLE_MAX,
+  KEY_POINT_MAX,
   SPACE_NAME_MAX,
   codePointLength,
 } from '@/lib/code-point-length';
@@ -517,6 +518,8 @@ function readEntryText(
 
 const SOURCE_KEYS = ['text', 'file_ids', 'entry_id', 'conversation_id'] as const;
 type SourceKey = (typeof SOURCE_KEYS)[number];
+const DIFFICULTY_VALUES = new Set(['junior', 'mid', 'senior']);
+const ORGANIZE_SOURCE_TYPES = new Set(['manual', 'paste', 'file', 'ai', 'reading']);
 
 function normOrganize(s: string): string {
   return s.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -535,6 +538,26 @@ function readUuid(value: unknown, field: string): { id: string } | { error: Fiel
   if (typeof value !== 'string' || !UUID_RE.test(value))
     return { error: validationError(field, 'must_be_uuid') };
   return { id: value };
+}
+
+function readStringList(
+  field: string,
+  value: unknown,
+  maxItems: number,
+  maxLen: number,
+): { items: string[] } | { error: FieldError } {
+  if (!Array.isArray(value)) return { error: validationError(field, 'must_be_array') };
+  if (value.length > maxItems) return { error: validationError(field, `max_items_${maxItems}`) };
+  const items: string[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const item = value[i];
+    const itemField = `${field}[${i}]`;
+    if (typeof item !== 'string') return { error: validationError(itemField, 'must_be_string') };
+    if (codePointLength(item) > maxLen)
+      return { error: validationError(itemField, `max_length_${maxLen}`) };
+    items.push(item);
+  }
+  return { items };
 }
 
 /** 有正文时仍只用 content_md，详情对比页的原文保持不变。没有正文才拼标题。 */
@@ -623,6 +646,120 @@ async function readRequestJson(
   } catch {
     return { error: validationError('body', 'invalid_json') };
   }
+}
+
+function aliveEntryCount(): number {
+  return st.entries.filter((e) => !e.deleted).length;
+}
+
+interface ConfirmDraft {
+  space_id?: string;
+  category_id?: string;
+  title?: string;
+  question?: string;
+  key_points?: string[];
+  content_md?: string;
+  tags?: string[];
+  difficulty?: 'junior' | 'mid' | 'senior' | null;
+  status?: 'draft' | 'active';
+}
+
+function parseConfirmItem(
+  raw: unknown,
+  index: number,
+): { draft: ConfirmDraft } | { error: FieldError } {
+  const obj = objectBody(raw, `items[${index}]`);
+  if ('error' in obj) return obj;
+  const b = obj.body;
+  const draft: ConfirmDraft = {};
+  if (b.space_id !== undefined) {
+    const id = readUuid(b.space_id, 'space_id');
+    if ('error' in id) return id;
+    draft.space_id = id.id;
+  }
+  if (b.category_id !== undefined) {
+    const id = readUuid(b.category_id, 'category_id');
+    if ('error' in id) return id;
+    draft.category_id = id.id;
+  }
+  if (b.title !== undefined) {
+    const title = readEntryText('title', b.title, ENTRY_TITLE_MAX, { min: 1, trim: true });
+    if ('error' in title) return title;
+    draft.title = title.text;
+  }
+  if (b.question !== undefined) {
+    const question = readEntryText('question', b.question, ENTRY_QUESTION_MAX);
+    if ('error' in question) return question;
+    draft.question = question.text;
+  }
+  if (b.content_md !== undefined) {
+    const content = readEntryText('content_md', b.content_md, ENTRY_CONTENT_MAX);
+    if ('error' in content) return content;
+    draft.content_md = content.text;
+  }
+  if (b.key_points !== undefined) {
+    const list = readStringList('key_points', b.key_points, 10, KEY_POINT_MAX);
+    if ('error' in list) return list;
+    draft.key_points = list.items;
+  }
+  if (b.tags !== undefined) {
+    const list = readStringList('tags', b.tags, 10, 10);
+    if ('error' in list) return list;
+    draft.tags = list.items;
+  }
+  if (b.difficulty !== undefined) {
+    if (b.difficulty === null) draft.difficulty = null;
+    else if (typeof b.difficulty === 'string' && DIFFICULTY_VALUES.has(b.difficulty))
+      draft.difficulty = b.difficulty as ConfirmDraft['difficulty'];
+    else return { error: validationError('difficulty', 'invalid_enum') };
+  }
+  if (
+    b.source_type !== undefined &&
+    (typeof b.source_type !== 'string' || !ORGANIZE_SOURCE_TYPES.has(b.source_type))
+  ) {
+    return { error: validationError('source_type', 'invalid_enum') };
+  }
+  if (b.status !== undefined) {
+    if (b.status !== 'draft' && b.status !== 'active')
+      return { error: validationError('status', 'invalid_enum') };
+    draft.status = b.status;
+  }
+  return { draft };
+}
+
+function placeCategory(
+  spaceId: string | undefined,
+  categoryId: string,
+): { space_id: string; category_id: string } | { error: FieldError } {
+  const category = st.categories.find((row) => row.id === categoryId);
+  if (!category?.id || !category.space_id)
+    return { error: validationError('category_id', 'not_found') };
+  if (spaceId !== undefined && category.space_id !== spaceId)
+    return { error: validationError('category_id', 'not_in_space') };
+  return { space_id: category.space_id, category_id: category.id };
+}
+
+function applyReplace(
+  cur: Entry & { deleted?: boolean },
+  draft: ConfirmDraft,
+  place: { space_id: string; category_id: string } | null,
+): Entry {
+  cur.title = draft.title ?? cur.title;
+  if (draft.question !== undefined) cur.question = draft.question;
+  if (draft.key_points) cur.key_points = draft.key_points;
+  if (draft.content_md !== undefined) cur.content_md = draft.content_md;
+  if (draft.tags) cur.tags = draft.tags;
+  if (draft.difficulty !== undefined) cur.difficulty = draft.difficulty;
+  cur.status = draft.status ?? 'active';
+  if (place) {
+    cur.space_id = place.space_id;
+    cur.category_id = place.category_id;
+  }
+  cur.version = (cur.version ?? 1) + 1;
+  cur.embedding_status = 'pending';
+  Object.assign(cur, { excerpt: toExcerpt(cur.content_md) });
+  cur.updated_at = iso();
+  return cur;
 }
 
 async function organizeCreate(request: Request) {
@@ -721,6 +858,82 @@ async function organizeCreate(request: Request) {
   });
   persist();
   return HttpResponse.json(r);
+}
+
+async function organizeConfirm(taskId: string, request: Request) {
+  const loaded = await readRequestJson(request);
+  if (!loaded) return;
+  if ('error' in loaded) return loaded.error;
+  if (!UUID_RE.test(taskId)) return validationError('taskId', 'must_be_uuid');
+  const task = st.tasks.get(taskId);
+  if (!task) return err(404, 'NOT_FOUND');
+  if (task.status !== 'succeeded') return err(409, 'STATE_CONFLICT', { reason: 'task_not_ready' });
+  if (task.confirmed) return err(409, 'STATE_CONFLICT', { reason: 'already_confirmed' });
+  const parsed = objectBody(loaded.raw, 'body');
+  if ('error' in parsed) return parsed.error;
+  const b = parsed.body;
+  if (!Array.isArray(b.items)) return validationError('items', 'must_be_array');
+  if (b.items.length < 1) return validationError('items', 'min_items_1');
+  if (b.items.length > 20) return validationError('items', 'max_items_20');
+  let replaceId: string | undefined;
+  if (b.replace_entry_id !== undefined) {
+    const id = readUuid(b.replace_entry_id, 'replace_entry_id');
+    if ('error' in id) return id.error;
+    replaceId = id.id;
+  }
+  const drafts: ConfirmDraft[] = [];
+  for (let i = 0; i < b.items.length; i++) {
+    const item = parseConfirmItem(b.items[i], i);
+    if ('error' in item) return item.error;
+    if (!item.draft.title) return validationError(`items[${i}].title`, 'required');
+    drafts.push(item.draft);
+  }
+  if (replaceId && !findEntry(replaceId)) return err(404, 'NOT_FOUND');
+  for (let i = 0; i < drafts.length; i++) {
+    const draft = drafts[i]!;
+    if (replaceId && i === 0 && draft.category_id === undefined) continue;
+    if (!draft.category_id) return validationError(`items[${i}].category_id`, 'required');
+  }
+  const adding = replaceId ? Math.max(0, drafts.length - 1) : drafts.length;
+  if (st.entriesMax !== null && aliveEntryCount() + adding > st.entriesMax) {
+    return err(409, 'LIMIT_EXCEEDED', { resource: 'entry', limit: st.entriesMax });
+  }
+  const sourceType = task.type === 'reading_to_entry' ? 'reading' : 'ai';
+  const out: Entry[] = [];
+  for (let i = 0; i < drafts.length; i++) {
+    const draft = drafts[i]!;
+    const omitCategory = !!(replaceId && i === 0 && draft.category_id === undefined);
+    let place: { space_id: string; category_id: string } | null = null;
+    if (!omitCategory) {
+      const located = placeCategory(draft.space_id, draft.category_id!);
+      if ('error' in located) return located.error;
+      place = located;
+    }
+    if (replaceId && i === 0) {
+      out.push(applyReplace(findEntry(replaceId)!, draft, place));
+      continue;
+    }
+    const located = place ?? { space_id: draft.space_id!, category_id: draft.category_id! };
+    out.push(
+      addEntry({
+        space_id: located.space_id,
+        category_id: located.category_id,
+        title: draft.title!,
+        question: draft.question,
+        key_points: draft.key_points ?? [],
+        content_md: draft.content_md,
+        tags: draft.tags ?? [],
+        difficulty: draft.difficulty ?? null,
+        source_type: sourceType,
+        source_ref_id: taskId,
+        status: draft.status ?? 'active',
+      }),
+    );
+  }
+  recount();
+  task.confirmed = true;
+  persist();
+  return HttpResponse.json(out, { status: 201 });
 }
 
 export const knowledgeHandlers: HttpHandler[] = [
@@ -1010,18 +1223,9 @@ export const knowledgeHandlers: HttpHandler[] = [
   http.delete(p('/files/:fileId'), () => new HttpResponse(null, { status: 204 })),
   // ---- organize（同步）。校验与冲突码对齐服务端 organize.ts。 ----
   http.post(p('/organize'), ({ request }) => organizeCreate(request)),
-  http.post(p('/organize/:taskId/confirm'), async ({ params, request }) => {
-    const taskId = String(params.taskId);
-    if (!st.tasks.has(taskId)) return err(404, 'NOT_FOUND');
-    st.tasks.delete(taskId);
-    const b = (await request.json()) as { items: EntryInput[]; replace_entry_id?: string };
-    if (b.replace_entry_id) {
-      const oldEntry = findEntry(b.replace_entry_id);
-      if (oldEntry) oldEntry.deleted = true;
-    }
-    const out = b.items.map((it) => addEntry({ ...it, status: 'active' }));
-    return HttpResponse.json(out, { status: 201 });
-  }),
+  http.post(p('/organize/:taskId/confirm'), ({ params, request }) =>
+    organizeConfirm(String(params.taskId), request),
+  ),
   // ---- search（关键词匹配；?mock=search_degraded 或 query 含 [mock:degraded] 时降级） ----
   // embed_gate 不交给 FE-A：语义模式跳过尚未 done 的条目，命中方式记为 semantic。
   http.post(p('/search'), async ({ request }) => {

@@ -84,6 +84,7 @@ test('录入后整理，逐段接受或保留原文，确认入库且再次确�
   await page.getByTestId('open-drawer').click();
   await expect(page.locator('[data-page="P06-drawer"]')).toBeVisible();
   await page.getByTestId('drawer-text').fill(NOTE);
+  await page.getByTestId('drawer-category').selectOption({ label: '数据建模' });
   const pendingOrganize = organizeResponse(page);
   await page.getByTestId('organize').click();
   const organized = await pendingOrganize;
@@ -124,7 +125,7 @@ test('录入后整理，逐段接受或保留原文，确认入库且再次确�
   await expect(badge).toHaveText(new RegExp(`今日剩余 ${before - 1}/`));
 
   const again = await replayConfirm(page, confirmed);
-  expect(again).toBe(404);
+  expect(again).toEqual({ status: 409, code: 'STATE_CONFLICT', reason: 'already_confirmed' });
   const titles = await entryTitles(page);
   expect(titles.filter((title) => title === ACCEPTED_A)).toHaveLength(1);
   expect(titles.filter((title) => title === ACCEPTED_B)).toHaveLength(1);
@@ -139,7 +140,7 @@ test('录入后整理，逐段接受或保留原文，确认入库且再次确�
   await expect(page.getByTestId('entry-card').filter({ hasText: SEEDED })).toBeVisible();
 });
 
-async function replayConfirm(page: Page, confirmed: Response): Promise<number> {
+async function replayConfirm(page: Page, confirmed: Response) {
   const url = confirmed.url();
   const body = confirmed.request().postData() ?? '';
   return page.evaluate(
@@ -149,7 +150,8 @@ async function replayConfirm(page: Page, confirmed: Response): Promise<number> {
         headers: { 'content-type': 'application/json' },
         body,
       });
-      return res.status;
+      const json = (await res.json()) as { code?: string; details?: { reason?: string } };
+      return { status: res.status, code: json.code ?? '', reason: json.details?.reason ?? '' };
     },
     { url, body },
   );

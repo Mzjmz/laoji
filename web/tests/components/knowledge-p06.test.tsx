@@ -309,7 +309,15 @@ describe('FE-3 P06 AI 对比', () => {
   });
 
   it('AC-06-2 拆成 3 条只勾 2 条确认：只入库 2 条，计 1 次', async () => {
-    const items = await organizeText('甲\n\n乙\n\n丙');
+    const categoryId = st.categories[0]!.id!;
+    search = new URLSearchParams({ cat: categoryId });
+    await openDrawer();
+    await waitFor(() =>
+      expect((screen.getByTestId('drawer-category') as HTMLSelectElement).value).toBe(categoryId),
+    );
+    paste('甲\n\n乙\n\n丙');
+    await clickAct('organize');
+    const items = await screen.findAllByTestId('organize-item');
     expect(items).toHaveLength(3);
     fireEvent.click(within(items[1]!).getByRole('checkbox'));
     expect(screen.getByTestId('picked').textContent).toBe('已选 2/3');
