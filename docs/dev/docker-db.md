@@ -19,6 +19,9 @@ docker compose up -d && (cd web && pnpm test:db)
 | `bash scripts/db-docker.sh up` | 启动数据库，灌入 stub 和已有迁移，跑冒烟 |
 | `bash scripts/db-docker.sh reset` | 删掉本项目的数据卷后执行 up |
 | `bash scripts/db-docker.sh down` | 停掉本项目的容器，保留数据卷 |
+| `bash scripts/db-docker.sh inspect` | 在已经监听 `127.0.0.1:54329` 的本机库上执行 `scripts/ops/inspect.sql`。不启动容器，不重放迁移 |
+
+`inspect` 要求容器已经在跑。没有这只容器时不要为了巡检去执行 `up` 或 `reset`。
 
 `run_empty_db.sh` 在未设置 `PSQL_URL` 时仍用 `sudo -u postgres`（库名 `be1test`）。设置时只接受主机为 `127.0.0.1` 或 `localhost` 的 `postgresql://` URI，URI 要带维护库名（本容器用 `/postgres`）。
 
