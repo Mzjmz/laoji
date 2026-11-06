@@ -181,4 +181,49 @@ describe('岗位解析发送前兜底', () => {
     expect(calls[0]?.jdText).not.toContain(phone);
     expect(logs).toEqual([]);
   });
+
+  it('AC-09-27 AC-09-32 redact failed 与 residual 命中都是 count 1、analyzeAs 为 no-resume，载荷没有简历原文', async () => {
+    const failedText = '失败简历原文标记句。熟悉 Hive 九年。';
+    const leakedText = `残留简历原文标记句。电话 ${phone}`;
+    const cases = [
+      {
+        resume: {
+          snapshot: failedText,
+          redactStatus: 'failed' as const,
+          redactFailReason: 'model_error' as const,
+          parseStatus: 'done' as const,
+        },
+        reason: 'model_error',
+        hidden: failedText,
+      },
+      {
+        resume: {
+          snapshot: leakedText,
+          redactStatus: 'ok' as const,
+          parseStatus: 'done' as const,
+        },
+        reason: 'strong_rule_hit',
+        hidden: leakedText,
+      },
+    ];
+    for (const item of cases) {
+      const { calls, model } = callsOf();
+      const got = await runGuardedAnalysis({ jdText: jd, resume: item.resume }, model);
+      expect(got).toMatchObject({
+        ok: true,
+        saved: true,
+        analyzeAs: 'no-resume',
+        redact_status: 'failed',
+        count: 1,
+        resumeText: null,
+        dropped: true,
+        reason: item.reason,
+      });
+      expect(calls).toEqual([
+        { resumeText: null, jdText: jd, selfIntro: null, analyzeAs: 'no-resume' },
+      ]);
+      expect(JSON.stringify(calls)).not.toContain(item.hidden);
+      expect(JSON.stringify(calls)).not.toContain(phone);
+    }
+  });
 });
