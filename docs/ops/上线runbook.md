@@ -223,14 +223,14 @@ update system_config
 免费版长时间不活跃会暂停，平台侧没有自动备份。daily.yml 的每日 `pg_dump` 用来保活，并留下工件。
 
 1. 在 Supabase 确认项目是否处于暂停。负责：运维。
-2. 先在 staging 演练。负责：运维。
-3. 按回滚与恢复.md：下载 `db-backup` 工件，`gpg -d`，再 `pg_restore --clean --if-exists -n public` 到 staging。口令用这一次备份对应的 `BACKUP_PASSPHRASE`。负责：运维。
+2. 先在 staging 演练。负责：运维。staging 未开放前不执行演练，步骤见 `docs/ops/回滚与恢复.md`。
+3. 按 `docs/ops/回滚与恢复.md` 第 3 节：下载 `db-backup` 工件，`gpg -d`，再 `pg_restore --clean --if-exists -n public` 到 staging。口令用这一次备份对应的 `BACKUP_PASSPHRASE`。负责：运维。
 4. 演练结束后做第 1.4 节的只读核对（0015、`app_env`、`avatars`、pg_cron）。演练不执行新迁移。负责：运维查询，L1 看结果。
-5. 记下耗时。回滚与恢复.md 要求 D+4 前在 staging 完整演练一次。负责：运维。
+5. 记下耗时、操作人和结果，填 `docs/ops/回滚与恢复.md` 第 4 节。staging 未开放前不执行演练，该文只备操作说明。staging 开放后再按该文做完整演练。负责：运维。
 6. staging 确认之后，prod 恢复仍要老板批准。负责：总控PM。
 7. 项目恢复在线后，按第 2 节手动跑一次该环境的 daily，确认 cleanup 与 backup 都成功。负责：运维。
 
-应用回滚：在 Vercel 把上一版部署 Promote 为当前生产。负责：运维。生产操作须老板批准。库的问题由 L1 写新的前滚修复迁移，不改已合并文件。负责：L1。
+应用回滚：按 `docs/ops/回滚与恢复.md` 第 1 节，在 Vercel 把上一版部署 Promote 为当前版本。负责：运维。生产操作须老板批准。库的问题由 L1 写新的前滚修复迁移，不改已合并文件。负责：L1。见该文第 2 节。
 
 ## 6. 把一个人加入白名单
 

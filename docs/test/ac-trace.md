@@ -2598,3 +2598,12 @@ P05 草稿条主按钮是 `t('entry.draft_overwrite_title')`（恢复草稿）�
 `docs/spec/copy-appendix-f-reconcile.md` 仍是 T56-05 的对账快照，里面写着当时弹层读 `LOCAL_COPY`。本任务落地该文建议的选项 a，不改那份快照，也不改附录 F 和 `error-map`。
 
 用例：`web/tests/components/login-screen.test.tsx` 的配置失败提示等于 `t('config.load_failed')`。`web/tests/errors.test.ts` 的 `config.load_failed 文案` 断言 `t('config.load_failed')` 等于附录 F。附录 E 没有单独的 `config.load_failed` 行。AC-02-1 仍指向 `web/tests/components/login-screen.test.tsx`。
+## T62-04 回滚与恢复操作说明
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改 `.github/workflows/daily.yml`。没有新迁移。不执行恢复，不跑 `pg_dump`、`pg_restore`、`gpg`、Vercel 或部署。
+
+`docs/ops/回滚与恢复.md` 写应用回滚（Vercel Promote 上一版，生产须老板批准）、迁移只前滚、从 GitHub Artifact 下载 `db-backup` 后 `gpg -d` 再在 staging 执行 `pg_restore --clean --if-exists -n public` 的命令骨架。口令名只用 `BACKUP_PASSPHRASE`，不写值。演练记录留下耗时、操作人和结果。staging 未开放前不执行演练，该文只备操作说明。`docs/ops/上线runbook.md` 第 5 节与 `docs/ops/runbook.md` 第 4 节仍指向该文。
+
+`daily.yml` 的 `retention-days` 是 7，上线 runbook 第 2 节写保留 14 天。不改这两处。对应用例标 `it.fails`，注释标 DEFECT。
+
+用例：`web/tests/static/rollback-restore-doc.test.ts`。附录 E 的 AC-OPS-1、AC-OPS-2 仍是人工，staging。
