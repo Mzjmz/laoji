@@ -58,8 +58,8 @@ export const EVENT_WHITELIST: Readonly<Record<string, EventSpec>> = {
   resume_redact_result: s('upload_file_id', 'result', 'fail_reason', 'redacted_count'),
   prep_retry_limit: s('job_card_id', 'scope'),
   j14_free_regen_used: s('job_card_id'),
-  // PRD v2.7.4 附录 D 已确认（裁定 §3）。
-  late_result_discarded: s('job_card_id', 'step'),
+  // PRD v2.7.4 附录 D：job_card_id、kind、step。kind 是配额种类，不是 step。
+  late_result_discarded: s('job_card_id', 'kind', 'step'),
   // 附录 D：配额提醒与用尽。props 只有这三项，不含剩余次数或正文。
   quota_warn: s('key', 'used', 'limit'),
   quota_hit: s('key', 'used', 'limit'),
@@ -107,6 +107,7 @@ const PREP_EVENTS = new Set([
   'resume_redact_result',
   'prep_retry_limit',
   'j14_free_regen_used',
+  'late_result_discarded',
 ]);
 /** 短于 8 个码点的片段不当针，避免误伤 paste、partial、self 这类枚举。 */
 const SECRET_MIN = 8;

@@ -190,7 +190,7 @@ async function writePlan<T>(
     write,
   });
   if (outcome.ok) return outcome.value;
-  await logLatePrepResult(ctx.repo, ctx.userId, jobCardId, 'plan');
+  await logLatePrepResult(ctx.repo, ctx.userId, jobCardId, 'plan', 'jobprep_daily');
   return 'late';
 }
 

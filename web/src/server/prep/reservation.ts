@@ -301,15 +301,21 @@ export function takePrepDiscarded(jobCardId: string): boolean {
   return discarded.delete(jobCardId);
 }
 
+/**
+ * 迟到结果丢弃。kind 由调用方按本轮配额语义传入。
+ * 不从 step 推导，也不在这里假定以后每次都是同一种 kind。
+ */
 export async function logLatePrepResult(
   repo: Repo,
   userId: string,
   jobCardId: string,
   step: string,
+  kind: string,
 ): Promise<void> {
   discarded.add(jobCardId);
   await trackServerEvent(repo, userId, 'late_result_discarded', {
     job_card_id: jobCardId,
+    kind,
     step,
   });
 }
