@@ -2418,3 +2418,12 @@ DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_len
 `web/e2e/login-errors.spec.ts` 的两条 S37 只在 Chromium 上跑，页面操作走浏览器 MSW，不用 Playwright 的 request。附录 E 的 AC-01-10 仍指向 `web/tests/auth-api.test.ts` 的白名单外用例，AC-01-11 仍指向同一文件里的发码停用用例。
 
 用例：`web/tests/components/login-screen.test.tsx`，`web/e2e/login-errors.spec.ts`。
+
+
+## T56-05 附录 F 与 error-codes.json 文案键对账
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 PRD，不改 `docs/spec/error-codes.json`，不改生成物，不改 `web/src`，不加可见文案，不改 openapi。没有新迁移。
+
+`docs/spec/copy-appendix-f-reconcile.md` 对照 PRD v2.7.16 附录 F（93 个键）和 `docs/spec/error-codes.json` 的 `copy`（104 个键）。附录 F 的键 json 都有，同键文案没有差异。json 多出的 11 个键，以及导出缺 `space_id` 时 `VALIDATION_ERROR` 回 422、`DELETE /files` 的 openapi 参数名 `fileId` 与路由目录 `[id]` 这两条口径，都写了 file:line 和建议选项 a / b / c。建议只留给 PM 和老板，本任务不落地。
+
+附录 E 的 AC-G-12 证据行仍指向 `web/tests/static/s11-copy-source.test.ts`。
