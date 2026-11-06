@@ -24,7 +24,6 @@ import {
   type Conversation,
   type ConvType,
   type Message,
-  type Scope,
 } from '@/lib/chat/api';
 import type { Entry, EntryInput } from '@/lib/knowledge/api';
 import { shanghaiQuotaDay } from '@/lib/shanghai-day';
@@ -328,6 +327,108 @@ function contextWindow(messages: Stored[]): Stored[] {
   return [...kept, current];
 }
 
+/** 与 conversations.ts 的 str / bool / parseScope / verifyScope 同一套 field 与 reason。只给会话 POST 与 PATCH。 */
+const CONV_TYPES = ['chat', 'qa', 'reading'] as const;
+const SCOPE_MODES = ['space', 'categories', 'all'] as const;
+type StoredScope =
+  | { mode: 'all' }
+  | { mode: 'space'; space_id: string }
+  | { mode: 'categories'; category_ids: string[]; space_id?: string };
+type Gate<T> = { value: T } | { error: ReturnType<typeof err> };
+
+function bad(field: string, reason: string, extra?: Record<string, string>) {
+  return err(400, 'VALIDATION_ERROR', { field, reason, ...extra });
+}
+function isGateError<T>(g: Gate<T>): g is { error: ReturnType<typeof err> } {
+  return 'error' in g;
+}
+
+async function readConvBody(request: Request): Promise<Gate<Record<string, unknown>>> {
+  const text = await request.text();
+  if (!text.trim()) return { error: bad('body', 'required') };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text) as unknown;
+  } catch {
+    return { error: bad('body', 'invalid_json') };
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { error: bad('body', 'must_be_object') };
+  }
+  return { value: raw as Record<string, unknown> };
+}
+
+function parseText(
+  v: unknown,
+  field: string,
+  o: { min?: number; max?: number; trim?: boolean; maxExtra?: Record<string, string> },
+): Gate<string> {
+  if (typeof v !== 'string') return { error: bad(field, 'must_be_string') };
+  const s = o.trim ? v.trim() : v;
+  const len = [...s].length;
+  if (o.min !== undefined && len < o.min) return { error: bad(field, `min_length_${o.min}`) };
+  if (o.max !== undefined && len > o.max) {
+    return { error: bad(field, `max_length_${o.max}`, o.maxExtra) };
+  }
+  return { value: s };
+}
+
+function parseScope(v: unknown): Gate<StoredScope> {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) {
+    return { error: bad('space_scope', 'must_be_object') };
+  }
+  const o = v as Record<string, unknown>;
+  if (o.mode === undefined) return { error: bad('space_scope.mode', 'required') };
+  if (typeof o.mode !== 'string' || !(SCOPE_MODES as readonly string[]).includes(o.mode)) {
+    return { error: bad('space_scope.mode', 'invalid_enum') };
+  }
+  if (o.mode === 'space') {
+    if (typeof o.space_id !== 'string' || !UUID_RE.test(o.space_id)) {
+      return { error: bad('space_scope.space_id', 'must_be_uuid') };
+    }
+    return { value: { mode: 'space', space_id: o.space_id } };
+  }
+  if (o.mode === 'categories') {
+    if (!Array.isArray(o.category_ids) || o.category_ids.length < 1) {
+      return { error: bad('space_scope.category_ids', 'min_items_1') };
+    }
+    if (o.category_ids.length > 50) {
+      return { error: bad('space_scope.category_ids', 'max_items_50') };
+    }
+    const category_ids: string[] = [];
+    for (const [i, id] of o.category_ids.entries()) {
+      if (typeof id !== 'string' || !UUID_RE.test(id)) {
+        return { error: bad(`space_scope.category_ids[${i}]`, 'must_be_uuid') };
+      }
+      category_ids.push(id);
+    }
+    // 服务端 parseScope 丢掉 categories 上的 space_id。问老己会带上当前空间并断言 mock 存下它。
+    const space_id =
+      typeof o.space_id === 'string' && UUID_RE.test(o.space_id) ? o.space_id : undefined;
+    return {
+      value: space_id
+        ? { mode: 'categories', category_ids, space_id }
+        : { mode: 'categories', category_ids },
+    };
+  }
+  return { value: { mode: 'all' } };
+}
+
+function scopeMissing(scope: StoredScope) {
+  const ks = mockKnowledge.state;
+  if (scope.mode === 'space' && !ks.spaces.some((s) => s.id === scope.space_id)) {
+    return bad('space_scope.space_id', 'not_found');
+  }
+  if (scope.mode === 'categories') {
+    for (const [i, id] of scope.category_ids.entries()) {
+      if (!ks.categories.some((c) => c.id === id)) {
+        return bad(`space_scope.category_ids[${i}]`, 'not_found');
+      }
+    }
+  }
+  return null;
+}
+
 export const chatHandlers: HttpHandler[] = [
   http.get(p('/quota'), () => HttpResponse.json(quotaBody())),
   http.get(p('/conversations'), ({ request }) => {
@@ -348,33 +449,47 @@ export const chatHandlers: HttpHandler[] = [
     return HttpResponse.json({ items, next_cursor: null });
   }),
   http.post(p('/conversations'), async ({ request }) => {
-    const b = (await request.json()) as {
-      type?: ConvType;
-      use_kb?: boolean;
-      space_scope?: Scope;
-      book_title?: string;
-      book_author?: string;
-    };
-    if (b.type !== 'chat' && b.type !== 'qa' && b.type !== 'reading')
-      return err(400, 'VALIDATION_ERROR', { field: 'type' });
-    const book = (b.book_title ?? '').trim();
-    const author = b.book_author ?? '';
-    if (b.type === 'reading') {
-      if (!book) return err(400, 'VALIDATION_ERROR', { field: 'book_title' });
-      if (Array.from(book).length > BOOK_MAX)
-        return err(400, 'VALIDATION_ERROR', { field: 'book_title' });
-      if (Array.from(author).length > BOOK_MAX)
-        return err(400, 'VALIDATION_ERROR', { field: 'book_author', reason: 'max_length_50' });
+    const body = await readConvBody(request);
+    if (isGateError(body)) return body.error;
+    const b = body.value;
+    if (b.type === undefined) return bad('type', 'required');
+    if (typeof b.type !== 'string' || !(CONV_TYPES as readonly string[]).includes(b.type)) {
+      return bad('type', 'invalid_enum');
     }
-    // Schema requires space_scope. Filling it is a follow-up; this response still omits the key when the request did.
+    const type = b.type as ConvType;
+    let book_title: string | null = null;
+    let book_author: string | null = null;
+    if (type === 'reading') {
+      if (b.book_title === undefined) return bad('book_title', 'required');
+      const title = parseText(b.book_title, 'book_title', { min: 1, max: BOOK_MAX, trim: true });
+      if (isGateError(title)) return title.error;
+      book_title = title.value;
+      if (b.book_author !== undefined) {
+        const author = parseText(b.book_author, 'book_author', { max: BOOK_MAX, trim: true });
+        if (isGateError(author)) return author.error;
+        book_author = author.value;
+      }
+    } else if (b.book_title !== undefined || b.book_author !== undefined) {
+      return bad('book_title', 'not_allowed');
+    }
+    if (b.use_kb !== undefined && typeof b.use_kb !== 'boolean') {
+      return bad('use_kb', 'must_be_boolean');
+    }
+    // PM 裁定：qa 未传或传入布尔 use_kb 仍强制 true。服务端缺省是 false，这项只记录不改。
+    const use_kb = type === 'qa' ? true : b.use_kb === true;
+    const parsedScope: Gate<StoredScope> =
+      b.space_scope === undefined ? { value: { mode: 'all' } } : parseScope(b.space_scope);
+    if (isGateError(parsedScope)) return parsedScope.error;
+    const missing = scopeMissing(parsedScope.value);
+    if (missing) return missing;
     const c = {
       id: uuid(),
-      type: b.type,
-      title: b.type === 'reading' ? book : null,
-      use_kb: b.type === 'qa' ? true : !!b.use_kb,
-      space_scope: b.space_scope,
-      book_title: b.type === 'reading' ? book : null,
-      book_author: b.type === 'reading' ? author || null : null,
+      type,
+      title: null,
+      use_kb,
+      space_scope: parsedScope.value,
+      book_title,
+      book_author,
       updated_at: iso(),
     } as Conversation;
     st.convs.unshift(c);
@@ -389,17 +504,38 @@ export const chatHandlers: HttpHandler[] = [
   http.patch(p('/conversations/:conversationId'), async ({ params, request }) => {
     const c = findConv(String(params.conversationId));
     if (!c) return err(404, 'NOT_FOUND');
-    const b = (await request.json()) as { title?: string; use_kb?: boolean; space_scope?: Scope };
-    if (b.title != null) {
-      const title = b.title.trim();
-      if (!title) return err(400, 'VALIDATION_ERROR', { field: 'title' });
-      if (Array.from(title).length > 50)
-        return err(400, 'VALIDATION_ERROR', { field: 'title', reason: 'max_length_50' });
-      c.title = title;
+    const body = await readConvBody(request);
+    if (isGateError(body)) return body.error;
+    const b = body.value;
+    const patch: { title?: string; use_kb?: boolean; space_scope?: StoredScope } = {};
+    if (b.title !== undefined) {
+      // T56-03 renameTitle：只有 max_length 补 resource。过短和非字符串不加。
+      const title = parseText(b.title, 'title', {
+        min: 1,
+        max: 50,
+        trim: true,
+        maxExtra: { resource: 'conversation' },
+      });
+      if (isGateError(title)) return title.error;
+      patch.title = title.value;
     }
-    if (b.use_kb != null) c.use_kb = b.use_kb;
-    if (b.space_scope) c.space_scope = b.space_scope;
-    c.updated_at = iso();
+    if (b.use_kb !== undefined) {
+      if (typeof b.use_kb !== 'boolean') return bad('use_kb', 'must_be_boolean');
+      patch.use_kb = b.use_kb;
+    }
+    if (b.space_scope !== undefined) {
+      const scope = parseScope(b.space_scope);
+      if (isGateError(scope)) return scope.error;
+      const missing = scopeMissing(scope.value);
+      if (missing) return missing;
+      patch.space_scope = scope.value;
+    }
+    if (patch.title !== undefined) c.title = patch.title;
+    if (patch.use_kb !== undefined) c.use_kb = patch.use_kb;
+    if (patch.space_scope !== undefined) {
+      c.space_scope = patch.space_scope as Conversation['space_scope'];
+    }
+    if (Object.keys(patch).length) c.updated_at = iso();
     return HttpResponse.json(c);
   }),
   http.delete(p('/conversations/:conversationId'), ({ params }) => {
