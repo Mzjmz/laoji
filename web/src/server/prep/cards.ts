@@ -4,6 +4,7 @@ import { getDeps, requireUser, type Ctx } from '@/server/kb/context';
 import { trackPrepEvent } from '@/server/kb/services/events';
 import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { asObject, int, isUuid, str, uuid, type Obj } from '@/server/http/validate';
+import { logResumeRedactGuardHit, resumeGuardReason } from '@/server/resume/guard-log';
 import { residual } from '@/server/resume/redact';
 import { getPrepDeps } from './deps';
 import { MemoryJobCardRepo } from './repo/memory';
@@ -254,6 +255,8 @@ async function resolveResume(
   b: Obj,
   prev: ResumePick,
   uploadEnabled: boolean,
+  scope?: object,
+  jobCardId?: string,
 ): Promise<ResumePick> {
   if (b.resume_file_id === undefined) return prev;
   if (b.resume_file_id === null) return EMPTY_RESUME;
@@ -268,6 +271,10 @@ async function resolveResume(
   const snapshot = f.snapshot && f.snapshot.length > 0 ? f.snapshot : null;
   const leaked = snapshot != null && residual(snapshot) > 0;
   if (f.redactStatus === 'failed' || leaked) {
+    logResumeRedactGuardHit(resumeGuardReason(f.redactStatus, f.redactFailReason, leaked), {
+      jobCardId,
+      scope,
+    });
     return {
       fileId: null,
       snapshot: null,
@@ -346,7 +353,7 @@ export async function createJobCard(ctx: Ctx, db: PrepCardDb, body: unknown, gat
   const b = asObject(body);
   const texts = applyTexts(b);
   const jd = await resolveJd(db, ctx.userId, b, null);
-  const resume = await resolveResume(db, ctx.userId, b, EMPTY_RESUME, gate.uploadEnabled);
+  const resume = await resolveResume(db, ctx.userId, b, EMPTY_RESUME, gate.uploadEnabled, ctx);
   let row: JobCardRow;
   try {
     row = await db.repo.create(
@@ -403,7 +410,7 @@ export async function updateJobCard(
     fileId: row.jd_file_id,
   });
   const prev = redactFrom(row);
-  const resume = await resolveResume(db, ctx.userId, b, prev, gate.uploadEnabled);
+  const resume = await resolveResume(db, ctx.userId, b, prev, gate.uploadEnabled, ctx, id);
   const selfIntro = texts.selfIntro === undefined ? row.self_intro : texts.selfIntro;
   const changed =
     jd.text !== row.jd_text ||
