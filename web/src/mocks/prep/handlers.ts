@@ -58,24 +58,35 @@ function fixtureQuota(key: 'organize_daily' | 'ppt_daily' | 'export_daily') {
   };
 }
 
+/** PATCH checklist 与 server itemsOf（checklist.ts:199-210）对齐：上限、trim 后的 id、重复、done 必须是布尔。 */
 function checklistOf(raw: unknown, prev: PrepChecklistItem[]) {
-  if (!Array.isArray(raw)) return err(400, 'VALIDATION_ERROR', { field: 'items' });
+  if (!Array.isArray(raw))
+    return err(400, 'VALIDATION_ERROR', { field: 'items', reason: 'must_be_array' });
+  if (raw.length > 50)
+    return err(400, 'VALIDATION_ERROR', { field: 'items', reason: 'max_items_50' });
   const items: PrepChecklistItem[] = [];
+  const seen = new Set<string>();
   for (const row of raw) {
-    if (!row || typeof row !== 'object') return err(400, 'VALIDATION_ERROR', { field: 'id' });
+    if (!row || typeof row !== 'object' || Array.isArray(row))
+      return err(400, 'VALIDATION_ERROR', { field: 'id', reason: 'must_be_object' });
     const it = row as {
       id?: unknown;
       text?: unknown;
       done?: unknown;
       target_category_id?: unknown;
     };
-    if (typeof it.id !== 'string' || it.id.length === 0)
-      return err(400, 'VALIDATION_ERROR', { field: 'id' });
-    const old = prev.find((x) => x.id === it.id);
+    if (typeof it.id !== 'string' || it.id.trim().length < 1)
+      return err(400, 'VALIDATION_ERROR', { field: 'id', reason: 'required' });
+    const id = it.id.trim();
+    if (seen.has(id)) return err(400, 'VALIDATION_ERROR', { field: 'id', reason: 'duplicate' });
+    seen.add(id);
+    if (it.done !== undefined && typeof it.done !== 'boolean')
+      return err(400, 'VALIDATION_ERROR', { field: 'done', reason: 'must_be_boolean' });
+    const old = prev.find((x) => x.id === id);
     items.push({
-      id: it.id,
+      id,
       text: String(it.text ?? old?.text ?? ''),
-      done: !!it.done,
+      done: it.done === true,
       target_category_id:
         it.target_category_id === undefined
           ? (old?.target_category_id ?? null)
