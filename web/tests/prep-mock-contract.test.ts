@@ -6,7 +6,10 @@ import { parse } from 'yaml';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { components } from '@/api/generated/schema';
 import { handlers, resetMockState } from '@/mocks/handlers';
+import { mockPrep } from '@/mocks/prep/control';
+import { prepHandlers } from '@/mocks/prep/handlers';
 import { server } from '@/mocks/node';
+import { ERROR_STATUS } from '@/server/http/respond';
 
 type Schema = {
   $ref?: string; type?: string | string[]; enum?: unknown[];
@@ -369,5 +372,23 @@ describe('Q11-20 prep mock contract', () => {
     const res = await call('POST', '/job-cards', 'resume_upload_disabled');
     expect(res.status).toBe(201);
     expect(validate(res.body, jobCard, '$', false)).toEqual([]);
+  });
+
+  it('AC-09-44: 押题开关关闭时 POST /job-cards/{id}/questions 为 403 FEATURE_DISABLED，与 respond.ts 一致', async () => {
+    // 通用 ROUTES 桩也登记了这条 POST 并回 202。把 prep handlers 放前面，才打到开关检查。
+    server.use(...prepHandlers);
+    mockPrep.setQuestionsEnabled(false);
+    const cfg = await call('GET', '/config/public');
+    expect(cfg.body.feature_questions_enabled).toBe(false);
+    const id = '00000000-0000-4000-8000-000000000099';
+    const questionsSchema = responseSchema('/job-cards/{jobCardId}/questions', 'post', 403);
+    for (const scenario of [undefined, 'ok'] as const) {
+      const res = await call('POST', `/job-cards/${id}/questions`, scenario);
+      expect(res.status).toBe(403);
+      expect(res.status).toBe(ERROR_STATUS.FEATURE_DISABLED);
+      expect(res.body.code).toBe('FEATURE_DISABLED');
+      expect(validate(res.body, questionsSchema)).toEqual([]);
+    }
+    expect(ERROR_STATUS.FEATURE_DISABLED).toBe(statusOf('FEATURE_DISABLED'));
   });
 });
