@@ -63,7 +63,7 @@ ctx 取 `default|prep|resume|qa|ppt|organize|export|space|job_cards`，用来在
 
 **mock 场景**：URL 加 `?mock=step2_fail`、请求头 `x-mock-scenario`，或 `setMockScenario()`。场景：ok、step1/2/3_fail、quota_exhausted、task_in_progress、retry_expired、retry_limit_card/user、circuit_open、too_fast、redact_failed、resume_upload_disabled、ppt_file_deleted、ppt_entry_closed、ppt_link_limit、unauthorized、account_disabled、not_invited、otp_invalid、name_exists。岗位卡轮询会推进 `phase`（running → awaiting_retry / done / failed）。`injectEvents429(times, retryAfterSeconds)` 让接下来若干次 `POST /events` 返回 429，并带 `Retry-After`。
 
-**埋点**：`import { track } from '@/lib/track'; track('question_expand', { category })`。只能报 `FRONTEND_EVENTS` 里的事件，props 不在白名单的键会丢掉；正文、JD、简历、检索词不要传。批量上报的请求体按 openapi `trackEvents.ctx` 自动带 `ctx: { page, app_version, session_id }`（page 为当前路径，最长 100；session_id 存在 sessionStorage）。`POST /events` 收到 429 时按 `Retry-After` 的秒数退避后重发同一批，退避期间不重复发，新事件留在队列里。
+**埋点**：`import { track } from '@/lib/track'; track('question_expand', { category, status })`。只能报 `FRONTEND_EVENTS` 里的事件，props 不在白名单的键会丢掉；正文、JD、简历、检索词、题干不要传。`question_expand` 与 `question_mark` 可同时带 `category` 和 `status`，缺的一侧省略。批量上报的请求体按 openapi `trackEvents.ctx` 自动带 `ctx: { page, app_version, session_id }`（page 为当前路径，最长 100；session_id 存在 sessionStorage）。`POST /events` 收到 429 时按 `Retry-After` 的秒数退避后重发同一批，退避期间不重复发，新事件留在队列里。
 
 ## FE-1 追加（17:30 之后）
 - 会话：`src/lib/api/session.ts` 只在内存存 access token；`client.ts` 遇到 401 自动 POST /auth/refresh 一次并重放，仍失败则 `notifySessionExpired()`（Providers 里接成 toast `common.session_expired` 并跳转 /login）。

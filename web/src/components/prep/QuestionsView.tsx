@@ -37,7 +37,9 @@ export function QuestionsView({ card }: { card: PrepCard }) {
     );
     try {
       await patchQuestion(card.id, questionId, status);
-      track('question_mark', { status });
+      const category = card.questions?.find((item) => item.id === questionId)?.category;
+      // 附录 D 要 category 和 status。缺的一侧省略，不补默认值，题干不进 props。
+      track('question_mark', category ? { category, status } : { status });
     } catch {
       if (prev) qc.setQueryData(key, prev);
       return;
@@ -149,7 +151,11 @@ function QuestionRow({
           onClick={() => {
             setOpen((prev) => {
               const next = !prev;
-              if (next && item.category) track('question_expand', { category: item.category });
+              if (!next) return next;
+              const props: Record<string, string> = {};
+              if (item.category) props.category = item.category;
+              if (item.status) props.status = item.status;
+              if (props.category || props.status) track('question_expand', props);
               return next;
             });
           }}

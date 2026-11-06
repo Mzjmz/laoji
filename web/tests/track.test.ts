@@ -32,6 +32,21 @@ describe('埋点封装', () => {
     expect(sanitize('question_expand', { category: 'sql', text: '题目全文' })).toEqual({
       category: 'sql',
     });
+    expect(
+      sanitize('question_expand', {
+        category: 'technical',
+        status: 'viewed',
+        stem: '题干不得进埋点',
+        text: '题目全文',
+      }),
+    ).toEqual({ category: 'technical', status: 'viewed' });
+    expect(
+      sanitize('question_mark', {
+        category: 'technical',
+        status: 'mastered',
+        question: '题干不得进埋点',
+      }),
+    ).toEqual({ category: 'technical', status: 'mastered' });
   });
   it('长字符串（疑似正文）被丢弃', () => {
     expect(sanitize('page_view', { page: 'x'.repeat(200) })).toEqual({});
