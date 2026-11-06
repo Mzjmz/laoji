@@ -1228,7 +1228,7 @@ paths:
         迟到结果（lease_token 不符或已过期/已释放）丢弃：不写结果、不结算，记 late_result_discarded，本轮作废。
         后台串行建 ai_task：步骤 1 job_analyze（grok-4.7，拆解+真相局+技能权重，max_tokens 4000）→ 步骤 2 job_match（grok-4.3，一次批量结构化调用，max_tokens 3000；模型只给档位与证据 {type, ref_id, quote}，不含 score，服务端校验 quote 后按公式算分）→ 步骤 3 job_plan（grok-4.3，备战清单 + 策略，max_tokens 4000）。每次调用超时 60s。
         状态：step_status{breakdown,match,plan} 取 pending/running/ok/failed/skipped（步骤 2 failed 时步骤 3=skipped）；analyze_status = ready（三步 ok）/ partial（步骤 1 ok 且后续 failed）/ failed（步骤 1 failed）。
-        计次：步骤 1、2 都 ok → settle(commit)；步骤 1 或 2 失败 → settle(rollback)。简历脱敏失败仍按无简历走完本轮并计 1 次。返回 202，前端轮询 GET /job-cards/{id}。422 只用于 J6 输入校验（VALIDATION_ERROR）和 SCANNED_PDF。
+        计次：步骤 1、2 都 ok → settle(commit)；步骤 1 或 2 失败 → settle(rollback)。简历脱敏失败仍按无简历走完本轮并计 1 次。返回 202，前端轮询 GET /job-cards/{id}。J6 输入校验为 400 VALIDATION_ERROR；422 只用于 SCANNED_PDF。
       operationId: generateJobCardAnalysis
       responses:
         "202":

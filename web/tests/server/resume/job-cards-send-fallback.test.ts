@@ -189,16 +189,40 @@ describe('岗位解析发送前兜底', () => {
     expect(JSON.stringify(st.repo.events)).not.toContain(PHONE);
   });
 
-  // DEFECT: 岗位卡创建对过短 JD、过长 JD、过长自述返回 400。解析和匹配不再把 J6 收成 422。
-  it.fails('J6 非法输入仍是 422，不调用模型', async () => {
+  it('J6 JD 少于 50 字是 400 VALIDATION_ERROR，details.field=jd_text，不调用模型', async () => {
     const before = st.llm.calls;
     const short = await postCard({ jd_text: '短' });
+    expect(st.llm.calls).toBe(before);
+    expect(short).toMatchObject({
+      status: 400,
+      body: { code: 'VALIDATION_ERROR', details: { field: 'jd_text' } },
+    });
+  });
+
+  it('J6 JD 超过 20000 字是 400 VALIDATION_ERROR，details 为 jd_text 与 max_length，不调用模型', async () => {
+    const before = st.llm.calls;
     const long = await postCard({ jd_text: '岗'.repeat(20_001) });
+    expect(st.llm.calls).toBe(before);
+    expect(long).toMatchObject({
+      status: 400,
+      body: {
+        code: 'VALIDATION_ERROR',
+        details: { field: 'jd_text', reason: expect.stringMatching(/max_length/) },
+      },
+    });
+  });
+
+  it('J6 自我介绍超过 500 字是 400 VALIDATION_ERROR，details 为 self_intro 与 max_length，不调用模型', async () => {
+    const before = st.llm.calls;
     const self = await postCard({ jd_text: JD, self_intro: '字'.repeat(501) });
     expect(st.llm.calls).toBe(before);
-    expect(short.status).toBe(422);
-    expect(long.status).toBe(422);
-    expect(self.status).toBe(422);
+    expect(self).toMatchObject({
+      status: 400,
+      body: {
+        code: 'VALIDATION_ERROR',
+        details: { field: 'self_intro', reason: expect.stringMatching(/max_length/) },
+      },
+    });
   });
 
   it('扫描件仍是 422，正文里的手机号也不改走 J14，不调用模型', async () => {
