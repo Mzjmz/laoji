@@ -63,8 +63,8 @@ export const EVENT_WHITELIST: Readonly<Record<string, EventSpec>> = {
   // 附录 D：配额提醒与用尽。props 只有这三项，不含剩余次数或正文。
   quota_warn: s('key', 'used', 'limit'),
   quota_hit: s('key', 'used', 'limit'),
-  // 附录 D：次数用尽后前端仍点击。props 只有 key。
-  quota_blocked_click: c('key'),
+  // 附录 D：成就占位点击。position 只有「知识园丁」或「成就墙」，不含数字或等级。
+  achievement_placeholder_click: c('position'),
 };
 
 const MAX_STR = 64;
