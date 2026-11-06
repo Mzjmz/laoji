@@ -107,7 +107,8 @@ async function kbHits(ctx: Ctx, jd: string): Promise<Map<string, string>> {
   let queryVec: number[] | null = null;
   let mode: 'hybrid' | 'keyword' = 'hybrid';
   try {
-    const [vec] = await ctx.embedder.embed([query], 'embedding');
+    // 关键词仍用原文 query。向量只看占位后的副本。
+    const [vec] = await ctx.embedder.embed([maskPiiPlaceholders(query)], 'embedding');
     if (!vec?.length) throw new Error('empty embedding');
     queryVec = vec;
   } catch {

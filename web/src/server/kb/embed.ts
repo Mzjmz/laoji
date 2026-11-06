@@ -1,3 +1,4 @@
+import { maskPiiPlaceholders } from '@/server/resume/redact';
 import type { Ctx } from './context';
 import type { EntryRow } from './repo/types';
 
@@ -65,8 +66,7 @@ export const EMBED_FAIL_LIMIT = 3;
 export function selectForDailyReembed(entries: readonly EntryRow[]): EntryRow[] {
   return entries.filter(
     (e) =>
-      e.deleted_at == null &&
-      (e.embedding_status === 'pending' || e.embedding_status === 'failed'),
+      e.deleted_at == null && (e.embedding_status === 'pending' || e.embedding_status === 'failed'),
   );
 }
 
@@ -77,7 +77,8 @@ export function selectForDailyReembed(entries: readonly EntryRow[]): EntryRow[] 
 export async function writeEntryEmbedding(ctx: Ctx, entry: EntryRow): Promise<EntryRow> {
   const chunk_text = entryEmbedText(entry);
   try {
-    const [embedding] = await ctx.embedder.embed([chunk_text], 'embedding');
+    // chunk_text 落库仍是原文。向量只看占位后的副本。
+    const [embedding] = await ctx.embedder.embed([maskPiiPlaceholders(chunk_text)], 'embedding');
     if (!embedding?.length) throw new Error('empty embedding');
     await ctx.repo.upsertEmbedding({
       entry_id: entry.id,
