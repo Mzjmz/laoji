@@ -14,18 +14,18 @@ import {
 } from '@/server/llm';
 import type { ProviderRequest } from '@/server/llm/types';
 import { breakdownHold, setBreakdownCards, setBreakdownFlagReader } from '@/server/prep/breakdown';
+import { prepCardDb, setPrepCardDb } from '@/server/prep/cards';
 import { setMatchCards } from '@/server/prep/match-service';
 import {
   admitPrepGenerate,
   MemoryPrepReservationRepo,
   prepIdemKey,
-  retryPrepPipeline,
   runPrepPipeline,
   setPrepReservations,
   type PrepReservation,
 } from '@/server/prep/pipeline';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
-import { guardResumeForModel } from '@/server/resume/pre-model-guard';
+import { clearRetryLedger, retryJobCard } from '@/server/prep/retry';
 import { err, memCtx, UID } from '../kb/helpers';
 
 const DAY = '2026-10-28';
@@ -69,7 +69,8 @@ function scenes(provider: MockProvider) {
 
 function install() {
   const repo = new MemoryRepo();
-  const jobCards = new MemoryJobCardRepo(() => new Date('2026-10-28T02:00:00.000Z'));
+  // 与线上 retryJobCard 同一份 PrepCardDb。重试不读 setBreakdownCards 的私有库。
+  const jobCards = prepCardDb().repo;
   let mode: Mode = 'ok';
   const provider = new MockProvider({
     reply: (req: ProviderRequest) => {
@@ -137,6 +138,8 @@ describe('岗位解析流水线', () => {
     setBreakdownFlagReader(null);
     setDeps(null);
     setPrepReservations(null);
+    setPrepCardDb(null);
+    clearRetryLedger();
   });
   afterEach(() => {
     clearRateLimitMemory();
@@ -145,6 +148,8 @@ describe('岗位解析流水线', () => {
     setBreakdownFlagReader(null);
     setDeps(null);
     setPrepReservations(null);
+    setPrepCardDb(null);
+    clearRetryLedger();
   });
 
   it('AC-09-2 AC-09-40 三步成功只结算一次 jobprep_daily，②未开放时进度 100', async () => {
@@ -204,7 +209,7 @@ describe('岗位解析流水线', () => {
     await breakdownHold(card.id)?.release();
     expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
 
-    const again = await retryPrepPipeline(ctx, card.id);
+    const again = await retryJobCard(ctx, card.id);
     expect(again).toMatchObject({
       analyze_status: 'partial',
       progress: 0,
@@ -214,7 +219,7 @@ describe('岗位解析流水线', () => {
     expect(settle).toHaveBeenCalledTimes(1);
 
     setMode('ok');
-    const recovered = await retryPrepPipeline(ctx, card.id);
+    const recovered = await retryJobCard(ctx, card.id);
     expect(recovered).toMatchObject({ ...ready, progress: 100 });
     expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
     expect(settle).toHaveBeenCalledTimes(1);
@@ -231,7 +236,7 @@ describe('岗位解析流水线', () => {
     expect(scenes(provider)).toEqual(['job_analyze', 'job_match']);
 
     setMode('ok');
-    const done = await retryPrepPipeline(ctx, card.id);
+    const done = await retryJobCard(ctx, card.id);
     expect(scenes(provider)).toEqual(['job_analyze', 'job_match', 'job_match', 'job_plan']);
     expect(settle).toHaveBeenCalledTimes(1);
     expect(usage(repo)).toEqual({ used: 1, reserved: 0 });
@@ -395,36 +400,17 @@ describe('岗位解析流水线', () => {
         snapshot: failedText,
         redact_status: 'failed' as const,
         redact_fail_reason: 'model_error' as const,
-        reason: 'model_error' as const,
       },
       {
         taskId: 'residual',
         snapshot: leakedText,
         redact_status: 'ok' as const,
         redact_fail_reason: null,
-        reason: 'strong_rule_hit' as const,
       },
     ];
     for (const [index, item] of cases.entries()) {
       // 每用户每分钟 2 次。第三条生成前清掉内存频控，只比较结算，不测频控。
       if (index > 0) clearRateLimitMemory();
-      const decision = guardResumeForModel({
-        jdText: JD,
-        resume: {
-          snapshot: item.snapshot,
-          redactStatus: item.redact_status,
-          redactFailReason: item.redact_fail_reason,
-          parseStatus: 'done',
-        },
-      });
-      expect(decision).toMatchObject({
-        ok: true,
-        count: 1,
-        analyzeAs: 'no-resume',
-        resumeText: null,
-        dropped: true,
-        reason: item.reason,
-      });
       const from = provider.calls.length;
       const card = await jobCards.create({
         user_id: UID,
@@ -437,6 +423,12 @@ describe('岗位解析流水线', () => {
       });
       const done = await runPrepPipeline(ctx, card.id, item.taskId);
       const n = index + 2;
+      // 线上入口 runPrepPipeline → generateMatch 的 resumeOf：失败或残留丢掉简历，按无简历计 1 次。
+      expect(provider.calls.slice(from).map((call) => call.scene)).toEqual([
+        'job_analyze',
+        'job_match',
+        'job_plan',
+      ]);
       expect(done).toMatchObject({ ...ready, progress: 100, match_basis: 'none' });
       const sent = sentSince(from);
       expect(sent).not.toContain(item.snapshot);

@@ -2622,3 +2622,15 @@ P05 草稿条主按钮是 `t('entry.draft_overwrite_title')`（恢复草稿）�
 `web/src/app/page.tsx` 服务端 `redirect(ROUTES.knowledge)`。脚手架标题、说明和「开始」按钮已删除。`web/src` 里没有「FE-1 脚手架」。未登录与未引导仍由 `/knowledge` 的 `RouteGuard` 处理：未登录去 `/login?next=%2Fknowledge`（登录页把它当作 returnTo），未引导去 `/onboarding`。已登录且已引导留在 `/knowledge`。
 
 用例：`web/tests/flows/root-redirect.test.tsx`、`web/e2e/root-redirect.spec.ts`（Chromium，浏览器 MSW）。附录 E 的 AC-01-8 证据行仍指向 `web/tests/flows/flow-login-onboarding.test.tsx`。
+
+## T64-02 重试类 AC 改测 retryJobCard，删除 retryPrepPipeline
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改生产逻辑行为，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。`pre-model-guard.ts` 仍被 T64-01 的四个测试引用，本项先合，保留该文件。
+
+`pipeline.test.ts` 的 AC-09-17b、AC-09-40、AC-09-23 和 `analyze-done-event.test.ts` 的失败步重试改为调用 `retryJobCard`。卡写在 `prepCardDb()`，与线上重试读的是同一份库。断言没有改。AC-09-23（步骤 2 重试成功后自动跑步骤 3，只结算一次，进度从 0 到 100）在 `web/tests/server/prep/pipeline.test.ts` 走 `retryJobCard`，通过。
+
+AC-09-27 / AC-09-32 那条不再调用 `guardResumeForModel`。同一行为改由 `runPrepPipeline` 断言：`job_analyze`、`job_match`、`job_plan` 都发出，`match_basis` 为 `none`，模型消息没有简历原文、手机号和 `<resume`，结算次数与成功路径相同。
+
+`retryPrepPipeline` 已从 `web/src/server/prep/pipeline.ts` 删除。`web` 里没有 `retryPrepPipeline`。上文 T55-03 写的是当时的死函数：整轮成功才写 `jd_analyze_done`。线上 `retryJobCard` 把失败步补到 `analyze_status=ready` 后不写这条事件。`analyze-done-event.test.ts` 的「partial 经失败步重试补齐后记 1 条」因此标 `it.fails`，注释标 DEFECT。不在本项修生产逻辑。
+
+用例：`web/tests/server/prep/pipeline.test.ts`、`web/tests/server/prep/analyze-done-event.test.ts`。附录 E 的 AC-09-2 仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。AC-09-17b 仍指向 `web/tests/prep-mock.test.ts`。AC-09-23 仍指向 `web/tests/prep-states-assertions.test.tsx`。AC-09-27 仍指向流水线那一条。AC-09-32 仍指向 `web/tests/server/resume/pre-model-guard.test.ts`。AC-09-40 仍指向三步流程用例。

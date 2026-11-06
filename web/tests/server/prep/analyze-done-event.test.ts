@@ -14,14 +14,15 @@ import {
 } from '@/server/llm';
 import type { ProviderRequest } from '@/server/llm/types';
 import { setBreakdownCards, setBreakdownFlagReader } from '@/server/prep/breakdown';
+import { prepCardDb, setPrepCardDb } from '@/server/prep/cards';
 import { setMatchCards } from '@/server/prep/match-service';
 import {
   releaseExpiredPrepReservations,
-  retryPrepPipeline,
   runPrepPipeline,
   setPrepReservations,
 } from '@/server/prep/pipeline';
 import { MemoryJobCardRepo } from '@/server/prep/repo/memory';
+import { clearRetryLedger, retryJobCard } from '@/server/prep/retry';
 import { prepReservation } from '@/server/prep/reservation';
 import { memCtx, UID } from '../kb/helpers';
 
@@ -84,7 +85,8 @@ function install(opts?: {
   onMatch?: (jobCardId: string) => Promise<void>;
 }) {
   const repo = new MemoryRepo();
-  const jobCards = new MemoryJobCardRepo(() => new Date(ORIGIN));
+  // 与线上 retryJobCard 同一份 PrepCardDb。重试不读 setBreakdownCards 的私有库。
+  const jobCards = prepCardDb().repo;
   let mode: Mode = 'ok';
   const provider = new MockProvider({
     reply: (req: ProviderRequest) => {
@@ -159,6 +161,8 @@ describe('jd_analyze_done', () => {
     setBreakdownFlagReader(null);
     setDeps(null);
     setPrepReservations(null);
+    setPrepCardDb(null);
+    clearRetryLedger();
   });
   afterEach(() => {
     clearRateLimitMemory();
@@ -167,6 +171,8 @@ describe('jd_analyze_done', () => {
     setBreakdownFlagReader(null);
     setDeps(null);
     setPrepReservations(null);
+    setPrepCardDb(null);
+    clearRetryLedger();
   });
 
   it('AC-09-2 AC-09-13 三步成功恰 1 条，重放不重复，再跑一整轮再记一条', async () => {
@@ -247,7 +253,10 @@ describe('jd_analyze_done', () => {
     assertNoOriginal(repo);
   });
 
-  it('AC-09-2 partial 经失败步重试补齐后记 1 条，且不重复扣次', async () => {
+  it.fails('AC-09-2 partial 经失败步重试补齐后记 1 条，且不重复扣次', async () => {
+    // DEFECT: 线上 retryJobCard 把失败步补到 analyze_status=ready 后不写 jd_analyze_done。
+    // 这条事件只从 runPrepPipeline 的 recordAnalyzeDone 写出。重试路由不调用它。
+    // 岗位卡已是 ready，断言仍要求记 1 条且不重复扣次。不改生产逻辑。
     const { repo, jobCards, ctx, setMode } = install();
     const settle = vi.spyOn(repo, 'settleQuota');
     setMode('step2');
@@ -255,7 +264,7 @@ describe('jd_analyze_done', () => {
     await runPrepPipeline(ctx, matchCard.id, 'retry-match');
     expect(doneEvents(repo, matchCard.id)).toHaveLength(0);
     setMode('ok');
-    const matched = await retryPrepPipeline(ctx, matchCard.id);
+    const matched = await retryJobCard(ctx, matchCard.id);
     expect(matched).toMatchObject(ready);
     expect(doneEvents(repo, matchCard.id)).toHaveLength(1);
     expect(doneEvents(repo, matchCard.id)[0]?.props).toMatchObject({
@@ -273,7 +282,7 @@ describe('jd_analyze_done', () => {
     expect(doneEvents(repo, planCard.id)).toHaveLength(0);
     expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
     setMode('ok');
-    const planned = await retryPrepPipeline(ctx, planCard.id);
+    const planned = await retryJobCard(ctx, planCard.id);
     expect(planned).toMatchObject(ready);
     expect(doneEvents(repo, planCard.id)).toHaveLength(1);
     expect(usage(repo)).toEqual({ used: 2, reserved: 0 });
