@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { delay, http, HttpResponse } from 'msw';
 import { PptPanel } from '@/components/ppt/PptPanel';
 import { TemplateStep, type PptTemplateOption } from '@/components/ppt/TemplateStep';
+import { createConversation } from '@/lib/chat/api';
 import { makeQueryClient } from '@/lib/api/hooks';
 import { COPY } from '@/lib/generated/error-map';
 import { pptStepsState, type PptStepsState } from '@/lib/ppt/steps';
@@ -18,7 +19,7 @@ const TEMPLATES: PptTemplateOption[] = [
   { id: 'ink_wash', name: '水墨雅致', thumbnail_url: '/tpl/ink.png' },
   { id: 'clear_blue', name: '清爽蓝', thumbnail_url: '/tpl/clear.png' },
 ];
-const CONV = '00000000-0000-4000-8000-0000000000aa';
+let CONV = '';
 
 afterEach(() => {
   cleanup();
@@ -29,7 +30,9 @@ function radio(name: string): HTMLInputElement {
   return screen.getByRole('radio', { name }) as HTMLInputElement;
 }
 
-function renderPanel(patch: Partial<PptStepsState> = {}) {
+async function renderPanel(patch: Partial<PptStepsState> = {}) {
+  const conv = await createConversation({ type: 'reading', book_title: '虚构书稿' });
+  CONV = conv.id ?? '';
   const client = makeQueryClient();
   client.setDefaultOptions({ queries: { retry: false } });
   client.setQueryData(
@@ -117,7 +120,7 @@ describe('TemplateStep load states', () => {
         return HttpResponse.json(TEMPLATES);
       }),
     );
-    renderPanel({ templateSelected: true, templateId: 'ink_wash' });
+    await renderPanel({ templateSelected: true, templateId: 'ink_wash' });
     expect(await screen.findByText(COPY['common.loading'])).toBeTruthy();
     expect(screen.queryByRole('radio', { name: '水墨雅致' })).toBeNull();
     expect(screen.queryByRole('radio', { name: '清爽蓝' })).toBeNull();
@@ -139,7 +142,7 @@ describe('TemplateStep load states', () => {
         return HttpResponse.json(TEMPLATES);
       }),
     );
-    renderPanel();
+    await renderPanel();
     const failed = await screen.findByTestId('ppt-templates-failed');
     expect(failed.querySelector('[data-copy-key="common.load_failed"]')?.textContent).toBe(
       COPY['common.load_failed'],
