@@ -286,4 +286,45 @@ describe('数据导出面板', () => {
     expect(note.getAttribute('data-copy-key')).toBe('auth.rate_limited');
     await waitFor(() => expect(button().disabled).toBe(true));
   });
+
+  it('AC-16-6 导出成功 warn80 时提示一次 quota.warn80，同日之后不再提示', async () => {
+    const first = EXPORT_ID;
+    const second = '44444444-4444-4444-8444-444444444444';
+    let nextId = first;
+    server.use(
+      spaces([{ id: SPACE_A, name: '笔记', entry_count: 1 }]),
+      entries([{ title: '有条目' }]),
+      http.post('*/api/v1/exports', () =>
+        HttpResponse.json(
+          { id: nextId, scope: 'all', status: 'queued', download_url: null, expires_at: null },
+          { status: 202 },
+        ),
+      ),
+      http.get('*/api/v1/exports/:exportId', ({ params }) => {
+        const id = String(params.exportId);
+        const warn = id === first;
+        return HttpResponse.json({
+          id,
+          scope: 'all',
+          status: 'succeeded',
+          download_url: DOWNLOAD,
+          expires_at: '2026-10-29T02:00:00.000Z',
+          quota_remaining: warn ? 1 : 0,
+          warn80: warn,
+        });
+      }),
+    );
+    renderWithProviders(<ExportPage />);
+    await exportReady();
+    fireEvent.click(button());
+    const note = await screen.findByText(t('quota.warn80', { 功能: '导出', n: 1 }));
+    expect(note.getAttribute('data-copy-key')).toBe('quota.warn80');
+    expect(document.querySelectorAll('[data-copy-key="quota.warn80"]')).toHaveLength(1);
+
+    nextId = second;
+    fireEvent.click(button());
+    await waitFor(() => expect(screen.queryByRole('link', { name: '下载' })).toBeNull());
+    await screen.findByRole('link', { name: '下载' });
+    expect(document.querySelectorAll('[data-copy-key="quota.warn80"]')).toHaveLength(1);
+  });
 });
