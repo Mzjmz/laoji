@@ -2334,6 +2334,18 @@ e2e 详解用例仍只在 `executed` 为真时 `test.fail`。本基线这套渲�
 附录 D 里 `question_expand` 与 `question_mark` 的属性都是 `category`、`status`。`FRONTEND_EVENTS` 与 `QuestionsView` 现在可以两样都带。题目上没有的那一侧省略，不补默认值。题干、考察点、回答要点不进 props。
 `web/tests/static/frontend-event-props.test.ts` 只读核对：每个 `FRONTEND_EVENTS` 事件的 props 都落在服务端白名单与附录 D 前端冻结表的交集里，并列出多余和缺失。`quota_blocked_click`、`achievement_placeholder_click` 仍不在服务端白名单，清单里指向 T54-04、T54-05。`question_expand` 与 `question_mark` 不再算缺失。
 用例：`web/tests/static/frontend-event-props.test.ts`、`web/tests/components/questions-track.test.tsx`。附录 E 的 AC-09-13 证据行仍指向 `web/tests/track.test.ts`。
+
+## T54-08 去补笔记打开预填抽屉
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/tests/components/prep-checklist-to-entry.test.tsx` 渲染带备战清单的 `MatchView`。清单项的 `target_category_id` 不是 `PREP_CATEGORY_ID`。「去补笔记」的 href 等于 `checklistEntryHref`。点击后按这条 query 渲染知识库 layout 里的 `/knowledge/new`（`KnowledgeShell` 同壳）。空间列表把另一空间放在第一项，分类列表把另一分类放在第一项。录入抽屉必须出现（`role=dialog` 名称为「录入」，`data-page=P06-drawer`），空间下拉等于 query 的 `space_id`，分类下拉等于 query 的 `category_id`。
+
+T54-01 尚未合入。`web/src/app/knowledge/new/page.tsx` 仍只回显 query，不打开 `EntryDrawer`。这条用例用 `it.fails` 锁住，标题注明等 T54-01。断言不放宽。T54-01 合入后这条会变红，再改成 `it`。
+
+用例：`web/tests/components/prep-checklist-to-entry.test.tsx`。附录 E 的 AC-09-8 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。
+
+
 ## T55-02 迟到丢弃补 kind
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 openapi，不加可见文案。没有新迁移。
 `late_result_discarded` 按附录 D 带 `job_card_id`、`kind`、`step`。`kind` 由调用方按本轮配额传入：现有 jobprep 的 match 与 plan 传 `jobprep_daily`，不把 `step` 写成 `kind`，函数本身也不写死成一种 kind。白名单只多这一个键。JD、简历、题目、邮箱正文仍不在允许键里；这个事件也按面试准备规则丢掉放进允许键的长字符串。客户端上报这条服务端事件仍被丢弃。
