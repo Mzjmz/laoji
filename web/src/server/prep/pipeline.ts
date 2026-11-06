@@ -2,6 +2,7 @@ import 'server-only';
 import type { components } from '@/api/generated/schema';
 import { shanghaiDate, shanghaiDayEnd } from '@/server/kb/clock';
 import type { Ctx } from '@/server/kb/context';
+import { trackPrepEvent } from '@/server/kb/services/events';
 import { HttpError, notFound } from '@/server/http/respond';
 import { PrepCardDb } from '@/server/prep/cards';
 import {
@@ -157,14 +158,21 @@ export function setPrepReservations(next: ReservationBook | null): void {
   SupabasePrepReservationRepo.bound = next instanceof SupabasePrepReservationRepo ? next : null;
 }
 
-type AdmitRepo = Pick<PrepReservationRepo, 'tally' | 'findByIdem' | 'findActive' | 'insert' | 'delete'>;
+type AdmitRepo = Pick<
+  PrepReservationRepo,
+  'tally' | 'findByIdem' | 'findActive' | 'insert' | 'delete'
+>;
 
 const TASK_IN_PROGRESS = () =>
   new HttpError('TASK_IN_PROGRESS', '这张卡正在生成中，请等这次完成后再操作，本次不扣次数。', {
     phase: 'running',
   });
 
-async function reserveNew(repo: AdmitRepo, input: AdmitInput, idem: string): Promise<PrepReservation> {
+async function reserveNew(
+  repo: AdmitRepo,
+  input: AdmitInput,
+  idem: string,
+): Promise<PrepReservation> {
   const tally = await repo.tally(input.userId, input.quotaDate, input.kind);
   if (tally.used + tally.reserved >= input.limit) {
     throw new HttpError('QUOTA_EXCEEDED', '今天的次数用完了，明天 0 点（北京时间）恢复', {
@@ -202,12 +210,21 @@ async function quotaRegenerate(
     const exp = Date.parse(extra.expires_at ?? '');
     const stamp = new Date((Number.isNaN(exp) ? Date.now() : exp) - 1).toISOString();
     const released = await repo.release(
-      old.user_id, old.id, extra.lease_token ?? '', 'user_regenerate', stamp,
+      old.user_id,
+      old.id,
+      extra.lease_token ?? '',
+      'user_regenerate',
+      stamp,
     );
     if (!released) throw new Error('not_awaiting_retry');
     try {
       const created = await reserveNew(repo, input, idem);
-      return { reservation: created, reused: false, regenerated: true, undo: () => repo.delete(created.id) };
+      return {
+        reservation: created,
+        reused: false,
+        regenerated: true,
+        undo: () => repo.delete(created.id),
+      };
     } catch (err) {
       await repo.restoreReserved(old.id);
       throw err;
@@ -413,6 +430,39 @@ async function runFromMatch(ctx: Ctx, repo: JobCardRepo, jobCardId: string) {
   return runPlan(ctx, repo, jobCardId);
 }
 
+function skillCount(row: JobCardRow): number {
+  const skills = row.breakdown_json?.skills;
+  return Array.isArray(skills) ? skills.length : 0;
+}
+
+/**
+ * 整轮三步都成功才记 jd_analyze_done。失败、partial、迟到丢弃时分析状态不是 ready，不记。
+ * 重放已完成的 taskId 走 reused，不会进到这里。事件写失败只记 code，不丢掉岗位卡，也不再动配额。
+ */
+async function recordAnalyzeDone(
+  ctx: Ctx,
+  repo: JobCardRepo,
+  jobCardId: string,
+  startedMs: number,
+): Promise<void> {
+  const row = await repo.get(ctx.userId, jobCardId);
+  if (!row || row.analyze_status !== 'ready') return;
+  const step = row.step_status;
+  if (step.breakdown !== 'ok' || step.match !== 'ok' || step.plan !== 'ok') return;
+  const duration_ms = Math.max(0, ctx.clock.now().getTime() - startedMs);
+  try {
+    await trackPrepEvent(
+      ctx.repo,
+      ctx.userId,
+      'jd_analyze_done',
+      { job_card_id: jobCardId, duration_ms, skill_count: skillCount(row) },
+      [row.jd_text ?? '', row.resume_snapshot ?? '', row.self_intro ?? ''],
+    );
+  } catch {
+    console.error(JSON.stringify({ code: 'EVENT_WRITE_FAILED', name: 'jd_analyze_done' }));
+  }
+}
+
 /** 步骤 1→2→3。同卡同类 reserved 且 phase=running 时直接 409，不预留、不调模型。 */
 export async function runPrepPipeline(
   ctx: Ctx,
@@ -438,6 +488,7 @@ export async function runPrepPipeline(
     if (!row) throw notFound();
     return toJobCard(row);
   }
+  const startedMs = runCtx.clock.now().getTime();
   let releasedHold = false;
   if (admitted.regenerated) {
     const hold = breakdownHold(jobCardId);
@@ -459,6 +510,7 @@ export async function runPrepPipeline(
     }
     const out = await runFromMatch(runCtx, repo, jobCardId);
     await syncReservation(admitted.reservation.id, await repo.get(ctx.userId, jobCardId));
+    await recordAnalyzeDone(runCtx, repo, jobCardId, startedMs);
     return out;
   } catch (err) {
     if (!started && admitted.undo) {
@@ -482,6 +534,7 @@ export async function retryPrepPipeline(ctx: Ctx, jobCardId: string, routeRepo?:
   if (row.analyze_status !== 'partial') {
     throw new HttpError('STATE_CONFLICT', '只有部分失败可以重试', { reason: 'not_partial' });
   }
+  const startedMs = ctx.clock.now().getTime();
   const lease = prepReservation(jobCardId);
   if (
     row.step_status.match !== 'ok' &&
@@ -502,5 +555,6 @@ export async function retryPrepPipeline(ctx: Ctx, jobCardId: string, routeRepo?:
       ? await runFromMatch(ctx, repo, jobCardId)
       : await runPlan(ctx, repo, jobCardId);
   if (active) await syncReservation(active.id, await repo.get(ctx.userId, jobCardId));
+  await recordAnalyzeDone(ctx, repo, jobCardId, startedMs);
   return out;
 }
