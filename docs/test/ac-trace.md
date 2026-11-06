@@ -2615,3 +2615,10 @@ P05 草稿条主按钮是 `t('entry.draft_overwrite_title')`（恢复草稿）�
 `payload-ac09-26` 的 job_analyze / job_match 与 `reasoning-effort-callsites` 的同名分支改为驱动 `generateBreakdown`（`buildBreakdownRequest` + `maskPiiPlaceholders`）和 `generateMatch`（`fence()` + 掩码）。断言仍是模型消息无十类原文、占位符齐全，`reasoning=low`。scene 用 `MockLlm.lastReq`。删掉只被测试引用的 `analyzePrepResume` 与 `matchPrepSkills`。
 
 用例：`web/tests/server/resume/payload-ac09-26.test.ts`、`web/tests/server/llm/reasoning-effort-callsites.test.ts`。附录 E 的 AC-09-26 证据行仍指向原来的用例名。
+## T63-02 根路径转到知识库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不新写守卫，不加 middleware。
+
+`web/src/app/page.tsx` 服务端 `redirect(ROUTES.knowledge)`。脚手架标题、说明和「开始」按钮已删除。`web/src` 里没有「FE-1 脚手架」。未登录与未引导仍由 `/knowledge` 的 `RouteGuard` 处理：未登录去 `/login?next=%2Fknowledge`（登录页把它当作 returnTo），未引导去 `/onboarding`。已登录且已引导留在 `/knowledge`。
+
+用例：`web/tests/flows/root-redirect.test.tsx`、`web/e2e/root-redirect.spec.ts`（Chromium，浏览器 MSW）。附录 E 的 AC-01-8 证据行仍指向 `web/tests/flows/flow-login-onboarding.test.tsx`。
