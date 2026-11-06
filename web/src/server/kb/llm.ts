@@ -47,10 +47,20 @@ interface OrganizeItem {
   tags?: string[];
 }
 
+/** 剥掉唯一外层 <<<USER>>>。里面的转义标记还原成材料原文，再按段落拆。 */
+function unwrapUserFence(body: string): string {
+  const open = '<<<USER>>>\n';
+  const close = '\n<<<END>>>';
+  if (!body.startsWith(open)) return body;
+  const end = body.lastIndexOf(close);
+  if (end < open.length || end + close.length !== body.length) return body;
+  return body.slice(open.length, end).replace(/\\(<<<|>>>)/g, '$1');
+}
+
 function deriveOrganizeItems(req: GatewayRequest): OrganizeItem[] {
   const user = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
   const allow = /^allow_split:\s*true\b/m.test(user);
-  const body = user.replace(/^allow_split:\s*(true|false)\n/, '');
+  const body = unwrapUserFence(user.replace(/^allow_split:\s*(true|false)\n/, ''));
   const parts = allow
     ? body
         .split(/\n\s*\n/)
