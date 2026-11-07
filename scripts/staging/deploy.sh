@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Staging deploy for docs/ops/上线runbook.md sections 1 then 8.
 # Default is dry-run: print the commands. --apply executes them.
+# --plan-a, or STAGING_HOST=local, is plan A: skip vercel and instead
+# print or run `npm --prefix web run build` and
+# `APP_ENV=staging npm --prefix web run start`.
+# Without that flag, and when STAGING_HOST is not local, the vercel
+# step is unchanged.
 # --apply and dry-run both stop unless APP_ENV is exactly staging,
 # VERCEL_ENV is not production, and the target URLs do not contain
 # PROD_PROJECT_REF (20 lowercase letters or digits, from the environment).
-# Target URLs: SUPABASE_URL, APP_URL, SUPABASE_DB_URL.
+# Plan A uses the same refusals. Target URLs: SUPABASE_URL, APP_URL,
+# SUPABASE_DB_URL.
 # The migration step is scripts/check-migrations.sh only.
 # Sections 2–7 are not deploy steps and are not here.
 set -euo pipefail
@@ -12,24 +18,52 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
+usage() {
+  printf '%s\n' 'usage: scripts/staging/deploy.sh [--apply] [--plan-a]'
+}
+
 APPLY=0
-if [ "$#" -gt 1 ]; then
-  echo 'usage: scripts/staging/deploy.sh [--apply]' >&2
+PLAN_A=0
+if [ "$#" -gt 2 ]; then
+  usage >&2
   exit 2
 fi
-case "${1:-}" in
-  '') ;;
-  --apply) APPLY=1 ;;
-  -h|--help)
-    echo 'usage: scripts/staging/deploy.sh [--apply]'
-    echo 'default: dry-run, print commands only'
-    exit 0
-    ;;
-  *)
-    echo 'usage: scripts/staging/deploy.sh [--apply]' >&2
-    exit 2
-    ;;
-esac
+seen_apply=0
+seen_plan_flag=0
+for arg in "$@"; do
+  case "$arg" in
+    --apply)
+      seen_apply=$((seen_apply + 1))
+      ;;
+    --plan-a)
+      seen_plan_flag=$((seen_plan_flag + 1))
+      ;;
+    -h|--help)
+      if [ "$#" -ne 1 ]; then
+        usage >&2
+        exit 2
+      fi
+      usage
+      printf '%s\n' 'default: dry-run, print commands only'
+      printf '%s\n' '--plan-a or STAGING_HOST=local: skip vercel; print npm --prefix web run build and APP_ENV=staging npm --prefix web run start'
+      exit 0
+      ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+if [ "$seen_apply" -gt 1 ] || [ "$seen_plan_flag" -gt 1 ]; then
+  usage >&2
+  exit 2
+fi
+if [ "$seen_apply" -eq 1 ]; then
+  APPLY=1
+fi
+if [ "$seen_plan_flag" -eq 1 ] || [ "${STAGING_HOST:-}" = 'local' ]; then
+  PLAN_A=1
+fi
 
 refuse() {
   echo "STOP: $1" >&2
@@ -146,11 +180,19 @@ step 'bash scripts/check-migrations.sh supabase/migrations' \
 sql "$SQL_VERSIONS"
 sql "$SQL_CRON"
 
-# 1.5 部署。先看 main 的 CI，再发布到 staging 目标，然后按环境配置再核对
+# 1.5 部署。先看 main 的 CI。方案 A 在本机构建并启动，不调用 vercel。
+# 否则发布到 staging 目标。然后按环境配置再核对。
 step 'gh run list --branch main --workflow ci.yml --limit 1' \
   gh run list --branch main --workflow ci.yml --limit 1
-step 'vercel deploy --cwd web --target=staging --yes' \
-  vercel deploy --cwd web --target=staging --yes
+if [ "$PLAN_A" -eq 1 ]; then
+  step 'npm --prefix web run build' \
+    npm --prefix web run build
+  step 'APP_ENV=staging npm --prefix web run start' \
+    env APP_ENV=staging npm --prefix web run start
+else
+  step 'vercel deploy --cwd web --target=staging --yes' \
+    vercel deploy --cwd web --target=staging --yes
+fi
 sql "$SQL_APP_ENV"
 otp
 sql "$SQL_AVATARS"
