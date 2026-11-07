@@ -212,7 +212,7 @@ update system_config
 - `SUPABASE_SERVICE_ROLE_KEY`：只放服务端。作废旧值前，新部署已经能读 `system_config`。
 - `RESEND_API_KEY`：登录 OTP 走 Supabase（`AUTH_USE_SUPABASE_OTP=true`）。轮换后由运营向自己的邮箱要一次验证码，确认不是 500。密钥不写入邮件模板。
 - `CRON_SECRET`：Vercel 与对应 GitHub Environment 一起换。先部署应用，再改 GitHub secret，然后按第 2 节手动跑 staging 的 daily。401 表示两边还不一致。
-- `BACKUP_PASSPHRASE`：已经上传的 `db-backup` 要用旧口令才能解开。旧口令留在密码库，直到这些工件过期（保留 14 天）。
+- `BACKUP_PASSPHRASE`：已经上传的 `db-backup` 要用旧口令才能解开。旧口令留在密码库，直到这些工件过期（保留 7 天）。
 - `SUPABASE_DB_URL`：数据库口令更换后同步 GitHub secret，否则 backup 失败。
 - `TEST_HOOKS_SECRET`：只影响仍打开测试钩子的 staging。生产保持 `TEST_HOOKS_ENABLED` 为空。
 
