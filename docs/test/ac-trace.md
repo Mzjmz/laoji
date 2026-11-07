@@ -2969,3 +2969,15 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 `scripts/ops/app-env-drift.mjs` 沿用 `scripts/ops/db-lane.mjs` 的 `classifyHttp`（localhost 或 127.0.0.1，端口 55321）。用 service_role 只读 GET `system_config` 的 `app_env`，与 `APP_ENV` 比较。未设置 `APP_ENV` 且库内值为 `production` 视为一致。不一致或行缺失时退出码 1，标准输出只有这两个名字和值，不打印密钥。非本机 URL 拒绝且不发请求。
 
 用例：`web/tests/static/app-env-drift.test.ts`。附录 E 的证据行不改。
+
+## T74-01 仅 service_role 表
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/tests/db/server-only-tables.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。服务角色先各插入一行哨兵：`system_config`、`invite_whitelist`、`otp_send_log`、`otp_verify_attempt`、`quota_warn_log`、`rate_limit_counter`、`test_config_override`。列满足 0001、0002、0004、0008 的 NOT NULL 与 check。anon 与已登录用户对每张表的 select、insert、update、delete 要么被拒绝，要么返回 0 行。之后服务角色再读哨兵，行仍在且内容不变。`afterAll` 删掉哨兵和测试用户。
+
+| check | result | evidence |
+|---|---|---|
+| 7 tables × anon/user × select/insert/update/delete | automated | web/tests/db/server-only-tables.test.ts:anon 与已登录用户对 7 张仅 service_role 表的读写都被拒绝或返回 0 行，哨兵仍在且不变 |
+
+用例：`web/tests/db/server-only-tables.test.ts`。附录 E 的 AC-G-6 证据行仍指向 `web/tests/static/rls-coverage.test.ts`。
