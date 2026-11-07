@@ -2399,7 +2399,7 @@ T43-08、T48-06、T48-08 里写的五行额度卡是当时的行为。
 
 条目超长返回 400，details 含 `resource=entry`，`resolveError` 为附录 F `entry.too_long`，不再是 `prep.title_too_long`。昵称超长含 `resource=profile`，解析为 `profile.nickname_too_long`（S33）。正好卡在上限的标题、问题和昵称可以保存。会话改名超长含 `resource=conversation`，field 与 reason 仍是 `title` 与 `max_length_50`，已保存的标题不变。
 
-DEFECT：`resolveError` 在单 key 行上先命中 `field=title；reason=max_length*`，会话改名仍解析为 `prep.title_too_long`，不是 `common.too_long`。对应用例标 `it.fails`。不改 `src/lib/errors.ts`。
+T56-03 当时：`resolveError` 在单 key 行上先命中 `field=title；reason=max_length*`，会话改名解析为 `prep.title_too_long`，对应用例标 `it.fails`。T67-02 已按 resource 分流，该用例改为通过，文案键是附录 F `common.too_long`。
 
 用例：`web/tests/server/kb/validation-resource.test.ts`。附录 E 的 AC-05-1 至 AC-05-5 证据行仍指向原来的 `web/tests` 用例。AC-G-12 仍指向 `web/tests/static/s11-copy-source.test.ts`。
 
@@ -2696,3 +2696,13 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `PptPanel` 在 `POST /ppt/projects/{id}/generate` 返回 400 `VALIDATION_ERROR`（`field=stale_flags`、`reason=needs_confirm`）时把第 2–4 步写入 `stale_flags`（outline / template / generate），步骤条标 S22，文案是附录 F `ppt.stale`。`status` 保持 `draft`，不进入轮询，不扣 `ppt_daily`。重挂生成步以撤掉点击时锁上的「生成中」。其它 400 仍走 `common.error`。重新确认大纲、模板后 `saveOutline` 把服务端清掉的 flag 写回面板，可以继续生成。
 
 `ppt-stale-guard.test.tsx` 去掉 `it.fails`。附录 E 的 AC-12-8 证据行仍指向 `web/tests/components/ppt-panel.test.tsx` 的「已生成后改范围」用例。
+
+## T67-02 会话改名超长解析为 common.too_long
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 error-map，不改 openapi，不改基线 PNG。没有新迁移。
+
+`resolveError` 在 `VALIDATION_ERROR` 且 reason 为超长时，若 `details.resource` 是 `conversation`，先于对照表 `field=title；reason=max_length*` 的单 key 行，解析为附录 F `common.too_long`。`profile` 与 `entry` 仍分别是 `profile.nickname_too_long` 和 `entry.too_long`。`resource=prep` 与不带 resource 的岗位卡仍走对照表：title 是 `prep.title_too_long`，company 与 jd_text 不变。
+
+`validation-resource.test.ts` 里原先标 `it.fails` 的会话改名用例改为通过，断言仍是 `common.too_long`。同文件岗位卡用例仍期望 `prep.title_too_long`。`convlist-title-limit.test.tsx` 里服务端与前端 PATCH 51 的文案 key 期望改为 `common.too_long`。
+
+用例：`web/tests/server/kb/validation-resource.test.ts`。附录 E 的 AC-05-1 至 AC-05-5 证据行仍指向原来的 `web/tests` 用例。AC-G-12 仍指向 `web/tests/static/s11-copy-source.test.ts`。AC-10-1 仍指向 `web/tests/chat-api.test.ts`。
