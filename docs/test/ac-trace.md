@@ -2120,7 +2120,7 @@ AC-08-9：`x-chat-scenario: cite_invalid`（正文无 `[n]`）和 `x-chat-scenar
 
 `x-ppt-quota: ppt` 配合 `x-ppt-e2e: complete`。生成前额度是已用 1、剩余 2/3，没有 warn80。生成成功的那次 GET 记成第 2 次结算（上限 3，80% 线是 2），`warn80` 为真，剩余 1。等过 `useQuota` 的 30 秒 staleTime 后进入设置，`ppt_daily` 行显示 `1 / 3 剩余`，并出现一次附录 F `quota.warn80`（今天的PPT 生成还剩 1 次，明天 0 点恢复）。完成页本身不弹这句。
 
-`x-ppt-quota: export` 在 `POST /exports` 时把导出记成第 4 次成功结算（上限 5，80% 线是 4），剩余 1，`warn80` 为真。导出请求仍由原来的 export handler 返回 202。页面不出现附录 F `quota.warn80`（今天的导出还剩 1 次，明天 0 点恢复）。`ExportPanel` 不读结算 warn80，额度卡不列出 `export_daily`。这条标 `it.fails`，注释写 DEFECT。问答和整理的 toast 不在本 spec 重复。
+`x-ppt-quota: export` 与导出任务共用同一份 `export_daily`。起点是已成功结算 3 次（上限 5，80% 线是 4）。导出请求仍由 export handler 返回 202。任务成功的那次结算记成第 4 次，`warn80` 为真，剩余 1。页面出现一次附录 F `quota.warn80`（今天的导出还剩 1 次，明天 0 点恢复）。问答和整理的 toast 不在本 spec 重复。
 
 用例：`web/e2e/ppt-download-quota.spec.ts`。附录 E 的 AC-12-9、AC-12-12、AC-16-6、AC-16-10、AC-G-13 证据行仍指向原来的用例。
 
@@ -2746,3 +2746,11 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 产品裁定以 PRD §4「备份保留 7 天」为准。`daily.yml` 的 `retention-days` 仍是 7。`docs/ops/上线runbook.md` 第 2 节的 `db-backup` 保留天数从 14 改为 7。`docs/ops/回滚与恢复.md` 写明两处都是 7 天，不再写「两处不一致」。`web/tests/static/rollback-restore-doc.test.ts` 的保留天数用例从 `it.fails` 改为 `it`，断言两边都是 7 天。
 
 用例：`web/tests/static/rollback-restore-doc.test.ts`。附录 E 的 AC-OPS-1、AC-OPS-2 仍是人工，staging。
+
+## T67-09 导出第 4 次结算后显示 quota.warn80
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `ExportPanel`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`x-ppt-quota: export` 时，`pptLinkHandlers` 和 `export-handlers` 共用 `exportDays`。GET `/quota` 与 POST `/exports` 把当天已成功结算抬到 3（上限 5，线是 4），不在受理时记第 4 次。导出任务仍由 export handler 返回 202，约 1 秒后的第二次轮询变为 succeeded，这时才把已用记成 4，任务上的 `warn80` 为真、`quota_remaining` 为 1。`ExportPanel` 读这一次任务响应并 toast 附录 F `quota.warn80`（今天的导出还剩 1 次，明天 0 点恢复）。断言超时仍是 3 秒。没有这个头时，导出 mock 仍从 0 开始，第 4 次才 warn。同文件的 ppt 第 2 次 warn80 仍走 `ppt_daily`，不读这份账。
+
+用例：`web/e2e/ppt-download-quota.spec.ts` 的「AC-16-6 export 第 4 次结算后提示 quota.warn80」已从 `it.fails` 改为 `test`。`web/tests/server/export/warn80.test.ts` 锁两套 mock 的同一份 `export_daily`。附录 E 的 AC-16-6 证据行仍指向 `web/tests/server/kb/svc-quota-warn80.test.ts`。

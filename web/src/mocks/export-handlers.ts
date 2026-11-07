@@ -45,6 +45,24 @@ interface Job {
 
 /** 上海日 → 已成功结算的 export_daily。预留不进这里。warned 表示当天已经记过一次。 */
 const exportDays = new Map<string, { used: number; warned: boolean }>();
+/**
+ * x-ppt-quota=export 的起点。上限 5，80% 线是 floor(5*0.8)=4。
+ * 先记 3 次成功，下一次成功才是第 4 次。ppt 额度卡和这里读同一份。
+ */
+const EXPORT_ARM_USED = 3;
+
+export function readExportLedger(day = shanghaiQuotaDay()): { used: number; warned: boolean } {
+  const row = exportDays.get(day);
+  return row ? { used: row.used, warned: row.warned } : { used: 0, warned: false };
+}
+
+/** 把当天已用抬到起点。已经不低于起点时不改，也不记 warn80。 */
+export function primeExportArm(day = shanghaiQuotaDay()): { used: number; warned: boolean } {
+  const row = exportDays.get(day) ?? { used: 0, warned: false };
+  if (row.used < EXPORT_ARM_USED) row.used = EXPORT_ARM_USED;
+  exportDays.set(day, row);
+  return { used: row.used, warned: row.warned };
+}
 
 type PackFile = { name: string; text: string };
 
@@ -95,10 +113,14 @@ function jobBody(job: Job, status: 'queued' | 'generating' | 'succeeded', downlo
   };
 }
 
-/** 成功才结算 used。达线时 warn80 只对这一次为 true。同一任务再轮询不另记。 */
-function settleExport(job: Job, now: number) {
+/**
+ * 成功才结算 used。达线时 warn80 只对这一次为 true。同一任务再轮询不另记。
+ * armExport 时先把当天已用抬到起点，再记这一次，和 ppt 额度卡同一份账。
+ */
+function settleExport(job: Job, now: number, armExport: boolean) {
   if (job.quota) return;
   const day = shanghaiQuotaDay(new Date(now));
+  if (armExport) primeExportArm(day);
   const row = exportDays.get(day) ?? { used: 0, warned: false };
   row.used += 1;
   const limit = QUOTA_LIMIT.export_daily;
@@ -117,6 +139,7 @@ function downloadFor(job: Job): string {
 function view(
   job: Job,
   now: number,
+  armExport = false,
 ): { status: 'generating' | 'succeeded'; download: string | null } {
   const burst = job.polls > 0 && now - job.lastPollAt < 350;
   if (!burst) {
@@ -125,7 +148,7 @@ function view(
   }
   const ready = job.polls >= 2 && now - job.createdAt >= 800;
   if (!ready) return { status: 'generating', download: null };
-  settleExport(job, now);
+  settleExport(job, now, armExport);
   return { status: 'succeeded', download: downloadFor(job) };
 }
 
@@ -486,7 +509,7 @@ export const exportHandlers: HttpHandler[] = [
     if (scenario === 'export_expired') return err(410, 'GONE', { reason: 'expired' });
     const job = jobs.get(String(params.exportId));
     if (!job) return err(404, 'NOT_FOUND');
-    const next = view(job, Date.now());
+    const next = view(job, Date.now(), request.headers.get('x-ppt-quota') === 'export');
     return HttpResponse.json(jobBody(job, next.status, next.download), {
       headers: { 'x-export-status': next.status },
     });

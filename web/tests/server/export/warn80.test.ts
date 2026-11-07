@@ -4,6 +4,8 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetExportMock } from '@/mocks/export-handlers';
+import { server } from '@/mocks/node';
+import { mockPpt, pptLinkHandlers } from '@/mocks/ppt-handlers';
 import { shanghaiDate } from '@/server/kb/clock';
 import type { EventRow } from '@/server/kb/repo/types';
 import { MemoryRepo } from '@/server/kb/repo/memory';
@@ -88,6 +90,7 @@ describe('AC-16-6 AC-G-15 export_daily 结算 warn80', () => {
   afterEach(() => {
     vi.useRealTimers();
     resetExportMock();
+    mockPpt.reset();
   });
 
   it('预留不写 warn，limit=5 第 4 次成功记一次，重复 settle 不重复埋点', async () => {
@@ -225,6 +228,49 @@ describe('AC-16-6 AC-G-15 export_daily 结算 warn80', () => {
 
     const fifth = await finish();
     expect(fifth).toMatchObject({ status: 'succeeded', quota_remaining: 0, warn80: false });
+    expect(await quota()).toMatchObject({ used: 5, remaining: 0, warn80: true });
+  });
+
+  it('x-ppt-quota=export 与任务结算共用 export_daily，第一次成功就是第 4 次', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const start = Date.parse('2026-10-28T02:00:00Z');
+    vi.setSystemTime(start);
+    server.use(...pptLinkHandlers);
+    const headers = { 'x-ppt-quota': 'export' };
+    const quota = async () => {
+      const response = await fetch('http://localhost/api/v1/quota', { headers });
+      const body = (await response.json()) as {
+        items: { key: string; used: number; remaining: number; warn80?: boolean }[];
+      };
+      const item = body.items.find((row) => row.key === 'export_daily');
+      if (!item) throw new Error('export_daily missing');
+      return item;
+    };
+    const finish = async () => {
+      const posted = await fetch('http://localhost/api/v1/exports', {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ scope: 'all' }),
+      });
+      expect(posted.status).toBe(202);
+      const created = (await posted.json()) as { id: string; status: string; warn80?: boolean };
+      expect(created.status).toBe('queued');
+      expect(created.warn80).toBeUndefined();
+      const generating = await fetch(`http://localhost/api/v1/exports/${created.id}`, { headers });
+      expect(await generating.json()).toMatchObject({ status: 'generating' });
+      vi.setSystemTime(Date.now() + 1000);
+      const done = await fetch(`http://localhost/api/v1/exports/${created.id}`, { headers });
+      return (await done.json()) as { status: string; quota_remaining?: number; warn80?: boolean };
+    };
+
+    expect(await quota()).toMatchObject({ used: 3, remaining: 2, warn80: false });
+    expect(await finish()).toMatchObject({ status: 'succeeded', quota_remaining: 1, warn80: true });
+    expect(await quota()).toMatchObject({ used: 4, remaining: 1, warn80: true });
+    expect(await finish()).toMatchObject({
+      status: 'succeeded',
+      quota_remaining: 0,
+      warn80: false,
+    });
     expect(await quota()).toMatchObject({ used: 5, remaining: 0, warn80: true });
   });
 });
