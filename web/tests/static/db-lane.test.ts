@@ -124,7 +124,7 @@ describe('db lane preflight', () => {
         TEMP: process.env.TEMP,
         TMP: process.env.TMP,
         PATHEXT: process.env.PATHEXT,
-      },
+      } as unknown as NodeJS.ProcessEnv,
     });
     expect(run.status).not.toBe(0);
     expect(run.stdout).toBe('lane: http\nhttp: fail missing\n');
