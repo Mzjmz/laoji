@@ -117,7 +117,7 @@ select jobname, schedule
 定时 `0 19 * * *`（UTC），北京时间 03:00。定时运行没有 `inputs.env`，`environment` 是 staging，不会打到 prod。
 
 - `cleanup`（上限 10 分钟）：依次 `POST $APP_URL/api/internal/cron?job=` `delete_originals`、`cleanup_parse_failed`、`reembed`、`purge_soft_deleted`。头为 `Authorization: Bearer` 加上该环境的 `CRON_SECRET`。
-- `backup`（上限 20 分钟）：安装 postgresql-client 17，`pg_dump -Fc -n public`，用 `BACKUP_PASSPHRASE` 做 gpg 对称加密，上传工件 `db-backup`，保留 14 天。不含 Storage 文件。
+- `backup`（上限 20 分钟）：安装 postgresql-client 17，`pg_dump -Fc -n public`，用 `BACKUP_PASSPHRASE` 做 gpg 对称加密，上传工件 `db-backup`，保留 7 天。不含 Storage 文件。
 
 `delete_originals` 同一次调用还会清扫过期 PPT 与导出。某一项抛错时另外两项仍会跑，HTTP 仍是 500。
 

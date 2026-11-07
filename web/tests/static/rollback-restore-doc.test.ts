@@ -1,6 +1,6 @@
 /**
  * T62-04：回滚与恢复.md 的标题锚点。只读文件，不连库，不执行恢复。
- * daily.yml 的 retention-days 与上线 runbook 的保留天数不一致时用 it.fails 锁住。
+ * T67-04：daily.yml 的 retention-days 与上线 runbook 第 2 节的保留天数必须相同。
  * 本任务不改 daily.yml。
  */
 import fs from 'node:fs';
@@ -54,11 +54,12 @@ describe('回滚与恢复', () => {
     expect(daily).toContain('第 1 节的 Promote');
   });
 
-  it.fails('DEFECT: db-backup 保留天数 daily.yml 与上线 runbook 不一致', () => {
-    // DEFECT: daily.yml upload-artifact 的 retention-days 是 7。
-    // 上线 runbook 第 2 节写 db-backup 保留 14 天。本任务不改 daily.yml，也不改那句 14 天。
+  it('db-backup 保留天数 daily.yml 与上线 runbook 都是 7 天', () => {
+    // daily.yml upload-artifact 的 retention-days 是 7。上线 runbook 第 2 节同样写 7 天。不改 daily.yml。
     const ymlDays = /retention-days:\s*(\d+)/.exec(read(DAILY))?.[1];
     const runbookDays = /上传工件 `db-backup`，保留 (\d+) 天/.exec(read(LAUNCH))?.[1];
+    expect(ymlDays).toBe('7');
+    expect(runbookDays).toBe('7');
     expect(ymlDays).toBe(runbookDays);
   });
 });
