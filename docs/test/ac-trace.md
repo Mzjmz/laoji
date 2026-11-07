@@ -2797,11 +2797,12 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 
 批准来源：老板 2026-11-07 14:15 经总控PM。只在本地 Docker 测试库执行。迁移 `supabase/migrations/0021_job_card_j14_free_pending.sql` 给 `job_card` 增加 `j14_free_pending boolean not null default false`，不回填。已经从 failed 写成 ok 的旧行保持 false。回滚文件是 `supabase/migrations/down/0021_job_card_j14_free_pending.down.sql`。这一列不进 API。
 
-曾经 `redact_status=failed`，其后一次写入换成带非空快照的 `ok`，且 `j14_free_regen_used` 仍为 false 时，内存和 Supabase 的 `writeEdit` 把 `j14_free_pending` 置 true。普通重传、失败重传、建卡即失败不置。免费重新生成用一条条件 UPDATE 把 used 置 true、pending 置 false，并在同一条语句里把 `analyze_status` 置为 `generating`。只有抢到的请求不预留、不结算 `jobprep_daily`。赢家写事件 `j14_free_regen_used`，props 只有 `job_card_id`。事件写失败不让生成失败，flag 不回滚，不保证事件只有一条。
+曾经 `redact_status=failed`，其后一次写入换成带非空快照的 `ok`，且 `j14_free_regen_used` 仍为 false 时，内存和 Supabase 的 `writeEdit` 把 `j14_free_pending` 置 true。普通重传、失败重传、建卡即失败不置。免费重新生成用一条条件 UPDATE 把 used 置 true、pending 置 false，并在同一条语句里把 `analyze_status` 置为 `generating`。只有抢到的请求不预留、不结算 `jobprep_daily`。赢家写事件 `j14_free_regen_used`，props 只有 `job_card_id`。事件写失败不让生成失败，flag 不回滚。业务路径只在条件更新返回 1 行后写一次。测试里的补写仍可再插入，那不走消费路径。
 
 `web/tests/static/appendix-d-whitelist.test.ts` 去掉服务端未写例外。健康检查的迁移头改为 0021。AC-09-27 仍指向 `web/tests/server/prep/pipeline.test.ts`。AC-09-41 与 AC-G-17 的证据行不变。AC-OPS-1 仍是人工，staging。
 
 用例：`web/tests/server/prep/j14-free-pending-repo.test.ts`、`web/tests/server/prep/j14-free-regen-admit.test.ts`、`web/tests/server/prep/j14-free-regen-charge.test.ts`、`web/tests/db/j14-free-pending.test.ts`。
+
 ## T53-03 前端 J14 后重传识别
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 openapi，不改基线 PNG。没有新迁移。不接未合入的 T53-01 信号（该分支仍停在 a7b119e，没有可复用的持久列）。
@@ -2869,3 +2870,17 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` 调 generate。响应与真库都是 `generating`。await `after` 之后真库为 `succeeded`，`file_key` 是 `{用户 A}/{projectId}.pptx`，`ppt` 桶里有非空 PPTX。download-link 返回本机签名 URL，不含 service key，也不含 `files.local`。真实 HTTP GET 与桶内对象逐字节相同，SHA-256 相同。用户 B 重签被拒。删掉本用例对象后再签，返回 410 `GONE`，`details.reason=file_deleted`。不重复 `ppt-export.test.ts` 的 TTL 与每日限额，也不做全局清理。
 
 用例：`web/tests/db/storage-default-routes.test.ts`。附录 E 的证据行不改。
+
+## T70-03 免费消费的真库边界与客户端权限
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。不改 0001–0021。
+
+批准来源：老板 2026-11-07 15:35 经总控PM。本地迁移只打 laoji-testdb（127.0.0.1:54329）和 supabase_db_laoji（127.0.0.1:55322）。
+
+`supabase/migrations/0022_job_card_j14_free_consume_grant.sql` 从 `anon` 和 `authenticated` 收回 `job_card` 的表级 INSERT、UPDATE，再按列授回。`j14_free_regen_used` 和 `j14_free_pending` 不在清单里，客户端不能自己执行消费语句，也不能自己把资格写成 true。`service_role` 仍是表级权限。不新增函数、表或策略。回滚文件把表级 INSERT、UPDATE 还回去，不改已有 `j14_free_regen_used`。
+
+消费仍是一条条件 UPDATE。真库上两次并发只有一次返回 1 行，结束后 used 为 true、pending 为 false、`analyze_status` 为 generating。给这条语句加一个会失败的检查后，两列和 `analyze_status` 保持消费前的值。0021 与 0022 在两个本地库上 up、down、再 up 之后，原先 used=true 的行仍是 true，重新加回的 pending 是默认 false。
+
+健康检查的迁移头改为 0022。AC-09-27 仍指向 `web/tests/server/prep/pipeline.test.ts`。
+
+用例：`web/tests/db/j14-free-pending.test.ts`、`web/tests/server/prep/j14-free-pending-repo.test.ts`、`web/tests/static/health-check.test.ts`。
