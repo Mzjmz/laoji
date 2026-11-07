@@ -2903,3 +2903,9 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 `prep.resume_updated_free` 只在编辑 PATCH 成功、再 GET 这张卡、且读回的卡满足上面的 J19b 条件时提示。上传成功本身不提示免费。读回失败或 PATCH 失败不提示。消费后 `used=true` 时 J19b 消失。普通重传仍弹 `prep.resume_updated`。已有的 failed 普通重传排除不改。
 
 用例：`web/tests/components/prep-j19b-pending.test.tsx`。`web/tests/components/prep-resume-reupload-toast.test.tsx` 的上传用例改为断言无 notice 时上传成功不弹免费句。附录 E 的 AC-09-41 证据行仍指向同一文件里原来的普通重传用例。
+
+## T72-04 性能种子与测量脚本
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。附录 E 的 AC-G-4 证据行仍指向 `web/tests/components/lazy-ppt-panel.test.tsx`。本项不关闭 AC-G-4。
+
+`scripts/perf/` 只用 Node 内置模块和仓库里已有的 Playwright chromium。`seed.mjs` 按 `--count`（默认 1 万，最多 1 万）给固定测试用户分批写入合成条目，重复跑只补差额；最多 1000 条在 `t72-exp`，其余在 `t72-perf`。标签 `t72-perf`，`embedding_status=done`，不写向量。`cleanup.mjs` 只硬删带这个标签的条目，删除前后无标签存活行数必须相同，否则退出；该用户没有剩余条目时才删测试用户。`bench-api.mjs` 对检索（keyword，查询「索引」）、条目列表、导出 `t72-exp` 默认各至少 100 次，导出可用 `--export-samples` 调低并在结果里写明样本数，输出样本数、p50、p75、p95 和错误率。`bench-screen.mjs` 用 chromium 读导航耗时和 LCP，至少 100 次，输出 P75。防误连：`APP_ENV` 不是恰好 `dev` 或 `staging`、`VERCEL_ENV=production`、地址里出现 `PROD_PROJECT_REF` 或 production 标记，都直接退出。主机不是 localhost、127.0.0.1、::1 时，只有 `APP_ENV=staging` 且带 `--target staging` 才允许。本项只在本地 55321 上自测。用例：`web/tests/static/perf-guard.test.ts`。
