@@ -183,10 +183,7 @@ describe('VALIDATION_ERROR 超长 resource', () => {
     expect(copyKey(q.body)).toBe('common.too_long');
   });
 
-  it.fails('DEFECT: 会话改名超长应解析为 common.too_long', async () => {
-    // DEFECT: resolveError 先取对照表 field=title；reason=max_length* 的单 key 行
-    //（prep.title_too_long）。resource=conversation 到不了 chooseKey 的 common.too_long。
-    // 本任务不改 src/lib/errors.ts，也不改 error-map。响应体已带 resource=conversation。
+  it('会话改名超长解析为 common.too_long', async () => {
     const created = await call(convR.POST, 'POST', { body: { type: 'chat' } });
     const conversationId = (created.body as { id: string }).id;
     const renamed = await call(oneR.PATCH, 'PATCH', {

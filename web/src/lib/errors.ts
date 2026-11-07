@@ -124,7 +124,10 @@ function isCategoryLimit(d: Record<string, unknown>): boolean {
   return detailSignals(d).has('category');
 }
 
-/** profile / entry 的超长压过按 field 命中的岗位卡行。prep 和无 resource 仍走对照表。 */
+/**
+ * 带 resource 的超长先按 resource 分流，压过 field=title 的岗位卡行。
+ * conversation 用 common.too_long。prep 和无 resource 仍走对照表（岗位名称仍是 prep.title_too_long）。
+ */
 function maxLengthByResource(
   code: string,
   d: Record<string, unknown>,
@@ -133,6 +136,7 @@ function maxLengthByResource(
   if (code !== 'VALIDATION_ERROR' || !signals.has('max_length')) return undefined;
   if (d.resource === 'profile') return 'profile.nickname_too_long';
   if (d.resource === 'entry') return 'entry.too_long';
+  if (d.resource === 'conversation') return 'common.too_long';
   return undefined;
 }
 
@@ -240,7 +244,7 @@ export function resolveError(
   // 命中的单 key 行直接用表里的文案；多 key 行仍按场景在 chooseKey 里选。
   const specificKey =
     row && matchScore(row.details, signals) > 0 && keys.length === 1 ? keys[0] : undefined;
-  // resource=profile|entry 的超长要压过 field 行（条目标题和岗位名称都是 field=title）。
+  // resource=profile|entry|conversation 的超长要压过 field 行（条目标题、岗位名称、会话标题都是 field=title）。
   const resourceLengthKey = maxLengthByResource(body.code, d, signals);
   const key = (resourceLengthKey ??
     specificKey ??

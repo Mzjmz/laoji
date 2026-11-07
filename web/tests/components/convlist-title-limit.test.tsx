@@ -260,7 +260,7 @@ describe('AC-10-1 AC-G-11 ConvList 重命名长度', () => {
       details: rejected?.details,
     };
     const serverKey = resolveError(body).key;
-    expect(serverKey).toBe('prep.title_too_long');
+    expect(serverKey).toBe('common.too_long');
 
     const c = await createConversation({ type: 'chat', use_kb: false });
     await updateConversation(c.id!, { title: '服务端键' });
@@ -283,7 +283,7 @@ describe('AC-10-1 AC-G-11 ConvList 重命名长度', () => {
   });
 
   it('AC-10-1 AC-G-11: 前端 PATCH 51 的文案 key 与服务端相同', async () => {
-    // 51 个码点：mock 与服务端都回 field=title、reason=max_length_50，文案 key 都是 prep.title_too_long。
+    // 51 个码点：mock 与服务端都回 field=title、reason=max_length_50、resource=conversation，文案 key 都是 common.too_long。
     // ConvList 自己在超过 50 个码点时直接关对话框，不发这支 PATCH。
     const ctx = memCtx();
     const created = await createConvRow(ctx, { type: 'chat' });
@@ -300,7 +300,7 @@ describe('AC-10-1 AC-G-11 ConvList 重命名长度', () => {
         details: failed.details,
       }).key;
     }
-    expect(serverKey).toBe('prep.title_too_long');
+    expect(serverKey).toBe('common.too_long');
 
     const c = await createConversation({ type: 'chat', use_kb: false });
     let clientKey = '';
