@@ -311,8 +311,21 @@ describe('FE-4 P08 问老己', () => {
     );
   });
 
-  it('存为条目 confirm 返回 409 already_confirmed：对话框不关，显示 common.error，不失效 entries，按钮恢复可点', async () => {
-    await expectSaveConfirmFailure(409, 'STATE_CONFLICT', { reason: 'already_confirmed' });
+  it('存为条目 confirm 返回 409 already_confirmed：对话框不关，显示 common.error，不失效 entries，按钮恢复可点；重开后错误被清掉，确认可点', async () => {
+    const dlg = await expectSaveConfirmFailure(409, 'STATE_CONFLICT', {
+      reason: 'already_confirmed',
+    });
+    fireEvent.click(within(dlg).getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '存为条目' }));
+    const again = await screen.findByRole('dialog');
+    expect(within(again).queryByRole('alert')).toBeNull();
+    expect(again.querySelector('[data-copy-key="common.error"]')).toBeNull();
+    await waitFor(() =>
+      expect(within(again).getByRole('button', { name: '确认入库' }).hasAttribute('disabled')).toBe(
+        false,
+      ),
+    );
   });
 
   it('存为条目 confirm 返回 500：对话框不关，显示 common.error，不失效 entries，按钮恢复可点；重开后错误被清掉', async () => {

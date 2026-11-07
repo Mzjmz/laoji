@@ -2772,3 +2772,11 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `web/tests/components/ask-p08.test.tsx` 让 confirm 各失败一次：409 `STATE_CONFLICT`（`details.reason=already_confirmed`）和 500 `INTERNAL_ERROR`。两条都断言对话框不关、`data-copy-key` 为 `common.error` 且文案等于附录 F、没有 entries 失效、按钮没有 `disabled`。500 那条再关掉并重新打开，断言错误提示已清掉。成功入库的用例保持原样。
 
 用例：`web/tests/components/ask-p08.test.tsx`。附录 E 的 AC-08 证据行仍指向原来的用例。
+
+## T69-01 存为条目 409 后重开清掉错误
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `AskPanel`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/tests/components/ask-p08.test.tsx` 的 409 `STATE_CONFLICT`（`details.reason=already_confirmed`）用例在失败断言之后点「取消」关掉对话框，再点「存为条目」重新打开。新对话框里没有 `role=alert`，也没有 `data-copy-key="common.error"`，「确认入库」没有 `disabled`。组件代码不改。500 那条重开断言保持原样。
+
+用例：`web/tests/components/ask-p08.test.tsx`。附录 E 的 AC-08 证据行仍指向原来的用例。
