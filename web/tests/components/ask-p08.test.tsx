@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** FE-4 P08 问老己。右栏范围、流式引用、额度、中断重试、存为条目。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { makeQueryClient, qk } from '@/lib/api/hooks';
@@ -9,6 +9,7 @@ import { citationVerdict, QA_DAILY_LIMIT } from '@/lib/chat/api';
 import { ToastProvider } from '@/components/ui/Toast';
 import { COPY } from '@/lib/generated/error-map';
 import { chatHandlers, mockChat, KB } from '@/mocks/fe-b-chat';
+import { err } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
 /** FE-A prep 的固定 /quota 排在前面；本用例内用 FE-B chat mock 的有状态 /quota 覆盖（setup 里 resetHandlers 会撤销） */
 const useChatQuota = () =>
@@ -40,6 +41,66 @@ async function send(text: string) {
   fireEvent.change(screen.getByTestId('composer'), { target: { value: text } });
   fireEvent.click(screen.getByRole('button', { name: '发送' }));
   await waitFor(() => expect(assistants().length).toBe(before + 1));
+}
+
+/** T68-02：confirm 按给定状态失败一次。调用方在点击确认前装上。 */
+function armConfirmFailure(
+  status: 409 | 500,
+  code: 'STATE_CONFLICT' | 'INTERNAL_ERROR',
+  details?: Record<string, unknown>,
+) {
+  let calls = 0;
+  server.use(
+    http.post('*/api/v1/organize/:taskId/confirm', () => {
+      calls += 1;
+      return err(status, code, details);
+    }),
+  );
+  return () => calls;
+}
+
+function sawEntriesInvalidate(calls: readonly unknown[][]): boolean {
+  return calls.some((call) => {
+    const filters = call[0] as { queryKey?: readonly unknown[] } | undefined;
+    return filters?.queryKey?.[0] === 'entries';
+  });
+}
+
+/** 打开存为条目并点确认。失败后对话框仍在，附录 F common.error，entries 未失效，按钮可再点。 */
+async function expectSaveConfirmFailure(
+  status: 409 | 500,
+  code: 'STATE_CONFLICT' | 'INTERNAL_ERROR',
+  details?: Record<string, unknown>,
+) {
+  const spy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+  try {
+    renderWithProviders(<AskPanel />);
+    await screen.findByRole('heading', { name: '问老己' });
+    await send(status === 409 ? '确认遇到 409' : '确认遇到 500');
+    fireEvent.click(screen.getByRole('button', { name: '存为条目' }));
+    const dlg = await screen.findByRole('dialog');
+    await waitFor(() => {
+      expect((within(dlg).getByTestId('drawer-category') as HTMLSelectElement).value).toBeTruthy();
+      expect(within(dlg).getByRole('button', { name: '确认入库' }).hasAttribute('disabled')).toBe(
+        false,
+      );
+    });
+    const calls = armConfirmFailure(status, code, details);
+    spy.mockClear();
+    fireEvent.click(within(dlg).getByRole('button', { name: '确认入库' }));
+    const alert = await within(dlg).findByRole('alert');
+    expect(alert.getAttribute('data-copy-key')).toBe('common.error');
+    expect(alert.textContent).toBe(COPY['common.error']);
+    expect(screen.getByRole('dialog')).toBe(dlg);
+    expect(sawEntriesInvalidate(spy.mock.calls)).toBe(false);
+    expect(within(dlg).getByRole('button', { name: '确认入库' }).hasAttribute('disabled')).toBe(
+      false,
+    );
+    expect(calls()).toBe(1);
+    return dlg;
+  } finally {
+    spy.mockRestore();
+  }
 }
 
 beforeEach(() => {
@@ -248,6 +309,19 @@ describe('FE-4 P08 问老己', () => {
         olap.value,
       ),
     );
+  });
+
+  it('存为条目 confirm 返回 409 already_confirmed：对话框不关，显示 common.error，不失效 entries，按钮恢复可点', async () => {
+    await expectSaveConfirmFailure(409, 'STATE_CONFLICT', { reason: 'already_confirmed' });
+  });
+
+  it('存为条目 confirm 返回 500：对话框不关，显示 common.error，不失效 entries，按钮恢复可点；重开后错误被清掉', async () => {
+    const dlg = await expectSaveConfirmFailure(500, 'INTERNAL_ERROR');
+    fireEvent.click(within(dlg).getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '存为条目' }));
+    const again = await screen.findByRole('dialog');
+    expect(again.querySelector('[data-copy-key="common.error"]')).toBeNull();
   });
 
   it('cite_invalid 回答展示 qa.non_kb_tag 且不渲染引用列表', async () => {
