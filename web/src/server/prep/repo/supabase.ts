@@ -8,6 +8,7 @@ import {
   assertStepStatus,
   cardRedact,
   deriveAnalyzeStatus,
+  j14FreePendingAfterEdit,
   type JobCardInsert,
   type JobCardRepo,
   type JobCardRow,
@@ -17,7 +18,7 @@ import {
 
 /** 0002 列清单，顺序与 JOB_CARD_COLUMNS 一致。select 用这份字面量，不写 *。 */
 export const JOB_CARD_COLS =
-  'id,user_id,title,company,jd_text,jd_file_id,resume_file_id,self_intro,resume_snapshot,j14_free_regen_used,config_snapshot,step_status,analyze_status,questions_status,match_score,match_basis,confidence,breakdown_json,match_json,plan_json,questions_json,generic_questions,progress,stale,last_error,created_at,updated_at,deleted_at,redact_status,redact_fail_reason';
+  'id,user_id,title,company,jd_text,jd_file_id,resume_file_id,self_intro,resume_snapshot,j14_free_regen_used,config_snapshot,step_status,analyze_status,questions_status,match_score,match_basis,confidence,breakdown_json,match_json,plan_json,questions_json,generic_questions,progress,stale,last_error,created_at,updated_at,deleted_at,redact_status,redact_fail_reason,j14_free_pending';
 
 type DbError = { code?: string; message?: string } | null;
 type R<T> = { data: T | null; error: DbError };
@@ -157,10 +158,42 @@ export class SupabaseJobCardRepo implements JobCardRepo {
     const current = await this.get(userId, id);
     if (!current) return null;
     const redact = cardRedact(patch.redact_status, patch.redact_fail_reason);
-    const cols = Object.fromEntries(
+    const cols: Record<string, unknown> = Object.fromEntries(
       Object.entries({ ...patch, ...redact }).filter(([k]) => k !== 'updated_at'),
     );
+    if (
+      j14FreePendingAfterEdit(current, {
+        redact_status: redact.redact_status,
+        resume_snapshot: patch.resume_snapshot,
+      })
+    ) {
+      cols.j14_free_pending = true;
+    }
     return this.writeOwned(userId, id, current, cols);
+  }
+
+  /**
+   * 一条条件 UPDATE。只有 pending 且 used=false 的未软删本卡返回行。
+   * 同时标 generating，使输掉的请求读到进行中，不能再开一轮。
+   */
+  async claimJ14FreeRegen(userId: string, id: string): Promise<boolean> {
+    const updated = check(
+      await this.db
+        .from('job_card')
+        .update({
+          j14_free_regen_used: true,
+          j14_free_pending: false,
+          analyze_status: 'generating',
+        })
+        .eq('id', id)
+        .eq('user_id', userId)
+        .is('deleted_at', null)
+        .eq('j14_free_pending', true)
+        .eq('j14_free_regen_used', false)
+        .select('id')
+        .maybeSingle(),
+    );
+    return updated != null;
   }
 
   async list(userId: string): Promise<JobCardRow[]> {

@@ -172,6 +172,7 @@ function blank(id: string, kind: Kind): JobCardRow {
     deleted_at: null,
     redact_status: null,
     redact_fail_reason: null,
+    j14_free_pending: false,
   };
 }
 

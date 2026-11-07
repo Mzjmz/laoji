@@ -2790,3 +2790,15 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `KnowledgeShell` 的 TODO 改为现状说明：窄屏已用 NarrowFold 把 SpaceNav / AskPanel 放进主区；AppShell 顶栏（header 与右侧槽）已是 flex-wrap。
 
 用例：附录 E 的 AC-09-5a、AC-09-5b、AC-09-6、AC-09-22 证据行仍指向 `web/tests/prep-ui.test.tsx`。AC-09-30 证据行仍指向 `web/tests/server/prep/match.test.ts`。
+
+## T53-01 服务端 J14 免费重新生成
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。
+
+批准来源：老板 2026-11-07 14:15 经总控PM。只在本地 Docker 测试库执行。迁移 `supabase/migrations/0021_job_card_j14_free_pending.sql` 给 `job_card` 增加 `j14_free_pending boolean not null default false`，不回填。已经从 failed 写成 ok 的旧行保持 false。回滚文件是 `supabase/migrations/down/0021_job_card_j14_free_pending.down.sql`。这一列不进 API。
+
+曾经 `redact_status=failed`，其后一次写入换成带非空快照的 `ok`，且 `j14_free_regen_used` 仍为 false 时，内存和 Supabase 的 `writeEdit` 把 `j14_free_pending` 置 true。普通重传、失败重传、建卡即失败不置。免费重新生成用一条条件 UPDATE 把 used 置 true、pending 置 false，并在同一条语句里把 `analyze_status` 置为 `generating`。只有抢到的请求不预留、不结算 `jobprep_daily`。赢家写事件 `j14_free_regen_used`，props 只有 `job_card_id`。事件写失败不让生成失败，flag 不回滚，不保证事件只有一条。
+
+`web/tests/static/appendix-d-whitelist.test.ts` 去掉服务端未写例外。健康检查的迁移头改为 0021。AC-09-27 仍指向 `web/tests/server/prep/pipeline.test.ts`。AC-09-41 与 AC-G-17 的证据行不变。AC-OPS-1 仍是人工，staging。
+
+用例：`web/tests/server/prep/j14-free-pending-repo.test.ts`、`web/tests/server/prep/j14-free-regen-admit.test.ts`、`web/tests/server/prep/j14-free-regen-charge.test.ts`、`web/tests/db/j14-free-pending.test.ts`。

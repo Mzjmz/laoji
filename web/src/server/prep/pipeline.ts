@@ -6,6 +6,8 @@ import { trackPrepEvent } from '@/server/kb/services/events';
 import { HttpError, notFound } from '@/server/http/respond';
 import { PrepCardDb } from '@/server/prep/cards';
 import {
+  assertCircuitClosed,
+  assertJobprepRate,
   breakdownCards,
   breakdownHold,
   generateBreakdown,
@@ -318,11 +320,13 @@ async function skipPlan(
   ctx: Ctx,
   id: string,
   token: string | null,
+  free = false,
 ): Promise<JobCard> {
   const now = ctx.clock.now().getTime();
-  const noted = token
-    ? await notePrepStep2Failed(id, token, now)
-    : markPrepStep2Failed(id) !== null;
+  // 免费路径没有配额租约。步骤 2 失败仍要写成 partial，不能当成迟到结果丢掉。
+  const noted =
+    free ||
+    (token ? await notePrepStep2Failed(id, token, now) : markPrepStep2Failed(id) !== null);
   if (!noted) {
     await logLatePrepResult(ctx.repo, ctx.userId, id, 'match', 'jobprep_daily');
     const current = await repo.get(ctx.userId, id);
@@ -389,11 +393,11 @@ function withDeadline(ctx: Ctx, deadlineAt: number | undefined): Ctx {
   };
 }
 
-function runPlan(ctx: Ctx, repo: JobCardRepo, jobCardId: string) {
-  const lease = prepReservation(jobCardId);
+function runPlan(ctx: Ctx, repo: JobCardRepo, jobCardId: string, freeRegen = false) {
+  const lease = freeRegen ? undefined : prepReservation(jobCardId);
   // 步骤 3 只调用 get / applyPlan。构造器参数仍标成内存仓库，运行时就是这份 JobCardRepo。
   return generateChecklist(ctx, new PrepCardDb(repo as MemoryJobCardRepo), jobCardId, {
-    leaseToken: lease?.leaseToken ?? null,
+    leaseToken: freeRegen ? null : (lease?.leaseToken ?? null),
   });
 }
 
@@ -401,8 +405,8 @@ function runPlan(ctx: Ctx, repo: JobCardRepo, jobCardId: string) {
  * 步骤 2 成功 → 结算一次再跑步骤 3。
  * 步骤 2 失败 → 步骤 3 skipped，不计次。步骤 3 失败不再动配额。
  */
-async function runFromMatch(ctx: Ctx, repo: JobCardRepo, jobCardId: string) {
-  const lease = prepReservation(jobCardId);
+async function runFromMatch(ctx: Ctx, repo: JobCardRepo, jobCardId: string, freeRegen = false) {
+  const lease = freeRegen ? undefined : prepReservation(jobCardId);
   const token = lease?.status === 'reserved' ? lease.leaseToken : null;
   const now = ctx.clock.now().getTime();
   await generateMatch(ctx, jobCardId, {
@@ -410,12 +414,13 @@ async function runFromMatch(ctx: Ctx, repo: JobCardRepo, jobCardId: string) {
     requireReady: false,
     leaseToken: token,
     repo,
-    settleHold: token
-      ? async () => {
-          const hold = breakdownHold(jobCardId);
-          if (hold) await hold.settle();
-        }
-      : undefined,
+    settleHold:
+      !freeRegen && token
+        ? async () => {
+            const hold = breakdownHold(jobCardId);
+            if (hold) await hold.settle();
+          }
+        : undefined,
   });
   if (token && takePrepDiscarded(jobCardId)) {
     const current = await repo.get(ctx.userId, jobCardId);
@@ -424,9 +429,9 @@ async function runFromMatch(ctx: Ctx, repo: JobCardRepo, jobCardId: string) {
   }
   const row = await repo.get(ctx.userId, jobCardId);
   if (!row) throw notFound();
-  if (row.step_status.match !== 'ok') return skipPlan(repo, ctx, jobCardId, token);
-  await settleStep2(jobCardId, token, now);
-  return runPlan(ctx, repo, jobCardId);
+  if (row.step_status.match !== 'ok') return skipPlan(repo, ctx, jobCardId, token, freeRegen);
+  if (!freeRegen) await settleStep2(jobCardId, token, now);
+  return runPlan(ctx, repo, jobCardId, freeRegen);
 }
 
 function skillCount(row: JobCardRow): number {
@@ -466,16 +471,30 @@ export async function recordAnalyzeDone(
   }
 }
 
-/** 步骤 1→2→3。同卡同类 reserved 且 phase=running 时直接 409，不预留、不调模型。 */
-export async function runPrepPipeline(
+/** 赢家写 j14_free_regen_used。失败不让生成失败，flag 不回滚。不保证事件只一条。 */
+async function recordFreeRegen(ctx: Ctx, jobCardId: string): Promise<void> {
+  try {
+    await trackPrepEvent(
+      ctx.repo,
+      ctx.userId,
+      'j14_free_regen_used',
+      { job_card_id: jobCardId },
+      [],
+    );
+  } catch {
+    console.error(JSON.stringify({ code: 'EVENT_WRITE_FAILED', name: 'j14_free_regen_used' }));
+  }
+}
+
+/** 计次路径。熔断和频控已在外面查过时 skipGates，避免每分钟名额算两次。 */
+async function runChargedPrep(
   ctx: Ctx,
+  repo: JobCardRepo,
   jobCardId: string,
-  taskId = crypto.randomUUID(),
-  routeRepo?: JobCardRepo,
-  opts?: { deadlineAt?: number },
+  taskId: string,
+  deadlineAt: number | undefined,
+  skipGates: boolean,
 ) {
-  const runCtx = withDeadline(ctx, opts?.deadlineAt);
-  const repo = cards(routeRepo);
   const quotaDate = shanghaiDate(ctx.clock.now());
   const limits = await ctx.repo.getQuotaLimits(ctx.userId);
   const admitted = await admitPrepGenerate(prepReservations(), {
@@ -491,7 +510,7 @@ export async function runPrepPipeline(
     if (!row) throw notFound();
     return toJobCard(row);
   }
-  const startedMs = runCtx.clock.now().getTime();
+  const startedMs = ctx.clock.now().getTime();
   let releasedHold = false;
   if (admitted.regenerated) {
     const hold = breakdownHold(jobCardId);
@@ -502,18 +521,19 @@ export async function runPrepPipeline(
   }
   let started = false;
   try {
-    const first = await generateBreakdown(runCtx, jobCardId, {
-      deadlineAt: opts?.deadlineAt,
+    const first = await generateBreakdown(ctx, jobCardId, {
+      deadlineAt,
       repo,
+      skipGates,
     });
     started = true;
     if (first.step_status?.breakdown !== 'ok') {
       await releaseReservation(admitted.reservation.id, 'step1_failed');
       return first;
     }
-    const out = await runFromMatch(runCtx, repo, jobCardId);
+    const out = await runFromMatch(ctx, repo, jobCardId);
     await syncReservation(admitted.reservation.id, await repo.get(ctx.userId, jobCardId));
-    await recordAnalyzeDone(runCtx, repo, jobCardId, startedMs);
+    await recordAnalyzeDone(ctx, repo, jobCardId, startedMs);
     return out;
   } catch (err) {
     if (!started && admitted.undo) {
@@ -524,4 +544,77 @@ export async function runPrepPipeline(
     }
     throw err;
   }
+}
+
+/**
+ * 免费路径：不预留、不结算。资格已在条件更新里消耗，步骤 1 失败不退回。
+ * 若有 awaiting_retry，只释放，不插入替代预留。
+ */
+async function runFreePrep(
+  ctx: Ctx,
+  repo: JobCardRepo,
+  jobCardId: string,
+  deadlineAt: number | undefined,
+  awaitingId: string | null,
+) {
+  if (awaitingId) {
+    await releaseReservation(awaitingId, 'user_regenerate');
+    const hold = breakdownHold(jobCardId);
+    if (hold) await hold.release();
+  }
+  await recordFreeRegen(ctx, jobCardId);
+  const startedMs = ctx.clock.now().getTime();
+  const first = await generateBreakdown(ctx, jobCardId, {
+    deadlineAt,
+    repo,
+    skipGates: true,
+    skipHold: true,
+  });
+  if (first.step_status?.breakdown !== 'ok') return first;
+  const out = await runFromMatch(ctx, repo, jobCardId, true);
+  await recordAnalyzeDone(ctx, repo, jobCardId, startedMs);
+  return out;
+}
+
+/** 步骤 1→2→3。同卡同类 reserved 且 phase=running，或 analyze_status=generating 时直接 409。 */
+export async function runPrepPipeline(
+  ctx: Ctx,
+  jobCardId: string,
+  taskId = crypto.randomUUID(),
+  routeRepo?: JobCardRepo,
+  opts?: { deadlineAt?: number },
+) {
+  const runCtx = withDeadline(ctx, opts?.deadlineAt);
+  const repo = cards(routeRepo);
+  const reservations = prepReservations();
+  const idem = prepIdemKey('jobprep_daily', jobCardId, taskId);
+  const same = await reservations.findByIdem(idem);
+  if (same) {
+    const row = await repo.get(ctx.userId, jobCardId);
+    if (!row) throw notFound();
+    return toJobCard(row);
+  }
+  const active = await reservations.findActive('jobprep_daily', jobCardId);
+  if (active?.phase === 'running') throw TASK_IN_PROGRESS();
+  const row = await repo.get(ctx.userId, jobCardId);
+  if (row?.analyze_status === 'generating') throw TASK_IN_PROGRESS();
+  // 熔断和频控在争抢之前。拒绝时不消耗免费位。缺卡仍由计次路径按原顺序 404，这里不占每分钟名额。
+  await assertCircuitClosed();
+  if (!row) return runChargedPrep(runCtx, repo, jobCardId, taskId, opts?.deadlineAt, true);
+  await assertJobprepRate(ctx.userId);
+  const won = await repo.claimJ14FreeRegen(ctx.userId, jobCardId);
+  if (won) {
+    return runFreePrep(
+      runCtx,
+      repo,
+      jobCardId,
+      opts?.deadlineAt,
+      active?.phase === 'awaiting_retry' ? active.id : null,
+    );
+  }
+  const again = await repo.get(ctx.userId, jobCardId);
+  if (again?.analyze_status === 'generating') throw TASK_IN_PROGRESS();
+  const racing = await reservations.findActive('jobprep_daily', jobCardId);
+  if (racing?.phase === 'running') throw TASK_IN_PROGRESS();
+  return runChargedPrep(runCtx, repo, jobCardId, taskId, opts?.deadlineAt, true);
 }

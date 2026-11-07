@@ -27,7 +27,7 @@ const EMPTY: Row = Object.assign(
   { analyze_status: 'none', questions_status: 'none', match_score: null, match_basis: null },
   { confidence: null, breakdown_json: null, match_json: null, plan_json: null },
   { questions_json: null, generic_questions: false, progress: 0, stale: false },
-  { last_error: null, deleted_at: null, redact_status: null, redact_fail_reason: null },
+  { last_error: null, deleted_at: null, redact_status: null, redact_fail_reason: null, j14_free_pending: false },
   { step_status: { breakdown: 'pending', match: 'pending', plan: 'pending' } },
 );
 
