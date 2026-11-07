@@ -13,3 +13,4 @@ web/tsconfig.tsbuildinfo
 web/test-results/
 web/playwright-report/
 web/blob-report/
+eval/fixtures/bridge-out/
