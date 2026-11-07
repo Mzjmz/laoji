@@ -200,3 +200,105 @@ describe('T51-02 staging env template', () => {
     expect(`${dev.stdout}${dev.stderr}`).not.toContain('dev');
   });
 });
+
+describe('T73-02 real local staging env', () => {
+  const example = fs.readFileSync(EXAMPLE, 'utf8');
+  const anon = 'sb_publishable_TESTONLY';
+  const role = 'sb_secret_TESTONLY';
+
+  function writeTempNamed(body: string, name: string): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't73-02-'));
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, body, 'utf8');
+    return file;
+  }
+
+  function filled(): string {
+    return withValue(
+      withValue(example, 'SUPABASE_ANON_KEY', anon),
+      'SUPABASE_SERVICE_ROLE_KEY',
+      role,
+    );
+  }
+
+  function output(args: string[]) {
+    const result = run(args);
+    return { result, out: `${result.stdout}${result.stderr}` };
+  }
+
+  it('template mode still rejects sb_secret_ and sb_publishable_', () => {
+    const { result, out } = output([writeTemp(filled())]);
+    expect(result.status).not.toBe(0);
+    expect(out).toContain('suspected secret: SUPABASE_ANON_KEY (key-prefix)');
+    expect(out).toContain('suspected secret: SUPABASE_SERVICE_ROLE_KEY (key-prefix)');
+    expect(out).not.toContain('wrong prefix');
+    expect(out).not.toContain(anon);
+    expect(out).not.toContain(role);
+  });
+
+  it('default file path stays template mode', () => {
+    const def = run([]);
+    expect(def.status).toBe(0);
+    expect(def.stdout.trim()).toBe('ok');
+    expect(def.stderr).toBe('');
+
+    const { result, out } = output([writeTempNamed(example, '.env.staging.local')]);
+    expect(result.status).not.toBe(0);
+    expect(out).toContain('wrong prefix: SUPABASE_ANON_KEY (publishable-or-jwt)');
+    expect(out).toContain('wrong prefix: SUPABASE_SERVICE_ROLE_KEY (secret-or-jwt)');
+    expect(out).not.toContain('<SUPABASE_ANON_KEY>');
+    expect(out).not.toContain('<SUPABASE_SERVICE_ROLE_KEY>');
+  });
+
+  it('real mode accepts the correct prefixes and a legacy JWT', () => {
+    const ok = run([writeTempNamed(filled(), '.env.staging.local')]);
+    expect(ok.status).toBe(0);
+    expect(ok.stdout.trim()).toBe('ok');
+    expect(ok.stderr).toBe('');
+
+    const jwt = fakeJwt();
+    const jwtBody = withValue(
+      withValue(example, 'SUPABASE_ANON_KEY', jwt),
+      'SUPABASE_SERVICE_ROLE_KEY',
+      jwt,
+    );
+    const jwtRun = run([writeTempNamed(jwtBody, '.env.staging.local')]);
+    expect(jwtRun.status).toBe(0);
+    expect(`${jwtRun.stdout}${jwtRun.stderr}`).not.toContain(jwt);
+  });
+
+  it('real mode rejects swapped prefixes, the placeholder, and an sk- value', () => {
+    const swapped = withValue(
+      withValue(example, 'SUPABASE_ANON_KEY', role),
+      'SUPABASE_SERVICE_ROLE_KEY',
+      anon,
+    );
+    const swap = output([writeTempNamed(swapped, '.env.staging.local')]);
+    expect(swap.result.status).not.toBe(0);
+    expect(swap.out).toContain('wrong prefix: SUPABASE_ANON_KEY (publishable-or-jwt)');
+    expect(swap.out).toContain('wrong prefix: SUPABASE_SERVICE_ROLE_KEY (secret-or-jwt)');
+    expect(swap.out).not.toContain('suspected secret: SUPABASE_ANON_KEY');
+    expect(swap.out).not.toContain('suspected secret: SUPABASE_SERVICE_ROLE_KEY');
+    expect(swap.out).not.toContain(anon);
+    expect(swap.out).not.toContain(role);
+
+    const paste = output([
+      writeTempNamed(
+        withValue(filled(), 'SUPABASE_ANON_KEY', '__PASTE_HERE__'),
+        '.env.staging.local',
+      ),
+    ]);
+    expect(paste.result.status).not.toBe(0);
+    expect(paste.out).toContain('missing: SUPABASE_ANON_KEY');
+    expect(paste.out).not.toContain('wrong prefix: SUPABASE_ANON_KEY');
+    expect(paste.out).not.toContain('__PASTE_HERE__');
+
+    const sk = `sk-${'ab'.repeat(16)}`;
+    const skRun = output([
+      writeTempNamed(withValue(filled(), 'OPENAI_API_KEY', sk), '.env.staging.local'),
+    ]);
+    expect(skRun.result.status).not.toBe(0);
+    expect(skRun.out).toContain('suspected secret: OPENAI_API_KEY (sk-prefix)');
+    expect(skRun.out).not.toContain(sk);
+  });
+});
