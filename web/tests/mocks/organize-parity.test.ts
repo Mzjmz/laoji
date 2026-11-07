@@ -447,6 +447,45 @@ describe('知识库处理器上的会话来源', () => {
   });
 });
 
+describe('知识库处理器上的简历与 JD', () => {
+  beforeEach(() => {
+    server.use(...knowledgeHandlers);
+  });
+
+  it('purpose=resume 上传后整理拿不到原文，与服务端一样 404 且不扣次', async () => {
+    const secret = '简历原文-不该进整理';
+    const fd = new FormData();
+    fd.set('purpose', 'resume');
+    fd.set('file', new File([secret], 'cv.md', { type: 'text/markdown' }));
+    const up = await fetch('http://localhost/api/v1/files', { method: 'POST', body: fd });
+    expect(up.status).toBe(201);
+    const file = (await up.json()) as { id?: string };
+    expect(file.id).toEqual(expect.any(String));
+    expect(st.uploads.some((row) => row.id === file.id)).toBe(false);
+    const org = await api('/organize', { source: { file_ids: [file.id] } });
+    expect(org.status).toBe(404);
+    expect(obj(org).code).toBe('NOT_FOUND');
+    expect(obj(org).original_text).toBeUndefined();
+    expect(JSON.stringify(org.json)).not.toContain(secret);
+    expect(st.organizeUsed).toBe(0);
+    expect(st.tasks.size).toBe(0);
+  });
+
+  it('purpose=jd 上传后整理读到正文，与服务端一样 200', async () => {
+    const text = '岗位要求熟悉 Hive 与 Spark';
+    const fd = new FormData();
+    fd.set('purpose', 'jd');
+    fd.set('file', new File([text], 'jd.md', { type: 'text/markdown' }));
+    const up = await fetch('http://localhost/api/v1/files', { method: 'POST', body: fd });
+    expect(up.status).toBe(201);
+    const file = (await up.json()) as { id?: string };
+    const org = await api('/organize', { source: { file_ids: [file.id] } });
+    expect(org.status).toBe(200);
+    expect(obj(org).original_text).toContain(text);
+    expect(st.organizeUsed).toBe(1);
+  });
+});
+
 describe('默认栈上的上传与读书整理', () => {
   it('POST /files 写入解析文本，随后 file_ids 整理为 200', async () => {
     const fd = new FormData();
