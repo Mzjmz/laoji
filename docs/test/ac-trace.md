@@ -2604,7 +2604,7 @@ P05 草稿条主按钮是 `t('entry.draft_overwrite_title')`（恢复草稿）�
 
 `docs/ops/回滚与恢复.md` 写应用回滚（Vercel Promote 上一版，生产须老板批准）、迁移只前滚、从 GitHub Artifact 下载 `db-backup` 后 `gpg -d` 再在 staging 执行 `pg_restore --clean --if-exists -n public` 的命令骨架。口令名只用 `BACKUP_PASSPHRASE`，不写值。演练记录留下耗时、操作人和结果。staging 未开放前不执行演练，该文只备操作说明。`docs/ops/上线runbook.md` 第 5 节与 `docs/ops/runbook.md` 第 4 节仍指向该文。
 
-`daily.yml` 的 `retention-days` 是 7，上线 runbook 第 2 节写保留 14 天。不改这两处。对应用例标 `it.fails`，注释标 DEFECT。
+`daily.yml` 的 `retention-days` 是 7，上线 runbook 第 2 节同样写保留 7 天。对应用例已从 `it.fails` 改为 `it`。T67-04 把这两处写成一致，不改 `daily.yml`。
 
 用例：`web/tests/static/rollback-restore-doc.test.ts`。附录 E 的 AC-OPS-1、AC-OPS-2 仍是人工，staging。
 
@@ -2738,3 +2738,11 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `web/tests/mocks/organize-parity.test.ts` 的三条用例去掉 `it.fails`。对比页未选分类已由 T67-05 禁用确认。问老己存为条目已由 T67-06 修。
 
 用例：`web/tests/mocks/organize-parity.test.ts`。附录 E 的 AC-06-1 仍指向 `web/tests/components/entry-organize-action.test.tsx`，AC-06-2 仍指向原来的 drawer 用例。
+
+## T67-04 备份保留天数统一为 7 天
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `.github/workflows/daily.yml`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+产品裁定以 PRD §4「备份保留 7 天」为准。`daily.yml` 的 `retention-days` 仍是 7。`docs/ops/上线runbook.md` 第 2 节的 `db-backup` 保留天数从 14 改为 7。`docs/ops/回滚与恢复.md` 写明两处都是 7 天，不再写「两处不一致」。`web/tests/static/rollback-restore-doc.test.ts` 的保留天数用例从 `it.fails` 改为 `it`，断言两边都是 7 天。
+
+用例：`web/tests/static/rollback-restore-doc.test.ts`。附录 E 的 AC-OPS-1、AC-OPS-2 仍是人工，staging。
