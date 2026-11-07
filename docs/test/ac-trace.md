@@ -2925,3 +2925,10 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 文件名以 `.local` 结尾时，`scripts/staging/check-env.mjs` 按真实本地文件检查（没有开关）。`SUPABASE_ANON_KEY` 必须以 `sb_publishable_` 开头或是旧式 JWT，`SUPABASE_SERVICE_ROLE_KEY` 必须以 `sb_secret_` 开头或是旧式 JWT。这两个键上的这两种前缀和旧式 JWT 不记为疑似密钥。`sb_secret_` 放进 `SUPABASE_ANON_KEY` 报错 `wrong prefix`。值等于 `__PASTE_HERE__` 记为缺失。`sk-`、`xai-`、`ghp_`、`github_pat_`、私钥和 `AKIA` 仍对每个键生效。默认文件 `web/.env.staging.example` 以及任何非 `.local` 文件仍是模板模式，`sb_secret_`、`sb_publishable_` 和长 JWT 仍记为疑似密钥。报错只写变量名和种类，不写值。
 
 用例：`web/tests/static/env-staging-example.test.ts`。附录 E 的证据行不改。
+
+## T72-01 staging 只读就绪
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。AC-OPS-2 仍是人工，staging。不改业务 src，不改 openapi，不改基线 PNG，没有新迁移。
+
+`scripts/staging/health-readonly.mjs` 只允许 `APP_ENV=staging` 和 `https://<ref>.supabase.co`，拒绝生产标记，请求只读。不放宽 `scripts/ops/health-check.mjs`。用例：`web/tests/static/health-readonly.test.ts`。`health-check.test.ts` 新增一条 `it.fails`：本机健康检查的表探针在 PostgreSQL 15 上 UNION 语法错误，本项不改那个脚本。
+

@@ -272,4 +272,11 @@ describe('scripts/ops/health-check', () => {
     const source = fs.readFileSync(SCRIPT, 'utf8');
     expect(source).not.toMatch(/db push|db reset|migration up|supabase db|git push/);
   });
+
+  it.fails('DEFECT: 表探针的 LIMIT 写在 UNION 前，PostgreSQL 15 语法错误', () => {
+    // DEFECT: `(select 1 from public.t limit 0 union all select 1)` 在 PostgreSQL 15 的 UNION 处语法错误。
+    // 本机 supabase_db_laoji 的 psql 退出码 3（2026-11-07）。T72-01 不改 scripts/ops/health-check.mjs。
+    const sql = readOnlySql(['profile']);
+    expect(sql).not.toContain('limit 0 union all');
+  });
 });
