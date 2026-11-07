@@ -2780,3 +2780,13 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `web/tests/components/ask-p08.test.tsx` 的 409 `STATE_CONFLICT`（`details.reason=already_confirmed`）用例在失败断言之后点「取消」关掉对话框，再点「存为条目」重新打开。新对话框里没有 `role=alert`，也没有 `data-copy-key="common.error"`，「确认入库」没有 `disabled`。组件代码不改。500 那条重开断言保持原样。
 
 用例：`web/tests/components/ask-p08.test.tsx`。附录 E 的 AC-08 证据行仍指向原来的用例。
+
+## T69-02 confidence 文案说明与过时注释
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改运行逻辑，不加可见文案，不改基线 PNG。没有新迁移。
+
+`JobCardSummary.confidence` 的 openapi 说明改为：basis=resume 且 low 才对应 `prep.match_low_conf`（§4.6）；basis≠resume 时 confidence 必为 low，文案按 `match_basis` 说明，不显示 `prep.match_low_conf`。`web/src/api/generated/schema.d.ts` 由 `gen:api` 重生成，只改这句注释。`web/src/server/prep/score.ts` 删掉把旧说明标成 DEFECT 的注释；计分与 notice 选择不变。上文 T49-04 的验收不变：kb/self 显示 `prep.match_no_resume`，none 显示 `prep.match_guide`，只有简历依据且 low 才显示 `prep.match_low_conf`。
+
+`KnowledgeShell` 的 TODO 改为现状说明：窄屏已用 NarrowFold 把 SpaceNav / AskPanel 放进主区；AppShell 顶栏（header 与右侧槽）已是 flex-wrap。
+
+用例：附录 E 的 AC-09-5a、AC-09-5b、AC-09-6、AC-09-22 证据行仍指向 `web/tests/prep-ui.test.tsx`。AC-09-30 证据行仍指向 `web/tests/server/prep/match.test.ts`。

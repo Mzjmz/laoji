@@ -1211,7 +1211,7 @@ export interface components {
              */
             match_basis?: "resume" | "kb" | "self" | "none" | null;
             /**
-             * @description low→prep.match_low_conf（§4.6）；basis≠resume 必为 low
+             * @description basis=resume 且 low→prep.match_low_conf（§4.6）；basis≠resume 必为 low，文案按 basis 字段说明，不显示 match_low_conf
              * @enum {string|null}
              */
             confidence?: "normal" | "low" | null;
