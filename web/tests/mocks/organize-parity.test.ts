@@ -447,30 +447,28 @@ describe('知识库处理器上的会话来源', () => {
   });
 });
 
-describe('DEFECT 不改产品代码', () => {
-  it.fails('DEFECT: POST /files 不写入解析文本，随后 file_ids 整理应为 200', async () => {
+describe('默认栈上的上传与读书整理', () => {
+  it('POST /files 写入解析文本，随后 file_ids 整理为 200', async () => {
     const fd = new FormData();
     fd.set('file', new File(['甲段正文'], 'note.md', { type: 'text/markdown' }));
     const up = await fetch('http://localhost/api/v1/files', { method: 'POST', body: fd });
     expect(up.status).toBe(201);
     const file = (await up.json()) as { id?: string };
     const org = await api('/organize', { source: { file_ids: [file.id] } });
-    // DEFECT: files 处理器不把 extracted_text 放进整理可读的上传行。未知文件是 404。不改 POST /files。
     expect(org.status).toBe(200);
     expect(obj(org).original_text).toContain('甲段正文');
   });
 
-  it.fails('DEFECT: 读书会话带第二个 source 键仍被 fe-b-chat 接成 200', async () => {
+  it('读书会话带第二个 source 键返回 400 one_of', async () => {
     const created = await api('/conversations', { type: 'reading', book_title: '虚构书' });
     expect(created.status).toBe(201);
     const org = await api('/organize', {
       source: { conversation_id: obj(created).id, text: '另一来源' },
     });
-    // DEFECT: fe-b-chat 先匹配 conversation_id，不查 one_of。服务端是 400。不改 fe-b-chat。
     expectDetails(org, 400, 'VALIDATION_ERROR', { field: 'source', reason: 'one_of' });
   });
 
-  it.fails('DEFECT: 读书整理再次确认在 fe-b-chat 删任务后变成 404', async () => {
+  it('读书整理再次确认是 409 already_confirmed', async () => {
     const created = await api('/conversations', { type: 'reading', book_title: '虚构书' });
     expect(created.status).toBe(201);
     const org = await api('/organize', { source: { conversation_id: obj(created).id } });
@@ -479,7 +477,6 @@ describe('DEFECT 不改产品代码', () => {
     const first = await api(`/organize/${taskId}/confirm`, { items: [{ title: '观点' }] });
     expect(first.status).toBe(201);
     const again = await api(`/organize/${taskId}/confirm`, { items: [{ title: '观点' }] });
-    // DEFECT: chat 确认后删掉自己的任务，第二次落到知识库变成 404。服务端是 409 already_confirmed。
     expectDetails(again, 409, 'STATE_CONFLICT', { reason: 'already_confirmed' });
   });
 });

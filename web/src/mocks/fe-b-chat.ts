@@ -103,7 +103,7 @@ interface State {
     conversationId?: string;
     file_ids?: string[];
   } | null;
-  tasks: Map<string, { book: string; items: EntryInput[] }>;
+  tasks: Map<string, { book: string; items: EntryInput[]; confirmed: boolean }>;
   files: Map<string, MockUpload>;
 }
 const st: State = {
@@ -727,13 +727,30 @@ export const chatHandlers: HttpHandler[] = [
     return sse(frames);
   }),
   http.post(p('/organize'), async ({ request }) => {
-    let b: { source?: { conversation_id?: string } } | null = null;
+    let b: {
+      source?: {
+        text?: unknown;
+        file_ids?: unknown;
+        entry_id?: unknown;
+        conversation_id?: string;
+      };
+    } | null = null;
     try {
       b = await request.clone().json();
     } catch {
       return undefined;
     }
-    const id = b?.source?.conversation_id;
+    const source = b?.source;
+    if (source && typeof source === 'object' && !Array.isArray(source)) {
+      const keys = (['text', 'file_ids', 'entry_id', 'conversation_id'] as const).filter(
+        (key) => source[key] !== undefined,
+      );
+      // 服务端先要求 source 恰有一个来源。带 conversation_id 的多键在这里返回，不再整理。
+      if (keys.length !== 1 && source.conversation_id !== undefined) {
+        return err(400, 'VALIDATION_ERROR', { field: 'source', reason: 'one_of' });
+      }
+    }
+    const id = source && !Array.isArray(source) ? source.conversation_id : undefined;
     if (!id) return undefined;
     const c = findConv(id);
     if (!c || c.type !== 'reading') return err(404, 'NOT_FOUND');
@@ -753,7 +770,7 @@ export const chatHandlers: HttpHandler[] = [
     }));
     const settled = settleOrganize();
     const task_id = uuid();
-    st.tasks.set(task_id, { book: c.book_title || '未命名', items });
+    st.tasks.set(task_id, { book: c.book_title || '未命名', items, confirmed: false });
     return HttpResponse.json({
       task_id,
       original_text: c.book_title,
@@ -766,6 +783,8 @@ export const chatHandlers: HttpHandler[] = [
   http.post(p('/organize/:taskId/confirm'), async ({ params, request }) => {
     const task = st.tasks.get(String(params.taskId));
     if (!task) return undefined;
+    // 已确认留在 map 里。再次确认在改条目之前返回，不交给后面的 404。
+    if (task.confirmed) return err(409, 'STATE_CONFLICT', { reason: 'already_confirmed' });
     const b = (await request.json()) as { items?: EntryInput[] };
     const picked = b.items?.length ? b.items : task.items;
     const space = readingSpace();
@@ -791,7 +810,7 @@ export const chatHandlers: HttpHandler[] = [
     });
     cat.entry_count = before + out.length;
     space.entry_count = (space.entry_count ?? 0) + out.length;
-    st.tasks.delete(String(params.taskId));
+    task.confirmed = true;
     return HttpResponse.json(out, { status: 201 });
   }),
 ];

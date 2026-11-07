@@ -53,7 +53,7 @@ export const toExcerpt = (md = '') =>
     .trim()
     .slice(0, 120);
 
-/** 整理读的上传行。POST /files 不写这里（本项不改 files）。测试直接塞行。 */
+/** 整理读的上传行。entry/reading 的 POST /files 写入解析文本。测试仍可直接塞行。 */
 export interface MockOrganizeUpload {
   id: string;
   parse_status: string;
@@ -314,6 +314,16 @@ function pdfLiteralText(raw: string): string {
     );
   }
   return parts.join('');
+}
+
+/** md/txt 用正文。PDF 有页对象时只留括号里的字，否则整份文本。整理按这段查找。 */
+async function extractedUploadText(
+  ext: string,
+  file: { text?: () => Promise<string>; arrayBuffer?: () => Promise<ArrayBuffer> },
+): Promise<string> {
+  const raw = await fileText(file);
+  if (ext !== 'pdf' || !raw.startsWith('%PDF-')) return raw;
+  return raw.match(/\/Type\s*\/Page(?!s)/g) ? pdfLiteralText(raw) : raw;
 }
 
 async function fileText(file: {
@@ -1358,9 +1368,16 @@ export const knowledgeHandlers: HttpHandler[] = [
       return err(415, 'UNSUPPORTED_FILE_TYPE', { ext });
     }
     if (ext === 'pdf' && (await sparsePdf(f))) return err(422, 'SCANNED_PDF');
+    const id = uuid();
+    st.uploads.push({
+      id,
+      parse_status: 'done',
+      extracted_text: await extractedUploadText(ext, f),
+      file_deleted_at: null,
+    });
     return HttpResponse.json(
       {
-        id: uuid(),
+        id,
         purpose: (fd.get('purpose') as string) ?? 'entry',
         filename: f.name,
         mime: f.type,
