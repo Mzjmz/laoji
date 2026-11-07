@@ -14,7 +14,7 @@ import { qk } from '@/lib/api/hooks';
 import { createJobCard, getJobCard, updateJobCard } from '@/lib/api/prep';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { t, type CopyKey } from '@/lib/i18n';
-import { markJ14Recovered } from '@/lib/prep/j14-reupload';
+import { showsJ19bAfterJ14 } from '@/lib/prep/j14-reupload';
 import { jdLengthIssue, SELF_MAX } from '@/lib/prep/progress';
 import { resumeLibrary, type KnownResume } from '@/lib/prep/resumes';
 import type { PrepCard } from '@/lib/prep/types';
@@ -38,14 +38,6 @@ function ordinaryResumeReupload(card: PrepCard | null | undefined): boolean {
   // 没有 MSW notice 时，redact_status=failed 同样不是普通重传。
   if (card.redact_status === 'failed') return false;
   return true;
-}
-
-/** 无 MSW notice、免费次数还没用、卡片仍是脱敏失败。成功换上后弹 prep.resume_updated_free。 */
-function j14FreeReplacement(card: PrepCard | null | undefined): boolean {
-  if (!card?.id || !analyzedCard(card)) return false;
-  if (card.j14_free_regen_used) return false;
-  if (card.notice != null) return false;
-  return card.redact_status === 'failed';
 }
 
 export function JobCardForm({
@@ -150,13 +142,10 @@ export function JobCardForm({
       setFileName(up.filename ?? f.name);
       setLocalKey(null);
       void qc.invalidateQueries({ queryKey: qk.config });
-      // 文案来自附录 F。契约没有「已重传」字段；有 MSW notice 时仍不在这里弹免费句。
+      // 上传成功只弹普通重传。免费句要等 PATCH 成功并读回 pending。
       const replaced = mode === 'edit' && !!up.id && up.id !== (card?.resume_file_id ?? null);
       if (replaced && ordinaryResumeReupload(card)) {
         toast(t('prep.resume_updated'), 'prep.resume_updated');
-      } else if (replaced && j14FreeReplacement(card) && card?.id) {
-        markJ14Recovered(card.id);
-        toast(t('prep.resume_updated_free'), 'prep.resume_updated_free');
       }
     } catch (e) {
       if (
@@ -219,6 +208,19 @@ export function JobCardForm({
         mode === 'create' ? await createJobCard(body) : await updateJobCard(card?.id ?? '', body);
       void qc.invalidateQueries({ queryKey: qk.jobCards });
       void qc.invalidateQueries({ queryKey: qk.config });
+      if (mode === 'edit' && card?.id) {
+        try {
+          const read = await getJobCard(card.id);
+          qc.setQueryData(qk.jobCard(card.id), read);
+          if (showsJ19bAfterJ14(read)) {
+            toast(t('prep.resume_updated_free'), 'prep.resume_updated_free');
+          }
+          onSaved(read);
+          return;
+        } catch {
+          // 读回失败不提示免费。PATCH 已经成功。
+        }
+      }
       onSaved(saved);
     } catch (e) {
       const r = handleApiError(e, 'prep', { 功能: '岗位解析' });

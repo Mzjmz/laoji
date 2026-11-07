@@ -22,10 +22,7 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
     queryKey: qk.jobCards,
     queryFn: () => listJobCards(),
   });
-  const items = (list.data?.items ?? []).map((item) => ({
-    ...item,
-    j14_free_pending: false,
-  }));
+  const items = list.data?.items ?? [];
   const [selected, setSelected] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [liveProgress, setLiveProgress] = useState<number | null>(null);
