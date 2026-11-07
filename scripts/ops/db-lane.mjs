@@ -113,7 +113,24 @@ function tcp(host, port) {
   });
 }
 
-function realFetch(url, env) {
+/** Legacy JWT: three base64url segments, first starts with eyJ. Never logs the key. */
+export function isLegacyJwt(key) {
+  return /^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key);
+}
+
+/** @param {string} url @param {NodeJS.ProcessEnv} env @returns {Record<string, string>} */
+export function probeHeaders(url, env) {
+  /** @type {Record<string, string>} */
+  const headers = {};
+  if (url.endsWith('/auth/v1/health')) return headers;
+  const key = (env.SUPABASE_ANON_KEY ?? '').trim();
+  if (!key) return headers;
+  headers.apikey = key;
+  if (isLegacyJwt(key)) headers.Authorization = `Bearer ${key}`;
+  return headers;
+}
+
+export function realFetch(url, env) {
   if (
     !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):55321\/(auth\/v1\/health|rest\/v1\/|storage\/v1\/status)$/.test(
       url,
@@ -121,15 +138,7 @@ function realFetch(url, env) {
   ) {
     return Promise.reject(new Error('fetch'));
   }
-  /** @type {Record<string, string>} */
-  const headers = {};
-  if (!url.endsWith('/auth/v1/health')) {
-    const key = (env.SUPABASE_ANON_KEY ?? '').trim();
-    if (key) {
-      headers.apikey = key;
-      headers.Authorization = `Bearer ${key}`;
-    }
-  }
+  const headers = probeHeaders(url, env);
   return new Promise((resolve) => {
     const req = http.get(url, { headers, timeout: 3000 }, (res) => {
       res.resume();
