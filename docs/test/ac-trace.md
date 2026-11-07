@@ -2857,3 +2857,15 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 运行：本机 API 在 `127.0.0.1:55321`。在 `wt/S-CFG` 用缓存的 Supabase CLI 2.122.0 执行 `status -o env`，只把 `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 放进测试进程，不打印、不提交。另设 `LLM_MODE=mock`。在 `web` 目录执行 `pnpm exec vitest run tests/db/kb-entries-route.test.ts --maxWorkers=1 --no-file-parallelism`。同一组环境复跑 `kb-space-category` 与 `kb-entries-update`，确认用例执行而不是 skip。
 
 用例：`web/tests/db/kb-entries-route.test.ts`。附录 E 的证据行不改。
+
+## T71-02 简历上传与 PPT 签名下载的真实 Storage
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/tests/db/storage-default-routes.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过。清空 `setResumeDeps`、`setPptStorage`、`setPptDownloadClient`、`setPptDownloadDb` 和 `setPptDb`，走默认真实客户端和真实 JWT。不调用模型，不跑 outline 路由。
+
+简历用已有虚构样本 `web/tests/fixtures/resume/resume-redact-sample.md` 走 `POST /files`。响应 201，正文不含 `extracted_text`、`resume_text_redacted`、`storage_key`。上传成功返回后、流水线删除之前，服务角色能下载到与样本逐字节相同的原对象；此时用户 B 下载不到。终态真库 `redact_status=ok`，`resume_text_redacted` 等于 `resume-redact-expected.md`，`extracted_text` 为空，`file_deleted_at` 已写，`uploads` 里的原对象已不在。同一进程配置下 B 的 `GET /files?purpose=resume` 没有 A 的 id，A 自己能列出。
+
+PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` 调 generate。响应与真库都是 `generating`。await `after` 之后真库为 `succeeded`，`file_key` 是 `{用户 A}/{projectId}.pptx`，`ppt` 桶里有非空 PPTX。download-link 返回本机签名 URL，不含 service key，也不含 `files.local`。真实 HTTP GET 与桶内对象逐字节相同，SHA-256 相同。用户 B 重签被拒。删掉本用例对象后再签，返回 410 `GONE`，`details.reason=file_deleted`。不重复 `ppt-export.test.ts` 的 TTL 与每日限额，也不做全局清理。
+
+用例：`web/tests/db/storage-default-routes.test.ts`。附录 E 的证据行不改。
