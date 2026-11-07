@@ -2459,7 +2459,7 @@ T56-03 当时：`resolveError` 在单 key 行上先命中 `field=title；reason=
 
 `web/src/mocks/fe-b-knowledge.ts` 的 POST /organize 与 POST /organize/:taskId/confirm 按服务端 `organize.ts` 的顺序校验。source 必须恰有 text、file_ids、entry_id、conversation_id 之一，否则 400 `one_of`。allow_split 非布尔是 400，并且在解析来源之前。file_ids 校验数组、1–5 个 uuid；未解析完是 409 `file_not_ready`（带 file_id）；已删或不存在是 404；拼接后空白是 400 `empty`。正文超过 `maxInputChars`（缺省 20000）是 413 `PAYLOAD_TOO_LARGE`，`details` 为 `{field:'source', limit}`，发生在扣次之前。确认：坏 taskId 是 400；未知任务是 404；未成功是 409 `task_not_ready`；已确认是 409 `already_confirmed`，且发生在 items 校验之前，不删任务、不重复入库。items 为 1–20 条。缺分类是 `items[i].category_id` / `required`（replace 的第一条可以不带）。分类不存在是 `not_found`，空间不符是 `not_in_space`。超过 `entriesMax` 是 409 `LIMIT_EXCEEDED`，任务保持未确认。replace 原地更新同一 id。有 content_md 的条目整理原文仍只用正文。疑似重复仍按标题互相包含，标题仍按 UTF-16 截到 30。额度 429 的 details 仍只有 `key=organize_daily`。超时仍在额度检查之后，失败不扣次。
 
-对比页要带上分类才能确认。未选分类且条目没有自带 category_id 时，「确认入库」禁用（T67-05）。POST /files 仍不把解析文本交给整理，上传后再整理会 404，另有 it.fails。读书会话的 conversation_id 仍先被 `fe-b-chat.ts` 接走：多一个 source 键不会 400 `one_of`，再次确认在 chat 删任务后是 404 而不是 409 `already_confirmed`。这两处 it.fails 标 DEFECT，不改 fe-b-chat。问老己「存为条目」确认不带 category_id 的缺口由 T67-06 修。
+对比页要带上分类才能确认。未选分类且条目没有自带 category_id 时，「确认入库」禁用（T67-05）。POST /files 不写解析文本、读书会话多一个 source 键、以及 chat 确认后删任务，这三处当时用 it.fails 标 DEFECT。T67-03 只改 mock，见该节。问老己「存为条目」确认不带 category_id 的缺口由 T67-06 修。
 
 用例：`web/tests/mocks/organize-parity.test.ts`；`web/tests/components/organize-confirm-conflict.test.tsx`。附录 E 的 AC-06-1 仍指向 `web/tests/components/entry-organize-action.test.tsx`，AC-06-2 仍指向原来的 drawer 用例。`web/e2e/organize.spec.ts` 现在断言再次确认是 409 `already_confirmed`。
 
@@ -2726,3 +2726,15 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `web/tests/components/chat-send-conflict.test.tsx` 的「409 STATE_CONFLICT 后输入框仍保留原文」去掉 `it.fails`，断言不变。T57-01 那条 toast 用例仍在。
 
 用例：`web/tests/components/chat-send-conflict.test.tsx`。附录 E 的 AC-10-1、AC-10-2 证据行仍指向原来的用例。
+
+## T67-03 整理 mock 三处与服务端对齐
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改产品代码，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/src/mocks/fe-b-knowledge.ts` 的 POST /files 在 entry 或 reading 上传成功后，把解析文本写入整理可读的上传行。md 和 txt 用文件正文。带页对象的 PDF 用括号里的字，没有页对象时用整份文本。随后按 file_ids 整理能读到这段正文，不再因为找不到文件而 404。响应字段不变，`extracted_text_len` 仍是文件字节数。
+
+`web/src/mocks/fe-b-chat.ts` 的 POST /organize 在 conversation_id 之外还有 text、file_ids 或 entry_id 时返回 400 `VALIDATION_ERROR`，details 为 `{field:'source', reason:'one_of'}`，发生在查会话之前。只有 conversation_id 的读书会话仍走原来的整理。POST /organize/:taskId/confirm 成功后把任务标成已确认，不再删除。同一任务再次确认返回 409 `STATE_CONFLICT`，details 为 `{reason:'already_confirmed'}`，发生在写入条目前，不重复入库。
+
+`web/tests/mocks/organize-parity.test.ts` 的三条用例去掉 `it.fails`。对比页未选分类已由 T67-05 禁用确认。问老己存为条目已由 T67-06 修。
+
+用例：`web/tests/mocks/organize-parity.test.ts`。附录 E 的 AC-06-1 仍指向 `web/tests/components/entry-organize-action.test.tsx`，AC-06-2 仍指向原来的 drawer 用例。
