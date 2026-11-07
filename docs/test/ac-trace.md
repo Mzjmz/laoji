@@ -2825,3 +2825,15 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `entries.ts` 的 `TODO(collation)` 同时指向 HTTP 用例和这份 SQL。HTTP 用例仍然要本机 Supabase，没有 URL 时经 `gate()` 跳过。
 
 用例：`supabase/tests/title_asc_cursor.sql`。附录 E 的证据行不改。
+
+## T70-06 合成样本经 match 服务端到离线评分
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不调用真模型，不花钱。
+
+`web/tests/server/prep/match-eval-bridge.test.ts` 读取 `eval/fixtures/cases.jsonl` 的 8 组合成岗位说明和简历。直接注入 `MockProvider`、`MockEmbedder` 和 `MemoryRepo` / `MemoryJobCardRepo`，不走 `providerFromEnv`。调用 `generateMatch`，参数是 `charge: true` 与 `requireReady: true`，与 `POST /job-cards/{id}/match` 相同。这一步校验 quote 并写入 `match_json`。不导入 `kb/deps`，因此不会构造默认网关。`fetch` 与 `http.request` / `https.request` 被桩成抛错。`providerFromEnv` 与 `xaiFromEnv` 被桩成拒绝。名字不是 `mock` 的 provider、非 `MockEmbedder`，以及 `live: true`，都在入口拒绝。
+
+受控 mock 只返回简历里「虚构公司」那一行。落库后的 quote 与这一行相同，分数是 `scorePrepMatch` 的 100。写出的 `eval/fixtures/bridge-out/outputs.jsonl` 每行 `source` 为 `mock`，字节与 `recorded/pass.jsonl` 不同。然后调用既有 `eval/fixtures/report.mjs`。`report.json` 记下基线 SHA、`MockProvider`、样本数 8、通过率和失败原因。`report.md` 写明：合成样本 + mock 的服务端/评分链回归，不代表真模型质量达标。同样本再跑一次，三份文件一致。
+
+另有一条不在这 8 组里的无依据 quote。服务端丢掉它，`evidence_validation` 的 `dropped_count` 为 1、`kept_count` 为 0，`match_json` 里没有这句，输出 JSONL 也不含它。匹配步仍是 `ok`。不改 injection、fabrication、consistency 的脚本和阈值，不加同义样本。只桥接 match，不跑解析和计划。
+
+用例：`web/tests/server/prep/match-eval-bridge.test.ts`。附录 E 的 AC-09-7、AC-09-20 仍是 manual。AC-09-18 仍指向 `web/tests/server/prep/match.test.ts`。
