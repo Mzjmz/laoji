@@ -26,6 +26,7 @@ export function OrganizeCompare() {
   const [err, setErr] = useState<ApiError | null>(null);
   const dups = useMemo(() => duplicatesByIndex(s.result), [s.result]);
   const n = checked.filter(Boolean).length;
+  const missingCategory = items.some((it, i) => checked[i] && !(s.categoryId ?? it.category_id));
 
   const reorganize = async () => {
     const r = await org.run(s.body);
@@ -36,7 +37,7 @@ export function OrganizeCompare() {
   };
 
   const confirm = async () => {
-    if (!n || saving) return;
+    if (!n || saving || missingCategory) return;
     setSaving(true);
     setErr(null);
     try {
@@ -143,7 +144,7 @@ export function OrganizeCompare() {
           type="button"
           data-testid="confirm-organize"
           className={touchTarget}
-          disabled={!n || saving}
+          disabled={!n || saving || missingCategory}
           onClick={() => void confirm()}
         >
           确认入库 {n} 条
