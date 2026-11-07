@@ -471,7 +471,7 @@ export async function recordAnalyzeDone(
   }
 }
 
-/** 赢家写 j14_free_regen_used。失败不让生成失败，flag 不回滚。不保证事件只一条。 */
+/** 条件更新返回 1 行后写一条 j14_free_regen_used。失败不回滚 flag。这条路径不补写。 */
 async function recordFreeRegen(ctx: Ctx, jobCardId: string): Promise<void> {
   try {
     await trackPrepEvent(

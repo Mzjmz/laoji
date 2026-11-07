@@ -175,6 +175,7 @@ export class SupabaseJobCardRepo implements JobCardRepo {
   /**
    * 一条条件 UPDATE。只有 pending 且 used=false 的未软删本卡返回行。
    * 同时标 generating，使输掉的请求读到进行中，不能再开一轮。
+   * 语句失败则整句回滚，不留 pending/used 的中间态。客户端角色没有这两列的写权限。
    */
   async claimJ14FreeRegen(userId: string, id: string): Promise<boolean> {
     const updated = check(

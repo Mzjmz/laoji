@@ -180,7 +180,9 @@ describe('claimJ14FreeRegen', () => {
       },
       maybeSingle() {
         const filters = calls[calls.length - 1]?.filters ?? [];
-        const pass = filters.every(([col, value]) => (row as Record<string, unknown>)[col] === value);
+        const pass = filters.every(
+          ([col, value]) => (row as Record<string, unknown>)[col] === value,
+        );
         if (!pass) return Promise.resolve({ data: null, error: null });
         Object.assign(row, calls[calls.length - 1]?.patch);
         return Promise.resolve({ data: { id: row.id }, error: null });
@@ -222,11 +224,13 @@ describe('claimJ14FreeRegen', () => {
   });
 });
 
+function sqlCode(file: string): string {
+  return fs.readFileSync(file, 'utf8').replace(/--[^\n]*/g, '');
+}
+
 describe('0021 迁移文本', () => {
   it('幂等加列且不回填，回滚只删这一列', () => {
     const dir = path.join(ROOT, 'supabase/migrations');
-    const names = fs.readdirSync(dir).filter((name) => name.endsWith('.sql'));
-    expect([...names].sort().at(-1)).toBe('0021_job_card_j14_free_pending.sql');
     const up = fs.readFileSync(path.join(dir, '0021_job_card_j14_free_pending.sql'), 'utf8');
     expect(up).toContain(
       'add column if not exists j14_free_pending boolean not null default false',
@@ -237,5 +241,29 @@ describe('0021 迁移文本', () => {
       'utf8',
     );
     expect(down).toContain('drop column if exists j14_free_pending');
+  });
+});
+
+describe('0022 迁移文本', () => {
+  it('只按列收回客户端写权限，不新增函数或表，不改行', () => {
+    const dir = path.join(ROOT, 'supabase/migrations');
+    const names = fs.readdirSync(dir).filter((name) => name.endsWith('.sql'));
+    expect([...names].sort().at(-1)).toBe('0022_job_card_j14_free_consume_grant.sql');
+    const upPath = path.join(dir, '0022_job_card_j14_free_consume_grant.sql');
+    const downPath = path.join(dir, 'down/0022_job_card_j14_free_consume_grant.down.sql');
+    const up = sqlCode(upPath);
+    const down = sqlCode(downPath);
+    expect(up).toMatch(
+      /revoke insert, update on table public\.job_card from public, anon, authenticated/i,
+    );
+    expect(up).toMatch(
+      /grant insert \([\s\S]*?\), update \([\s\S]*?\) on table public\.job_card to anon, authenticated/i,
+    );
+    expect(up).not.toMatch(/j14_free_regen_used|j14_free_pending/);
+    expect(up).not.toMatch(/\b(create|drop)\s+(or replace\s+)?(function|table|policy)\b/i);
+    expect(up).not.toMatch(/\bupdate\s+public\.job_card\b/i);
+    expect(down).toMatch(/grant insert, update on table public\.job_card to anon, authenticated/i);
+    expect(down).not.toMatch(/j14_free_regen_used|j14_free_pending/);
+    expect(down).not.toMatch(/\bupdate\s+(public\.)?job_card\b/i);
   });
 });
