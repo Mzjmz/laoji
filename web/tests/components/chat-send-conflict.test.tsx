@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * T57-01：409 STATE_CONFLICT 时 toast 附录 F common.error，输入不丢。
- * 不改 ChatThread。输入被提前清掉时，对应用例是 it.fails，注释标 DEFECT。
+ * T57-01：409 STATE_CONFLICT 时 toast 附录 F common.error。
+ * T67-01：同一冲突后输入框仍是发送前的原文。
  */
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -80,8 +80,7 @@ describe('对话发送 409', () => {
     });
   });
 
-  it.fails('DEFECT: 409 STATE_CONFLICT 后输入框仍保留原文', async () => {
-    // DEFECT: ChatThread.submit 在 POST 返回前 setText('')。409 时原文不在输入框里。不改组件。
+  it('409 STATE_CONFLICT 后输入框仍保留原文', async () => {
     await sendTyped();
     await waitFor(() => {
       expect(document.querySelector('[role="status"][data-copy-key="common.error"]')).toBeTruthy();

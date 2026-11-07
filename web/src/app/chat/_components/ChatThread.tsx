@@ -1,6 +1,6 @@
 'use client';
 /** P12 对话主区。/chat?q= 只预填输入框，不自动发送。 */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -42,6 +42,10 @@ export function ChatThread() {
     enabled: !!id,
   });
   const [text, setText] = useState(() => sp.get('q') ?? '');
+  const textRef = useRef(text);
+  textRef.current = text;
+  // 非重试发送先记下原文。这一轮没有 err 才清空；失败写回。retryOf 不碰输入框。
+  const pendingDraft = useRef<string | null>(null);
   const [useKb, setUseKb] = useState(false);
   const [spaceId, setSpaceId] = useState('');
   useEffect(() => {
@@ -53,6 +57,12 @@ export function ChatThread() {
       qc.invalidateQueries({ queryKey: ['conversations', 'chat'] }),
     ]);
   const turn = useTurn(settle);
+  useEffect(() => {
+    if (pendingDraft.current === null || turn.busy) return;
+    const draft = pendingDraft.current;
+    pendingDraft.current = null;
+    setText(turn.err ? draft : '');
+  }, [turn.busy, turn.err]);
   const kbOn = useKb;
   const scopeId = spaceId || detail.data?.space_scope?.space_id || spaces.data?.[0]?.id || '';
   // Request still omits unused Scope keys. Schema requires all three; fill is a follow-up.
@@ -69,7 +79,7 @@ export function ChatThread() {
       convId = c.id!;
       router.replace(`/chat?c=${convId}`);
     }
-    if (!retryOf) setText('');
+    if (!retryOf) pendingDraft.current = textRef.current;
     turn.send(convId, content, retryOf);
   };
 
