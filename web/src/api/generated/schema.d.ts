@@ -1252,6 +1252,11 @@ export interface components {
             /** @description J14 后免费重新生成每卡一次；true 表示已用，再生成按正常配额 */
             j14_free_regen_used?: boolean;
             /**
+             * @description J14 后尚未使用的免费重新生成资格。曾经 redact_status=failed，其后换成带非空快照的 ok，且 j14_free_regen_used 仍为 false 时为 true。只读，缺省 false
+             * @default false
+             */
+            readonly j14_free_pending: boolean;
+            /**
              * @description 本轮简历脱敏状态。failed 时按无简历分析并计 1 次，前端用 prep.resume_redact_failed 展示 J14
              * @enum {string|null}
              */

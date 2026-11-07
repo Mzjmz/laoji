@@ -217,6 +217,7 @@ function toCard(row: JobCardRow, redact: RedactStatus): JobCard {
     jd_text: row.jd_text ?? undefined,
     resume_file_id: row.resume_file_id,
     j14_free_regen_used: row.j14_free_regen_used,
+    j14_free_pending: row.j14_free_pending,
     redact_status: redact,
     redact_fail_reason: redact === 'failed' ? 'strong_rule_hit' : null,
     self_intro: row.self_intro,

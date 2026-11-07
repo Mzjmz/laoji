@@ -2795,7 +2795,7 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。
 
-批准来源：老板 2026-11-07 14:15 经总控PM。只在本地 Docker 测试库执行。迁移 `supabase/migrations/0021_job_card_j14_free_pending.sql` 给 `job_card` 增加 `j14_free_pending boolean not null default false`，不回填。已经从 failed 写成 ok 的旧行保持 false。回滚文件是 `supabase/migrations/down/0021_job_card_j14_free_pending.down.sql`。这一列不进 API。
+批准来源：老板 2026-11-07 14:15 经总控PM。只在本地 Docker 测试库执行。迁移 `supabase/migrations/0021_job_card_j14_free_pending.sql` 给 `job_card` 增加 `j14_free_pending boolean not null default false`，不回填。已经从 failed 写成 ok 的旧行保持 false。回滚文件是 `supabase/migrations/down/0021_job_card_j14_free_pending.down.sql`。这一列当时不进 API。T70-04 改为只读字段，见下文。
 
 曾经 `redact_status=failed`，其后一次写入换成带非空快照的 `ok`，且 `j14_free_regen_used` 仍为 false 时，内存和 Supabase 的 `writeEdit` 把 `j14_free_pending` 置 true。普通重传、失败重传、建卡即失败不置。免费重新生成用一条条件 UPDATE 把 used 置 true、pending 置 false，并在同一条语句里把 `analyze_status` 置为 `generating`。只有抢到的请求不预留、不结算 `jobprep_daily`。赢家写事件 `j14_free_regen_used`，props 只有 `job_card_id`。事件写失败不让生成失败，flag 不回滚。业务路径只在条件更新返回 1 行后写一次。测试里的补写仍可再插入，那不走消费路径。
 
@@ -2884,3 +2884,12 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 健康检查的迁移头改为 0022。AC-09-27 仍指向 `web/tests/server/prep/pipeline.test.ts`。
 
 用例：`web/tests/db/j14-free-pending.test.ts`、`web/tests/server/prep/j14-free-pending-repo.test.ts`、`web/tests/static/health-check.test.ts`。
+## T70-04 JobCard 只读 j14_free_pending
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改基线 PNG。没有新迁移，也不对任何库执行迁移。
+
+产品裁定（2026-11-07 15:26，老板 2026-11-07 15:35 经总控PM）：事件不要求走库内原子消费，该条撤销。T53-01 写的「不进 OpenAPI」作废。
+
+`JobCard` 增加只读 `j14_free_pending`，缺省 false，不在 `JobCardInput`。`npm run gen:api` 重生成 `web/src/api/generated/schema.d.ts`。`cards.ts` 的详情、`breakdown.ts` 的 `toJobCard`、`match-service.ts` 的匹配响应都从行上读这一列。列表仍是 `JobCardSummary`，没有这一列，界面按缺省 false。免费重新生成成功后响应仍带这一字段，值为 false。新建仓库再读卡，资格仍在：内存适配把行装进新的 `MemoryJobCardRepo`，Supabase 适配用同一张表上的新 `SupabaseJobCardRepo` 再 `get`。
+
+用例：`web/tests/server/prep/j14-free-pending-repo.test.ts`、`web/tests/server/prep/j14-free-pending-view.test.ts`、`web/tests/server/prep/match.test.ts`、`web/tests/j14-contract.test.ts`。`j14-free-regen-admit.test.ts` 与 `j14-free-regen-charge.test.ts` 改为断言消费后的值为 false。

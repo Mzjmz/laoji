@@ -119,6 +119,7 @@ function shell(over: Partial<PrepCard> = {}): PrepCard {
       career_paths: [{ track: 'tech_expert', desc: '深耕计算引擎' }],
     },
     plan: { checklist: [] },
+    j14_free_pending: false,
     ...over,
   };
 }

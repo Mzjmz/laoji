@@ -228,6 +228,112 @@ function sqlCode(file: string): string {
   return fs.readFileSync(file, 'utf8').replace(/--[^\n]*/g, '');
 }
 
+/** 资格写在行上。丢掉原来的仓库对象，只靠存下来的行再读，标志还在。 */
+function storedTable(seed: Record<string, unknown>) {
+  const rows = [structuredClone(seed)];
+  const start = (op: 'select' | 'update', patch: Record<string, unknown> | null) => {
+    const filters: [string, unknown, 'eq' | 'is'][] = [];
+    const api = {
+      eq(col: string, value: unknown) {
+        filters.push([col, value, 'eq']);
+        return api;
+      },
+      is(col: string, value: unknown) {
+        filters.push([col, value, 'is']);
+        return api;
+      },
+      select() {
+        return api;
+      },
+      maybeSingle() {
+        const hit = rows.filter((row) =>
+          filters.every(([col, value, kind]) =>
+            kind === 'is' ? row[col] == null && value == null : row[col] === value,
+          ),
+        );
+        const target = hit[0];
+        if (op === 'update' && target && patch) Object.assign(target, structuredClone(patch));
+        return Promise.resolve({ data: target ? structuredClone(target) : null, error: null });
+      },
+    };
+    return api;
+  };
+  return {
+    from(table: string) {
+      if (table !== 'job_card') throw new Error(table);
+      return {
+        select() {
+          return start('select', null);
+        },
+        update(patch: Record<string, unknown>) {
+          return start('update', patch);
+        },
+      };
+    },
+  };
+}
+
+describe('重新加载后资格仍在', () => {
+  it('新建内存仓库后重新读卡，免费资格仍在', async () => {
+    const first = new MemoryJobCardRepo();
+    const created = await card(first);
+    first.writeEdit(UID, created.id, edit(created, 'failed', 'timeout', null));
+    const granted = first.writeEdit(UID, created.id, edit(created, 'ok', null, SNAP));
+    expect(granted?.j14_free_pending).toBe(true);
+    const stored = first.rows.get(created.id);
+    if (!stored) throw new Error('missing');
+    const second = new MemoryJobCardRepo();
+    second.rows.set(stored.id, structuredClone(stored));
+    expect(await second.get(UID, created.id)).toMatchObject({
+      j14_free_pending: true,
+      j14_free_regen_used: false,
+      redact_status: 'ok',
+    });
+    expect(await second.claimJ14FreeRegen(UID, created.id)).toBe(true);
+    expect(first.rows.get(created.id)?.j14_free_pending).toBe(true);
+  });
+
+  it('新建 Supabase 仓库后重新读卡，免费资格仍在', async () => {
+    const id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const seed = {
+      id,
+      user_id: UID,
+      title: '数据开发',
+      company: null,
+      jd_text: JD,
+      jd_file_id: null,
+      resume_file_id: null,
+      resume_snapshot: null,
+      self_intro: null,
+      stale: false,
+      updated_at: '2026-11-07T00:00:00.000Z',
+      redact_status: 'failed' as const,
+      redact_fail_reason: 'timeout' as const,
+      j14_free_pending: false,
+      j14_free_regen_used: false,
+      deleted_at: null,
+      analyze_status: 'none',
+    };
+    const db = storedTable(seed);
+    const first = new SupabaseJobCardRepo(db as never);
+    const granted = await first.writeEdit(UID, id, edit(seed as JobCardRow, 'ok', null, SNAP));
+    expect(granted).toMatchObject({ j14_free_pending: true, j14_free_regen_used: false });
+    const second = new SupabaseJobCardRepo(db as never);
+    expect(second).not.toBe(first);
+    expect(await second.get(UID, id)).toMatchObject({
+      j14_free_pending: true,
+      j14_free_regen_used: false,
+      redact_status: 'ok',
+    });
+    expect(await second.claimJ14FreeRegen(UID, id)).toBe(true);
+    expect(await second.get(UID, id)).toMatchObject({
+      j14_free_pending: false,
+      j14_free_regen_used: true,
+      analyze_status: 'generating',
+    });
+  });
+});
+
 describe('0021 迁移文本', () => {
   it('幂等加列且不回填，回滚只删这一列', () => {
     const dir = path.join(ROOT, 'supabase/migrations');

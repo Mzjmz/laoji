@@ -172,6 +172,7 @@ function view(row: JobCardRow) {
     jd_file_id: row.jd_file_id,
     resume_file_id: row.resume_file_id,
     j14_free_regen_used: row.j14_free_regen_used,
+    j14_free_pending: row.j14_free_pending,
     redact_status: meta.redactStatus,
     redact_fail_reason: failed ? meta.redactFailReason : null,
     self_intro: row.self_intro,

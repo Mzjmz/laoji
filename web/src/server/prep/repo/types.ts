@@ -1,7 +1,7 @@
 /**
  * job_card 端口。列对齐 0002，外加 0017 的 redact 列和 0021 的 j14_free_pending。
  * phase 不在表上。卡级脱敏只有 ok / failed / null，没有 pending。
- * j14_free_pending 只在服务端，不进 API。
+ * j14_free_pending 只读进入 JobCard。客户端不能写入。
  */
 
 export type CardRedactStatus = 'ok' | 'failed' | null;
@@ -93,7 +93,7 @@ export interface JobCardRow {
   redact_fail_reason: CardRedactFailReason;
   /**
    * 0021。曾经是 failed，其后换成带快照的 ok 简历，且免费重新生成还没用。
-   * 不回填。不进响应。
+   * 不回填。响应只读返回，缺省 false。
    */
   j14_free_pending: boolean;
 }

@@ -160,6 +160,7 @@ export function toJobCard(row: JobCardRow): JobCard {
     jd_file_id: row.jd_file_id,
     resume_file_id: row.resume_file_id,
     j14_free_regen_used: row.j14_free_regen_used,
+    j14_free_pending: row.j14_free_pending,
     self_intro: row.self_intro,
     stale: row.stale,
     last_error: row.last_error,

@@ -48,6 +48,7 @@ function analysis(over: Partial<PrepCard> = {}): PrepCard {
     analyze_status: 'ready',
     progress: 100,
     breakdown: BREAKDOWN,
+    j14_free_pending: false,
     ...over,
   };
 }
@@ -59,6 +60,7 @@ function match(over: Partial<PrepCard> = {}): PrepCard {
     phase: 'done',
     analyze_status: 'ready',
     has_resume: true,
+    j14_free_pending: false,
     match_basis: 'resume',
     match_score: 86,
     confidence: 'normal',
@@ -218,6 +220,7 @@ describe('AC-08-8 岗位解析与匹配报告的免责声明', () => {
         analyze_status: 'ready',
         phase: 'done',
         title: '虚构数仓岗',
+        j14_free_pending: false,
       },
       match({
         match: undefined,

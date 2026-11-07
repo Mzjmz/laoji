@@ -64,6 +64,7 @@ function card(): PrepCard {
     match_basis: 'resume',
     match_score: 70,
     confidence: 'normal',
+    j14_free_pending: false,
     match: {
       score: 70,
       confidence: 'normal',
