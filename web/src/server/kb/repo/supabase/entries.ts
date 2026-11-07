@@ -76,7 +76,8 @@ export class SupabaseEntriesRepo extends SupabaseBase implements EntriesRepo {
         `${col}.${op}.${q(qy.after.key)},and(${col}.eq.${q(qy.after.key)},id.${op}.${qy.after.id})`,
       );
     }
-    // TODO(collation): title_asc 的游标比较依赖 DB 排序规则，与内存实现 localeCompare 可能不同；由 tests/db/kb-entries-collation.test.ts 覆盖。
+    // TODO(collation): title_asc 游标跟数据库排序规则走，和内存 localeCompare 可能不同。
+    // HTTP：tests/db/kb-entries-collation.test.ts。SQL 语义：supabase/tests/title_asc_cursor.sql（不覆盖 PostgREST or() 序列化）。
     return (check(
       await b.order(col, { ascending: asc }).order('id', { ascending: asc }).limit(qy.limit),
     ) ?? []) as EntryRow[];
