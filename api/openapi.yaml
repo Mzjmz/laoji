@@ -2086,7 +2086,7 @@ components:
           {
             type: [string, "null"],
             enum: [normal, low, null],
-            description: low→prep.match_low_conf（§4.6）；basis≠resume 必为 low,
+            description: basis=resume 且 low→prep.match_low_conf（§4.6）；basis≠resume 必为 low，文案按 basis 字段说明，不显示 match_low_conf,
           }
         progress: { type: integer, enum: [0, 50, 100] }
         updated_at: { type: string, format: date-time }

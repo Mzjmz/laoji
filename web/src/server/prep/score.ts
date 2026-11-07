@@ -157,7 +157,6 @@ export function scorePrepMatch(input: PrepScoreInput): PrepScore {
 
   const score = Math.max(0, Math.min(100, roundUnits(units)));
   // openapi：basis≠resume 时 confidence 必为 low。PRD 的 prep.match_low_conf 只在 basis=resume。
-  // DEFECT: openapi 把 low 写成该文案。无简历只出 prep.match_no_resume。字段按 openapi，文案按 PRD。
   const thin = evidenced < 3 || covered < 50;
   const confidence: MatchConfidence = basis !== 'resume' || thin ? 'low' : 'normal';
   const lowConf = basis === 'resume' && confidence === 'low';
