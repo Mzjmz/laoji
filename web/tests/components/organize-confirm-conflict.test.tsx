@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** T58-01：再次确认 409 already_confirmed 显示 common.error，且不重复入库。不改组件。 */
+/** T58-01：再次确认 409 already_confirmed 显示 common.error，且不重复入库。T67-05：未选分类时禁用确认入库。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { server } from '@/mocks/node';
@@ -68,10 +68,9 @@ describe('整理再次确认', () => {
     expect(alive()).toHaveLength(before);
   });
 
-  it.fails('DEFECT: 未选分类时确认入库仍可点', async () => {
+  it('未选分类时确认入库不可点', async () => {
     await organizeToCompare('甲\n说明');
     const button = screen.getByTestId('confirm-organize') as HTMLButtonElement;
-    // DEFECT: OrganizeCompare 只按勾选条数启用确认。未选分类时服务端要求 category_id。不改组件。
     expect(button.disabled).toBe(true);
   });
 });
