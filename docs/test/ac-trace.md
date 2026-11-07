@@ -2845,3 +2845,15 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `scripts/ops/db-lane.mjs` 只读区分两条通道。SQL 只认 `127.0.0.1:54329`（laoji-testdb 连通），不覆盖 Auth、PostgREST、Storage。HTTP 只认本机 API 端口 `55321` 的 `/auth/v1/health`、`/rest/v1/`、`/storage/v1/status`。把 `54329` 当成 `SUPABASE_URL` 直接拒绝，不连接。显式 `--http` 在缺配置或服务不可达时退出非 0。只有 SQL 端口在听时，报告写「HTTP 适配器未验证：缺 Auth/PostgREST/Storage」，不写 tests/db 全通过。`pnpm test:db` 仍只是 Docker SQL。密钥不打印。`web/src/server/kb/repo/types.ts` 头部改为指向已有的 `./supabase`（EntriesRepo + RestRepo）。
 
 用例：`web/tests/static/db-lane.test.ts`。附录 E 的证据行不改。
+
+## T71-01 条目路由真 JWT
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `src`，不加文案，不改 openapi，没有新迁移。不测 `title_asc`，不改 `entries_max`。
+
+`web/tests/db/kb-entries-route.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。调用 `POST` / `GET /api/v1/entries` 与 `GET` / `PATCH /api/v1/entries/{entryId}` 的处理函数，请求是 `Request`，断言 HTTP 状态码。不 `new EntriesRepo`，不 `setDeps`。`getDeps(req)` 走路由加载时注册的 Supabase 工厂：`supabaseTokenVerifier` 用 service 客户端校验 GoTrue access token，`getUserClient(req)` 按该请求的 `Authorization` 新建用户客户端。admin 只读行旁证。空间和分类由登录用户自己的客户端写入。
+
+本人 `POST` 返回 201，`version` 为 1。`PATCH` 带当前 version 返回 200，`version` 加 1。再带旧 version 返回 409 `STATE_CONFLICT`，`details.reason` 为 `version_conflict`，`details.current_version` 为库里的当前版本，标题、正文、`version`、`updated_at` 不变。用户 B 读或改 A 的条目返回 404 `NOT_FOUND`，响应不含 A 的正文，A 的行不变。无 token 或伪造 token 返回 401 `UNAUTHORIZED`，不写入条目。A/B 的 GET 用 `Promise.all` 交错发出，各自只看到自己的正文和列表。
+
+运行：本机 API 在 `127.0.0.1:55321`。在 `wt/S-CFG` 用缓存的 Supabase CLI 2.122.0 执行 `status -o env`，只把 `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 放进测试进程，不打印、不提交。另设 `LLM_MODE=mock`。在 `web` 目录执行 `pnpm exec vitest run tests/db/kb-entries-route.test.ts --maxWorkers=1 --no-file-parallelism`。同一组环境复跑 `kb-space-category` 与 `kb-entries-update`，确认用例执行而不是 skip。
+
+用例：`web/tests/db/kb-entries-route.test.ts`。附录 E 的证据行不改。
