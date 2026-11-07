@@ -2910,6 +2910,12 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 
 `scripts/perf/` 只用 Node 内置模块和仓库里已有的 Playwright chromium。`seed.mjs` 按 `--count`（默认 1 万，最多 1 万）给固定测试用户分批写入合成条目，重复跑只补差额；最多 1000 条在 `t72-exp`，其余在 `t72-perf`。标签 `t72-perf`，`embedding_status=done`，不写向量。`cleanup.mjs` 只硬删带这个标签的条目，删除前后无标签存活行数必须相同，否则退出；该用户没有剩余条目时才删测试用户。`bench-api.mjs` 对检索（keyword，查询「索引」）、条目列表、导出 `t72-exp` 默认各至少 100 次，导出可用 `--export-samples` 调低并在结果里写明样本数，输出样本数、p50、p75、p95 和错误率。`bench-screen.mjs` 用 chromium 读导航耗时和 LCP，至少 100 次，输出 P75。防误连：`APP_ENV` 不是恰好 `dev` 或 `staging`、`VERCEL_ENV=production`、地址里出现 `PROD_PROJECT_REF` 或 production 标记，都直接退出。主机不是 localhost、127.0.0.1、::1 时，只有 `APP_ENV=staging` 且带 `--target staging` 才允许。本项只在本地 55321 上自测。用例：`web/tests/static/perf-guard.test.ts`。
 
+## T72-01 staging 只读就绪
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。AC-OPS-2 仍是人工，staging。不改业务 src，不改 openapi，不改基线 PNG，没有新迁移。
+
+`scripts/staging/health-readonly.mjs` 只允许 `APP_ENV=staging` 和 `https://<ref>.supabase.co`，拒绝生产标记，请求只读。不放宽 `scripts/ops/health-check.mjs`。用例：`web/tests/static/health-readonly.test.ts`。`health-check.test.ts` 新增一条 `it.fails`：本机健康检查的表探针在 PostgreSQL 15 上 UNION 语法错误，本项不改那个脚本。
+
 ## T73-01 new-format Supabase keys in db-lane
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
