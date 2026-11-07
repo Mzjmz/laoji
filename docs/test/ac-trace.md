@@ -2917,3 +2917,11 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 `scripts/ops/db-lane.mjs` 的 `realFetch` 有密钥时始终带 `apikey`。`Authorization: Bearer` 只在密钥是旧版 JWT（三段 base64url、以 `eyJ` 开头）时发送。`sb_publishable_` / `sb_secret_` 只带 `apikey`。`SUPABASE_ANON_KEY` 为空或探测 `/auth/v1/health` 时不加头。本机 `55321` 白名单不变。密钥不打印。
 
 用例：`web/tests/static/db-lane.test.ts`。附录 E 的证据行不改。
+
+## T73-02 真实本地 staging env 的密钥前缀
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。不读、不打印任何 `.env*.local`。
+
+文件名以 `.local` 结尾时，`scripts/staging/check-env.mjs` 按真实本地文件检查（没有开关）。`SUPABASE_ANON_KEY` 必须以 `sb_publishable_` 开头或是旧式 JWT，`SUPABASE_SERVICE_ROLE_KEY` 必须以 `sb_secret_` 开头或是旧式 JWT。这两个键上的这两种前缀和旧式 JWT 不记为疑似密钥。`sb_secret_` 放进 `SUPABASE_ANON_KEY` 报错 `wrong prefix`。值等于 `__PASTE_HERE__` 记为缺失。`sk-`、`xai-`、`ghp_`、`github_pat_`、私钥和 `AKIA` 仍对每个键生效。默认文件 `web/.env.staging.example` 以及任何非 `.local` 文件仍是模板模式，`sb_secret_`、`sb_publishable_` 和长 JWT 仍记为疑似密钥。报错只写变量名和种类，不写值。
+
+用例：`web/tests/static/env-staging-example.test.ts`。附录 E 的证据行不改。
