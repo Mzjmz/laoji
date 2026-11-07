@@ -9,10 +9,8 @@ type AppendixEvent = { name: string; source: EventSource; props: string[] };
 type PropGap = { name: string; props: string[] };
 type SourceGap = { name: string; appendix: EventSource; whitelist: EventSource };
 
-/** T53-01 合入并写入这条事件后，删掉本表，并删掉「仍未写」断言。 */
-const SERVER_WRITE_ALLOW: Record<string, string> = {
-  j14_free_regen_used: 'T53-01',
-};
+/** 服务端未写的白名单事件。T53-01 开始写入 j14_free_regen_used 后这里为空。 */
+const SERVER_WRITE_ALLOW: Record<string, string> = {};
 
 const NAME_ARG: Record<string, number> = {
   trackServerEvent: 2,
@@ -335,12 +333,12 @@ describe('T53-04 附录 D 与白名单', () => {
     expect(clientUnwritten).toEqual([]);
   });
 
-  it('服务端未写只放过 j14_free_regen_used（T53-01）', () => {
+  it('服务端已写 j14_free_regen_used，未写名单为空', () => {
     const outside = sorted(serverUnwritten.filter((name) => !(name in SERVER_WRITE_ALLOW)));
     expect(outside).toEqual([]);
-    expect(SERVER_WRITE_ALLOW).toEqual({ j14_free_regen_used: 'T53-01' });
-    expect(serverWrites.has('j14_free_regen_used')).toBe(false);
-    expect(serverUnwritten).toContain('j14_free_regen_used');
+    expect(SERVER_WRITE_ALLOW).toEqual({});
+    expect(serverWrites.has('j14_free_regen_used')).toBe(true);
+    expect(serverUnwritten).not.toContain('j14_free_regen_used');
   });
 
   // T54-04：quota_blocked_click 已入白名单。

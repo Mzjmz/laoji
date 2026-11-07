@@ -248,11 +248,11 @@ describe('scripts/ops/health-check', () => {
   it('命令行 --dry 对仓库迁移头通过，且拒绝非本机和错误参数', () => {
     const names = fs.readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql'));
     const head = [...names].sort().at(-1)?.slice(0, 4);
-    expect(head).toBe('0020');
+    expect(head).toBe('0021');
     const dry = cli(['--dry'], { SUPABASE_URL: 'http://127.0.0.1:55321' });
     expect(dry.status).toBe(0);
     expect(dry.stdout).toBe(
-      'mode: dry\nurl: pass\nmigration-head: pass 0020\ntables: skip\nhealth-check: pass\n',
+      'mode: dry\nurl: pass\nmigration-head: pass 0021\ntables: skip\nhealth-check: pass\n',
     );
     expect(dry.stderr).toBe('');
 
