@@ -5,7 +5,14 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { HTTP_GAP, classifyHttp, classifySql, runLane } from '../../../scripts/ops/db-lane.mjs';
+import {
+  HTTP_GAP,
+  classifyHttp,
+  classifySql,
+  probeHeaders,
+  realFetch,
+  runLane,
+} from '../../../scripts/ops/db-lane.mjs';
 
 const REPO = path.resolve(__dirname, '../../..');
 const SCRIPT = path.join(REPO, 'scripts/ops/db-lane.mjs');
@@ -128,5 +135,37 @@ describe('db lane preflight', () => {
     });
     expect(run.status).not.toBe(0);
     expect(run.stdout).toBe('lane: http\nhttp: fail missing\n');
+  });
+
+  it('legacy JWT 带 apikey 和 Bearer；新格式只带 apikey', async () => {
+    const jwt = 'eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0.TESTONLY';
+    const pub = 'sb_publishable_TESTONLY';
+    const secret = 'sb_secret_TESTONLY';
+    const rest = 'http://127.0.0.1:55321/rest/v1/';
+    const storage = 'http://127.0.0.1:55321/storage/v1/status';
+    const health = 'http://127.0.0.1:55321/auth/v1/health';
+    expect(probeHeaders(rest, { SUPABASE_ANON_KEY: jwt })).toEqual({
+      apikey: jwt,
+      Authorization: `Bearer ${jwt}`,
+    });
+    expect(probeHeaders(storage, { SUPABASE_ANON_KEY: jwt })).toEqual({
+      apikey: jwt,
+      Authorization: `Bearer ${jwt}`,
+    });
+    expect(probeHeaders(rest, { SUPABASE_ANON_KEY: pub })).toEqual({ apikey: pub });
+    expect(probeHeaders(storage, { SUPABASE_ANON_KEY: secret })).toEqual({ apikey: secret });
+    expect(probeHeaders(rest, { SUPABASE_ANON_KEY: pub })).not.toHaveProperty('Authorization');
+    expect(probeHeaders(rest, { SUPABASE_ANON_KEY: secret })).not.toHaveProperty('Authorization');
+    expect(probeHeaders(rest, { SUPABASE_ANON_KEY: '' })).toEqual({});
+    expect(probeHeaders(rest, {})).toEqual({});
+    expect(probeHeaders(health, { SUPABASE_ANON_KEY: jwt })).toEqual({});
+    expect(probeHeaders(health, { SUPABASE_ANON_KEY: pub })).toEqual({});
+    await expect(
+      realFetch('https://proj.example.test/rest/v1/', { SUPABASE_ANON_KEY: pub }),
+    ).rejects.toThrow('fetch');
+    await expect(
+      realFetch('http://192.0.2.1:55321/rest/v1/', { SUPABASE_ANON_KEY: jwt }),
+    ).rejects.toThrow('fetch');
+    await expect(realFetch('http://127.0.0.1:54329/rest/v1/', {})).rejects.toThrow('fetch');
   });
 });

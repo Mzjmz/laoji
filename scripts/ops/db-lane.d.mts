@@ -17,3 +17,15 @@ export function runLane(
     fetch: (url: string) => Promise<number>;
   },
 ): Promise<{ code: number; text: string }>;
+
+export function isLegacyJwt(key: string): boolean;
+
+export function probeHeaders(
+  url: string,
+  env: Record<string, string | undefined>,
+): Record<string, string>;
+
+export function realFetch(
+  url: string,
+  env: Record<string, string | undefined>,
+): Promise<number>;
