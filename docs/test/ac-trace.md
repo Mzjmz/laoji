@@ -2762,3 +2762,13 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `web/src/mocks/fe-b-knowledge.ts` 的 POST /files 只在服务端也会留下 `extracted_text` 时写入整理用的上传行。缺省 purpose 是 entry。entry 与 reading 写入解析文本。jd 走 `upload-pipeline` 的非简历分支，原文留下、原文件不删，整理返回 200，正文进 `original_text`。resume 在脱敏成功后清空 `extracted_text`，`removeOriginal` 写下 `file_deleted_at`。`organize` 的 `sourceText` 见到 `file_deleted_at` 就 404 `NOT_FOUND`，发生在扣 `organize_daily` 之前，不建任务。mock 因此不把简历行放进 `st.uploads`，用该 id 整理同样是 404，响应里没有原文。
 
 用例：`web/tests/mocks/organize-parity.test.ts`。附录 E 的 AC-06-1 仍指向 `web/tests/components/entry-organize-action.test.tsx`，AC-06-2 仍指向原来的 drawer 用例。
+
+## T68-02 问老己存为条目确认失败
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `AskPanel`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`AskPanel.confirm` 在 `confirmOrganize` 失败时 `setSaveErr(true)`，对话框保持打开，红字是附录 F `common.error`。`finally` 把 `saving` 设回 false，确认按钮恢复可点。失败分支不调用 `invalidateQueries({ queryKey: ['entries'] })`。再次打开对话框时 `save()` 与 `closeSave()` 都会 `setSaveErr(false)`，错误提示不留在新对话框里。
+
+`web/tests/components/ask-p08.test.tsx` 让 confirm 各失败一次：409 `STATE_CONFLICT`（`details.reason=already_confirmed`）和 500 `INTERNAL_ERROR`。两条都断言对话框不关、`data-copy-key` 为 `common.error` 且文案等于附录 F、没有 entries 失效、按钮没有 `disabled`。500 那条再关掉并重新打开，断言错误提示已清掉。成功入库的用例保持原样。
+
+用例：`web/tests/components/ask-p08.test.tsx`。附录 E 的 AC-08 证据行仍指向原来的用例。
