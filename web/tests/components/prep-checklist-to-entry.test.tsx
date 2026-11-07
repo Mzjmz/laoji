@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
- * T54-08 AC-09-8：备战清单「去补笔记」走 checklistEntryHref，进入 /knowledge/new。
+ * T54-08 / T67-08 AC-09-8：备战清单「去补笔记」走 checklistEntryHref，进入 /knowledge/new。
  * 匹配区渲染 checklist，点击后按这条 href 打开知识库 new 页（KnowledgeShell 同壳）。
  * 录入抽屉必须可见，空间和分类下拉与 query 的 space_id、category_id 一致。
- * T54-01 尚未合入：new 页仍只回显 query，不打开 EntryDrawer。
- * 断言不放宽。合入 T54-01 后本 it.fails 会变红，再改成 it。
+ * T54-01 已合入：抽屉打开后，「其他空间」「大数据开发」同时出现在栏 2 和 option 上。
+ * 栏 2 用 within(space-nav) 取这两段回显，不断言全页唯一。抽屉值和选项断言不放宽。
  */
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -137,45 +137,41 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('AC-09-8 去补笔记', () => {
-  it.fails(
-    'AC-09-8 去补笔记进入 new 页打开抽屉，空间和分类与 query 一致（等 T54-01）',
-    async () => {
-      renderWithProviders(
-        <MatchView card={card()} onUpload={() => {}} onToggle={async () => {}} />,
-      );
-      const link = await screen.findByTestId(`to-note-${ITEM_ID}`);
-      const href = link.getAttribute('href') ?? '';
-      expect(href).toBe(checklistEntryHref(CARD_ID, ITEM));
-      expect(link.textContent).toBe('去补笔记');
-      link.addEventListener('click', (event) => event.preventDefault());
-      fireEvent.click(link);
+  it('AC-09-8 去补笔记进入 new 页打开抽屉，空间和分类与 query 一致', async () => {
+    renderWithProviders(<MatchView card={card()} onUpload={() => {}} onToggle={async () => {}} />);
+    const link = await screen.findByTestId(`to-note-${ITEM_ID}`);
+    const href = link.getAttribute('href') ?? '';
+    expect(href).toBe(checklistEntryHref(CARD_ID, ITEM));
+    expect(link.textContent).toBe('去补笔记');
+    link.addEventListener('click', (event) => event.preventDefault());
+    fireEvent.click(link);
 
-      const q = href.split('?')[1] ?? '';
-      search = new URLSearchParams(q);
-      expect(search.get('space_id')).toBe(PREP_SPACE_ID);
-      expect(search.get('category_id')).toBe(TARGET_CATEGORY);
-      expect(search.get('job_card_id')).toBe(CARD_ID);
-      expect(search.get('checklist_item_id')).toBe(ITEM_ID);
+    const q = href.split('?')[1] ?? '';
+    search = new URLSearchParams(q);
+    expect(search.get('space_id')).toBe(PREP_SPACE_ID);
+    expect(search.get('category_id')).toBe(TARGET_CATEGORY);
+    expect(search.get('job_card_id')).toBe(CARD_ID);
+    expect(search.get('checklist_item_id')).toBe(ITEM_ID);
 
-      cleanup();
-      renderWithProviders(
-        <KnowledgeLayout>
-          <KnowledgeNewPage />
-        </KnowledgeLayout>,
-      );
-      expect(await screen.findByText(/其他空间/)).toBeTruthy();
-      expect(screen.getByText(/大数据开发/)).toBeTruthy();
+    cleanup();
+    renderWithProviders(
+      <KnowledgeLayout>
+        <KnowledgeNewPage />
+      </KnowledgeLayout>,
+    );
+    const nav = await screen.findByTestId('space-nav');
+    expect(await within(nav).findByText(/其他空间/)).toBeTruthy();
+    expect(within(nav).getByText(/大数据开发/)).toBeTruthy();
 
-      const drawer = await screen.findByRole('dialog', { name: '录入' });
-      expect(drawer.querySelector('[data-page="P06-drawer"]')).toBeTruthy();
-      await waitFor(() => {
-        const space = screen.getByTestId('drawer-space') as HTMLSelectElement;
-        const category = screen.getByTestId('drawer-category') as HTMLSelectElement;
-        expect(space.value).toBe(search.get('space_id'));
-        expect(category.value).toBe(search.get('category_id'));
-        expect(space.querySelector(`option[value="${search.get('space_id')}"]`)).toBeTruthy();
-        expect(category.querySelector(`option[value="${search.get('category_id')}"]`)).toBeTruthy();
-      });
-    },
-  );
+    const drawer = await screen.findByRole('dialog', { name: '录入' });
+    expect(drawer.querySelector('[data-page="P06-drawer"]')).toBeTruthy();
+    await waitFor(() => {
+      const space = screen.getByTestId('drawer-space') as HTMLSelectElement;
+      const category = screen.getByTestId('drawer-category') as HTMLSelectElement;
+      expect(space.value).toBe(search.get('space_id'));
+      expect(category.value).toBe(search.get('category_id'));
+      expect(space.querySelector(`option[value="${search.get('space_id')}"]`)).toBeTruthy();
+      expect(category.querySelector(`option[value="${search.get('category_id')}"]`)).toBeTruthy();
+    });
+  });
 });
