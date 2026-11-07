@@ -2837,3 +2837,11 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 另有一条不在这 8 组里的无依据 quote。服务端丢掉它，`evidence_validation` 的 `dropped_count` 为 1、`kept_count` 为 0，`match_json` 里没有这句，输出 JSONL 也不含它。匹配步仍是 `ok`。不改 injection、fabrication、consistency 的脚本和阈值，不加同义样本。只桥接 match，不跑解析和计划。
 
 用例：`web/tests/server/prep/match-eval-bridge.test.ts`。附录 E 的 AC-09-7、AC-09-20 仍是 manual。AC-09-18 仍指向 `web/tests/server/prep/match.test.ts`。
+
+## T70-01 SQL 与 Supabase HTTP 预检
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `gate()` 的默认跳过，不加可见文案，不改 openapi。没有新迁移。
+
+`scripts/ops/db-lane.mjs` 只读区分两条通道。SQL 只认 `127.0.0.1:54329`（laoji-testdb 连通），不覆盖 Auth、PostgREST、Storage。HTTP 只认本机 API 端口 `55321` 的 `/auth/v1/health`、`/rest/v1/`、`/storage/v1/status`。把 `54329` 当成 `SUPABASE_URL` 直接拒绝，不连接。显式 `--http` 在缺配置或服务不可达时退出非 0。只有 SQL 端口在听时，报告写「HTTP 适配器未验证：缺 Auth/PostgREST/Storage」，不写 tests/db 全通过。`pnpm test:db` 仍只是 Docker SQL。密钥不打印。`web/src/server/kb/repo/types.ts` 头部改为指向已有的 `./supabase`（EntriesRepo + RestRepo）。
+
+用例：`web/tests/static/db-lane.test.ts`。附录 E 的证据行不改。
