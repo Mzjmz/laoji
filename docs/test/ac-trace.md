@@ -2688,3 +2688,11 @@ J6 仍期望 422 的用例标 `it.fails`：线上创建路由返回 400。兜底
 T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fails`。改成 `it` 后，失败的是 `findByText(/其他空间/)`：栏 2 写「其他空间 · 自定义空间」，抽屉 option 写「其他空间」。`data-page=P06-drawer`、空间/分类值和 option 与 query 一致，那些断言本身通过。夹具改为 `within(space-nav)` 取「其他空间」「大数据开发」，标题去掉「等 T54-01」。抽屉值和选项断言不放宽。
 
 用例：`web/tests/components/prep-checklist-to-entry.test.tsx`。附录 E 的 AC-09-8 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。
+
+## T67-07 AC-12-8 PPT 服务端 needs_confirm 时停在待确认
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不改 GenerateStep 的连点锁语义。
+
+`PptPanel` 在 `POST /ppt/projects/{id}/generate` 返回 400 `VALIDATION_ERROR`（`field=stale_flags`、`reason=needs_confirm`）时把第 2–4 步写入 `stale_flags`（outline / template / generate），步骤条标 S22，文案是附录 F `ppt.stale`。`status` 保持 `draft`，不进入轮询，不扣 `ppt_daily`。重挂生成步以撤掉点击时锁上的「生成中」。其它 400 仍走 `common.error`。重新确认大纲、模板后 `saveOutline` 把服务端清掉的 flag 写回面板，可以继续生成。
+
+`ppt-stale-guard.test.tsx` 去掉 `it.fails`。附录 E 的 AC-12-8 证据行仍指向 `web/tests/components/ppt-panel.test.tsx` 的「已生成后改范围」用例。

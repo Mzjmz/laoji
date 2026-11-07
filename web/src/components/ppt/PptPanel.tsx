@@ -52,6 +52,15 @@ function fresh(bookTitle: string): PptStepsState {
 
 const snapKey = (conversationId: string) => ['ppt', 'panel', conversationId] as const;
 
+function needsConfirm(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.code === 'VALIDATION_ERROR' &&
+    err.details.field === 'stale_flags' &&
+    err.details.reason === 'needs_confirm'
+  );
+}
+
 export function PptPanel({
   conversationId,
   bookTitle = '',
@@ -66,6 +75,8 @@ export function PptPanel({
   const cached = qc.getQueryData<PptStepsState>(snapKey(conversationId));
   const [state, dispatch] = useReducer(panelReducer, cached ?? fresh(bookTitle));
   const [err, setErr] = useState<ApiError | null>(null);
+  /** needs_confirm 后重挂生成步，撤掉点击时锁上的「生成中」。 */
+  const [generateEpoch, setGenerateEpoch] = useState(0);
   const kept = useRef(cached != null);
   const seeded = useRef(false);
   const lock = useRef(false);
@@ -163,7 +174,10 @@ export function PptPanel({
       await saveOutline(projectId, { scope, step: 'scope' });
       const updated = await generateOutline(projectId);
       if (!updated.outline) return;
-      dispatch({ type: 'sync', patch: { outline: updated.outline } });
+      dispatch({
+        type: 'sync',
+        patch: { outline: updated.outline, stale_flags: updated.stale_flags },
+      });
       dispatch({ type: 'goto', step: 'outline' });
     });
   };
@@ -173,21 +187,41 @@ export function PptPanel({
     const templateId =
       state.templateSelected && state.templateId ? state.templateId : PPT_TEMPLATE_DEFAULT_ID;
     void run(async () => {
-      await saveOutline(projectId, { template_id: templateId, step: 'template' });
+      const saved = await saveOutline(projectId, { template_id: templateId, step: 'template' });
       dispatch({
         type: 'sync',
-        patch: { templateId, templateSelected: true, step: 'generate', status: 'draft' },
+        patch: {
+          templateId,
+          templateSelected: true,
+          step: 'generate',
+          status: 'draft',
+          stale_flags: saved.stale_flags,
+        },
       });
     });
   };
 
   const runGenerate = () => {
     void run(async () => {
-      const res = await generate(projectId);
-      dispatch({
-        type: 'sync',
-        patch: { status: res.status, generated: false, step: 'generate' },
-      });
+      try {
+        const res = await generate(projectId);
+        dispatch({
+          type: 'sync',
+          patch: { status: res.status, generated: false, step: 'generate' },
+        });
+      } catch (e) {
+        if (!needsConfirm(e)) throw e;
+        dispatch({
+          type: 'sync',
+          patch: {
+            status: 'draft',
+            generated: false,
+            step: 'generate',
+            stale_flags: { outline: true, template: true, generate: true },
+          },
+        });
+        setGenerateEpoch((n) => n + 1);
+      }
     });
   };
 
@@ -259,7 +293,8 @@ export function PptPanel({
             const outline = state.outline;
             if (!outline) return;
             void run(async () => {
-              await saveOutline(projectId, { outline, step: 'outline' });
+              const saved = await saveOutline(projectId, { outline, step: 'outline' });
+              dispatch({ type: 'sync', patch: { stale_flags: saved.stale_flags } });
               dispatch({ type: 'goto', step: 'template' });
             });
           }}
@@ -279,6 +314,7 @@ export function PptPanel({
       ) : null}
       {state.step === 'generate' && !done ? (
         <GenerateStep
+          key={generateEpoch}
           status={state.status}
           remaining={pptQuota?.remaining ?? 1}
           onGenerate={runGenerate}
