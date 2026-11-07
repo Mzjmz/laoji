@@ -16,6 +16,7 @@ import {
 import { patchChecklist } from '@/lib/api/prep';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { t, type CopyKey } from '@/lib/i18n';
+import { showsJ19bAfterJ14 } from '@/lib/prep/j14-reupload';
 import type { PrepCard } from '@/lib/prep/types';
 import { track } from '@/lib/track';
 import { AnalysisView } from './AnalysisView';
@@ -144,9 +145,11 @@ export function CardStage({
   }
   const notice =
     (card.notice ? NOTICES[card.notice] : undefined) ??
-    (card.redact_status === 'failed'
-      ? { cell: 'J14', key: 'prep.resume_redact_failed' as const }
-      : undefined);
+    (showsJ19bAfterJ14(card)
+      ? { cell: 'J19b', key: 'prep.resume_updated_free' as const }
+      : card.redact_status === 'failed'
+        ? { cell: 'J14', key: 'prep.resume_redact_failed' as const }
+        : undefined);
   return (
     <div data-testid="card-stage">
       <header className="mb-3">

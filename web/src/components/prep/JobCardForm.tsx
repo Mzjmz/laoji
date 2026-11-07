@@ -14,6 +14,7 @@ import { qk } from '@/lib/api/hooks';
 import { createJobCard, getJobCard, updateJobCard } from '@/lib/api/prep';
 import { ApiError, handleApiError } from '@/lib/errors';
 import { t, type CopyKey } from '@/lib/i18n';
+import { markJ14Recovered } from '@/lib/prep/j14-reupload';
 import { jdLengthIssue, SELF_MAX } from '@/lib/prep/progress';
 import { resumeLibrary, type KnownResume } from '@/lib/prep/resumes';
 import type { PrepCard } from '@/lib/prep/types';
@@ -21,17 +22,30 @@ import type { PrepCard } from '@/lib/prep/types';
 type UploadFile = components['schemas']['UploadFile'];
 type SharedResume = components['schemas']['SharedResume'];
 
+function analyzedCard(card: PrepCard): boolean {
+  return card.analyze_status === 'ready' || card.analyze_status === 'partial';
+}
+
 /**
  * 已有解析的普通重传。
- * J14 后免费那一次仍看卡片上的 notice（updated_free），这次上传不弹 prep.resume_updated。
+ * 有 MSW notice（redact_failed / updated_free）时，免费那一次仍由 notice 画 J19b，这次上传不弹 prep.resume_updated。
+ * 没有 notice 且 redact_status 为 failed 时也不是普通重传。
  */
 function ordinaryResumeReupload(card: PrepCard | null | undefined): boolean {
-  if (!card) return false;
-  if (card.analyze_status !== 'ready' && card.analyze_status !== 'partial') return false;
+  if (!card || !analyzedCard(card)) return false;
   if (card.j14_free_regen_used) return true;
   if (card.notice === 'redact_failed' || card.notice === 'updated_free') return false;
+  // 没有 MSW notice 时，redact_status=failed 同样不是普通重传。
   if (card.redact_status === 'failed') return false;
   return true;
+}
+
+/** 无 MSW notice、免费次数还没用、卡片仍是脱敏失败。成功换上后弹 prep.resume_updated_free。 */
+function j14FreeReplacement(card: PrepCard | null | undefined): boolean {
+  if (!card?.id || !analyzedCard(card)) return false;
+  if (card.j14_free_regen_used) return false;
+  if (card.notice != null) return false;
+  return card.redact_status === 'failed';
 }
 
 export function JobCardForm({
@@ -136,14 +150,13 @@ export function JobCardForm({
       setFileName(up.filename ?? f.name);
       setLocalKey(null);
       void qc.invalidateQueries({ queryKey: qk.config });
-      // 文案来自附录 F。不读上传响应或岗位卡上的 notice：契约没有「已重传」信号。
-      if (
-        mode === 'edit' &&
-        up.id &&
-        up.id !== (card?.resume_file_id ?? null) &&
-        ordinaryResumeReupload(card)
-      ) {
+      // 文案来自附录 F。契约没有「已重传」字段；有 MSW notice 时仍不在这里弹免费句。
+      const replaced = mode === 'edit' && !!up.id && up.id !== (card?.resume_file_id ?? null);
+      if (replaced && ordinaryResumeReupload(card)) {
         toast(t('prep.resume_updated'), 'prep.resume_updated');
+      } else if (replaced && j14FreeReplacement(card) && card?.id) {
+        markJ14Recovered(card.id);
+        toast(t('prep.resume_updated_free'), 'prep.resume_updated_free');
       }
     } catch (e) {
       if (

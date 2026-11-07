@@ -1,21 +1,40 @@
 // @vitest-environment jsdom
 /**
  * AC-09-41：用户自己重传简历成功后，直接弹出 prep.resume_updated。
- * 不读岗位卡 notice（openapi 没有这个字段）。J14 后的免费文案仍走原来的 notice。
+ * 有 MSW notice 时，J14 后的免费文案仍走原来的 notice，这次上传不弹。
+ * 没有 notice 且 redact_status=failed 时，成功换上后弹 prep.resume_updated_free，
+ * CardStage 在 flag 仍为 false、简历恢复可用后显示 J19b。
  * jsdom 的 File 会被收成 filename="blob"，发出前按原文件名重写 multipart。
  */
 import { File as NodeFile } from 'node:buffer';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { AnchorHTMLAttributes, ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { components } from '@/api/generated/schema';
+import { CardStage } from '@/components/prep/CardStage';
 import { JobCardForm } from '@/components/prep/JobCardForm';
+import { ToastProvider } from '@/components/ui/Toast';
 import { request } from '@/lib/api/client';
-import { isJobCardInFlight } from '@/lib/api/hooks';
+import { isJobCardInFlight, makeQueryClient, qk } from '@/lib/api/hooks';
 import { t } from '@/lib/i18n';
+import { resetJ14Recovery } from '@/lib/prep/j14-reupload';
 import type { PrepCard } from '@/lib/prep/types';
 import { mockPrep } from '@/mocks/fe-a-prep';
 import { server } from '@/mocks/node';
 import { renderWithProviders } from './render-with-providers';
+
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: { href: string; children?: ReactNode } & AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 
 type UploadFile = components['schemas']['UploadFile'];
 
@@ -118,7 +137,8 @@ async function readyCard() {
     params: { jobCardId: created.id },
   });
   const card = await poll(created.id);
-  if (card.analyze_status !== 'ready') throw new Error(`expected ready, got ${card.analyze_status}`);
+  if (card.analyze_status !== 'ready')
+    throw new Error(`expected ready, got ${card.analyze_status}`);
   return card;
 }
 
@@ -156,9 +176,30 @@ function renderEdit(card: PrepCard) {
   );
 }
 
+function renderStage(card: PrepCard) {
+  const client = makeQueryClient();
+  client.setQueryDefaults(qk.jobCard(card.id!), {
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  client.setQueryData(qk.jobCard(card.id!), card);
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <CardStage id={card.id!} view="analysis" pollMs={60_000} />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  return { client, ...view };
+}
+
 function regenCalls() {
   return calls.filter(
-    (line) => /\/(breakdown|match|retry|questions)$/.test(line) || /^PATCH \/api\/v1\/job-cards\//.test(line),
+    (line) =>
+      /\/(breakdown|match|retry|questions)$/.test(line) ||
+      /^PATCH \/api\/v1\/job-cards\//.test(line),
   );
 }
 
@@ -218,5 +259,77 @@ describe('AC-09-41 用户重传后的 prep.resume_updated', () => {
     expect(document.querySelector('[data-copy-key="prep.resume_updated_free"]')).toBeNull();
     expect(regenCalls()).toEqual([]);
     expect(mockPrep.quota()).toEqual(quota);
+  });
+
+  it('AC-09-41(b) 无 MSW notice 时 J14 重传显示 prep.resume_updated_free，恢复后 CardStage 显示 J19b', async () => {
+    resetJ14Recovery();
+    const card = await readyCard();
+    const failed: PrepCard = {
+      ...card,
+      redact_status: 'failed',
+      redact_fail_reason: 'strong_rule_hit',
+      notice: null,
+      j14_free_regen_used: false,
+      has_resume: false,
+    };
+    const quota = mockPrep.quota();
+    calls.length = 0;
+    renderEdit(failed);
+    const next = new DomFile(['洗干净的简历'], 'clean-free.txt', { type: 'text/plain' });
+    bytesByName.set('clean-free.txt', new TextEncoder().encode('洗干净的简历'));
+    chooseResume(next);
+    const toast = await screen.findByRole('status');
+    expect(toast.getAttribute('data-copy-key')).toBe('prep.resume_updated_free');
+    expect(toast.textContent).toBe(t('prep.resume_updated_free'));
+    expect(document.querySelector('[data-copy-key="prep.resume_updated"]')).toBeNull();
+    expect(regenCalls()).toEqual([]);
+    expect(mockPrep.quota()).toEqual(quota);
+    cleanup();
+
+    const recovered: PrepCard = {
+      ...failed,
+      redact_status: 'ok',
+      redact_fail_reason: null,
+      has_resume: true,
+      resume_file_id: 'replaced-resume',
+      notice: null,
+      j14_free_regen_used: false,
+    };
+    const pinned = renderStage(recovered);
+    const free = await screen.findByText(t('prep.resume_updated_free'));
+    expect(free.closest('[data-cell]')?.getAttribute('data-cell')).toBe('J19b');
+    expect(free.closest('[data-copy-key]')?.getAttribute('data-copy-key')).toBe(
+      'prep.resume_updated_free',
+    );
+    expect(document.querySelector('[data-cell="J14"]')).toBeNull();
+    act(() => {
+      pinned.client.setQueryData(qk.jobCard(card.id!), {
+        ...recovered,
+        j14_free_regen_used: true,
+      });
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-cell="J19b"]')).toBeNull();
+    });
+    cleanup();
+
+    resetJ14Recovery();
+    const watching = renderStage(failed);
+    expect(
+      (await screen.findByText(t('prep.resume_redact_failed')))
+        .closest('[data-cell]')
+        ?.getAttribute('data-cell'),
+    ).toBe('J14');
+    expect(document.querySelector('[data-cell="J19b"]')).toBeNull();
+    act(() => {
+      watching.client.setQueryData(qk.jobCard(card.id!), recovered);
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-cell="J19b"]')?.getAttribute('data-copy-key')).toBe(
+        'prep.resume_updated_free',
+      );
+    });
+    expect(document.querySelector('[data-cell="J14"]')).toBeNull();
+    expect(regenCalls()).toEqual([]);
   });
 });

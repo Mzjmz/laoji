@@ -2802,3 +2802,14 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `web/tests/static/appendix-d-whitelist.test.ts` 去掉服务端未写例外。健康检查的迁移头改为 0021。AC-09-27 仍指向 `web/tests/server/prep/pipeline.test.ts`。AC-09-41 与 AC-G-17 的证据行不变。AC-OPS-1 仍是人工，staging。
 
 用例：`web/tests/server/prep/j14-free-pending-repo.test.ts`、`web/tests/server/prep/j14-free-regen-admit.test.ts`、`web/tests/server/prep/j14-free-regen-charge.test.ts`、`web/tests/db/j14-free-pending.test.ts`。
+## T53-03 前端 J14 后重传识别
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 openapi，不改基线 PNG。没有新迁移。不接未合入的 T53-01 信号（该分支仍停在 a7b119e，没有可复用的持久列）。
+
+`JobCardForm.ordinaryResumeReupload`：卡片已有解析，且没有 MSW `notice` 时，`redact_status==='failed'` 不是普通重传，不弹 `prep.resume_updated`。有 `notice` 为 `redact_failed` 或 `updated_free` 时仍不在这次上传弹文案，J19b 继续由 notice 画出。`j14_free_regen_used` 已为 true 时仍是普通重传。
+
+没有 notice、免费次数还没用、脱敏仍是 failed 时，成功换上另一份简历后弹附录 F `prep.resume_updated_free`。不自动重新生成，不计次。
+
+`CardStage`：flag 仍为 false、没有 MSW notice、本会话见过这张卡从 failed 换成可用简历（`redact_status=ok` 或 `has_resume`）时，显示 J19b（`prep.resume_updated_free`）。flag 变为 true 后这格消失。仍是 failed 时继续显示 J14。会话记忆只在前端，刷新后不再显示；等 T53-01 有持久信号再接上。
+
+用例：`web/tests/components/prep-resume-reupload-toast.test.tsx` 的 `AC-09-41(b) 无 MSW notice 时 J14 重传显示 prep.resume_updated_free，恢复后 CardStage 显示 J19b`。附录 E 的 AC-09-41 证据行仍指向同一文件里原来的普通重传用例。
