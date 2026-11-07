@@ -1,6 +1,6 @@
 'use client';
 /** P08 问老己：知识库右栏。范围、流式引用、无依据、中断重试、赞踩、存为条目。 */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -32,6 +32,8 @@ import {
   userContentBefore,
 } from '@/app/chat/_components/turn';
 
+const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-ink ${narrowSelect}`;
+
 export function AskPanel() {
   const qc = useQueryClient();
   const spaces = useSpaces();
@@ -39,6 +41,11 @@ export function AskPanel() {
   const [mode, setMode] = useState<Scope['mode']>('space');
   const [cat, setCat] = useState('');
   const cats = useCategories(mode === 'categories' ? current : undefined);
+  const defaultSpaceId = mode === 'all' ? (spaces.data?.[0]?.id ?? '') : (current ?? '');
+  const [saveSpaceId, setSaveSpaceId] = useState('');
+  const [saveCategoryId, setSaveCategoryId] = useState('');
+  const [saveErr, setSaveErr] = useState(false);
+  const saveCats = useCategories((saveSpaceId || defaultSpaceId) || undefined);
   const list = useQuery({
     queryKey: ['conversations', 'qa', ''],
     queryFn: () => listConversations('qa'),
@@ -86,20 +93,46 @@ export function AskPanel() {
     turn.send(convId, content, retryOf);
   };
 
-  const save = async (m: Message) =>
-    setOrg(await runOrganize({ source: { text: m.content || '问答' } }));
+  const save = async (m: Message) => {
+    const r = await runOrganize({ source: { text: m.content || '问答' } });
+    const spaceId = defaultSpaceId;
+    setSaveSpaceId(spaceId);
+    setSaveCategoryId(mode === 'categories' && cat ? cat : (saveCats.data?.[0]?.id ?? ''));
+    setSaveErr(false);
+    setOrg(r);
+  };
+  useEffect(() => {
+    const list = saveCats.data;
+    if (!org || !saveSpaceId || !list) return;
+    setSaveCategoryId((cur) => (list.some((c) => c.id === cur) ? cur : (list[0]?.id ?? '')));
+  }, [org, saveSpaceId, saveCats.data]);
   const confirm = async () => {
-    if (!org?.task_id || saving) return;
+    if (!org?.task_id || saving || !saveCategoryId) return;
     setSaving(true);
+    setSaveErr(false);
     try {
       const items = (org.items ?? []).map(
-        (it) => ({ ...it, source_type: 'ai' as const }) satisfies EntryInput,
+        (it) =>
+          ({
+            ...it,
+            source_type: 'ai' as const,
+            space_id: saveSpaceId || undefined,
+            category_id: saveCategoryId,
+          }) satisfies EntryInput,
       );
       await confirmOrganize(org.task_id, { items });
+      void qc.invalidateQueries({ queryKey: ['entries'] });
+      void qc.invalidateQueries({ queryKey: ['spaces'] });
       setOrg(null);
+    } catch {
+      setSaveErr(true);
     } finally {
       setSaving(false);
     }
+  };
+  const closeSave = () => {
+    setOrg(null);
+    setSaveErr(false);
   };
 
   const messages = detail.data?.messages ?? [];
@@ -174,26 +207,60 @@ export function AskPanel() {
       />
       <Dialog
         open={!!org}
-        onClose={() => setOrg(null)}
+        onClose={closeSave}
         title="存为条目"
         footer={
           <>
-            <Button type="button" variant="secondary" onClick={() => setOrg(null)}>
+            <Button type="button" variant="secondary" onClick={closeSave}>
               取消
             </Button>
-            <Button type="button" disabled={saving} onClick={() => void confirm()}>
+            <Button
+              type="button"
+              disabled={saving || !saveCategoryId}
+              onClick={() => void confirm()}
+            >
               确认入库
             </Button>
           </>
         }
       >
-        <ul className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <select
+            aria-label="空间"
+            data-testid="drawer-space"
+            className={selectCls}
+            value={saveSpaceId}
+            onChange={(e) => setSaveSpaceId(e.target.value)}
+          >
+            {spaces.data?.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="分类"
+            data-testid="drawer-category"
+            className={selectCls}
+            value={saveCategoryId}
+            onChange={(e) => setSaveCategoryId(e.target.value)}
+          >
+            <option value="">未分类</option>
+            {saveCats.data?.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <ul className="mt-2 flex flex-col gap-2">
           {(org?.items ?? []).map((it, i) => (
             <li key={i} className="text-sm text-ink">
               {it.title}
             </li>
           ))}
         </ul>
+        {saveErr && <ErrorText copyKey="common.error" className="mt-2" />}
       </Dialog>
     </div>
   );

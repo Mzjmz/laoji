@@ -2459,7 +2459,7 @@ T56-03 当时：`resolveError` 在单 key 行上先命中 `field=title；reason=
 
 `web/src/mocks/fe-b-knowledge.ts` 的 POST /organize 与 POST /organize/:taskId/confirm 按服务端 `organize.ts` 的顺序校验。source 必须恰有 text、file_ids、entry_id、conversation_id 之一，否则 400 `one_of`。allow_split 非布尔是 400，并且在解析来源之前。file_ids 校验数组、1–5 个 uuid；未解析完是 409 `file_not_ready`（带 file_id）；已删或不存在是 404；拼接后空白是 400 `empty`。正文超过 `maxInputChars`（缺省 20000）是 413 `PAYLOAD_TOO_LARGE`，`details` 为 `{field:'source', limit}`，发生在扣次之前。确认：坏 taskId 是 400；未知任务是 404；未成功是 409 `task_not_ready`；已确认是 409 `already_confirmed`，且发生在 items 校验之前，不删任务、不重复入库。items 为 1–20 条。缺分类是 `items[i].category_id` / `required`（replace 的第一条可以不带）。分类不存在是 `not_found`，空间不符是 `not_in_space`。超过 `entriesMax` 是 409 `LIMIT_EXCEEDED`，任务保持未确认。replace 原地更新同一 id。有 content_md 的条目整理原文仍只用正文。疑似重复仍按标题互相包含，标题仍按 UTF-16 截到 30。额度 429 的 details 仍只有 `key=organize_daily`。超时仍在额度检查之后，失败不扣次。
 
-对比页要带上分类才能确认。未选分类且条目没有自带 category_id 时，「确认入库」禁用（T67-05）。POST /files 仍不把解析文本交给整理，上传后再整理会 404，另有 it.fails。读书会话的 conversation_id 仍先被 `fe-b-chat.ts` 接走：多一个 source 键不会 400 `one_of`，再次确认在 chat 删任务后是 404 而不是 409 `already_confirmed`。这两处 it.fails 标 DEFECT，不改 fe-b-chat。问老己「存为条目」确认不带 category_id，对话框不关、不入库。`web/tests/components/ask-p08.test.tsx` 用 it.fails 标 DEFECT，不改 AskPanel。
+对比页要带上分类才能确认。未选分类且条目没有自带 category_id 时，「确认入库」禁用（T67-05）。POST /files 仍不把解析文本交给整理，上传后再整理会 404，另有 it.fails。读书会话的 conversation_id 仍先被 `fe-b-chat.ts` 接走：多一个 source 键不会 400 `one_of`，再次确认在 chat 删任务后是 404 而不是 409 `already_confirmed`。这两处 it.fails 标 DEFECT，不改 fe-b-chat。问老己「存为条目」确认不带 category_id 的缺口由 T67-06 修。
 
 用例：`web/tests/mocks/organize-parity.test.ts`；`web/tests/components/organize-confirm-conflict.test.tsx`。附录 E 的 AC-06-1 仍指向 `web/tests/components/entry-organize-action.test.tsx`，AC-06-2 仍指向原来的 drawer 用例。`web/e2e/organize.spec.ts` 现在断言再次确认是 409 `already_confirmed`。
 
@@ -2706,3 +2706,13 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `validation-resource.test.ts` 里原先标 `it.fails` 的会话改名用例改为通过，断言仍是 `common.too_long`。同文件岗位卡用例仍期望 `prep.title_too_long`。`convlist-title-limit.test.tsx` 里服务端与前端 PATCH 51 的文案 key 期望改为 `common.too_long`。
 
 用例：`web/tests/server/kb/validation-resource.test.ts`。附录 E 的 AC-05-1 至 AC-05-5 证据行仍指向原来的 `web/tests` 用例。AC-G-12 仍指向 `web/tests/static/s11-copy-source.test.ts`。AC-10-1 仍指向 `web/tests/chat-api.test.ts`。
+
+## T67-06 问老己存为条目补空间和分类
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+产品裁定：存为条目对话框补空间和分类下拉，复用 EntryDrawer 的选择器。默认值取当前问答范围：指定分类用该分类；当前空间用该空间第一个分类；全部空间用第一个空间的第一个分类。未选分类时禁用「确认入库」。`confirm()` 失败时用 `common.error` 提示。
+
+`web/tests/components/ask-p08.test.tsx` 原先标 it.fails 的「存为条目确认不带 category_id」改为通过，并删掉吞掉 unhandledRejection 的监听。新增「范围是指定分类时，存为条目默认该分类」。
+
+用例：`web/tests/components/ask-p08.test.tsx`。附录 E 的 AC-08 证据行仍指向原来的用例。

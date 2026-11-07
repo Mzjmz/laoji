@@ -207,32 +207,47 @@ describe('FE-4 P08 问老己', () => {
     });
   });
 
-  it.fails('DEFECT: 存为条目确认不带 category_id，对话框不关且不入库', async () => {
-    // DEFECT: AskPanel 确认不带 category_id。服务端要 items[0].category_id。对话框不关、不入库。
-    // confirm() 是 void，400 变成未处理拒绝。多一个监听后 vitest 视作已处理。不改 AskPanel。
-    const swallow = () => undefined;
-    process.on('unhandledRejection', swallow);
-    try {
-      renderWithProviders(<AskPanel />);
-      await screen.findByRole('heading', { name: '问老己' });
-      await send('整理成条目的回答');
-      fireEvent.click(screen.getByRole('button', { name: '赞' }));
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: '赞' }).getAttribute('aria-pressed')).toBe(
-          'true',
-        ),
+  it('存为条目确认入库后关闭对话框', async () => {
+    renderWithProviders(<AskPanel />);
+    await screen.findByRole('heading', { name: '问老己' });
+    await send('整理成条目的回答');
+    fireEvent.click(screen.getByRole('button', { name: '赞' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '赞' }).getAttribute('aria-pressed')).toBe('true'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '存为条目' }));
+    const dlg = await screen.findByRole('dialog');
+    await waitFor(() => {
+      expect((within(dlg).getByTestId('drawer-category') as HTMLSelectElement).value).toBeTruthy();
+      expect(within(dlg).getByRole('button', { name: '确认入库' }).hasAttribute('disabled')).toBe(
+        false,
       );
-      fireEvent.click(screen.getByRole('button', { name: '存为条目' }));
-      const dlg = await screen.findByRole('dialog');
-      fireEvent.click(within(dlg).getByRole('button', { name: '确认入库' }));
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      expect(mockKnowledge.state.entries.some((e) => e.source_type === 'ai' && !e.deleted)).toBe(
-        true,
-      );
-    } finally {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      process.off('unhandledRejection', swallow);
-    }
+    });
+    fireEvent.click(within(dlg).getByRole('button', { name: '确认入库' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mockKnowledge.state.entries.some((e) => e.source_type === 'ai' && !e.deleted)).toBe(
+      true,
+    );
+  });
+
+  it('范围是指定分类时，存为条目默认该分类', async () => {
+    renderWithProviders(<AskPanel />);
+    fireEvent.change(await screen.findByRole('combobox', { name: '范围' }), {
+      target: { value: 'categories' },
+    });
+    const cat = await screen.findByRole('combobox', { name: '分类' });
+    const olap = (await within(cat).findByRole('option', {
+      name: 'OLAP（ClickHouse）',
+    })) as HTMLOptionElement;
+    fireEvent.change(cat, { target: { value: olap.value } });
+    await send('指定分类下的回答');
+    fireEvent.click(screen.getByRole('button', { name: '存为条目' }));
+    const dlg = await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect((within(dlg).getByTestId('drawer-category') as HTMLSelectElement).value).toBe(
+        olap.value,
+      ),
+    );
   });
 
   it('cite_invalid 回答展示 qa.non_kb_tag 且不渲染引用列表', async () => {
