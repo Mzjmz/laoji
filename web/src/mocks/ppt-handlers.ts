@@ -8,15 +8,17 @@
  * expired 同样变为 succeeded，但 download_url_expires_at 已过 7 天，文件仍在；
  * day31 把已生成或生成中的项目改成第 31 天（入口与文件都已过）。
  * x-ppt-e2e: quota 只改 pptHandlers 里 GET /quota 的 ppt_daily（已用 3、剩余 0）。没有这个头时交给后面的 handler。
- * x-ppt-quota：ppt / export 给额度卡准备结算前后的 GET /quota；card 只改这一次响应。
+ * x-ppt-quota：ppt 给额度卡准备结算前后的 GET /quota；export 与 export-handlers 共用 export_daily；card 只改这一次响应。
  * POST 只接受 mockChat 里的读书会话：没有这条会话是 404，其它类型是 400 not_reading。
  * PATCH 会写 stale_flags；空 body、未到达的 step 都是 400。
  * POST generate：无大纲、未选模板、stale 的大纲或模板都是 400，不进入 generating。
  */
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import type { components } from '@/api/generated/schema';
+import { stickyWarn80 } from '@/lib/quota-warn';
 import { shanghaiQuotaDay } from '@/lib/shanghai-day';
 import { mockChat } from './fe-b-chat';
+import { primeExportArm, readExportLedger } from './export-handlers';
 import { STUB } from './fixtures';
 import { MOCK_BASE, err } from './utils';
 
@@ -69,7 +71,6 @@ const quotaState = {
   pptSettled: false,
   exportUsed: 1,
   exportWarn: false,
-  exportSettled: false,
 };
 
 function resetQuota() {
@@ -79,7 +80,6 @@ function resetQuota() {
   quotaState.pptSettled = false;
   quotaState.exportUsed = 1;
   quotaState.exportWarn = false;
-  quotaState.exportSettled = false;
   linkCounts.clear();
 }
 
@@ -163,9 +163,9 @@ function ensureArm(kind: QuotaArm) {
   quotaState.pptUsed = 1;
   quotaState.pptWarn = false;
   quotaState.pptSettled = false;
-  quotaState.exportUsed = kind === 'export' ? 3 : 1;
+  quotaState.exportUsed = 1;
   quotaState.exportWarn = false;
-  quotaState.exportSettled = false;
+  if (kind === 'export') primeExportArm();
 }
 
 /** 这次生成是 ppt_daily 第 2 次成功结算：used=2，warn80 打开，剩余 1。轮询重复打到也只记一次。 */
@@ -177,13 +177,12 @@ function notePptSettle() {
   quotaState.pptWarn = true;
 }
 
-/** export_daily 上限 5，第 4 次成功结算跨过 floor(5*0.8)=4。重复提交只记一次。 */
-function noteExportSettle() {
-  ensureArm('export');
-  if (quotaState.exportSettled) return;
-  quotaState.exportSettled = true;
-  quotaState.exportUsed = 4;
-  quotaState.exportWarn = true;
+function exportQuotaItem() {
+  if (quotaState.arm !== 'export') {
+    return quotaItem('export_daily', quotaState.exportUsed, 0, 5, quotaState.exportWarn);
+  }
+  const row = readExportLedger();
+  return quotaItem('export_daily', row.used, 0, 5, stickyWarn80(row.used, 5, row.warned));
 }
 
 function quotaItem(
@@ -207,7 +206,7 @@ function armedQuota() {
       quotaItem('jobprep_daily', 2, 0, 10, false),
       quotaItem('questions_daily', 0, 0, 5, false),
       quotaItem('ppt_daily', quotaState.pptUsed, 0, 3, quotaState.pptWarn),
-      quotaItem('export_daily', quotaState.exportUsed, 0, 5, quotaState.exportWarn),
+      exportQuotaItem(),
     ],
   };
 }
@@ -506,18 +505,21 @@ const SIGN_HOST = 'https://storage.local.test';
  * 浏览器 e2e 才挂。没有 x-ppt-link / x-ppt-quota 时返回 undefined，后面的桩照旧。
  * pptHandlers 里的 GET /quota（x-ppt-e2e=quota）仍在后面，两条互不吞掉。
  * 不放进 pptHandlers，单测「mock 不挂下载路由」保持不变。
+ * x-ppt-quota=export 只把 export_daily 已用抬到 3。第 4 次成功结算在导出任务变为 succeeded 时写入同一份账。
  */
 export const pptLinkHandlers: HttpHandler[] = [
   http.get(`${MOCK_BASE}/quota`, ({ request }) => {
     const mode = request.headers.get('x-ppt-quota');
     if (mode === 'card') return HttpResponse.json(cardQuota());
     if (mode === 'ppt' || mode === 'export') ensureArm(mode);
+    if (mode === 'export') primeExportArm();
     if (!quotaState.arm) return undefined;
     return HttpResponse.json(armedQuota());
   }),
   http.post(`${MOCK_BASE}/exports`, ({ request }) => {
     if (request.headers.get('x-ppt-quota') !== 'export') return undefined;
-    noteExportSettle();
+    ensureArm('export');
+    primeExportArm();
     return undefined;
   }),
   http.post(`${MOCK_BASE}/ppt/projects/:projectId/download-link`, ({ params, request }) => {

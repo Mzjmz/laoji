@@ -23,12 +23,6 @@ type LinkBody = { url?: string; expires_at?: string; code?: string; details?: { 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
 
-const it = Object.assign(test, {
-  fails(title: string, body: (args: { page: Page }) => Promise<void>) {
-    test.fail(title, body);
-  },
-});
-
 function panel(page: Page) {
   return page.getByRole('region', { name: '制作 PPT' });
 }
@@ -380,9 +374,7 @@ test('AC-16-6 ppt 第 2 次结算后额度卡提示一次 quota.warn80', async (
   await expect(page.getByText(EXPORT_WARN)).toHaveCount(0);
 });
 
-it.fails('AC-16-6 export 第 4 次结算后提示 quota.warn80', async ({ page }) => {
-  // DEFECT: 导出结算跨过 80%（上限 5，第 4 次成功，剩余 1）后页面不出现附录 F quota.warn80。
-  // ExportPanel 不读结算 warn80，额度卡不列出 export_daily。问答和整理会在结算响应里 toast。
+test('AC-16-6 export 第 4 次结算后提示 quota.warn80', async ({ page }) => {
   await page.setExtraHTTPHeaders({ 'x-ppt-quota': 'export' });
   await loginOnboarded(page);
   await page.getByRole('link', { name: '设置' }).click();
