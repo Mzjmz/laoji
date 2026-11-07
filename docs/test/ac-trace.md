@@ -2716,3 +2716,13 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `web/tests/components/ask-p08.test.tsx` 原先标 it.fails 的「存为条目确认不带 category_id」改为通过，并删掉吞掉 unhandledRejection 的监听。新增「范围是指定分类时，存为条目默认该分类」。
 
 用例：`web/tests/components/ask-p08.test.tsx`。附录 E 的 AC-08 证据行仍指向原来的用例。
+
+## T67-01 对话发送遇到 409 后保留输入原文
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`ChatThread.submit` 不再在 POST 返回前 `setText('')`。非重试发送先记下输入框原文。这一轮 `useTurn` 结束且没有 `err` 时才清空。有 `err`（含 409 `STATE_CONFLICT`）时把原文写回输入框。提示仍是附录 F `common.error`。`retryOf` 仍不改输入框。
+
+`web/tests/components/chat-send-conflict.test.tsx` 的「409 STATE_CONFLICT 后输入框仍保留原文」去掉 `it.fails`，断言不变。T57-01 那条 toast 用例仍在。
+
+用例：`web/tests/components/chat-send-conflict.test.tsx`。附录 E 的 AC-10-1、AC-10-2 证据行仍指向原来的用例。
