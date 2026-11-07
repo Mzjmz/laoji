@@ -285,10 +285,11 @@ async function assertJobprepQuota(ctx: Ctx): Promise<void> {
 export async function generateBreakdown(
   ctx: Ctx,
   jobCardId: string,
-  opts?: { deadlineAt?: number; repo?: JobCardRepo },
+  opts?: { deadlineAt?: number; repo?: JobCardRepo; skipGates?: boolean; skipHold?: boolean },
 ): Promise<JobCard> {
   // 熔断先于频控和预留。打开时 503，不写快照、不调模型、不占 jobprep_daily。
-  await assertCircuitClosed();
+  // 流水线已经查过熔断和频控时 skipGates，避免每分钟名额算两次。
+  if (!opts?.skipGates) await assertCircuitClosed();
   const repo = breakdownCards(opts?.repo);
   const row = await repo.get(ctx.userId, jobCardId);
   if (!row) {
@@ -296,12 +297,13 @@ export async function generateBreakdown(
     throw notFound();
   }
   // 频控在预留之前。超限直接返回，不写快照、不调模型、不占 jobprep_daily。
-  await assertJobprepRate(ctx.userId);
+  if (!opts?.skipGates) await assertJobprepRate(ctx.userId);
   const live = await flagsFor(ctx);
   const limits = await ctx.repo.getQuotaLimits(ctx.userId);
   const snapshot = acceptSnapshot(row.config_snapshot, live, limits.jobprep_daily ?? 0);
   const acceptedAt = ctx.clock.now();
-  const hold = await holdQuota(ctx, 'jobprep_daily');
+  // 免费重新生成已经在受理时消耗资格，这里不再预留、不占 jobprep_daily。
+  const hold = opts?.skipHold ? null : await holdQuota(ctx, 'jobprep_daily');
   const running: StepStatus = { ...row.step_status, breakdown: 'running' };
   const startedMs = acceptedAt.getTime();
   try {
@@ -336,12 +338,14 @@ export async function generateBreakdown(
       last_error: null,
     });
     if (!saved) throw notFound();
-    holds.set(jobCardId, hold);
-    openPrepReservation({ jobCardId, userId: ctx.userId, acceptedAt });
-    await publishPrepLease(jobCardId);
+    if (hold) {
+      holds.set(jobCardId, hold);
+      openPrepReservation({ jobCardId, userId: ctx.userId, acceptedAt });
+      await publishPrepLease(jobCardId);
+    }
     return toJobCard(saved);
   } catch (e) {
-    await hold.release();
+    if (hold) await hold.release();
     const saved = await repo.applyBreakdown(ctx.userId, jobCardId, {
       step_status: { ...row.step_status, breakdown: 'failed' },
       breakdown_json: null,
