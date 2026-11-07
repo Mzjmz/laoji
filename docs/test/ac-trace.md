@@ -2813,3 +2813,15 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `CardStage`：flag 仍为 false、没有 MSW notice、本会话见过这张卡从 failed 换成可用简历（`redact_status=ok` 或 `has_resume`）时，显示 J19b（`prep.resume_updated_free`）。flag 变为 true 后这格消失。仍是 failed 时继续显示 J14。会话记忆只在前端，刷新后不再显示；等 T53-01 有持久信号再接上。
 
 用例：`web/tests/components/prep-resume-reupload-toast.test.tsx` 的 `AC-09-41(b) 无 MSW notice 时 J14 重传显示 prep.resume_updated_free，恢复后 CardStage 显示 J19b`。附录 E 的 AC-09-41 证据行仍指向同一文件里原来的普通重传用例。
+
+## T70-02 title_asc 游标在 54329 上的 SQL 语义
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改查询行为，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不改 `scripts/db-docker.sh` 和 `supabase/tests/run_empty_db.sh`。
+
+`supabase/tests/title_asc_cursor.sql` 在已把端口发布到 `127.0.0.1:54329` 的 laoji-testdb 上，用容器里的 psql 执行。标题与 `web/tests/db/kb-entries-collation.test.ts` 的 25 条相同（大小写、数字、全角、中文、同名）。另插入一条软删和一条其他用户的行，都在同一空间，用来证明过滤不是靠空间不同。事务结束 `ROLLBACK`，不改 `entry.title` 的 collation，不重建库。
+
+谓词与 `SupabaseEntriesRepo.listEntries` 的 `title_asc` 相同：`user_id`、`deleted_at IS NULL`、`space_id`，然后 `title > 游标 OR (title = 游标 AND id > 游标 id)`，`ORDER BY title, id`，`LIMIT 4`。比较跟列自己的 collation。翻页拼起来的 id 与一次全量查询逐个相同，25 条不丢不重，页数是 7。每个已返回行再当作游标取下一条，仍等于全量顺序的下一条，同名标题按 id 升序。软删和其他用户不出现在用户 A 的结果里。用户 B 只能看到自己那一条。脚本记下服务器版本、库编码、库 collation，以及 `entry.title` 的 collation 名、provider 和是否确定性。这只证明 SQL 语义，不证明 PostgREST 把 `.or()` 串成了同一条谓词。顺序不必与 `localeCompare` 相同。断言失败非零退出，不用 `it.fails` 盖住。
+
+`entries.ts` 的 `TODO(collation)` 同时指向 HTTP 用例和这份 SQL。HTTP 用例仍然要本机 Supabase，没有 URL 时经 `gate()` 跳过。
+
+用例：`supabase/tests/title_asc_cursor.sql`。附录 E 的证据行不改。
