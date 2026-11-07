@@ -137,6 +137,7 @@ function blank(): JobCardRow {
     plan_json: null, questions_json: null, generic_questions: false, progress: 0, stale: false,
     last_error: null, created_at: '2026-10-28T00:00:00.000Z', updated_at: '2026-10-28T00:00:00.000Z',
     deleted_at: null, redact_status: null, redact_fail_reason: null,
+    j14_free_pending: false,
   };
 }
 

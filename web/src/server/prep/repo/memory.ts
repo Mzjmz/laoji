@@ -7,6 +7,7 @@ import {
   assertStepStatus,
   cardRedact,
   deriveAnalyzeStatus,
+  j14FreePendingAfterEdit,
   type JobCardInsert,
   type JobCardRepo,
   type JobCardRow,
@@ -92,6 +93,7 @@ export class MemoryJobCardRepo implements JobCardRepo {
       deleted_at: null,
       redact_status: redact.redact_status,
       redact_fail_reason: redact.redact_fail_reason,
+      j14_free_pending: false,
     };
     this.rows.set(row.id, row);
     return clone(row);
@@ -126,6 +128,10 @@ export class MemoryJobCardRepo implements JobCardRepo {
     const row = this.visible(userId, id);
     if (!row) return null;
     const redact = cardRedact(patch.redact_status, patch.redact_fail_reason);
+    const grantPending = j14FreePendingAfterEdit(row, {
+      redact_status: redact.redact_status,
+      resume_snapshot: patch.resume_snapshot,
+    });
     row.title = patch.title;
     row.company = patch.company;
     row.jd_text = patch.jd_text;
@@ -137,7 +143,8 @@ export class MemoryJobCardRepo implements JobCardRepo {
     row.updated_at = patch.updated_at;
     row.redact_status = redact.redact_status;
     row.redact_fail_reason = redact.redact_fail_reason;
-    // j14_free_regen_used 不在这次编辑里，免费重新生成仍看那一列。
+    // j14_free_regen_used 不在这次编辑里。只有 J14 后成功换上 ok 快照才把 pending 置 true。
+    if (grantPending) row.j14_free_pending = true;
     return row;
   }
 
@@ -303,5 +310,19 @@ export class MemoryJobCardRepo implements JobCardRepo {
     row.confidence = null;
     row.last_error = null;
     return clone(row);
+  }
+
+  /**
+   * 与条件 UPDATE 同一把检查并置位：可见、pending、尚未 used 才翻转。
+   * 同步完成，中间没有 await。同时标 generating，输掉的请求读到进行中。
+   */
+  async claimJ14FreeRegen(userId: string, id: string): Promise<boolean> {
+    const row = this.visible(userId, id);
+    if (!row || !row.j14_free_pending || row.j14_free_regen_used) return false;
+    row.j14_free_regen_used = true;
+    row.j14_free_pending = false;
+    row.analyze_status = 'generating';
+    row.updated_at = this.stamp();
+    return true;
   }
 }

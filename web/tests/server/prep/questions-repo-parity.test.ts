@@ -121,6 +121,7 @@ function row(id: string, userId: string, over: Partial<JobCardRow> = {}): JobCar
     deleted_at: null,
     redact_status: null,
     redact_fail_reason: null,
+    j14_free_pending: false,
     ...over,
   };
 }

@@ -1,6 +1,7 @@
 /**
- * job_card 端口。列对齐 0002，外加 0017 的 redact_status 与 redact_fail_reason。
+ * job_card 端口。列对齐 0002，外加 0017 的 redact 列和 0021 的 j14_free_pending。
  * phase 不在表上。卡级脱敏只有 ok / failed / null，没有 pending。
+ * j14_free_pending 只在服务端，不进 API。
  */
 
 export type CardRedactStatus = 'ok' | 'failed' | null;
@@ -40,6 +41,7 @@ export const JOB_CARD_COLUMNS = [
   'deleted_at',
   'redact_status',
   'redact_fail_reason',
+  'j14_free_pending',
 ] as const;
 
 export type BreakdownStep = 'pending' | 'running' | 'ok' | 'failed';
@@ -89,6 +91,11 @@ export interface JobCardRow {
   /** 0017。ok / failed / null。文件 pending 时建卡 409，不写 pending。 */
   redact_status: CardRedactStatus;
   redact_fail_reason: CardRedactFailReason;
+  /**
+   * 0021。曾经是 failed，其后换成带快照的 ok 简历，且免费重新生成还没用。
+   * 不回填。不进响应。
+   */
+  j14_free_pending: boolean;
 }
 
 /** 建卡可写列。其余列用 0002 的 default。 */
@@ -225,6 +232,12 @@ export interface JobCardRepo {
   ): Promise<JobCardRow | null>;
   /** 软删。清空 JD 正文、简历副本、自述和生成结果。不持有配额，不退已结算次数。 */
   delete(userId: string, id: string): Promise<JobCardRow | null>;
+  /**
+   * 一条条件更新争抢 J14 免费重新生成。
+   * pending 且 used=false、未软删、用户相符才把 used 置 true、pending 置 false，并标 generating。
+   * 返回是否抢到。不得先读再无条件写。
+   */
+  claimJ14FreeRegen(userId: string, id: string): Promise<boolean>;
 }
 
 const REDACT_FAIL: readonly CardRedactFailReason[] = ['timeout', 'strong_rule_hit', 'model_error'];
@@ -246,4 +259,23 @@ export function cardRedact(
       ? (reason as CardRedactFailReason)
       : null;
   return { redact_status, redact_fail_reason };
+}
+
+/**
+ * 换简历这一次写入是否应把 j14_free_pending 置 true。
+ * 写入前是 failed，新简历是 ok 且快照非空，免费次数还没用。
+ * 只表示「要置 true」。普通重传、失败重传、已用过的卡都不置。
+ */
+export function j14FreePendingAfterEdit(
+  before: Pick<JobCardRow, 'redact_status' | 'j14_free_regen_used'>,
+  after: { redact_status: CardRedactStatus; resume_snapshot: string | null },
+): boolean {
+  const snapshot = after.resume_snapshot;
+  return (
+    before.redact_status === 'failed' &&
+    before.j14_free_regen_used === false &&
+    after.redact_status === 'ok' &&
+    snapshot != null &&
+    snapshot.length > 0
+  );
 }

@@ -87,6 +87,7 @@ function inserted(payload: Record<string, unknown>, at: string): JobCardRow {
     self_intro: text('self_intro'),
     resume_snapshot: text('resume_snapshot'),
     j14_free_regen_used: false,
+    j14_free_pending: false,
     config_snapshot: (payload.config_snapshot as JobCardRow['config_snapshot']) ?? null,
     step_status: { ...PENDING },
     analyze_status: 'none',
