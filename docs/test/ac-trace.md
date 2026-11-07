@@ -2359,7 +2359,7 @@ e2e 详解用例仍只在 `executed` 为真时 `test.fail`。本基线这套渲�
 
 `web/tests/components/prep-checklist-to-entry.test.tsx` 渲染带备战清单的 `MatchView`。清单项的 `target_category_id` 不是 `PREP_CATEGORY_ID`。「去补笔记」的 href 等于 `checklistEntryHref`。点击后按这条 query 渲染知识库 layout 里的 `/knowledge/new`（`KnowledgeShell` 同壳）。空间列表把另一空间放在第一项，分类列表把另一分类放在第一项。录入抽屉必须出现（`role=dialog` 名称为「录入」，`data-page=P06-drawer`），空间下拉等于 query 的 `space_id`，分类下拉等于 query 的 `category_id`。
 
-T54-01 尚未合入。`web/src/app/knowledge/new/page.tsx` 仍只回显 query，不打开 `EntryDrawer`。这条用例用 `it.fails` 锁住，标题注明等 T54-01。断言不放宽。T54-01 合入后这条会变红，再改成 `it`。
+T54-01 已作为 #760 合入。T54-08 当时仍用 `it.fails` 锁住，标题写「等 T54-01」。T67-08 去掉 `it.fails` 后，失败点是 `findByText(/其他空间/)`：栏 2 和抽屉 option 各有一段。预填值和选项断言本身已通过。
 
 用例：`web/tests/components/prep-checklist-to-entry.test.tsx`。附录 E 的 AC-09-8 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。
 
@@ -2680,3 +2680,11 @@ J6 仍期望 422 的用例标 `it.fails`：线上创建路由返回 400。兜底
 `OrganizeCompare` 的「确认入库」在勾选条数为 0、保存中，或任一条勾选条目既没有会话上的 `categoryId`、也没有自带 `category_id` 时禁用。确认请求仍把 `s.categoryId ?? it.category_id` 写进 items。不新增文案。`organize-confirm-conflict.test.tsx` 去掉未选分类那条 `it.fails` 后通过。同一文件的 409 `already_confirmed` 用例保持通过。
 
 用例：`web/tests/components/organize-confirm-conflict.test.tsx`。附录 E 的 AC-06-1 仍指向 `web/tests/components/entry-organize-action.test.tsx`，AC-06-2 仍指向原来的 drawer 用例。
+
+## T67-08 AC-09-8 去补笔记预填抽屉剩余差距
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `knowledge/new/page.tsx`，不改 composer，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fails`。改成 `it` 后，失败的是 `findByText(/其他空间/)`：栏 2 写「其他空间 · 自定义空间」，抽屉 option 写「其他空间」。`data-page=P06-drawer`、空间/分类值和 option 与 query 一致，那些断言本身通过。夹具改为 `within(space-nav)` 取「其他空间」「大数据开发」，标题去掉「等 T54-01」。抽屉值和选项断言不放宽。
+
+用例：`web/tests/components/prep-checklist-to-entry.test.tsx`。附录 E 的 AC-09-8 证据行仍指向 `web/tests/flows/flow-prep-three-steps.test.tsx`。
