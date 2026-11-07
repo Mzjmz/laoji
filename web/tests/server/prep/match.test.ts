@@ -285,6 +285,18 @@ describe('岗位解析步骤 2 匹配', () => {
     expect(user).not.toContain('Flink');
   });
 
+  it('匹配响应带回行上的 j14_free_pending', async () => {
+    const { repo, cards, setBody } = install();
+    const { card, own, foreign } = await ready(cards, repo);
+    const stored = cards.rows.get(card.id);
+    if (!stored) throw new Error('missing');
+    stored.j14_free_pending = true;
+    setBody(model(card.id, own.id, foreign.id));
+    const res = await post(card.id);
+    expect(res.status).toBe(202);
+    expect(res.body?.j14_free_pending).toBe(true);
+  });
+
   it('AC-09-18 quote 不在原文时丢弃该证据，技能降为 gap，分数按 §4.6 重算', async () => {
     const { repo, cards, setBody } = install();
     const { card, own, foreign } = await ready(cards, repo);

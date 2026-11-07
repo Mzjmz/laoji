@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 老己 API
-  version: 2.3.11
+  version: 2.3.12
   description: |
     「老己」一期（封闭测试）后端接口。实现：Next.js Route Handlers（Vercel），数据层 Supabase。
     鉴权：除 /auth/*、/config/public、/events、/api/health（允许匿名，不校验 Bearer）外，均需 `Authorization: Bearer <Supabase access_token>`。
@@ -19,6 +19,7 @@ info:
     2.3.9 2026-10-28: POST /job-cards/{jobCardId}/retry（retryJobCardStep）的 202 响应体是请求内跑完后的 JobCard，phase 为 done 或 awaiting_retry。
     2.3.10 2026-10-28: 新增 GET /api/health（本文件 path /health，server 为 /api，不在 /api/v1 下）。匿名，不鉴权。200 只返回 status=ok 与 version（NEXT_PUBLIC_APP_VERSION）。?deep=1 时对 public_config 做一次轻量查询，失败 503，响应只有 status=unavailable。不返回配置、环境变量或密钥。
     2.3.11 2026-10-28: 新增 GET /files?purpose=resume（listSharedResumes）。当前用户 purpose=resume、resume_deleted_at 为空、redact_status=ok 的 upload_file，字段只有 id、filename、created_at，按 created_at 倒序。不返回正文或快照，不看 resume_upload_enabled。purpose 不是 resume 时 400 VALIDATION_ERROR。
+    2.3.12 2026-11-07: JobCard 增只读 j14_free_pending（boolean，default false）。曾经 redact_status=failed，其后换成带非空快照的 ok，且 j14_free_regen_used 仍为 false 时为 true。不在 JobCardInput，客户端不能设置。
     一期口径：仅邮箱验证码登录（微信按钮为前端占位，无接口）；面试板块一期为「面试前准备」（/job-cards）；模拟面试、面试辅助、复盘为二期，原接口见 x-phase2。
     时间均为 ISO 8601（UTC 存储），日限额按 Asia/Shanghai 0 点重置。
   x-error-codes:
@@ -2141,6 +2142,13 @@ components:
               {
                 type: boolean,
                 description: "J14 后免费重新生成每卡一次；true 表示已用，再生成按正常配额",
+              }
+            j14_free_pending:
+              {
+                type: boolean,
+                readOnly: true,
+                default: false,
+                description: "J14 后尚未使用的免费重新生成资格。曾经 redact_status=failed，其后换成带非空快照的 ok，且 j14_free_regen_used 仍为 false 时为 true。只读，缺省 false",
               }
             redact_status:
               {

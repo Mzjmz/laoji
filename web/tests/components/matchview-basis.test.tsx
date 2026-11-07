@@ -88,6 +88,7 @@ function cardOf(row: Row): PrepCard {
     match_basis: row.basis,
     match_score: row.score,
     confidence: row.confidence,
+    j14_free_pending: false,
     match: {
       score: row.score,
       confidence: row.confidence,

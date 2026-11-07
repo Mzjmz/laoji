@@ -28,6 +28,7 @@ export function newJobCard(over: Partial<JobCard> = {}): JobCard {
     jd_file_id: null,
     resume_file_id: null,
     j14_free_regen_used: false,
+    j14_free_pending: false,
     // 封闭 JobCard：列出的字段都要出现。未跑解析时这些是 openapi 的空值。
     redact_status: null,
     redact_fail_reason: null,

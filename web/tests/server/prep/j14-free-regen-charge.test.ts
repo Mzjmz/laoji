@@ -27,7 +27,7 @@ describe('J14 免费重新生成的计次', () => {
       j14_free_regen_used: true,
       phase: 'done',
     });
-    expect('j14_free_pending' in first).toBe(false);
+    expect(first.j14_free_pending).toBe(false);
     expect(usage(repo)).toEqual({ used: 0, reserved: 0 });
     expect(book.rows).toHaveLength(0);
     expect(freeEvents(repo, card.id)).toEqual([

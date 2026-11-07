@@ -44,7 +44,7 @@ describe('J14 免费重新生成的受理', () => {
       expect.objectContaining({ props: { job_card_id: card.id } }),
     ]);
     const body = (ok[0] as PromiseFulfilledResult<Record<string, unknown>>).value;
-    expect('j14_free_pending' in body).toBe(false);
+    expect(body.j14_free_pending).toBe(false);
   });
 
   it('相同幂等键复用原预留，不进入免费路径', async () => {
