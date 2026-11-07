@@ -1,4 +1,4 @@
-/** 数据访问端口：行结构对齐 db/schema.sql v2.2。Supabase 实现见 TODO(supabase-adapter)。 */
+/** 数据访问端口：行结构对齐 db/schema.sql v2.2。Supabase 实现在 ./supabase（EntriesRepo + RestRepo）。 */
 export type RoleKey = 'bigdata' | 'data_dev' | 'dw';
 export type SpaceType = 'role' | 'reading' | 'custom';
 export type Difficulty = 'junior' | 'mid' | 'senior';

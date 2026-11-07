@@ -23,6 +23,19 @@ docker compose up -d && (cd web && pnpm test:db)
 
 `inspect` 要求容器已经在跑。没有这只容器时不要为了巡检去执行 `up` 或 `reset`。
 
+## SQL 与 Supabase HTTP
+
+`pnpm test:db` 只跑上面的 Docker SQL，不是 `web/tests/db` 通过。日常 `pnpm test` 仍在没有本机 URL 时跳过 `tests/db`。
+
+| 通道 | 命令 | 覆盖 |
+|---|---|---|
+| SQL | `node scripts/ops/db-lane.mjs --sql` | 只认 `127.0.0.1:54329` 的只读连通。覆盖 laoji-testdb。不覆盖 Auth、PostgREST、Storage |
+| Auth | `node scripts/ops/db-lane.mjs --http` | 本机 API `127.0.0.1:55321` 的 `GET /auth/v1/health` |
+| PostgREST | 同上 | `GET /rest/v1/` |
+| Storage | 同上 | `GET /storage/v1/status` |
+
+`--http` 缺 `SUPABASE_URL`、anon 或 service 密钥，或这三项不可达，退出非 0。`54329`、`5432`、`55322` 是 Postgres 端口，不能当作 `SUPABASE_URL`。只有 laoji-testdb 时，`--sql` 写「HTTP 适配器未验证：缺 Auth/PostgREST/Storage」，不写 tests/db 全通过。密钥不打印。不启动容器，不写库。
+
 `run_empty_db.sh` 在未设置 `PSQL_URL` 时仍用 `sudo -u postgres`（库名 `be1test`）。设置时只接受主机为 `127.0.0.1` 或 `localhost` 的 `postgresql://` URI，URI 要带维护库名（本容器用 `/postgres`）。
 
 宿主机要用客户端连：`postgresql://postgres:postgres@127.0.0.1:54329/be1test`。测覆盖值时把 `system_config.app_env` 设成 `dev`（见 `docs/ops/环境配置.md`）。空库重放后的缺省值仍是迁移种下的 `production`。
