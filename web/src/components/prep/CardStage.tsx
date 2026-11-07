@@ -143,6 +143,7 @@ export function CardStage({
       void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
     }
   }
+  // mock notice 优先。没有 notice 时，J19b 只看服务端 j14_free_pending。
   const notice =
     (card.notice ? NOTICES[card.notice] : undefined) ??
     (showsJ19bAfterJ14(card)

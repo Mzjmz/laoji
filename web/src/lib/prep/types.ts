@@ -23,7 +23,9 @@ export interface PrepChecklistItem {
   target_category_id?: string | null;
 }
 
-export type PrepCard = Omit<JobCard, 'plan'> & {
+export type PrepCard = Omit<JobCard, 'plan' | 'j14_free_pending'> & {
+  /** 列表没有这一列。缺省按 false，调用方不要写死。 */
+  j14_free_pending?: boolean;
   notice?: PrepNotice | null;
   plan?:
     | (Omit<NonNullable<JobCard['plan']>, 'checklist'> & {

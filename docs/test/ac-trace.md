@@ -2813,7 +2813,7 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 
 `CardStage`：flag 仍为 false、没有 MSW notice、本会话见过这张卡从 failed 换成可用简历（`redact_status=ok` 或 `has_resume`）时，显示 J19b（`prep.resume_updated_free`）。flag 变为 true 后这格消失。仍是 failed 时继续显示 J14。会话记忆只在前端，刷新后不再显示；等 T53-01 有持久信号再接上。
 
-用例：`web/tests/components/prep-resume-reupload-toast.test.tsx` 的 `AC-09-41(b) 无 MSW notice 时 J14 重传显示 prep.resume_updated_free，恢复后 CardStage 显示 J19b`。附录 E 的 AC-09-41 证据行仍指向同一文件里原来的普通重传用例。
+用例：`web/tests/components/prep-resume-reupload-toast.test.tsx` 的 `AC-09-41(b) 无 MSW notice 时 J14 重传显示 prep.resume_updated_free，恢复后 CardStage 显示 J19b`。附录 E 的 AC-09-41 证据行仍指向同一文件里原来的普通重传用例。T70-05 改为读 `j14_free_pending`，会话 Map 不再触发 J19b，见下文。
 
 ## T70-02 title_asc 游标在 54329 上的 SQL 语义
 
@@ -2893,3 +2893,13 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 `JobCard` 增加只读 `j14_free_pending`，缺省 false，不在 `JobCardInput`。`npm run gen:api` 重生成 `web/src/api/generated/schema.d.ts`。`cards.ts` 的详情、`breakdown.ts` 的 `toJobCard`、`match-service.ts` 的匹配响应都从行上读这一列。列表仍是 `JobCardSummary`，没有这一列，界面按缺省 false。免费重新生成成功后响应仍带这一字段，值为 false。新建仓库再读卡，资格仍在：内存适配把行装进新的 `MemoryJobCardRepo`，Supabase 适配用同一张表上的新 `SupabaseJobCardRepo` 再 `get`。
 
 用例：`web/tests/server/prep/j14-free-pending-repo.test.ts`、`web/tests/server/prep/j14-free-pending-view.test.ts`、`web/tests/server/prep/match.test.ts`、`web/tests/j14-contract.test.ts`。`j14-free-regen-admit.test.ts` 与 `j14-free-regen-charge.test.ts` 改为断言消费后的值为 false。
+
+## T70-05 无 notice 时 J19b 跟 j14_free_pending
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改生成文件，不改基线 PNG。没有新迁移。不改服务端。
+
+`CardStage` 在没有 MSW notice 时，仅当 `j14_free_pending===true`、`j14_free_regen_used` 不为 true、且简历可用（`redact_status=ok`，或不是 failed/pending 且 `has_resume`）显示 J19b（`prep.resume_updated_free`）。两个字段缺失都按 false。有 notice 时仍走原来的格子，`updated_free` 继续画 J19b。`j14-reupload.ts` 不再用会话 Map，上传记忆不能单独打开 J19b。`PrepApp` 不再把列表项的 `j14_free_pending` 写死为 false，列表缺这一列时按 false。
+
+`prep.resume_updated_free` 只在编辑 PATCH 成功、再 GET 这张卡、且读回的卡满足上面的 J19b 条件时提示。上传成功本身不提示免费。读回失败或 PATCH 失败不提示。消费后 `used=true` 时 J19b 消失。普通重传仍弹 `prep.resume_updated`。已有的 failed 普通重传排除不改。
+
+用例：`web/tests/components/prep-j19b-pending.test.tsx`。`web/tests/components/prep-resume-reupload-toast.test.tsx` 的上传用例改为断言无 notice 时上传成功不弹免费句。附录 E 的 AC-09-41 证据行仍指向同一文件里原来的普通重传用例。
