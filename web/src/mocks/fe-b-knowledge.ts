@@ -53,7 +53,10 @@ export const toExcerpt = (md = '') =>
     .trim()
     .slice(0, 120);
 
-/** 整理读的上传行。entry/reading 的 POST /files 写入解析文本。测试仍可直接塞行。 */
+/**
+ * 整理读的上传行。POST /files 只在服务端也会留下 extracted_text 时写入。
+ * entry/reading（缺省 entry）和 jd 写入解析文本。resume 不写入。测试仍可直接塞行。
+ */
 export interface MockOrganizeUpload {
   id: string;
   parse_status: string;
@@ -1369,16 +1372,22 @@ export const knowledgeHandlers: HttpHandler[] = [
     }
     if (ext === 'pdf' && (await sparsePdf(f))) return err(422, 'SCANNED_PDF');
     const id = uuid();
-    st.uploads.push({
-      id,
-      parse_status: 'done',
-      extracted_text: await extractedUploadText(ext, f),
-      file_deleted_at: null,
-    });
+    const purpose = (fd.get('purpose') as string) ?? 'entry';
+    // resume：脱敏后清空 extracted_text，removeOriginal 写下 file_deleted_at。
+    // organize 见 file_deleted_at 即 404，发生在扣次之前。这里不写入，查找同样 404。
+    // jd：非简历分支留下 extracted_text，原文件不删，整理返回 200 和正文。
+    if (purpose === 'entry' || purpose === 'reading' || purpose === 'jd') {
+      st.uploads.push({
+        id,
+        parse_status: 'done',
+        extracted_text: await extractedUploadText(ext, f),
+        file_deleted_at: null,
+      });
+    }
     return HttpResponse.json(
       {
         id,
-        purpose: (fd.get('purpose') as string) ?? 'entry',
+        purpose,
         filename: f.name,
         mime: f.type,
         size: f.size,

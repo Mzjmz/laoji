@@ -2754,3 +2754,11 @@ T54-08 的 `prep-checklist-to-entry.test.tsx` 在 T54-01 合入后仍是 `it.fai
 `x-ppt-quota: export` 时，`pptLinkHandlers` 和 `export-handlers` 共用 `exportDays`。GET `/quota` 与 POST `/exports` 把当天已成功结算抬到 3（上限 5，线是 4），不在受理时记第 4 次。导出任务仍由 export handler 返回 202，约 1 秒后的第二次轮询变为 succeeded，这时才把已用记成 4，任务上的 `warn80` 为真、`quota_remaining` 为 1。`ExportPanel` 读这一次任务响应并 toast 附录 F `quota.warn80`（今天的导出还剩 1 次，明天 0 点恢复）。断言超时仍是 3 秒。没有这个头时，导出 mock 仍从 0 开始，第 4 次才 warn。同文件的 ppt 第 2 次 warn80 仍走 `ppt_daily`，不读这份账。
 
 用例：`web/e2e/ppt-download-quota.spec.ts` 的「AC-16-6 export 第 4 次结算后提示 quota.warn80」已从 `it.fails` 改为 `test`。`web/tests/server/export/warn80.test.ts` 锁两套 mock 的同一份 `export_daily`。附录 E 的 AC-16-6 证据行仍指向 `web/tests/server/kb/svc-quota-warn80.test.ts`。
+
+## T68-01 简历上传不进入整理可读的原文
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/src/mocks/fe-b-knowledge.ts` 的 POST /files 只在服务端也会留下 `extracted_text` 时写入整理用的上传行。缺省 purpose 是 entry。entry 与 reading 写入解析文本。jd 走 `upload-pipeline` 的非简历分支，原文留下、原文件不删，整理返回 200，正文进 `original_text`。resume 在脱敏成功后清空 `extracted_text`，`removeOriginal` 写下 `file_deleted_at`。`organize` 的 `sourceText` 见到 `file_deleted_at` 就 404 `NOT_FOUND`，发生在扣 `organize_daily` 之前，不建任务。mock 因此不把简历行放进 `st.uploads`，用该 id 整理同样是 404，响应里没有原文。
+
+用例：`web/tests/mocks/organize-parity.test.ts`。附录 E 的 AC-06-1 仍指向 `web/tests/components/entry-organize-action.test.tsx`，AC-06-2 仍指向原来的 drawer 用例。
