@@ -11,6 +11,11 @@
 # PROD_PROJECT_REF (20 lowercase letters or digits, from the environment).
 # Plan A uses the same refusals. Target URLs: SUPABASE_URL, APP_URL,
 # SUPABASE_DB_URL.
+# After those checks, and before the first deploy step, run
+# node scripts/staging/check-env.mjs on the env file. The path is a
+# positional argument, or STAGING_ENV_FILE when the argument is omitted.
+# If neither is set, stop. Dry-run prints that command. --apply runs it
+# and stops when it fails. The file body is not printed.
 # The migration step is scripts/check-migrations.sh only.
 # Sections 2–7 are not deploy steps and are not here.
 set -euo pipefail
@@ -19,17 +24,19 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 usage() {
-  printf '%s\n' 'usage: scripts/staging/deploy.sh [--apply] [--plan-a]'
+  printf '%s\n' 'usage: scripts/staging/deploy.sh [--apply] [--plan-a] [env-file]'
 }
 
 APPLY=0
 PLAN_A=0
-if [ "$#" -gt 2 ]; then
+ENV_FILE_ARG=
+if [ "$#" -gt 3 ]; then
   usage >&2
   exit 2
 fi
 seen_apply=0
 seen_plan_flag=0
+seen_file=0
 for arg in "$@"; do
   case "$arg" in
     --apply)
@@ -46,15 +53,20 @@ for arg in "$@"; do
       usage
       printf '%s\n' 'default: dry-run, print commands only'
       printf '%s\n' '--plan-a or STAGING_HOST=local: skip vercel; print npm --prefix web run build and APP_ENV=staging npm --prefix web run start'
+      printf '%s\n' 'env file: a positional argument, or STAGING_ENV_FILE; required after the safety checks'
       exit 0
       ;;
-    *)
+    -*)
       usage >&2
       exit 2
       ;;
+    *)
+      seen_file=$((seen_file + 1))
+      ENV_FILE_ARG=$arg
+      ;;
   esac
 done
-if [ "$seen_apply" -gt 1 ] || [ "$seen_plan_flag" -gt 1 ]; then
+if [ "$seen_apply" -gt 1 ] || [ "$seen_plan_flag" -gt 1 ] || [ "$seen_file" -gt 1 ]; then
   usage >&2
   exit 2
 fi
@@ -118,6 +130,17 @@ require_url() {
 require_url SUPABASE_URL "${SUPABASE_URL:-}"
 require_url APP_URL "${APP_URL:-}"
 require_url SUPABASE_DB_URL "${SUPABASE_DB_URL:-}"
+
+# Before the first deploy step. Print the path only; do not read the file here.
+ENV_FILE=$ENV_FILE_ARG
+if [ -z "$ENV_FILE" ]; then
+  ENV_FILE=${STAGING_ENV_FILE:-}
+fi
+if [ -z "$ENV_FILE" ]; then
+  refuse 'env file is required'
+fi
+step "node scripts/staging/check-env.mjs ${ENV_FILE}" \
+  node scripts/staging/check-env.mjs "$ENV_FILE" || exit $?
 
 SQL_APP_ENV="select value #>> '{}' as app_env from system_config where key = 'app_env';"
 SQL_AVATARS="select id, public from storage.buckets where id = 'avatars';"

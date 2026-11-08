@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Dry-run and refusal only. Never calls deploy.sh --apply when the guards would pass.
+# Dry-run and refusal only. --apply runs only when a guard fails, including
+# check-env on a fixture that is missing PREP_REPO. Never calls deploy.sh
+# --apply when the guards would pass. Never points --apply at a real env file.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -7,7 +9,8 @@ DEPLOY="$ROOT/scripts/staging/deploy.sh"
 REAL_BASH="$(command -v bash)"
 REAL_PATH="$PATH"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+# The missing-PREP_REPO fixture is on a repo-relative path so Windows node can read it.
+trap 'rm -rf "$TMP"; rm -f "$ROOT/scripts/staging/.missing-prep.env"' EXIT
 FAKE="$TMP/bin"
 CANARY="$TMP/canary"
 mkdir -p "$FAKE"
@@ -77,7 +80,8 @@ base_env() {
     "SUPABASE_SERVICE_ROLE_KEY=$ROLE" \
     "CRON_SECRET=$CRON" \
     "PPT_DOWNLOAD_SIGN_SECRET=$SIGN" \
-    "XAI_API_KEY=$XAI"
+    "XAI_API_KEY=$XAI" \
+    'STAGING_ENV_FILE=web/.env.staging.example'
 }
 
 mapfile -t BASE < <(base_env)
@@ -102,8 +106,11 @@ assert_dry_run() {
   assert_no_exec
   assert_no_secrets
   [ -s "$TMP/out" ] || fail 'dry-run printed nothing'
-  local line
+  local line first n=0
+  IFS= read -r first < "$TMP/out"
+  [[ "$first" == 'dry-run: node scripts/staging/check-env.mjs '* ]] || fail 'check-env is not the first command'
   while IFS= read -r line; do
+    n=$((n + 1))
     [[ "$line" == dry-run:\ * ]] || fail 'stdout is not a dry-run line'
   done < "$TMP/out"
   if grep -F -q 'apply:' "$TMP/out"; then
@@ -111,7 +118,8 @@ assert_dry_run() {
   fi
   local lines
   lines="$(grep -c . "$TMP/out")"
-  [ "$lines" -eq 28 ] || fail "expected 28 commands, got $lines"
+  [ "$lines" -eq 29 ] || fail "expected 29 commands, got $lines"
+  [ "$n" -eq 29 ] || fail "expected 29 commands, got $n"
   local bad
   for bad in 'db push' 'db reset' 'migration up' '--prod' 'target=production' 'supabase start' 'supabase db' 'git push' 'npx '; do
     if grep -F -q -e "$bad" "$TMP/out" "$TMP/err"; then
@@ -198,6 +206,7 @@ run_with \
   "SUPABASE_URL=$STAGING_URL" \
   "APP_URL=$APP_URL_VALUE" \
   "SUPABASE_DB_URL=$DB_URL_VALUE" \
+  'STAGING_ENV_FILE=web/.env.staging.example' \
   --
 assert_dry_run
 [ "$(grep -c 'scripts/check-migrations.sh' "$TMP/out")" -eq 1 ] || fail 'migration check count'
@@ -302,7 +311,9 @@ assert_plan_a_dry_run() {
   assert_no_exec
   assert_no_secrets
   [ -s "$TMP/out" ] || fail 'plan-a dry-run printed nothing'
-  local line
+  local line first
+  IFS= read -r first < "$TMP/out"
+  [[ "$first" == 'dry-run: node scripts/staging/check-env.mjs '* ]] || fail 'check-env is not the first command'
   while IFS= read -r line; do
     [[ "$line" == dry-run:\ * ]] || fail 'stdout is not a dry-run line'
   done < "$TMP/out"
@@ -314,7 +325,7 @@ assert_plan_a_dry_run() {
   fi
   local lines
   lines="$(grep -c . "$TMP/out")"
-  [ "$lines" -eq 29 ] || fail "expected 29 commands, got $lines"
+  [ "$lines" -eq 30 ] || fail "expected 30 commands, got $lines"
   local bad
   for bad in 'db push' 'db reset' 'migration up' '--prod' 'target=production' 'supabase start' 'supabase db' 'git push' 'npx '; do
     if grep -F -q -e "$bad" "$TMP/out" "$TMP/err"; then
@@ -419,5 +430,97 @@ assert_no_exec
 if grep -E -q '^(dry-run|apply):' "$TMP/out"; then
   fail 'bad usage printed a step'
 fi
+
+echo 'case: dry-run prints check-env from the argument'
+run_with \
+  "PATH=$FAKE:$REAL_PATH" \
+  "HOME=$HOME" \
+  'APP_ENV=staging' \
+  "PROD_PROJECT_REF=$REF" \
+  "SUPABASE_URL=$STAGING_URL" \
+  "APP_URL=$APP_URL_VALUE" \
+  "SUPABASE_DB_URL=$DB_URL_VALUE" \
+  -- web/.env.staging.example
+assert_dry_run
+grep -F -q 'dry-run: node scripts/staging/check-env.mjs web/.env.staging.example' "$TMP/out" \
+  || fail 'missing check-env line'
+assert_before 1 'scripts/staging/check-env.mjs' 1 'docs/ops/环境配置.md'
+
+echo 'case: no env file is refused'
+run_with --expect-fail \
+  "PATH=$FAKE:$REAL_PATH" \
+  "HOME=$HOME" \
+  'APP_ENV=staging' \
+  "PROD_PROJECT_REF=$REF" \
+  "SUPABASE_URL=$STAGING_URL" \
+  "APP_URL=$APP_URL_VALUE" \
+  "SUPABASE_DB_URL=$DB_URL_VALUE" \
+  --
+expect_refuse 'env file is required'
+
+echo 'case: apply missing PREP_REPO runs no later step'
+NODE_FILE='scripts/staging/.missing-prep.env'
+grep -v -E '^(export[[:space:]]+)?PREP_REPO=' "$ROOT/web/.env.staging.example" > "$ROOT/$NODE_FILE"
+if grep -E -q '^(export[[:space:]]+)?PREP_REPO=' "$ROOT/$NODE_FILE"; then
+  fail 'fixture still assigns PREP_REPO'
+fi
+if ! grep -E -q '^(export[[:space:]]+)?PREP_REPO=' "$ROOT/web/.env.staging.example"; then
+  fail 'example has no PREP_REPO assignment'
+fi
+# This bash does not resolve node.exe via PATHEXT. Point `node` at the real binary.
+# Later commands stay the stubs in FAKE. The shim is not a canary.
+NODE_DIR="$TMP/node-bin"
+mkdir -p "$NODE_DIR"
+NODE_EXE=
+old_ifs=$IFS
+IFS=:
+for dir in $REAL_PATH; do
+  if [ -f "$dir/node" ]; then
+    NODE_EXE=$dir/node
+    break
+  fi
+  if [ -f "$dir/node.exe" ]; then
+    NODE_EXE=$dir/node.exe
+    break
+  fi
+done
+IFS=$old_ifs
+[ -n "$NODE_EXE" ] || fail 'node is not on PATH'
+printf '#!%s\nexec %q "$@"\n' "$REAL_BASH" "$NODE_EXE" > "$NODE_DIR/node"
+chmod +x "$NODE_DIR/node"
+WIN_ENV=()
+for name in SYSTEMROOT SYSTEMDRIVE PATHEXT COMSPEC TEMP TMP USERPROFILE APPDATA LOCALAPPDATA; do
+  if [ -n "${!name:-}" ]; then
+    WIN_ENV+=("${name}=${!name}")
+  fi
+done
+run_with --expect-fail \
+  "${WIN_ENV[@]+"${WIN_ENV[@]}"}" \
+  "PATH=$NODE_DIR:$FAKE:$REAL_PATH" \
+  "HOME=$HOME" \
+  'APP_ENV=staging' \
+  "PROD_PROJECT_REF=$REF" \
+  "SUPABASE_URL=$STAGING_URL" \
+  "APP_URL=$APP_URL_VALUE" \
+  "SUPABASE_DB_URL=$DB_URL_VALUE" \
+  "SUPABASE_ANON_KEY=$ANON" \
+  "SUPABASE_SERVICE_ROLE_KEY=$ROLE" \
+  "CRON_SECRET=$CRON" \
+  "PPT_DOWNLOAD_SIGN_SECRET=$SIGN" \
+  "XAI_API_KEY=$XAI" \
+  -- --apply "$NODE_FILE"
+[ "$LAST_CODE" -ne 0 ] || fail 'apply with missing PREP_REPO exited 0'
+if [ -s "$CANARY" ]; then
+  fail 'a later command was executed'
+fi
+assert_no_secrets
+apply_lines="$(grep -c . "$TMP/out" || true)"
+[ "$apply_lines" -eq 1 ] || fail "expected only the check-env apply line, got $apply_lines"
+grep -F -q "apply: node scripts/staging/check-env.mjs ${NODE_FILE}" "$TMP/out" \
+  || fail 'apply did not run check-env'
+if grep -E -q 'psql|vercel|check-migrations|npm --prefix|api/health' "$TMP/out"; then
+  fail 'a later step was printed'
+fi
+grep -F -q 'PREP_REPO' "$TMP/err" || fail 'stderr did not report PREP_REPO'
 
 echo 'deploy.test.sh ok'

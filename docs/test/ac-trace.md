@@ -3023,3 +3023,13 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 | download-link ownership before config | automated | web/tests/server/ppt/download.test.ts:T76-01 空密钥 + 他人项目 → 404 |
 
 用例：`web/tests/server/ppt/download.test.ts`、`web/tests/server/ppt/download-storage.test.ts`。附录 E 的 AC-12-9 证据行不改。
+
+## T76-03 deploy.sh 启动前先跑 check-env
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不读、不打印任何 `.env*.local`。
+
+安全检查通过后、第一个部署步骤前，`scripts/staging/deploy.sh` 打印或执行 `node scripts/staging/check-env.mjs <env 文件>`。路径来自位置参数，没有位置参数时用 `STAGING_ENV_FILE`。两者都没有就拒绝。dry-run 只打印这一行。`--apply` 才执行，失败则退出，后面的步骤不跑。方案 A 同样先走这一步。
+
+| check | result | evidence |
+|---|---|---|
+| deploy check-env before first step | automated | scripts/staging/deploy.test.sh:T76-03：dry-run 含 check-env；缺 PREP_REPO 的 --apply 退出非 0 且不跑后续步骤；没有 env 文件则拒绝 |
