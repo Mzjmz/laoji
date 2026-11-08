@@ -2939,3 +2939,9 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 `scripts/staging/deploy.sh` 增加 `--plan-a`。`STAGING_HOST=local` 同样走这一支。这一支跳过 `vercel deploy --cwd web --target=staging --yes`，改为打印 `npm --prefix web run build`，然后打印 `APP_ENV=staging npm --prefix web run start`。默认仍是 dry-run，只打印。`--apply` 才执行。不带 `--plan-a` 且 `STAGING_HOST` 不是 `local` 时，仍打印原来的 vercel 命令，原有 28 行 dry-run 不变。`APP_ENV` 必须恰好是 `staging`，`VERCEL_ENV` 不能是 `production`。`SUPABASE_URL`、`APP_URL`、`SUPABASE_DB_URL` 都不能包含 `PROD_PROJECT_REF`。方案 A 同样在这些条件不满足时退出非 0，不执行命令。
 
 用例：`scripts/staging/deploy.test.sh`。附录 E 的 AC-OPS-1 证据行仍是「人工，staging」。
+
+## T72-02 staging QA-4a 非 UI
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。不改业务 src，不改 openapi，不改基线 PNG，没有新迁移。
+
+`docs/qa/staging-qa4a-20261107.md` 记录 laoji-staging 非 UI 项：接口错误码、落库与清理、L1 RLS、L2 Storage 与短 TTL 签名、配额与 `quota_reservation_active_uq`、库内 `test_config_override`（`app_env=staging`）。OTP 用 admin 建会话，发信 0 封。真模型与老板看界面的条目标移交 QA-4c。附录 E 的 L1/L2/L3/L6/L11 证据行不改。
