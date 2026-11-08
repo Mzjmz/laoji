@@ -3079,3 +3079,15 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 | T79-05 db-docker 保护分支与 CI | automated | scripts/db-docker.test.sh:DOCKER_HOST=tcp://x 退出 2 且假 docker 0 次调用；镜像不符退出 2；端口不符退出 2；未知子命令退出 2 并打印用法。ci.yml web job 运行 deploy.test.sh 与 db-docker.test.sh |
 
 | T79-04 UploadZone keyboard | automated | web/tests/components/upload-zone.test.tsx:聚焦后 Enter 或空格打开文件框一次且 defaultPrevented |
+
+## T79-03 QuotaBadge 三种颜色与缺项不渲染
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `QuotaBadge`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+GET /quota 的 items 里没有传入的 key 时不渲染。`remaining=0` 使用粉色类名（剩余为 0 时即使 `warn80=true` 也是粉色）。`warn80=true` 且剩余大于 0 时使用橙色类名。其余使用蓝色类名。文案是 `{标签} 今日剩余 {remaining}/{limit}`，`data-quota` 等于传入的 key。
+
+| check | result | evidence |
+|---|---|---|
+| QuotaBadge empty and colors | automated | web/tests/components/quota-badge.test.tsx:没有该项时不渲染；remaining=0 时带粉色类名；warn80=true 时带橙色类名；其余带蓝色类名 |
+
+用例：`web/tests/components/quota-badge.test.tsx`。附录 E 的证据行不改。
