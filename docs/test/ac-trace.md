@@ -2924,6 +2924,16 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 
 用例：`web/tests/static/db-lane.test.ts`。附录 E 的证据行不改。
 
+## T75-02 openapi 与路由一一对应
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/tests/static/openapi-route-parity.test.ts` 扫描 `web/src/app/api/**/route.ts`。`v1` 目录对应 openapi 的 path（server 已含 `/api/v1`）。`/health` 的 route 在 `api/health`，openapi 的 server 是 `/api`，两边按 path 对上。路径参数按位置归一，忽略参数名。每个导出的 HTTP 方法必须在 openapi 里，openapi 的每个方法也必须有 route。白名单每条都有非空原因：deprecated 的 `GET /ppt/projects/{projectId}/download`（一期不实现）、`/internal/bridge/claim`、`/internal/bridge/jobs/{id}/complete`、`/internal/cron`、`/internal/test/config` 的 PUT 与 DELETE，以及 `/files/{id}` 与 `/files/{fileId}` 的参数名差异。空原因不算白名单。
+
+| check | result | evidence |
+|---|---|---|
+| openapi route parity | automated | web/tests/static/openapi-route-parity.test.ts:T75-02：v1 与 openapi 的路径和方法按参数位置一一对应，例外都在带原因的白名单 |
+
 ## T73-02 真实本地 staging env 的密钥前缀
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。不读、不打印任何 `.env*.local`。
