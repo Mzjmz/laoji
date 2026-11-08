@@ -3091,3 +3091,15 @@ GET /quota 的 items 里没有传入的 key 时不渲染。`remaining=0` 使用�
 | QuotaBadge empty and colors | automated | web/tests/components/quota-badge.test.tsx:没有该项时不渲染；remaining=0 时带粉色类名；warn80=true 时带橙色类名；其余带蓝色类名 |
 
 用例：`web/tests/components/quota-badge.test.tsx`。附录 E 的证据行不改。
+
+## T79-01 邮箱登录弹窗加载文案
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不新增文案 key，不改基线 PNG，不改 openapi。没有新迁移。
+
+配置未就绪时，邮箱登录弹层的发码按钮用附录 F `common.loading`（正在加载…），并带 `data-copy-key="common.loading"`。倒计时、重新获取、获取验证码和登录按钮文案不变。
+
+| check | result | evidence |
+|---|---|---|
+| email login common.loading | automated | web/tests/components/login-screen.test.tsx:加载中：发码与登录按钮禁用并显示加载状态，不发请求 |
+
+用例：`web/tests/components/login-screen.test.tsx`。附录 E 的证据行不改。

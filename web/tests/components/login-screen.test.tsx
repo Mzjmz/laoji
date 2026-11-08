@@ -18,6 +18,7 @@ const replace = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace, push: vi.fn() }) }));
 import { LoginScreen } from '@/app/login/_components/LoginScreen';
 import { OnboardingScreen } from '@/app/onboarding/_components/OnboardingScreen';
+import { COPY } from '@/lib/generated/error-map';
 import { t } from '@/lib/i18n';
 
 const requests: string[] = [];
@@ -315,7 +316,8 @@ describe('FE-2 P02 /config/public 门禁（条款版本只用服务端值）', (
     openDialog();
     const btn = screen.getByTestId('send-code') as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
-    expect(btn.textContent).toBe('加载中…');
+    expect(btn.textContent).toBe(COPY['common.loading']);
+    expect(btn.getAttribute('data-copy-key')).toBe('common.loading');
     expect((screen.getByTestId('submit') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(btn);
     expect(nonConfig()).toEqual([]);
