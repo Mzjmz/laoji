@@ -38,6 +38,17 @@ export interface JobPatch {
 export interface JobStore {
   insert(row: NewExportJob): Promise<ExportJob>;
   update(userId: string, id: string, patch: JobPatch): Promise<void>;
+  /**
+   * 当前 status 属于 from 才写入。staleBefore 有值时，queued 还要 created_at 更早，
+   * generating 还要 started_at 更早。改到 1 行返回 true，否则 false，不覆盖。
+   */
+  transition(
+    userId: string,
+    id: string,
+    from: ExportStatus[],
+    patch: JobPatch,
+    staleBefore?: string,
+  ): Promise<boolean>;
   get(userId: string, id: string): Promise<ExportJob | null>;
 }
 
