@@ -3033,3 +3033,15 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 | check | result | evidence |
 |---|---|---|
 | deploy check-env before first step | automated | scripts/staging/deploy.test.sh:T76-03：dry-run 含 check-env；缺 PREP_REPO 的 --apply 退出非 0 且不跑后续步骤；没有 env 文件则拒绝 |
+
+## T76-02 知识库 MSW 仅文件头 PDF 为 corrupt
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改服务端，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/src/mocks/fe-b-knowledge.ts` 的 `POST /files` 与 `pdf-parser`、`upload-pipeline` 同一顺序。扩展名是 pdf 且前 5 字节是 `%PDF-`，但没有 `/Type /Page`（仅文件头、无法解析）时返回 201，`parse_status=failed`，`parse_fail_reason=corrupt`，`redact_status=null`。不写入整理用的上传行。有页对象且括号里可见字少于每页 20 仍是 422 `SCANNED_PDF`。
+
+| check | result | evidence |
+|---|---|---|
+| header-only PDF corrupt | automated | web/tests/knowledge-upload-magic.test.ts:AC-G-7 合法 PDF 保持原行为，md/txt 仍可上传 |
+
+用例：`web/tests/knowledge-upload-magic.test.ts`、`web/tests/knowledge-api.test.ts`。附录 E 的 AC-G-7 证据行仍指向 `web/tests/components/entry-detail-markdown.test.tsx`。AC-05-3 证据行仍指向 `web/tests/server/kb/routes-files-ac05.test.ts`。
