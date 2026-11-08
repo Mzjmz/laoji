@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { collectMarkdown } from '@/server/export/markdown';
 import { HttpError } from '@/server/http/respond';
@@ -10,7 +11,10 @@ import { OTHER, UID, clock, memCtx } from '../kb/helpers';
 
 /** 假仓库。collectMarkdown 只走空间、分类、条目这几条读路径。 */
 function bareCtx(
-  repo: Pick<Repo, 'listSpaces' | 'getSpace' | 'listCategories' | 'listEntries' | 'getEntry'>,
+  repo: Pick<
+    Repo,
+    'listSpaces' | 'getSpace' | 'listCategories' | 'listEntries' | 'getEntry' | 'getEntriesByIds'
+  >,
 ): Ctx {
   return {
     repo: repo as Repo,
@@ -442,7 +446,7 @@ describe('collectMarkdown', () => {
     });
   });
 
-  it('列出后 getEntry 为 NOT_FOUND 的条目跳过，其它错误原样抛出', async () => {
+  it('批次结果里没有的条目跳过，其它错误原样抛出', async () => {
     const space = spaceRow(uid(2), '库');
     const live = entryRow(uid(3), '留下', '2026-01-02T00:00:00.000Z', space.id);
     const ghost = entryRow(uid(4), '幽灵', '2026-01-03T00:00:00.000Z', space.id);
@@ -452,7 +456,10 @@ describe('collectMarkdown', () => {
         getSpace: async () => space,
         listCategories: async () => [],
         listEntries: async () => [ghost, live],
-        getEntry: async (_user, id) => (id === ghost.id ? null : live),
+        getEntry: async () => {
+          throw new Error('getEntry');
+        },
+        getEntriesByIds: async (_user, ids) => (ids.includes(live.id) ? [live] : []),
       }),
       'all',
       null,
@@ -469,6 +476,9 @@ describe('collectMarkdown', () => {
           listCategories: async () => [],
           listEntries: async () => [live],
           getEntry: async () => {
+            throw new Error('getEntry');
+          },
+          getEntriesByIds: async () => {
             throw new HttpError('FORBIDDEN', 'no');
           },
         }),
@@ -485,6 +495,9 @@ describe('collectMarkdown', () => {
           listCategories: async () => [],
           listEntries: async () => [live],
           getEntry: async () => {
+            throw new Error('getEntry');
+          },
+          getEntriesByIds: async () => {
             throw new Error('db down');
           },
         }),
@@ -515,7 +528,13 @@ describe('collectMarkdown', () => {
           if (calls > 3) throw new Error('cursor loop');
           return rows;
         },
-        getEntry: async (_user, id) => rows.find((row) => row.id === id) ?? null,
+        getEntry: async () => {
+          throw new Error('getEntry');
+        },
+        getEntriesByIds: async (_user, ids) => {
+          const wanted = new Set(ids);
+          return rows.filter((row) => wanted.has(row.id));
+        },
       }),
       'all',
       null,
@@ -530,6 +549,7 @@ describe('collectMarkdown', () => {
     const space = spaceRow(uid(6), '多');
     let calls = 0;
     let gets = 0;
+    const batchSizes: number[] = [];
     const files = await collectMarkdown(
       bareCtx({
         listSpaces: async () => [space],
@@ -552,12 +572,145 @@ describe('collectMarkdown', () => {
           gets += 1;
           return null;
         },
+        getEntriesByIds: async (_user, ids) => {
+          batchSizes.push(ids.length);
+          return [];
+        },
       }),
       'all',
       null,
     );
     expect(files).toEqual([]);
     expect(calls).toBe(400);
-    expect(gets).toBe(20000);
+    expect(gets).toBe(0);
+    expect(batchSizes).toHaveLength(200);
+    expect(batchSizes.every((size) => size <= 100)).toBe(true);
   }, 30_000);
+
+  it('种子 7701 的文件名和正文指纹（改前基线）', async () => {
+    const ctx = memCtx();
+    const rand = mulberry32(7701);
+    const space = await addSpace(ctx.repo, UID, '种子', {
+      created_at: '2026-01-01T00:00:00.000Z',
+    });
+    const catA = await addCategory(ctx.repo, UID, space.id, '甲');
+    catA.created_at = '2026-01-02T00:00:00.000Z';
+    const catB = await addCategory(ctx.repo, UID, space.id, '乙');
+    catB.created_at = '2026-01-03T00:00:00.000Z';
+    const diffs = ['junior', 'mid', 'senior'] as const;
+    for (let i = 0; i < 1000; i += 1) {
+      const roll = rand();
+      const title =
+        i % 40 === 0 ? `问/题:${i}` : i % 40 === 1 ? 'ReadMe' : `条${String(i).padStart(4, '0')}`;
+      const patch: Partial<EntryRow> = {
+        id: seqId(i),
+        created_at: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
+        updated_at: new Date(Date.UTC(2026, 2, 1) + i * 1000).toISOString(),
+      };
+      if (roll < 0.5) {
+        patch.question = `问题${i}`;
+        patch.key_points = [`要点${i}`];
+        patch.content_md = `正文${i}\n甲、乙`;
+        patch.tags = roll < 0.25 ? ['a"b', '甲、乙'] : [];
+        patch.difficulty = diffs[i % 3];
+        patch.source_type = roll < 0.25 ? 'reading' : 'manual';
+        patch.status = roll < 0.1 ? 'draft' : 'active';
+      }
+      await addEntry(ctx.repo, UID, space.id, i % 2 === 0 ? catA.id : catB.id, title, patch);
+    }
+    const gone = await addEntry(ctx.repo, UID, space.id, catA.id, '已删', {
+      id: seqId(1000),
+      content_md: '删掉的正文SEED',
+    });
+    await ctx.repo.softDeleteEntry(UID, gone.id);
+
+    let getEntryCalls = 0;
+    const batches: string[][] = [];
+    const origGet = ctx.repo.getEntry.bind(ctx.repo);
+    const origBatch = ctx.repo.getEntriesByIds.bind(ctx.repo);
+    ctx.repo.getEntry = async (userId, id) => {
+      getEntryCalls += 1;
+      return origGet(userId, id);
+    };
+    ctx.repo.getEntriesByIds = async (userId, ids) => {
+      batches.push([...ids]);
+      const rows = await origBatch(userId, ids);
+      return [...rows].reverse();
+    };
+
+    const files = await collectMarkdown(ctx, 'all', null);
+    const joined = files.map((file) => file.data.toString('utf8')).join('\n');
+    expect(getEntryCalls).toBe(0);
+    expect(batches.length).toBeGreaterThan(0);
+    expect(batches.length).toBeLessThanOrEqual(10);
+    expect(batches.every((batch) => batch.length > 0 && batch.length <= 100)).toBe(true);
+    expect(batches.flat()).toHaveLength(1000);
+    expect(batches[0]?.[0]).toBe(seqId(999));
+    expect(batches[batches.length - 1]?.[batches[batches.length - 1].length - 1]).toBe(seqId(0));
+    expect(files).toHaveLength(1000);
+    expect(files[0]?.name).toBe('种子/乙/ReadMe.md');
+    expect(files[files.length - 1]?.name).toBe('种子/甲/条0998.md');
+    // 改前逐条 getEntry 对种子 7701 的文件名与正文 sha256。返回顺序打乱后仍须相同。
+    expect(fingerprint(files)).toBe(
+      '7ee4574b6bcce47d0f0edd446cdbee185d5217a1b419996812fb7ef8712db996',
+    );
+    expect(joined).not.toContain('删掉的正文SEED');
+    expect(joined).not.toContain('# 已删');
+  });
+
+  it('两个空间各自成批，同一次 getEntriesByIds 不混 id', async () => {
+    const ctx = memCtx();
+    const batches: string[][] = [];
+    const origBatch = ctx.repo.getEntriesByIds.bind(ctx.repo);
+    ctx.repo.getEntry = async () => {
+      throw new Error('getEntry');
+    };
+    ctx.repo.getEntriesByIds = async (userId, ids) => {
+      batches.push([...ids]);
+      return origBatch(userId, ids);
+    };
+    const left = await addSpace(ctx.repo, UID, '甲空');
+    const right = await addSpace(ctx.repo, UID, '乙空');
+    const leftCat = await addCategory(ctx.repo, UID, left.id, '类');
+    const rightCat = await addCategory(ctx.repo, UID, right.id, '类');
+    const leftIds: string[] = [];
+    const rightIds: string[] = [];
+    for (let i = 0; i < 60; i += 1) {
+      leftIds.push((await addEntry(ctx.repo, UID, left.id, leftCat.id, `a${i}`)).id);
+      rightIds.push((await addEntry(ctx.repo, UID, right.id, rightCat.id, `b${i}`)).id);
+    }
+    const files = await collectMarkdown(ctx, 'all', null);
+    expect(files).toHaveLength(120);
+    expect(batches).toHaveLength(2);
+    const leftSet = new Set(leftIds);
+    const rightSet = new Set(rightIds);
+    for (const batch of batches) {
+      expect(batch.length).toBeLessThanOrEqual(100);
+      const inLeft = batch.every((id) => leftSet.has(id));
+      const inRight = batch.every((id) => rightSet.has(id));
+      expect(inLeft || inRight).toBe(true);
+    }
+  });
 });
+
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state |= 0;
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function fingerprint(files: { name: string; data: Buffer }[]): string {
+  const hash = createHash('sha256');
+  for (const file of files) {
+    hash.update(file.name);
+    hash.update('\0');
+    hash.update(file.data);
+    hash.update('\0');
+  }
+  return hash.digest('hex');
+}
