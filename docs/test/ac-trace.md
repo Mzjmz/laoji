@@ -3011,3 +3011,15 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 `web/tests/db/rpc-execute-deny.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。anon 和登录用户对 12 个只授予 service_role 的函数调用 `rpc()`，错误码是 42501，消息含 permission denied。这 12 个是 `quota_reserve`、`quota_regenerate`、`quota_finish`、`quota_settle`、`quota_release`、`quota_step2_failed`、`quota_retry_start`、`quota_release_expired`、`quota_day_end`、`entry_within_cap`、`rate_limit_hit`、`resume_delete`。服务角色调用只读的 `quota_day_end`（2026-01-01）成功，结果是上海时间次日 0 点。0009 的 6 个函数 `entries_max_value`、`entry_insert_capped`、`category_reorder`、`space_soft_delete`、`onboarding_complete`、`category_delete_move` 对 anon 同样被拒。调用前后 `quota_usage` 与 `rate_limit_counter` 的行数不变。只删除本次创建的用户。没有新迁移，不改源码。
 
 用例：`web/tests/db/rpc-execute-deny.test.ts`。附录 E 的证据行不改。
+
+## T76-01 PPT download-link 先判属主再判配置
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 openapi，不改文案 key，不改基线 PNG。没有新迁移。
+
+`reissuePptDownloadLink` 先确认行存在且属于当前用户，再判断签名密钥是否为空。找不到行或不是本人返回 404 `NOT_FOUND`。是本人且密钥为空仍返回 500 `INTERNAL_ERROR`。storage 模式同样先确认属主，再因缺少 storage 客户端返回 500。`PPT_REPO=supabase` 且没有 service 客户端时，若有 `SUPABASE_URL` 与 `SUPABASE_ANON_KEY`，用用户客户端读本人的行：读不到是 404，读到了才是 500。两者都没有时，只看本进程内存账本。
+
+| check | result | evidence |
+|---|---|---|
+| download-link ownership before config | automated | web/tests/server/ppt/download.test.ts:T76-01 空密钥 + 他人项目 → 404 |
+
+用例：`web/tests/server/ppt/download.test.ts`、`web/tests/server/ppt/download-storage.test.ts`。附录 E 的 AC-12-9 证据行不改。
