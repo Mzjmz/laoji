@@ -1,14 +1,23 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 const libPath = path.resolve(__dirname, '../../../scripts/perf/perf.mjs');
 
 type Env = Record<string, string | undefined>;
 type Row = { id: string; tags?: string[] };
+type StorageInit = { method?: string; body?: string };
+type StorageCall = StorageInit & { url: string };
+type StorageRes = {
+  ok: boolean;
+  status: number;
+  headers: { get: (name: string) => string | null };
+  json: () => Promise<unknown>;
+};
+type StorageFetch = (url: string, init?: StorageInit) => Promise<StorageRes>;
 type PerfLib = {
   TAG: string;
+  USER_ID: string;
   refuseReason: (env: Env, urls: string[], argv: string[]) => string | null;
   cleanupPlan: (rows: Row[], tag?: string) => { drop: string[]; kept: string[] };
   entryDeletePath: () => string;
@@ -25,6 +34,7 @@ type PerfLib = {
     argv?: string[],
   ) => Promise<{ deleted: number | null }>;
   splitCounts: (count: number) => { exp: number; main: number };
+  runCleanup: (env: Env, argv?: string[], fetchImpl?: StorageFetch) => Promise<unknown>;
 };
 
 let lib: PerfLib;
@@ -133,12 +143,109 @@ describe('perf cleanup', () => {
     ).rejects.toThrow(/non-local/);
     expect(called).toBe(false);
   });
+});
 
-  // DEFECT: staging Storage DELETE /object/exports 返回 400 "body must be object"。
-  // removeStorage 发送 JSON.stringify(paths) 数组，错误被吞掉，导出 zip 会留下。
-  it.fails('DEFECT storage 删除体是 JSON 数组，当前接口要求带 prefixes 的对象', () => {
-    const source = fs.readFileSync(libPath, 'utf8');
-    const body = source.slice(source.indexOf('async function removeStorage'));
-    expect(body).toMatch(/JSON\.stringify\(\{\s*prefixes:/);
+describe('perf cleanup storage', () => {
+  const closed = 'http://127.0.0.1:9';
+  const key = 'local-test-key';
+
+  function cleanupFetch(deleteStatus = 200): { calls: StorageCall[]; fetchImpl: StorageFetch } {
+    const calls: StorageCall[] = [];
+    const fetchImpl: StorageFetch = async (url, init = {}) => {
+      calls.push({ url, method: init.method, body: init.body });
+      if (url.includes('/storage/v1/object/list/exports')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => [{ name: 'a.zip' }, { name: 'b.zip' }],
+        };
+      }
+      if (url.includes('/storage/v1/object/exports') && init.method === 'DELETE') {
+        return {
+          ok: deleteStatus >= 200 && deleteStatus < 300,
+          status: deleteStatus,
+          headers: { get: () => null },
+          json: async () => ({}),
+        };
+      }
+      const range = url.includes('tags=not.cs')
+        ? '*/4'
+        : url.includes('user_id=eq.')
+          ? '*/0'
+          : url.includes('tags=cs.')
+            ? '*/2'
+            : '*/6';
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (name) => (name.toLowerCase() === 'content-range' ? range : null) },
+        json: async () => [],
+      };
+    };
+    return { calls, fetchImpl };
+  }
+
+  it('DELETE 体是 {"prefixes":["<uid>/a.zip",...]}，走注入的 fetch', async () => {
+    const { calls, fetchImpl } = cleanupFetch();
+    await lib.runCleanup(
+      { APP_ENV: 'dev', SUPABASE_URL: closed, SUPABASE_SERVICE_ROLE_KEY: key },
+      [],
+      fetchImpl,
+    );
+    const deleted = calls.filter(
+      (call) => call.method === 'DELETE' && call.url.includes('/storage/v1/object/exports'),
+    );
+    expect(deleted).toHaveLength(1);
+    expect(deleted[0]?.body).toBe(
+      JSON.stringify({ prefixes: [`${lib.USER_ID}/a.zip`, `${lib.USER_ID}/b.zip`] }),
+    );
+    expect(calls.some((call) => call.url.includes('/storage/v1/object/list/exports'))).toBe(true);
+  });
+
+  it('模拟 400 时输出 storage: fail 400', async () => {
+    const { calls, fetchImpl } = cleanupFetch(400);
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    try {
+      await lib.runCleanup(
+        { APP_ENV: 'dev', SUPABASE_URL: closed, SUPABASE_SERVICE_ROLE_KEY: key },
+        [],
+        fetchImpl,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    const storageLines = lines.filter((line) => line.includes('storage:'));
+    expect(storageLines).toEqual(['storage: fail 400\n']);
+    expect(storageLines.join('')).not.toContain('a.zip');
+    expect(storageLines.join('')).not.toContain(key);
+    expect(
+      calls.some(
+        (call) => call.method === 'DELETE' && call.url.includes('/storage/v1/object/exports'),
+      ),
+    ).toBe(true);
+  });
+
+  it('非本机且没有 --target staging 时拒绝且不发请求', async () => {
+    let called = false;
+    await expect(
+      lib.runCleanup(
+        {
+          APP_ENV: 'staging',
+          SUPABASE_URL: 'https://staging.example',
+          SUPABASE_SERVICE_ROLE_KEY: key,
+        },
+        [],
+        async () => {
+          called = true;
+          return { ok: true, status: 200, headers: { get: () => null }, json: async () => [] };
+        },
+      ),
+    ).rejects.toThrow(/non-local/);
+    expect(called).toBe(false);
   });
 });
