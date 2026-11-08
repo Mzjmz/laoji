@@ -3045,3 +3045,13 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 | header-only PDF corrupt | automated | web/tests/knowledge-upload-magic.test.ts:AC-G-7 合法 PDF 保持原行为，md/txt 仍可上传 |
 
 用例：`web/tests/knowledge-upload-magic.test.ts`、`web/tests/knowledge-api.test.ts`。附录 E 的 AC-G-7 证据行仍指向 `web/tests/components/entry-detail-markdown.test.tsx`。AC-05-3 证据行仍指向 `web/tests/server/kb/routes-files-ac05.test.ts`。
+
+## T77-01 导出按批 getEntriesByIds
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改仓库接口，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`collectMarkdown` 仍按空间分页收集 id，并保持这个顺序。每个空间调用 `getEntriesByIds`，每批最多 100 个 id，在内存里按原顺序排好，再用 `toEntry` 转成条目。批次结果里没有的 id 跳过，与以前的 `NOT_FOUND` 一样。其它错误仍抛出。不再逐条 `getEntry`。zip、路径、front matter 和文案键不变。
+
+| check | result | evidence |
+|---|---|---|
+| export entry batch | automated | web/tests/server/export/markdown.test.ts:1000 条 getEntry 为 0 次，getEntriesByIds 不超过 10 次且每批不超过 100，种子 7701 的文件名与正文与改前逐字节相同 |

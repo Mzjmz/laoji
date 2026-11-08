@@ -1,12 +1,13 @@
 import 'server-only';
-import { HttpError } from '@/server/http/respond';
 import type { Ctx } from '@/server/kb/context';
 import type { CategoryRow, SpaceRow } from '@/server/kb/repo/types';
-import { getEntry, listEntries } from '@/server/kb/services/entries';
+import { listEntries, toEntry } from '@/server/kb/services/entries';
 import { ownSpace } from '@/server/kb/services/spaces';
 import type { ExportScope } from './ports';
 
 const PAGE = 50;
+/** 同一空间的 id 每批最多 100 个，走 getEntriesByIds，不再逐条 getEntry。 */
+const ENTRY_BATCH = 100;
 /** listEntries 单页最多 50，翻页上限防止游标异常时死循环。 */
 const MAX_PAGES = 400;
 const ILLEGAL = /[\\/:*?"<>|\u0000-\u001f\u007f]/g;
@@ -76,6 +77,22 @@ async function entryIds(ctx: Ctx, spaceId: string): Promise<string[]> {
   return ids;
 }
 
+/** 缺席的 id 与旧的 NOT_FOUND 一样跳过。仓库抛错则整批抛出。 */
+async function entriesInOrder(ctx: Ctx, ids: string[]): Promise<MdEntry[]> {
+  const entries: MdEntry[] = [];
+  for (let offset = 0; offset < ids.length; offset += ENTRY_BATCH) {
+    const batch = ids.slice(offset, offset + ENTRY_BATCH);
+    const rows = await ctx.repo.getEntriesByIds(ctx.userId, batch);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    for (const id of batch) {
+      const row = byId.get(id);
+      if (!row) continue;
+      entries.push(toEntry(row));
+    }
+  }
+  return entries;
+}
+
 function frontMatter(entry: MdEntry): string {
   const fields: Array<[string, string | readonly string[] | null]> = [
     ['id', entry.id],
@@ -137,14 +154,8 @@ export async function collectMarkdown(
   for (const space of spaces) {
     const cats = await ctx.repo.listCategories(ctx.userId, space.id);
     const catById = new Map(cats.map((c) => [c.id, c]));
-    for (const id of await entryIds(ctx, space.id)) {
-      let entry: MdEntry;
-      try {
-        entry = await getEntry(ctx, id);
-      } catch (e) {
-        if (e instanceof HttpError && e.code === 'NOT_FOUND') continue;
-        throw e;
-      }
+    const ids = await entryIds(ctx, space.id);
+    for (const entry of await entriesInOrder(ctx, ids)) {
       loaded.push({ entry, space, category: catById.get(entry.category_id) ?? null });
     }
   }
