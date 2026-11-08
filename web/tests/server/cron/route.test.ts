@@ -1,11 +1,12 @@
 // POST /api/internal/cron：CRON_SECRET 常量时间比对。未配置 503，缺失或错误 401，都不跑任务。
-// delete_originals 一次跑原文件 24h、PPT 30 天、导出 24h。cleanup_parse_failed 仍只清简历。
+// delete_originals 一次跑原文件 24h、PPT 30 天、导出 24h，并收尾卡住的导出。cleanup_parse_failed 仍只清简历。
 // reembed → selectForDailyReembed + writeEntryEmbedding（AC-G-12）。不看 TEST_HOOKS。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/internal/cron/route';
 import { DAILY_SWEEP_NAMES, setDailySweepFns, type DailySweepFns } from '@/server/cron/daily';
 import {
   sweepExpiredExports,
+  sweepStaleExports,
   type ExportCleanupDeps,
   type ExportStoredFile,
 } from '@/server/export/cleanup';
@@ -73,6 +74,9 @@ function sweepFiles() {
         marks.push(row.id);
         stored.storage_path = null;
         stored.file_key = null;
+      },
+      async failStale() {
+        return 0;
       },
     },
     storage,
@@ -148,6 +152,7 @@ function resumeJobs(swept: number, ok = true) {
     { name: 'delete_originals', ok, swept: ok ? swept : 0 },
     { name: 'sweepExpiredPptFiles', ok: true, swept: 0 },
     { name: 'sweepExpiredExports', ok: true, swept: 0 },
+    { name: 'sweepStaleExports', ok: true, swept: 0 },
   ];
 }
 
@@ -172,6 +177,10 @@ describe('POST /api/internal/cron', () => {
       sweepExpiredExports: async (now) => {
         sweepCalls.push('sweepExpiredExports');
         return sweepExpiredExports(now, files.exportDeps);
+      },
+      sweepStaleExports: async (now) => {
+        sweepCalls.push('sweepStaleExports');
+        return sweepStaleExports(now, files.exportDeps);
       },
     };
     setDailySweepFns({ ...fns, ...over });
@@ -397,6 +406,7 @@ describe('POST /api/internal/cron', () => {
         { name: 'delete_originals', ok: true, swept: 1 },
         { name: 'sweepExpiredPptFiles', ok: true, swept: 1 },
         { name: 'sweepExpiredExports', ok: true, swept: 1 },
+        { name: 'sweepStaleExports', ok: true, swept: 0 },
       ],
     });
     expect(sweepCalls).toEqual([...DAILY_SWEEP_NAMES]);
@@ -427,6 +437,7 @@ describe('POST /api/internal/cron', () => {
         { name: 'delete_originals', ok: true, swept: 1 },
         { name: 'sweepExpiredPptFiles', ok: false, swept: 0 },
         { name: 'sweepExpiredExports', ok: true, swept: 1 },
+        { name: 'sweepStaleExports', ok: true, swept: 0 },
       ],
     });
     expect(sweepCalls).toEqual([...DAILY_SWEEP_NAMES]);
