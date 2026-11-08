@@ -3075,3 +3075,5 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 | check | result | evidence |
 |---|---|---|
 | 超过 20 分钟的 queued/generating 一次 GET 写成 failed；19 分 59 秒不变；succeeded 的 transition 为 false；迟到的 succeeded 不覆盖 | automated | web/tests/server/export/stale.test.ts:generating 超过 20 分钟变成 failed |
+
+| T79-05 db-docker 保护分支与 CI | automated | scripts/db-docker.test.sh:DOCKER_HOST=tcp://x 退出 2 且假 docker 0 次调用；镜像不符退出 2；端口不符退出 2；未知子命令退出 2 并打印用法。ci.yml web job 运行 deploy.test.sh 与 db-docker.test.sh |
