@@ -12,7 +12,7 @@ FAKE="$TMP/bin"
 CANARY="$TMP/canary"
 mkdir -p "$FAKE"
 
-for cmd in bash sh psql curl vercel gh git supabase npx docker; do
+for cmd in bash sh psql curl vercel gh git supabase npx docker npm env; do
   printf '#!%s\nprintf "%%s\\n" "%s" >> "%s"\nexit 0\n' "$REAL_BASH" "$cmd" "$CANARY" > "$FAKE/$cmd"
   chmod +x "$FAKE/$cmd"
 done
@@ -295,6 +295,121 @@ run_with --expect-fail \
   "APP_URL=$APP_URL_VALUE" \
   "SUPABASE_DB_URL=$DB_URL_VALUE" \
   -- --apply
+expect_refuse 'VERCEL_ENV is production'
+
+assert_plan_a_dry_run() {
+  [ "$LAST_CODE" -eq 0 ] || fail "plan-a dry-run exit $LAST_CODE"
+  assert_no_exec
+  assert_no_secrets
+  [ -s "$TMP/out" ] || fail 'plan-a dry-run printed nothing'
+  local line
+  while IFS= read -r line; do
+    [[ "$line" == dry-run:\ * ]] || fail 'stdout is not a dry-run line'
+  done < "$TMP/out"
+  if grep -F -q 'apply:' "$TMP/out"; then
+    fail 'dry-run printed apply'
+  fi
+  if grep -F -q -e 'vercel' "$TMP/out" "$TMP/err"; then
+    fail 'plan-a printed vercel'
+  fi
+  local lines
+  lines="$(grep -c . "$TMP/out")"
+  [ "$lines" -eq 29 ] || fail "expected 29 commands, got $lines"
+  local bad
+  for bad in 'db push' 'db reset' 'migration up' '--prod' 'target=production' 'supabase start' 'supabase db' 'git push' 'npx '; do
+    if grep -F -q -e "$bad" "$TMP/out" "$TMP/err"; then
+      fail "forbidden text: $bad"
+    fi
+  done
+  if [ -s "$TMP/err" ]; then
+    fail 'dry-run wrote to stderr'
+  fi
+  grep -F -q 'dry-run: npm --prefix web run build' "$TMP/out" || fail 'missing build'
+  grep -F -q 'dry-run: APP_ENV=staging npm --prefix web run start' "$TMP/out" || fail 'missing start'
+  [ "$(grep -c 'npm --prefix web run build' "$TMP/out")" -eq 1 ] || fail 'build count'
+  [ "$(grep -c 'APP_ENV=staging npm --prefix web run start' "$TMP/out")" -eq 1 ] || fail 'start count'
+  [ "$(grep -c 'scripts/check-migrations.sh' "$TMP/out")" -eq 1 ] || fail 'migration check count'
+}
+
+echo 'case: plan-a dry-run has no vercel'
+run_with "${BASE[@]}" -- --plan-a
+assert_plan_a_dry_run
+assert_before 1 'gh run list' 1 'npm --prefix web run build'
+assert_before 1 'npm --prefix web run build' 1 'APP_ENV=staging npm --prefix web run start'
+assert_before 1 'APP_ENV=staging npm --prefix web run start' 2 'system_config'
+assert_before 2 'system_config' 1 '/api/health'
+
+echo 'case: STAGING_HOST=local dry-run has no vercel'
+run_with "${BASE[@]}" 'STAGING_HOST=local' --
+assert_plan_a_dry_run
+assert_before 1 'gh run list' 1 'npm --prefix web run build'
+assert_before 1 'npm --prefix web run build' 1 'APP_ENV=staging npm --prefix web run start'
+
+echo 'case: STAGING_HOST other than local stays on vercel'
+run_with "${BASE[@]}" 'STAGING_HOST=remote' --
+assert_dry_run
+[ "$(grep -c 'vercel deploy' "$TMP/out")" -eq 1 ] || fail 'vercel count'
+
+echo 'case: plan-a APP_ENV=dev, dry-run'
+run_with --expect-fail \
+  "PATH=$FAKE:$REAL_PATH" \
+  "HOME=$HOME" \
+  'APP_ENV=dev' \
+  "PROD_PROJECT_REF=$REF" \
+  "SUPABASE_URL=$STAGING_URL" \
+  "APP_URL=$APP_URL_VALUE" \
+  "SUPABASE_DB_URL=$DB_URL_VALUE" \
+  -- --plan-a
+expect_refuse 'APP_ENV must be staging'
+
+echo 'case: STAGING_HOST=local APP_ENV unset, dry-run'
+run_with --expect-fail \
+  "PATH=$FAKE:$REAL_PATH" \
+  "HOME=$HOME" \
+  'STAGING_HOST=local' \
+  "PROD_PROJECT_REF=$REF" \
+  "SUPABASE_URL=$STAGING_URL" \
+  "APP_URL=$APP_URL_VALUE" \
+  "SUPABASE_DB_URL=$DB_URL_VALUE" \
+  --
+expect_refuse 'APP_ENV must be staging'
+
+echo 'case: plan-a production ref in SUPABASE_URL, dry-run'
+run_with --expect-fail \
+  "PATH=$FAKE:$REAL_PATH" \
+  "HOME=$HOME" \
+  'APP_ENV=staging' \
+  "PROD_PROJECT_REF=$REF" \
+  "SUPABASE_URL=https://${REF}.supabase.co" \
+  "APP_URL=$APP_URL_VALUE" \
+  "SUPABASE_DB_URL=$DB_URL_VALUE" \
+  -- --plan-a
+expect_refuse 'SUPABASE_URL contains PROD_PROJECT_REF'
+
+echo 'case: STAGING_HOST=local production ref in SUPABASE_DB_URL, dry-run'
+run_with --expect-fail \
+  "PATH=$FAKE:$REAL_PATH" \
+  "HOME=$HOME" \
+  'APP_ENV=staging' \
+  'STAGING_HOST=local' \
+  "PROD_PROJECT_REF=$REF" \
+  "SUPABASE_URL=$STAGING_URL" \
+  "APP_URL=$APP_URL_VALUE" \
+  "SUPABASE_DB_URL=postgresql://${REF}.example.test:5432/postgres" \
+  --
+expect_refuse 'SUPABASE_DB_URL contains PROD_PROJECT_REF'
+
+echo 'case: plan-a VERCEL_ENV=production, dry-run'
+run_with --expect-fail \
+  "PATH=$FAKE:$REAL_PATH" \
+  "HOME=$HOME" \
+  'APP_ENV=staging' \
+  'VERCEL_ENV=production' \
+  "PROD_PROJECT_REF=$REF" \
+  "SUPABASE_URL=$STAGING_URL" \
+  "APP_URL=$APP_URL_VALUE" \
+  "SUPABASE_DB_URL=$DB_URL_VALUE" \
+  -- --plan-a
 expect_refuse 'VERCEL_ENV is production'
 
 echo 'case: bad usage does not execute'

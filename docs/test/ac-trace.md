@@ -2931,3 +2931,11 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 文件名以 `.local` 结尾时，`scripts/staging/check-env.mjs` 按真实本地文件检查（没有开关）。`SUPABASE_ANON_KEY` 必须以 `sb_publishable_` 开头或是旧式 JWT，`SUPABASE_SERVICE_ROLE_KEY` 必须以 `sb_secret_` 开头或是旧式 JWT。这两个键上的这两种前缀和旧式 JWT 不记为疑似密钥。`sb_secret_` 放进 `SUPABASE_ANON_KEY` 报错 `wrong prefix`。值等于 `__PASTE_HERE__` 记为缺失。`sk-`、`xai-`、`ghp_`、`github_pat_`、私钥和 `AKIA` 仍对每个键生效。默认文件 `web/.env.staging.example` 以及任何非 `.local` 文件仍是模板模式，`sb_secret_`、`sb_publishable_` 和长 JWT 仍记为疑似密钥。报错只写变量名和种类，不写值。
 
 用例：`web/tests/static/env-staging-example.test.ts`。附录 E 的证据行不改。
+
+## T74-03 deploy.sh 方案 A（老板电脑 Next.js，无 Vercel）
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi。没有新迁移。不读、不打印任何 `.env*.local`。
+
+`scripts/staging/deploy.sh` 增加 `--plan-a`。`STAGING_HOST=local` 同样走这一支。这一支跳过 `vercel deploy --cwd web --target=staging --yes`，改为打印 `npm --prefix web run build`，然后打印 `APP_ENV=staging npm --prefix web run start`。默认仍是 dry-run，只打印。`--apply` 才执行。不带 `--plan-a` 且 `STAGING_HOST` 不是 `local` 时，仍打印原来的 vercel 命令，原有 28 行 dry-run 不变。`APP_ENV` 必须恰好是 `staging`，`VERCEL_ENV` 不能是 `production`。`SUPABASE_URL`、`APP_URL`、`SUPABASE_DB_URL` 都不能包含 `PROD_PROJECT_REF`。方案 A 同样在这些条件不满足时退出非 0，不执行命令。
+
+用例：`scripts/staging/deploy.test.sh`。附录 E 的 AC-OPS-1 证据行仍是「人工，staging」。
