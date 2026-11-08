@@ -107,6 +107,20 @@ describe('entries（excerpt + version 乐观锁）', () => {
   });
 });
 
+/** 一页，括号里 19 个可见字。有 /Type /Page，不是仅文件头。 */
+function sparsePdfPage() {
+  const text = 'a'.repeat(19);
+  const stream = `BT (${text}) Tj ET`;
+  return [
+    '%PDF-1.4',
+    '1 0 obj << /Type /Page /Contents 2 0 R >> endobj',
+    `2 0 obj << /Length ${stream.length} >> stream`,
+    stream,
+    'endstream endobj',
+    '%%EOF',
+  ].join('\n');
+}
+
 describe('files', () => {
   it('上传成功 / 415 / 扫描件 422', async () => {
     const ok = await k.uploadFile(new File(['hello'], 'a.md', { type: 'text/markdown' }));
@@ -117,10 +131,14 @@ describe('files', () => {
     expect((await fail(k.uploadFile(new File(['<html></html>'], 'notes.pdf')))).code).toBe(
       'UNSUPPORTED_FILE_TYPE',
     );
-    // 合法 %PDF- 头，可见字不足每页 20。文件名里的 scanned 不再代替魔数。
-    expect((await fail(k.uploadFile(new File(['%PDF-1.4\n'], 'scanned.pdf')))).code).toBe(
+    // 有页对象且可见字不足每页 20。文件名里的 scanned 不再代替魔数。
+    expect((await fail(k.uploadFile(new File([sparsePdfPage()], 'scanned.pdf')))).code).toBe(
       'SCANNED_PDF',
     );
+    // 仅 %PDF- 头无法解析：201 parse_fail_reason=corrupt，不是 422。
+    const header = await k.uploadFile(new File(['%PDF-1.4\n'], 'short-real.pdf'));
+    expect(header.parse_status).toBe('failed');
+    expect(header.parse_fail_reason).toBe('corrupt');
   });
 });
 

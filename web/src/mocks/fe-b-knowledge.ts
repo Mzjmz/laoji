@@ -367,18 +367,21 @@ async function pdfMagic(file: {
   }
 }
 
-/** 以 %PDF- 开头才计字。有 /Type /Page 时只数括号里的正文；没有页对象时整份当 1 页。 */
+/**
+ * 以 %PDF- 开头才判断，与 pdf-parser / upload-pipeline 同一顺序。
+ * 没有 /Type /Page：抽文本会抛错，对应 201 parse_fail_reason=corrupt。
+ * 有页对象时只数括号里的正文；可见字少于每页 20 才是扫描件（422）。
+ */
 async function sparsePdf(file: {
   text?: () => Promise<string>;
   arrayBuffer?: () => Promise<ArrayBuffer>;
-}): Promise<boolean> {
+}): Promise<'sparse' | 'corrupt' | null> {
   const raw = await fileText(file);
-  if (!raw.startsWith('%PDF-')) return false;
+  if (!raw.startsWith('%PDF-')) return null;
   const pages = raw.match(/\/Type\s*\/Page(?!s)/g);
-  const pageCount = pages && pages.length > 0 ? pages.length : 1;
-  const source = pages && pages.length > 0 ? pdfLiteralText(raw) : raw;
-  const visible = source.normalize('NFKC').replace(/\s+/g, '').length;
-  return visible < SPARSE_PDF_CHARS * pageCount;
+  if (!pages || pages.length === 0) return 'corrupt';
+  const visible = pdfLiteralText(raw).normalize('NFKC').replace(/\s+/g, '').length;
+  return visible < SPARSE_PDF_CHARS * pages.length ? 'sparse' : null;
 }
 
 /**
@@ -1370,13 +1373,19 @@ export const knowledgeHandlers: HttpHandler[] = [
     if (ext === 'pdf' && (await pdfMagic(f)) !== '%PDF-') {
       return err(415, 'UNSUPPORTED_FILE_TYPE', { ext });
     }
-    if (ext === 'pdf' && (await sparsePdf(f))) return err(422, 'SCANNED_PDF');
+    // 先判无法解析，再判扫描件。仅文件头没有页对象，不能按整份字数收成 422。
+    const pdfKind = ext === 'pdf' ? await sparsePdf(f) : null;
+    if (pdfKind === 'sparse') return err(422, 'SCANNED_PDF');
     const id = uuid();
     const purpose = (fd.get('purpose') as string) ?? 'entry';
     // resume：脱敏后清空 extracted_text，removeOriginal 写下 file_deleted_at。
     // organize 见 file_deleted_at 即 404，发生在扣次之前。这里不写入，查找同样 404。
     // jd：非简历分支留下 extracted_text，原文件不删，整理返回 200 和正文。
-    if (purpose === 'entry' || purpose === 'reading' || purpose === 'jd') {
+    // corrupt：解析失败，服务端不留下 extracted_text，整理行同样不写。
+    if (
+      pdfKind !== 'corrupt' &&
+      (purpose === 'entry' || purpose === 'reading' || purpose === 'jd')
+    ) {
       st.uploads.push({
         id,
         parse_status: 'done',
@@ -1391,10 +1400,10 @@ export const knowledgeHandlers: HttpHandler[] = [
         filename: f.name,
         mime: f.type,
         size: f.size,
-        parse_status: 'done',
-        extracted_text_len: f.size,
+        parse_status: pdfKind === 'corrupt' ? 'failed' : 'done',
+        extracted_text_len: pdfKind === 'corrupt' ? 0 : f.size,
         redact_status: null,
-        parse_fail_reason: null,
+        parse_fail_reason: pdfKind === 'corrupt' ? 'corrupt' : null,
         redact_fail_reason: null,
         file_deleted_at: null,
       },

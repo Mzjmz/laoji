@@ -33,6 +33,7 @@ async function post(purpose: Purpose, file: File) {
     code?: string;
     details?: { ext?: string };
     parse_status?: string;
+    parse_fail_reason?: string | null;
     filename?: string;
   };
   return { res, raw };
@@ -94,8 +95,9 @@ describe('AC-G-7 MSW 上传魔数', () => {
       expect(sparse.raw.code, `${purpose} sparse`).toBe('SCANNED_PDF');
 
       const headerOnly = await post(purpose, fileOf('short-real.pdf', '%PDF-1.4\n'));
-      expect(headerOnly.res.status, `${purpose} header`).toBe(422);
-      expect(headerOnly.raw.code, `${purpose} header`).toBe('SCANNED_PDF');
+      expect(headerOnly.res.status, `${purpose} header`).toBe(201);
+      expect(headerOnly.raw.parse_status, `${purpose} header`).toBe('failed');
+      expect(headerOnly.raw.parse_fail_reason, `${purpose} header`).toBe('corrupt');
     }
     const md = await post('entry', fileOf('a.md', 'hello', 'text/markdown'));
     expect(md.res.status).toBe(201);
