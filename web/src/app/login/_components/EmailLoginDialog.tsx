@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { hasKey } from '@/lib/i18n';
+import { hasKey, t } from '@/lib/i18n';
 import { TermsCheckbox, focusRing } from './LoginScreen';
 import type { useLogin } from './use-login';
 
@@ -28,8 +28,9 @@ export function EmailLoginDialog({
   const configReady = configState === 'ready';
   const emailRef = useRef<HTMLInputElement>(null);
   const err = s.error;
-  const sendLabel = !configReady
-    ? '加载中…'
+  const sendLoading = !configReady;
+  const sendLabel = sendLoading
+    ? t('common.loading')
     : left > 0
       ? `${left}s 后重发`
       : s.needResend || s.codeSent
@@ -102,6 +103,7 @@ export function EmailLoginDialog({
             <Button
               type="button"
               data-testid="send-code"
+              data-copy-key={sendLoading ? 'common.loading' : undefined}
               variant="secondary"
               className={`min-h-11 w-full sm:w-auto ${focusRing}`}
               disabled={sendDisabled}
