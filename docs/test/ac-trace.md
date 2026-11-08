@@ -3003,3 +3003,11 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。附录 E 的 AC-G-4 证据行仍指向 `web/tests/components/lazy-ppt-panel.test.tsx`。本项不关闭 AC-G-4。
 
 2026-11-08 在已有 10,000 条 `t72-perf` 种子上做了检索、列表、导出和首屏测量，报告在 `docs/perf/staging-c17b-20261107.md`。测点只有上海这一台电脑。数据库区域是 ap-southeast-1，没有新加坡测点。结果只记为 staging 预测量。`system_config.app_env` 读到的值是 staging。会话用 service role 管理接口，没有发 OTP。清理后带标签条目为 0，无标签条目仍是 0。`scripts/perf/perf.mjs` 的 storage 删除把路径数组直接当 JSON 体，staging 返回 400。用例 `web/tests/static/perf-guard.test.ts` 用 `it.fails` 记下这个 DEFECT，不在本项改删除实现。
+
+## T75-01 service_role RPC 执行拒绝
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/tests/db/rpc-execute-deny.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过，不连接远程库。anon 和登录用户对 12 个只授予 service_role 的函数调用 `rpc()`，错误码是 42501，消息含 permission denied。这 12 个是 `quota_reserve`、`quota_regenerate`、`quota_finish`、`quota_settle`、`quota_release`、`quota_step2_failed`、`quota_retry_start`、`quota_release_expired`、`quota_day_end`、`entry_within_cap`、`rate_limit_hit`、`resume_delete`。服务角色调用只读的 `quota_day_end`（2026-01-01）成功，结果是上海时间次日 0 点。0009 的 6 个函数 `entries_max_value`、`entry_insert_capped`、`category_reorder`、`space_soft_delete`、`onboarding_complete`、`category_delete_move` 对 anon 同样被拒。调用前后 `quota_usage` 与 `rate_limit_counter` 的行数不变。只删除本次创建的用户。没有新迁移，不改源码。
+
+用例：`web/tests/db/rpc-execute-deny.test.ts`。附录 E 的证据行不改。
