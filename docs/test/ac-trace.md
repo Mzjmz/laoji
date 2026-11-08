@@ -2945,3 +2945,10 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行。不改业务 src，不改 openapi，不改基线 PNG，没有新迁移。
 
 `docs/qa/staging-qa4a-20261107.md` 记录 laoji-staging 非 UI 项：接口错误码、落库与清理、L1 RLS、L2 Storage 与短 TTL 签名、配额与 `quota_reservation_active_uq`、库内 `test_config_override`（`app_env=staging`）。OTP 用 admin 建会话，发信 0 封。真模型与老板看界面的条目标移交 QA-4c。附录 E 的 L1/L2/L3/L6/L11 证据行不改。
+
+## T72-03 staging Playwright 关键流程
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不改用例断言。
+
+`web/playwright.config.ts` 仅当 `PLAYWRIGHT_BASE_URL` 恰好是 `http://127.0.0.1:3100` 时把 baseURL 指到已运行的 staging Next，不启动 webServer，项目只留 chromium。未设置时仍是本地 mock（3324，MSW）。报告：`docs/qa/staging-qa4b-20261107.md`。十个关键 spec 在 staging 上 34 条都失败，停在登录（D-T72-03-1）。同一批 spec 在不设该变量时 chromium 34 条通过。OTP 邮件 0 封。
+
