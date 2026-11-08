@@ -3055,3 +3055,13 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 | check | result | evidence |
 |---|---|---|
 | export entry batch | automated | web/tests/server/export/markdown.test.ts:1000 条 getEntry 为 0 次，getEntriesByIds 不超过 10 次且每批不超过 100，种子 7701 的文件名与正文与改前逐字节相同 |
+
+## T77-02 cleanup storage 删除体改为 prefixes
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不连 staging，不连数据库。
+
+`scripts/perf/perf.mjs` 的 `removeStorage` 使用 `runCleanup` 传入的 fetch。DELETE `/storage/v1/object/exports` 的请求体是 `{ prefixes: [...] }`。非 2xx 时向 stderr 写一行 `storage: fail <status>`，不含路径和密钥。非本机地址且没有 `--target staging` 时仍拒绝，并且不发请求。
+
+| check | result | evidence |
+|---|---|---|
+| storage delete prefixes | automated | web/tests/static/perf-guard.test.ts:DELETE 体是 {"prefixes":["<uid>/a.zip",...]}，走注入的 fetch |

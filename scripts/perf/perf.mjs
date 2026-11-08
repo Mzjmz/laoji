@@ -68,8 +68,8 @@ function countOf(res) {
   const match = /\/(\d+)\s*$/.exec(res.headers.get('content-range') ?? '');
   return match ? Number(match[1]) : res.status === 416 ? 0 : null;
 }
-async function countWhere(env, filter) {
-  const n = countOf(await rest(env, `entry?select=id&${filter}`, { headers: { Prefer: 'count=exact', Range: '0-0' } }));
+async function countWhere(env, filter, fetchImpl = globalThis.fetch) {
+  const n = countOf(await rest(env, `entry?select=id&${filter}`, { headers: { Prefer: 'count=exact', Range: '0-0' } }, fetchImpl));
   if (n == null) throw new Error('count');
   return n;
 }
@@ -150,26 +150,28 @@ export async function runSeed(env, argv) {
   }
   return { total_before: before, total_after: await countWhere(env, alive), wrote, tagged: await countWhere(env, tag), count };
 }
-async function removeStorage(env) {
-  const listed = await fetch(`${originOf(env.SUPABASE_URL)}/storage/v1/object/list/exports`, { method: 'POST', headers: svcHeaders(env), body: JSON.stringify({ prefix: `${USER_ID}/`, limit: 1000 }) });
+async function removeStorage(env, fetchImpl) {
+  const listed = await fetchImpl(`${originOf(env.SUPABASE_URL)}/storage/v1/object/list/exports`, { method: 'POST', headers: svcHeaders(env), body: JSON.stringify({ prefix: `${USER_ID}/`, limit: 1000 }) });
   if (!listed.ok) return;
   const files = await listed.json(), paths = Array.isArray(files) ? files.map((file) => `${USER_ID}/${file.name}`) : [];
-  if (paths.length) await fetch(`${originOf(env.SUPABASE_URL)}/storage/v1/object/exports`, { method: 'DELETE', headers: svcHeaders(env), body: JSON.stringify(paths) });
+  if (!paths.length) return;
+  const removed = await fetchImpl(`${originOf(env.SUPABASE_URL)}/storage/v1/object/exports`, { method: 'DELETE', headers: svcHeaders(env), body: JSON.stringify({ prefixes: paths }) });
+  if (!removed.ok) process.stderr.write(`storage: fail ${removed.status}\n`);
 }
 export async function runCleanup(env, argv = [], fetchImpl = globalThis.fetch) {
   assertSafe(env, targets(env), argv);
   const alive = 'deleted_at=is.null', untagged = `tags=not.cs.%7B${TAG}%7D&${alive}`, taggedFilter = `tags=cs.%7B${TAG}%7D&${alive}`;
-  const beforeUntagged = await countWhere(env, untagged), before = await countWhere(env, alive), taggedBefore = await countWhere(env, taggedFilter);
+  const beforeUntagged = await countWhere(env, untagged, fetchImpl), before = await countWhere(env, alive, fetchImpl), taggedBefore = await countWhere(env, taggedFilter, fetchImpl);
   const { deleted } = await deleteTagged(env, fetchImpl, argv);
-  const afterUntagged = await countWhere(env, untagged);
+  const afterUntagged = await countWhere(env, untagged, fetchImpl);
   if (afterUntagged !== beforeUntagged) throw new Error('refuse: untagged-changed');
-  const tagged = await countWhere(env, taggedFilter);
+  const tagged = await countWhere(env, taggedFilter, fetchImpl);
   const quiet = { method: 'DELETE', headers: { Prefer: 'return=minimal' } };
-  await rest(env, `export_job?user_id=eq.${USER_ID}&space_id=eq.${SPACE.exp.id}`, quiet).catch(() => {});
-  await removeStorage(env).catch(() => {});
-  for (const space of [SPACE.exp, SPACE.main]) await rest(env, `space?id=eq.${space.id}&user_id=eq.${USER_ID}`, quiet).catch(() => {});
-  if ((await countWhere(env, `user_id=eq.${USER_ID}&${alive}`)) === 0) await fetch(`${originOf(env.SUPABASE_URL)}/auth/v1/admin/users/${USER_ID}`, { method: 'DELETE', headers: svcHeaders(env) }).catch(() => {});
-  return { total_before: before, total_after: await countWhere(env, alive), deleted_tagged: deleted ?? taggedBefore - tagged, tagged_after: tagged, untagged_before: beforeUntagged, untagged_after: afterUntagged };
+  await rest(env, `export_job?user_id=eq.${USER_ID}&space_id=eq.${SPACE.exp.id}`, quiet, fetchImpl).catch(() => {});
+  await removeStorage(env, fetchImpl);
+  for (const space of [SPACE.exp, SPACE.main]) await rest(env, `space?id=eq.${space.id}&user_id=eq.${USER_ID}`, quiet, fetchImpl).catch(() => {});
+  if ((await countWhere(env, `user_id=eq.${USER_ID}&${alive}`, fetchImpl)) === 0) await fetchImpl(`${originOf(env.SUPABASE_URL)}/auth/v1/admin/users/${USER_ID}`, { method: 'DELETE', headers: svcHeaders(env) }).catch(() => {});
+  return { total_before: before, total_after: await countWhere(env, alive, fetchImpl), deleted_tagged: deleted ?? taggedBefore - tagged, tagged_after: tagged, untagged_before: beforeUntagged, untagged_after: afterUntagged };
 }
 async function timed(url, init) {
   const t0 = performance.now();
