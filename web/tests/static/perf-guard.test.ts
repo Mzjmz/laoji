@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -131,5 +132,13 @@ describe('perf cleanup', () => {
       ),
     ).rejects.toThrow(/non-local/);
     expect(called).toBe(false);
+  });
+
+  // DEFECT: staging Storage DELETE /object/exports 返回 400 "body must be object"。
+  // removeStorage 发送 JSON.stringify(paths) 数组，错误被吞掉，导出 zip 会留下。
+  it.fails('DEFECT storage 删除体是 JSON 数组，当前接口要求带 prefixes 的对象', () => {
+    const source = fs.readFileSync(libPath, 'utf8');
+    const body = source.slice(source.indexOf('async function removeStorage'));
+    expect(body).toMatch(/JSON\.stringify\(\{\s*prefixes:/);
   });
 });

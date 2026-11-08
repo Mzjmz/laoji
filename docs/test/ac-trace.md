@@ -2997,3 +2997,9 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 `docs/ops/回滚与恢复.md` 第 1 节增加方案 A。老板电脑上检出上一版可用的 SHA，执行 `npm --prefix web run build`，按记下的 PID 停止正在跑的 Next（`taskkill /PID <PID> /T`，不按进程名），再执行 `APP_ENV=staging npm --prefix web run start`。健康检查是 `node scripts/ops/health-check.mjs`。开关与 `scripts/staging/deploy.sh` 一致：`--plan-a`，或 `STAGING_HOST=local`。默认 dry-run。方案 A 打印的构建和启动就是这两条，跳过 `vercel deploy --cwd web --target=staging --yes`。staging 迁移只前滚。任何远程迁移都要老板单独批准。`docs/ops/上线runbook.md` 第 1.6 节写同一套启动、停止和回滚。不写生产执行步骤，不写密钥的值。
 
 `docs/qa/f14-export-ac.md` 与 `web/tests/server/export/ac-f14.test.ts` 对齐。AC-14-1 的两条、AC-14-2、AC-14-3、AC-14-4、AC-14-5、AC-G-11 都是 `it`，文档不再把它们写成 `it.fails`。附录 E 的 AC-14 与 AC-G-11 证据行不改。
+
+## T72-05 staging C17b 预测量
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。附录 E 的 AC-G-4 证据行仍指向 `web/tests/components/lazy-ppt-panel.test.tsx`。本项不关闭 AC-G-4。
+
+2026-11-08 在已有 10,000 条 `t72-perf` 种子上做了检索、列表、导出和首屏测量，报告在 `docs/perf/staging-c17b-20261107.md`。测点只有上海这一台电脑。数据库区域是 ap-southeast-1，没有新加坡测点。结果只记为 staging 预测量。`system_config.app_env` 读到的值是 staging。会话用 service role 管理接口，没有发 OTP。清理后带标签条目为 0，无标签条目仍是 0。`scripts/perf/perf.mjs` 的 storage 删除把路径数组直接当 JSON 体，staging 返回 400。用例 `web/tests/static/perf-guard.test.ts` 用 `it.fails` 记下这个 DEFECT，不在本项改删除实现。
