@@ -1,7 +1,11 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getServiceClient } from '@/server/db/supabase';
-import { sweepExpiredExports, type ExportCleanupDeps } from '@/server/export/cleanup';
+import {
+  sweepExpiredExports,
+  sweepStaleExports,
+  type ExportCleanupDeps,
+} from '@/server/export/cleanup';
 import { sweepExpiredPptFiles, type PptCleanupDeps } from '@/server/ppt/cleanup';
 import { runResumeDailyCleanup } from '@/server/resume';
 
@@ -9,6 +13,7 @@ export const DAILY_SWEEP_NAMES = [
   'delete_originals',
   'sweepExpiredPptFiles',
   'sweepExpiredExports',
+  'sweepStaleExports',
 ] as const;
 export type DailySweepName = (typeof DAILY_SWEEP_NAMES)[number];
 export interface DailyJobStatus {
@@ -58,6 +63,43 @@ async function listed(query: PromiseLike<{ data: unknown; error: { code?: string
   const found = await query;
   if (found.error) throw new Error(`db error ${found.error.code ?? 'unknown'}`);
   return (Array.isArray(found.data) ? found.data : []) as Record<string, unknown>[];
+}
+
+/**
+ * queued 比 created_at，generating 比 started_at。早于 cutoff 才写成 failed。
+ * 先取出最多 limit 个 id：PATCH 的 limit 不能当成本轮上限。
+ * 再按这些 id 做条件更新，用 .select('id') 计数。
+ */
+async function failStaleStatus(
+  db: SupabaseClient,
+  status: 'queued' | 'generating',
+  column: 'created_at' | 'started_at',
+  cutoffIso: string,
+  finishedAt: string,
+  limit: number,
+): Promise<number> {
+  if (limit <= 0) return 0;
+  const picked = await listed(
+    db
+      .from('export_job')
+      .select('id')
+      .eq('status', status)
+      .lt(column, cutoffIso)
+      .order(column, { ascending: true })
+      .order('id', { ascending: true })
+      .limit(limit),
+  );
+  const ids = picked.map((row) => idOf(row.id));
+  if (ids.length === 0) return 0;
+  const updated = await db
+    .from('export_job')
+    .update({ status: 'failed', error: 'export_failed', finished_at: finishedAt })
+    .in('id', ids)
+    .eq('status', status)
+    .lt(column, cutoffIso)
+    .select('id');
+  if (updated.error) throw new Error(`db error ${updated.error.code ?? 'unknown'}`);
+  return Array.isArray(updated.data) ? updated.data.length : 0;
 }
 
 function objectStorage(db: SupabaseClient, bucket: string) {
@@ -133,6 +175,26 @@ export function exportCleanupDeps(db: SupabaseClient = getServiceClient()): Expo
           .eq('user_id', row.user_id);
         if (updated.error) throw new Error(`db error ${updated.error.code ?? 'unknown'}`);
       },
+      async failStale(cutoffIso, limit) {
+        const finishedAt = new Date().toISOString();
+        const queued = await failStaleStatus(
+          db,
+          'queued',
+          'created_at',
+          cutoffIso,
+          finishedAt,
+          limit,
+        );
+        const generating = await failStaleStatus(
+          db,
+          'generating',
+          'started_at',
+          cutoffIso,
+          finishedAt,
+          limit - queued,
+        );
+        return queued + generating;
+      },
     },
     storage: objectStorage(db, EXPORT_BUCKET),
   };
@@ -143,6 +205,7 @@ function productionSweeps(): DailySweepFns {
     delete_originals: async (now) => (await runResumeDailyCleanup(now)).swept,
     sweepExpiredPptFiles: (now) => sweepExpiredPptFiles(now, pptCleanupDeps()),
     sweepExpiredExports: (now) => sweepExpiredExports(now, exportCleanupDeps()),
+    sweepStaleExports: (now) => sweepStaleExports(now, exportCleanupDeps()),
   };
 }
 

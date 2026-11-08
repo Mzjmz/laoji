@@ -3103,3 +3103,13 @@ GET /quota 的 items 里没有传入的 key 时不渲染。`remaining=0` 使用�
 | email login common.loading | automated | web/tests/components/login-screen.test.tsx:加载中：发码与登录按钮禁用并显示加载状态，不发请求 |
 
 用例：`web/tests/components/login-screen.test.tsx`。附录 E 的证据行不改。
+
+## T78-02 每日清扫把卡住的导出写成 failed
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。cron 路由名和 `daily.yml` 不改。
+
+`sweepStaleExports` 挂在 `DAILY_SWEEP_NAMES` 上，随 `delete_originals` 一起跑。排队超过 20 分钟比 `created_at`，生成超过 20 分钟比 `started_at`，早于截止时刻才条件更新成 failed（`error=export_failed`）。正好 20 分钟、succeeded、failed 和未开始的 generating 不动。先取最多 500 个 id，再按这些 id 更新并用 `.select('id')` 计数。没有剩余行时第二次计数为 0。`failStale` 抛错只让这一项失败，其它清扫照常跑，HTTP 仍是 500 `{code, message, jobs}`。`EXPORT_STALE_MS` 先用与 T78-01 相同的 20 分钟占位，合入前改为从 `service.ts` import。
+
+| check | result | evidence |
+|---|---|---|
+| 超过 20 分钟的 queued/generating 写成 failed；未超时、succeeded、failed 不动；第二次为 0；failStale 抛错时其它清扫照常且 HTTP 仍是 500 | automated | web/tests/server/export/cleanup.test.ts:只把超过 20 分钟的 queued 和 generating 写成 failed |
