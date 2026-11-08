@@ -2989,3 +2989,11 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 `web/tests/db/storage-exports-deny.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过。服务角色在用户 A 的目录放入一个小 zip（`exports`），并在 `uploads`、`ppt`、`exports` 各放一个对象。A 能下载该 zip，字节与写入相同。B 下载 A 的对象被拒；B 列出 A 的目录为空或被拒；B 向 A 的目录上传被拒，对象不存在。anon 客户端下载这三个对象都被拒。结束时删掉本次对象，`withUsers` 删掉本次用户。
 
 用例：`web/tests/db/storage-exports-deny.test.ts`。附录 E 的证据行不改。
+
+## T74-04 方案 A 回滚说明与 F14 文档
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。只改 docs。不改业务 src，不加可见文案，不改 openapi，不改测试，不改基线 PNG。没有新迁移。不读、不打印任何 `.env*.local`。
+
+`docs/ops/回滚与恢复.md` 第 1 节增加方案 A。老板电脑上检出上一版可用的 SHA，执行 `npm --prefix web run build`，按记下的 PID 停止正在跑的 Next（`taskkill /PID <PID> /T`，不按进程名），再执行 `APP_ENV=staging npm --prefix web run start`。健康检查是 `node scripts/ops/health-check.mjs`。开关与 `scripts/staging/deploy.sh` 一致：`--plan-a`，或 `STAGING_HOST=local`。默认 dry-run。方案 A 打印的构建和启动就是这两条，跳过 `vercel deploy --cwd web --target=staging --yes`。staging 迁移只前滚。任何远程迁移都要老板单独批准。`docs/ops/上线runbook.md` 第 1.6 节写同一套启动、停止和回滚。不写生产执行步骤，不写密钥的值。
+
+`docs/qa/f14-export-ac.md` 与 `web/tests/server/export/ac-f14.test.ts` 对齐。AC-14-1 的两条、AC-14-2、AC-14-3、AC-14-4、AC-14-5、AC-G-11 都是 `it`，文档不再把它们写成 `it.fails`。附录 E 的 AC-14 与 AC-G-11 证据行不改。

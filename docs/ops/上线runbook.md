@@ -108,6 +108,48 @@ select jobname, schedule
 4. 再按 `docs/ops/环境配置.md` 核对：库内 `app_env`、服务端 `APP_ENV`、登录发码不是 500、`avatars` 为 private、生产已设置 `XAI_API_KEY`（只确认已设置）。
 5. 再确认生产 `TEST_HOOKS_ENABLED` 与 `NEXT_PUBLIC_API_MOCKING` 仍为空。
 
+### 1.6 方案 A（老板电脑：启动、停止、回滚）
+
+负责：运维。Next 跑在老板电脑上，不用 Vercel。参数、打印的命令和拒绝条件与 `scripts/staging/deploy.sh` 一致，步骤以 `docs/ops/回滚与恢复.md` 的「方案 A」小节为准。本节没有生产上的执行步骤。不写密钥的值。本文成文时不执行。
+
+启动：
+
+1. 在老板电脑上跑方案 A 的仓库根目录。`APP_ENV` 恰好为 `staging`。`VERCEL_ENV` 不是 `production`。`PROD_PROJECT_REF` 是 20 位小写字母或数字。`SUPABASE_URL`、`APP_URL`、`SUPABASE_DB_URL` 已设置，且都不包含 `PROD_PROJECT_REF`。不记录这些值。进程启动门禁仍按第 1.3 节。`APP_ENV` 恰好是 `staging` 且 `VERCEL_ENV` 不是 `production` 时，第 1.3 节写明不拦截那一组生产等式。
+2. 先 dry-run，确认走方案 A，并且输出里没有 `vercel deploy`。二选一，与脚本相同：`scripts/staging/deploy.sh --plan-a`，或者设 `STAGING_HOST=local` 后运行 `scripts/staging/deploy.sh`（可以不带 `--plan-a`）。默认不执行。用法是 `scripts/staging/deploy.sh [--apply] [--plan-a]`。
+3. 脚本打印的构建和启动必须是下面两条。dry-run 行首是 `dry-run:`，`--apply` 行首是 `apply:`。
+
+```bash
+npm --prefix web run build
+APP_ENV=staging npm --prefix web run start
+```
+
+4. 在老板电脑上执行这两条。启动那条是前台进程。要记下 PID 时，在 bash 里把同一条放到后台，PID 是 `$!`：
+
+```bash
+APP_ENV=staging npm --prefix web run start &
+echo $!
+```
+
+值班记录只留这个 PID 数字。
+
+停止：
+
+1. 只结束启动时记下的 PID。老板电脑：`taskkill /PID <PID> /T`。`<PID>` 换成那个数字。`/T` 只带上这个 PID 的子进程。
+2. 不要加 `/IM`。不要按 `node`、`next` 或 `npm` 的进程名结束。PID 对不上就停下，不要改用按名字查找。
+3. 不结束其他 PID。
+
+回滚：
+
+1. 确认上一版可用的完整 SHA。工作区不干净就停下。不 `git reset --hard`，不 `git clean`，不改 git 历史，不 push。
+2. `git checkout <上一版可用的 SHA>`。尖括号换成那一版的 SHA。检出后是游离 HEAD。
+3. `npm --prefix web run build`。
+4. 按上面的停止步骤，用记下的 PID 结束正在跑的 Next。
+5. 再执行 `APP_ENV=staging npm --prefix web run start`，记下新的 PID。
+6. 健康检查：`node scripts/ops/health-check.mjs`。退出码 0，且输出里有 `health-check: pass`。用法是 `node scripts/ops/health-check.mjs [--dry]`。回滚核对用默认实查。`--dry` 不连接。脚本拒绝非本机的 `SUPABASE_URL` 或 `SUPABASE_DB_URL`。不把地址写成生产域名。`web/tests/static/health-check.test.ts` 已有一条 `it.fails`（DEFECT）：表探针在 PostgreSQL 15 上 `limit 0 union all` 语法错误。本节不改那个脚本。实查因此失败时停下来看输出，不要改成按进程名停止，也不要执行迁移去绕过。
+7. staging 迁移只前滚。任何远程迁移都要老板单独批准。未批准不执行。不 `db push`，不 `db reset`，不改已合并的迁移文件。构建和启动不包含迁移。脚本里的迁移步骤只调用 `bash scripts/check-migrations.sh supabase/migrations`。
+
+`scripts/staging/deploy.sh --apply` 还会执行脚本里其余已打印的步骤，包括只读 SQL、发码探测，以及不会返回的启动命令。停止和健康检查不靠 `--apply`。不要对生产执行 `--apply`。
+
 ## 2. daily.yml
 
 负责：运维。手动跑 prod 之前，总控PM报老板批准。
@@ -230,7 +272,7 @@ update system_config
 6. staging 确认之后，prod 恢复仍要老板批准。负责：总控PM。
 7. 项目恢复在线后，按第 2 节手动跑一次该环境的 daily，确认 cleanup 与 backup 都成功。负责：运维。
 
-应用回滚：按 `docs/ops/回滚与恢复.md` 第 1 节，在 Vercel 把上一版部署 Promote 为当前版本。负责：运维。生产操作须老板批准。库的问题由 L1 写新的前滚修复迁移，不改已合并文件。负责：L1。见该文第 2 节。
+应用回滚：Vercel 上按 `docs/ops/回滚与恢复.md` 第 1 节，把上一版部署 Promote 为当前版本。负责：运维。生产操作须老板批准。方案 A 不走 Promote。老板电脑上的启动、停止和回滚见第 1.6 节，命令以该文的方案 A 小节为准。库的问题由 L1 写新的前滚修复迁移，不改已合并文件。负责：L1。见该文第 2 节。任何远程迁移都要老板单独批准。未批准不执行。
 
 ## 6. 把一个人加入白名单
 
