@@ -43,7 +43,11 @@ export function UploadZone({
       tabIndex={0}
       aria-disabled={disabled}
       onClick={() => !disabled && input.current?.click()}
-      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && !disabled && input.current?.click()}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        if (!disabled) input.current?.click();
+      }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
