@@ -3113,3 +3113,13 @@ GET /quota 的 items 里没有传入的 key 时不渲染。`remaining=0` 使用�
 | check | result | evidence |
 |---|---|---|
 | 超过 20 分钟的 queued/generating 写成 failed；未超时、succeeded、failed 不动；第二次为 0；failStale 抛错时其它清扫照常且 HTTP 仍是 500 | automated | web/tests/server/export/cleanup.test.ts:只把超过 20 分钟的 queued 和 generating 写成 failed |
+
+## T79-02 copy-literal-scan 过期白名单
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/tests/static/copy-literal-scan.test.ts` 删掉 5 条 `remove after Q19-10` 白名单：StateCells 的 `prep.card_deleted`、`prep.match_no_resume`、`prep.upload_resume_cta`、`prep.match_guide`，以及 LoginScreen 的 `prep.coming_soon`。这 5 句原文在这两个文件里已经 0 命中。剩下的 `src/lib/chat/api.ts` `qa.non_kb_tag` 仍是检测串。每条 ALLOW 必须至少命中一条发现，失败信息打印该条的 file 和 key。
+
+| check | result | evidence |
+|---|---|---|
+| ALLOW entries match a finding | automated | web/tests/static/copy-literal-scan.test.ts:每条白名单至少命中一条发现 |
