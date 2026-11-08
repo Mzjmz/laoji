@@ -19,6 +19,12 @@ import { buildZip } from './zip';
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** GET 签发的签名 URL 有效期，与任务要求的 24 小时一致。 */
 export const SIGNED_URL_SEC = 24 * 60 * 60;
+/**
+ * 排队按 created_at、生成按 started_at，早于此时长的 GET 把任务写成 failed。
+ * 0002 的预留租约是 15 分钟，0007 每 5 分钟扫一次过期预留。
+ * 20 分钟盖住一轮租约再加上一轮清扫，避免租约已经释放后终态仍写成 succeeded。
+ */
+export const EXPORT_STALE_MS = 20 * 60 * 1000;
 
 /** scope=space 且未提供 space_id：HTTP 422，错误码仍用 VALIDATION_ERROR。 */
 class Unprocessable extends HttpError {
@@ -116,7 +122,7 @@ async function reportExport(
 
 export type Schedule = (task: () => Promise<void>) => void;
 
-/** 请求返回之后执行：打包、上传、把任务写成 succeeded 或 failed，并结算或释放预留。 */
+/** 请求返回之后执行：打包、上传、在仍为 generating 时写成 succeeded 或 failed，并结算或释放预留。 */
 export async function runExport(
   ctx: Ctx,
   ports: ExportPorts,
@@ -145,17 +151,21 @@ export async function runExport(
     }
     if (settled) settleNotice.put(job.id, settled);
     const expires = new Date(ctx.clock.now().getTime() + DAY_MS).toISOString();
-    await ports.jobs.update(ctx.userId, job.id, {
+    const wrote = await ports.jobs.transition(ctx.userId, job.id, ['generating'], {
       status: 'succeeded',
       storage_path: path,
       error: null,
       finished_at: nowIso(),
       expires_at: expires,
     });
-    await reportExport(ctx, job.scope, entryCount, true);
+    if (!wrote) {
+      console.error(JSON.stringify({ code: 'EXPORT_JOB_STALE' }));
+    } else {
+      await reportExport(ctx, job.scope, entryCount, true);
+    }
   } catch {
     try {
-      await ports.jobs.update(ctx.userId, job.id, {
+      await ports.jobs.transition(ctx.userId, job.id, ['generating'], {
         status: 'failed',
         error: 'export_failed',
         finished_at: nowIso(),
@@ -220,15 +230,45 @@ export async function createExport(
   return view(job, null);
 }
 
-/** 只读当前用户的任务。过了 expires_at 返回 410；succeeded 时现签 24 小时 URL。 */
+function staleAnchor(job: ExportJob): string | null {
+  if (job.status === 'queued') return job.created_at;
+  if (job.status === 'generating') return job.started_at;
+  return null;
+}
+
+/** 排队或生成超过 EXPORT_STALE_MS。比较用同一时刻，边界不算过期。 */
+function isStale(job: ExportJob, nowMs: number): boolean {
+  const anchor = staleAnchor(job);
+  if (!anchor) return false;
+  const at = Date.parse(anchor);
+  if (Number.isNaN(at)) return false;
+  return nowMs - at > EXPORT_STALE_MS;
+}
+
+/** 只读当前用户的任务。过期的排队或生成先条件写成 failed 再读一次。过了 expires_at 返回 410；succeeded 时现签 24 小时 URL。 */
 export async function getExport(
   ctx: Ctx,
   rawId: string,
   ports: ExportPorts,
 ): Promise<ExportJobView> {
-  const job = await ports.jobs.get(ctx.userId, uuid(rawId, 'exportId'));
+  const id = uuid(rawId, 'exportId');
+  let job = await ports.jobs.get(ctx.userId, id);
   if (!job) throw notFound();
-  if (job.expires_at && ctx.clock.now().getTime() >= Date.parse(job.expires_at)) {
+  const now = ctx.clock.now();
+  if (isStale(job, now.getTime())) {
+    const cutoff = new Date(now.getTime() - EXPORT_STALE_MS).toISOString();
+    await ports.jobs.transition(
+      ctx.userId,
+      job.id,
+      ['queued', 'generating'],
+      { status: 'failed', error: 'export_failed', finished_at: now.toISOString() },
+      cutoff,
+    );
+    const again = await ports.jobs.get(ctx.userId, id);
+    if (!again) throw notFound();
+    job = again;
+  }
+  if (job.expires_at && now.getTime() >= Date.parse(job.expires_at)) {
     throw new HttpError('GONE', '导出已过期，请重新导出', { reason: 'expired' });
   }
   const url =

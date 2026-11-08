@@ -6,10 +6,26 @@ import type {
   ExportJob,
   ExportPorts,
   ExportQuotaSettle,
+  ExportStatus,
   JobPatch,
   NewExportJob,
   QuotaReservation,
 } from '@/server/export/ports';
+
+function olderThan(anchor: string | null, cutoff: string): boolean {
+  if (!anchor) return false;
+  const at = Date.parse(anchor);
+  const cut = Date.parse(cutoff);
+  if (Number.isNaN(at) || Number.isNaN(cut)) return false;
+  return at < cut;
+}
+
+/** 与 Supabase 的 or 条件相同：queued 看 created_at，generating 看 started_at。 */
+function matchesStale(job: ExportJob, cutoff: string): boolean {
+  if (job.status === 'queued') return olderThan(job.created_at, cutoff);
+  if (job.status === 'generating') return olderThan(job.started_at, cutoff);
+  return false;
+}
 
 /** 与 MemoryRepo 的 warns / usage 同一形状，settle 写入后 GET /quota 能读到 export_daily.warn80。 */
 export interface ExportWarnSink extends EventSink {
@@ -39,6 +55,21 @@ export class MemoryJobs {
     const job = this.rows.get(id);
     if (!job || job.user_id !== userId) throw new Error('job missing');
     Object.assign(job, patch);
+  }
+
+  async transition(
+    userId: string,
+    id: string,
+    from: ExportStatus[],
+    patch: JobPatch,
+    staleBefore?: string,
+  ): Promise<boolean> {
+    const job = this.rows.get(id);
+    if (!job || job.user_id !== userId) return false;
+    if (!from.includes(job.status)) return false;
+    if (staleBefore !== undefined && !matchesStale(job, staleBefore)) return false;
+    Object.assign(job, patch);
+    return true;
   }
 
   async get(userId: string, id: string): Promise<ExportJob | null> {

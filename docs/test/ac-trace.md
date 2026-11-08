@@ -3065,3 +3065,13 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 | check | result | evidence |
 |---|---|---|
 | storage delete prefixes | automated | web/tests/static/perf-guard.test.ts:DELETE 体是 {"prefixes":["<uid>/a.zip",...]}，走注入的 fetch |
+
+## T78-01 导出终态条件写入，GET 把过期任务写成 failed
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。`EXPORT_JOB_STALE` 只打控制台，不进 `error-codes.json`。
+
+`JobStore.transition` 只在当前 status 属于 `from` 时写入。`staleBefore` 有值时，queued 还要 `created_at` 更早，generating 还要 `started_at` 更早。Supabase 是带这些条件的 update，再 `.select('id')`，改到 1 行才返回 true。内存假仓库同一语义。`runExport` 把 succeeded / failed 写成 `transition(..., ['generating'], ...)`。succeeded 没写上（已经被标成 failed）时不覆盖，打 `EXPORT_JOB_STALE`，结算和释放仍按原来的顺序。`EXPORT_STALE_MS` 是 20 分钟：0002 预留租约 15 分钟，0007 每 5 分钟扫一次过期预留。GET 见到排队或生成早于这个时长，用截止时刻做条件更新写成 failed（`error=export_failed`），然后重读。
+
+| check | result | evidence |
+|---|---|---|
+| 超过 20 分钟的 queued/generating 一次 GET 写成 failed；19 分 59 秒不变；succeeded 的 transition 为 false；迟到的 succeeded 不覆盖 | automated | web/tests/server/export/stale.test.ts:generating 超过 20 分钟变成 failed |

@@ -35,6 +35,19 @@ function asScope(v: unknown): ExportScope {
 function str(v: unknown): string | null {
   return typeof v === 'string' ? v : null;
 }
+function jobPatch(patch: JobPatch): Record<string, unknown> {
+  const row: Record<string, unknown> = {};
+  if (patch.status !== undefined) row.status = patch.status;
+  if (patch.storage_path !== undefined) {
+    row.storage_path = patch.storage_path;
+    row.file_key = patch.storage_path;
+  }
+  if (patch.error !== undefined) row.error = patch.error;
+  if (patch.started_at !== undefined) row.started_at = patch.started_at;
+  if (patch.finished_at !== undefined) row.finished_at = patch.finished_at;
+  if (patch.expires_at !== undefined) row.expires_at = patch.expires_at;
+  return row;
+}
 function mapJob(row: Record<string, unknown>): ExportJob {
   return {
     id: String(row.id),
@@ -99,22 +112,36 @@ class SupabaseJobs implements JobStore {
   }
 
   async update(userId: string, id: string, patch: JobPatch): Promise<void> {
-    const row: Record<string, unknown> = {};
-    if (patch.status !== undefined) row.status = patch.status;
-    if (patch.storage_path !== undefined) {
-      row.storage_path = patch.storage_path;
-      row.file_key = patch.storage_path;
-    }
-    if (patch.error !== undefined) row.error = patch.error;
-    if (patch.started_at !== undefined) row.started_at = patch.started_at;
-    if (patch.finished_at !== undefined) row.finished_at = patch.finished_at;
-    if (patch.expires_at !== undefined) row.expires_at = patch.expires_at;
     const { error } = await this.svc
       .from('export_job')
-      .update(row)
+      .update(jobPatch(patch))
       .eq('id', id)
       .eq('user_id', userId);
     if (error) throw new Error('export update failed');
+  }
+
+  async transition(
+    userId: string,
+    id: string,
+    from: ExportStatus[],
+    patch: JobPatch,
+    staleBefore?: string,
+  ): Promise<boolean> {
+    let query = this.svc
+      .from('export_job')
+      .update(jobPatch(patch))
+      .eq('id', id)
+      .eq('user_id', userId)
+      .in('status', from);
+    if (staleBefore !== undefined) {
+      const cut = `"${staleBefore.replaceAll('"', '""')}"`;
+      query = query.or(
+        `and(status.eq.queued,created_at.lt.${cut}),and(status.eq.generating,started_at.lt.${cut})`,
+      );
+    }
+    const { data, error } = await query.select('id');
+    if (error) throw new Error('export update failed');
+    return Array.isArray(data) && data.length === 1;
   }
 
   async get(userId: string, id: string): Promise<ExportJob | null> {
