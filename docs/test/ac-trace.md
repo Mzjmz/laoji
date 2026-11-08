@@ -2981,3 +2981,11 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 | 7 tables × anon/user × select/insert/update/delete | automated | web/tests/db/server-only-tables.test.ts:anon 与已登录用户对 7 张仅 service_role 表的读写都被拒绝或返回 0 行，哨兵仍在且不变 |
 
 用例：`web/tests/db/server-only-tables.test.ts`。附录 E 的 AC-G-6 证据行仍指向 `web/tests/static/rls-coverage.test.ts`。
+
+## T74-02 Storage exports 桶跨用户与 anon 拒绝
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不重复 T71-02 的简历上传和 PPT 签名下载。
+
+`web/tests/db/storage-exports-deny.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过。服务角色在用户 A 的目录放入一个小 zip（`exports`），并在 `uploads`、`ppt`、`exports` 各放一个对象。A 能下载该 zip，字节与写入相同。B 下载 A 的对象被拒；B 列出 A 的目录为空或被拒；B 向 A 的目录上传被拒，对象不存在。anon 客户端下载这三个对象都被拒。结束时删掉本次对象，`withUsers` 删掉本次用户。
+
+用例：`web/tests/db/storage-exports-deny.test.ts`。附录 E 的证据行不改。
