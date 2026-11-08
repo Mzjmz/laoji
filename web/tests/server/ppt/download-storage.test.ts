@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/v1/ppt/projects/[projectId]/download-link/route';
+import * as supabaseDb from '@/server/db/supabase';
 import { setDeps } from '@/server/kb/context';
 import {
   createPptStorageSigner,
@@ -9,7 +10,7 @@ import {
   type PptDownloadRow,
   type PptStorageClient,
 } from '@/server/ppt/download';
-import { UID } from '../kb/helpers';
+import { OTHER, UID } from '../kb/helpers';
 import { call, installMemDeps, TOKEN } from '../kb/route-helpers';
 
 const DAY = 86_400_000;
@@ -183,6 +184,68 @@ describe('PPT Storage 签名下载', () => {
         SUPABASE_SERVICE_ROLE_KEY: KEY,
       });
       await expect(signer('a', 600)).rejects.toMatchObject({ status: 500 });
+    }
+  });
+
+  it('T76-01 生产内存账本缺 storage 配置：他人与未知 id 为 404，本人为 500', async () => {
+    const own = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const mem = new PptDownloadDb();
+    const base = (id: string, userId: string): PptDownloadRow => ({
+      id,
+      userId,
+      status: 'succeeded',
+      fileKey: `${userId}/${id}.pptx`,
+      filePresent: true,
+      fileExpiresAt: new Date(GEN + 30 * DAY).toISOString(),
+      downloadUrlExpiresAt: new Date(GEN + 7 * DAY).toISOString(),
+      linkReissueDate: null,
+      linkReissueCount: 0,
+    });
+    mem.rows.set(own, base(own, UID));
+    mem.rows.set(other, base(other, OTHER));
+    setPptDownloadDb(mem);
+    vi.stubEnv('APP_ENV', 'production');
+    vi.stubEnv('PPT_REPO', '');
+    setPptDownloadClient(null);
+    const foreign = await post(other);
+    expect(foreign.status).toBe(404);
+    expect(foreign.body).toMatchObject({ code: 'NOT_FOUND' });
+    const missing = await post(crypto.randomUUID());
+    expect(missing.status).toBe(404);
+    expect(missing.body).toMatchObject({ code: 'NOT_FOUND' });
+    const mine = await post(own);
+    expect(mine.status).toBe(500);
+    expect(mine.body).toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect(mem.rows.get(own)?.linkReissueCount).toBe(0);
+  });
+
+  it('T76-01 supabase 缺 service 配置时用用户客户端判属主：他人 404，本人 500', async () => {
+    const own = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const db = fake([project(own), project(other, { user_id: OTHER })]);
+    vi.stubEnv('PPT_REPO', 'supabase');
+    vi.stubEnv('SUPABASE_URL', 'https://abc.supabase.co');
+    vi.stubEnv('SUPABASE_ANON_KEY', 'anon-test-key');
+    setPptDownloadClient(null);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      throw new Error('network disabled');
+    });
+    const userClient = vi
+      .spyOn(supabaseDb, 'getUserClient')
+      .mockReturnValue(db.client as unknown as ReturnType<typeof supabaseDb.getUserClient>);
+    try {
+      const foreign = await post(other);
+      expect(foreign.status).toBe(404);
+      expect(foreign.body).toMatchObject({ code: 'NOT_FOUND' });
+      const mine = await post(own);
+      expect(mine.status).toBe(500);
+      expect(mine.body).toMatchObject({ code: 'INTERNAL_ERROR' });
+      expect(db.signs).toEqual([]);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      userClient.mockRestore();
+      fetchSpy.mockRestore();
     }
   });
 });

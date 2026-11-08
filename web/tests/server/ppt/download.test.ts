@@ -165,3 +165,42 @@ describe('PPT 下载链接', () => {
     expect(results()).toEqual([]);
   });
 });
+
+describe('T76-01 缺密钥先判属主', () => {
+  it('空密钥 + 他人项目 → 404', async () => {
+    const id = seed({ userId: OTHER });
+    process.env.PPT_DOWNLOAD_SIGN_SECRET = '';
+    const res = await post(id);
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'NOT_FOUND' });
+    expect(results()).toEqual([]);
+  });
+
+  it('空密钥 + 不存在 id → 404', async () => {
+    process.env.PPT_DOWNLOAD_SIGN_SECRET = '';
+    const res = await post(crypto.randomUUID());
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'NOT_FOUND' });
+    expect(results()).toEqual([]);
+  });
+
+  it('空密钥 + 本人项目 → 500', async () => {
+    const id = seed();
+    process.env.PPT_DOWNLOAD_SIGN_SECRET = '';
+    const res = await post(id);
+    expect(res.status).toBe(500);
+    expect(res.body).toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect(db.rows.get(id)?.linkReissueCount).toBe(0);
+    expect(results()).toEqual([]);
+  });
+
+  it('有密钥 + 本人项目 → 200', async () => {
+    const id = seed();
+    process.env.PPT_DOWNLOAD_SIGN_SECRET = SECRET;
+    const res = await post(id);
+    expect(res.status).toBe(200);
+    expect(typeof res.body?.url).toBe('string');
+    expect(db.rows.get(id)?.linkReissueCount).toBe(1);
+    expect(results()).toEqual(['ok']);
+  });
+});

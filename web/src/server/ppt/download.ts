@@ -174,6 +174,17 @@ async function report(ctx: Ctx, result: 'ok' | 'limit' | 'expired'): Promise<voi
   await trackServerEvent(ctx.repo, ctx.userId, 'ppt_download_link', { result });
 }
 
+/** 行不存在或不属于当前用户时 404。缺配置必须在这之后才返回 500。 */
+export function requireOwnedPptDownload(
+  db: PptDownloadDb,
+  userId: string,
+  projectId: string,
+): PptDownloadRow {
+  const row = db.rows.get(uuid(projectId, 'projectId'));
+  if (!row || row.userId !== userId) throw notFound();
+  return row;
+}
+
 export async function reissuePptDownloadLink(
   ctx: Ctx,
   db: PptDownloadDb,
@@ -182,11 +193,10 @@ export async function reissuePptDownloadLink(
   limit = PPT_LINK_REISSUE_DAILY,
   persist?: (row: PptDownloadRow) => Promise<void>,
 ): Promise<SignedPptLink> {
+  const row = requireOwnedPptDownload(db, ctx.userId, projectId);
   if (typeof secretOrSigner === 'string' && !secretOrSigner) {
     throw new HttpError('INTERNAL_ERROR', '服务暂时不可用，请稍后再试');
   }
-  const row = db.rows.get(uuid(projectId, 'projectId'));
-  if (!row || row.userId !== ctx.userId) throw notFound();
   if (row.status !== 'succeeded') throw new HttpError('STATE_CONFLICT', '出了点问题，请稍后再试');
   const now = ctx.clock.now();
   if (entryClosed(row, now.getTime())) {

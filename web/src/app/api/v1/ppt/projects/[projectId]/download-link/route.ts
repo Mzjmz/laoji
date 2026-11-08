@@ -1,14 +1,15 @@
 import '@/server/kb/deps';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getDeps, requireUser } from '@/server/kb/context';
-import { getServiceClient } from '@/server/db/supabase';
-import { handle, HttpError, json } from '@/server/http/respond';
+import { getServiceClient, getUserClient } from '@/server/db/supabase';
+import { handle, HttpError, json, notFound } from '@/server/http/respond';
 import {
   createPptStorageSigner,
   pptDownloadClient,
   pptDownloadDb,
   PptDownloadDb,
   reissuePptDownloadLink,
+  requireOwnedPptDownload,
   type PptDownloadRow,
 } from '@/server/ppt/download';
 import { SupabasePptProjectRepo } from '@/server/ppt/repo-supabase';
@@ -24,12 +25,15 @@ function storageMode(env: NodeJS.ProcessEnv): boolean {
   return env.PPT_REPO === 'supabase' || !isNonProdAppEnv(env);
 }
 
+function storageConfigMissing(env: NodeJS.ProcessEnv): boolean {
+  return pptDownloadClient() == null && (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY);
+}
+
 function clientOf(env: NodeJS.ProcessEnv): SupabaseClient {
-  const injected = pptDownloadClient();
-  if (injected == null && (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY)) {
+  if (storageConfigMissing(env)) {
     throw new HttpError('INTERNAL_ERROR', '服务暂时不可用，请稍后再试');
   }
-  return (injected ?? getServiceClient(env)) as SupabaseClient;
+  return (pptDownloadClient() ?? getServiceClient(env)) as SupabaseClient;
 }
 
 async function readReissue(client: SupabaseClient, userId: string, id: string) {
@@ -90,11 +94,25 @@ export const POST = handle(async (req: Request, { params }: P) => {
     );
     return json(link);
   }
+  if (env.PPT_REPO !== 'supabase') {
+    const db = pptDownloadDb();
+    requireOwnedPptDownload(db, ctx.userId, projectId);
+    const client = clientOf(env);
+    return json(
+      await reissuePptDownloadLink(ctx, db, projectId, createPptStorageSigner(client, env)),
+    );
+  }
+  if (storageConfigMissing(env)) {
+    if (env.SUPABASE_URL && env.SUPABASE_ANON_KEY) {
+      const visible = await supabaseDownloadDb(getUserClient(req, env), ctx.userId, projectId);
+      if (!visible.row) throw notFound();
+    } else {
+      requireOwnedPptDownload(pptDownloadDb(), ctx.userId, projectId);
+    }
+    clientOf(env);
+  }
   const client = clientOf(env);
   const signer = createPptStorageSigner(client, env);
-  if (env.PPT_REPO !== 'supabase') {
-    return json(await reissuePptDownloadLink(ctx, pptDownloadDb(), projectId, signer));
-  }
   const loaded = await supabaseDownloadDb(client, ctx.userId, projectId);
   const link = await reissuePptDownloadLink(
     ctx,
