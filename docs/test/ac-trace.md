@@ -2962,3 +2962,10 @@ PPT 先写入 3 页固定大纲和模板 `candy_purple`。`PPT_REPO=supabase` �
 
 `web/playwright.config.ts` 仅当 `PLAYWRIGHT_BASE_URL` 恰好是 `http://127.0.0.1:3100` 时把 baseURL 指到已运行的 staging Next，不启动 webServer，项目只留 chromium。未设置时仍是本地 mock（3324，MSW）。报告：`docs/qa/staging-qa4b-20261107.md`。十个关键 spec 在 staging 上 34 条都失败，停在登录（D-T72-03-1）。同一批 spec 在不设该变量时 chromium 34 条通过。OTP 邮件 0 封。
 
+## T75-03 APP_ENV 与 system_config.app_env 本地漂移
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不写库，不连 staging。
+
+`scripts/ops/app-env-drift.mjs` 沿用 `scripts/ops/db-lane.mjs` 的 `classifyHttp`（localhost 或 127.0.0.1，端口 55321）。用 service_role 只读 GET `system_config` 的 `app_env`，与 `APP_ENV` 比较。未设置 `APP_ENV` 且库内值为 `production` 视为一致。不一致或行缺失时退出码 1，标准输出只有这两个名字和值，不打印密钥。非本机 URL 拒绝且不发请求。
+
+用例：`web/tests/static/app-env-drift.test.ts`。附录 E 的证据行不改。
