@@ -13,6 +13,8 @@ import {
   JOB_LIMIT_MS,
   countTasklistImages,
   createRunBuild,
+  defaultSlotsBusy,
+  ownChildCount,
   formatLogLine,
   resolveBuildArgs,
   runWorker,
@@ -440,5 +442,61 @@ describe('bridge worker', () => {
     expect(chatTask.startsWith('# chat')).toBe(true);
     expect(chatTask).not.toContain('json_schema');
     expect(chatTask).not.toContain('MustNotStore');
+  });
+
+  it('槽位只数自己的子进程；开发 grok 再多也在领取前放行', async () => {
+    const busy = Array.from({ length: 8 }, (_, i) => `"grok.exe","${i + 1}","Console","1","1 K"`).join(
+      '\r\n',
+    );
+    expect(countTasklistImages(busy)).toBe(8);
+    const dir = await tempDir();
+    let child: EventEmitter & { pid: number; emit: (event: 'exit', code: number) => boolean };
+    const run = createRunBuild({
+      wtDir: dir,
+      env: { GROK_BUILD_BIN: DEFAULT_BUILD_BIN },
+      spawn: () => {
+        const emitter = new EventEmitter();
+        child = Object.assign(emitter, {
+          pid: 424242,
+          stdout: new PassThrough(),
+          stderr: new PassThrough(),
+          kill() {
+            emitter.emit('exit', null);
+          },
+        });
+        return child;
+      },
+    });
+    const pending = run(
+      { id: 'job-slot', kind: 'chat', payload_redacted: { messages: [] } },
+      { signal: new AbortController().signal },
+    );
+    await vi.waitFor(() => expect(ownChildCount()).toBe(1));
+    await expect(defaultSlotsBusy()).resolves.toBe(1);
+    child.emit('exit', 1);
+    await expect(pending).rejects.toThrow();
+    expect(ownChildCount()).toBe(0);
+    await expect(defaultSlotsBusy()).resolves.toBe(0);
+    const ac = new AbortController();
+    let claims = 0;
+    server.use(
+      http.post(CLAIM, () => {
+        claims += 1;
+        return HttpResponse.json(claimed({ id: 'job-chat', kind: 'chat' }));
+      }),
+      http.post(COMPLETE, () => {
+        ac.abort();
+        return HttpResponse.json({ id: 'job-chat', status: 'succeeded' });
+      }),
+    );
+    await runWorker({
+      env: ENV,
+      signal: ac.signal,
+      slotsBusy: defaultSlotsBusy,
+      log: logsOf().log,
+      runBuild: async () => ({ content: 'pong' }),
+      sleep: async () => ac.abort(),
+    });
+    expect(claims).toBe(1);
   });
 });

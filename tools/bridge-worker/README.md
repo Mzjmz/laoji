@@ -12,7 +12,7 @@
 | `LLM_BRIDGE_TOKEN` | `Authorization: Bearer` 的值。不要写进仓库或日志 |
 | `BRIDGE_WORKER_ID` | 请求头 `x-bridge-worker`，最长 128。缺省 `w-<pid>` |
 | `BRIDGE_WT_DIR` | 每个任务的目录和日志根。缺省 `D:\codeSpace\BigModel\laoji\wt`。不要指向只读的 F: |
-| `BRIDGE_DEV_SLOTS` | 开发槽数量，缺省 6。领取前用 `tasklist /FI "IMAGENAME eq grok.exe"` 计数，满了就不领取 |
+| `BRIDGE_DEV_SLOTS` | 开发槽数量，缺省 6。领取前只数本进程拉起且尚未退出的子进程，不数机器上其它 grok.exe。满了就不领取 |
 | `GROK_BUILD_BIN` | 缺省 `C:\Users\pc\.grok\bin\grok.exe` |
 | `GROK_BUILD_ARGS` | JSON 字符串数组。占位符 `{prompt}`、`{cwd}`。缺省 `["-p","{prompt}","--always-approve","--cwd","{cwd}"]` |
 
