@@ -36,4 +36,20 @@ describe('tests/db stack env', () => {
     delete process.env.SUPABASE_ANON_KEY;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   });
+
+  it('缺 SUPABASE_URL/.env.gate 时硬失败，禁止跳过空跑', () => {
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    expect(() => gate()).toThrow(/refuse env/);
+    process.env.SUPABASE_URL = 'http://127.0.0.1:56100';
+    expect(() => gate()).toThrow(/refuse env/);
+    process.env.SUPABASE_ANON_KEY = 'x';
+    expect(() => gate()).toThrow(/refuse env/);
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'x';
+    expect(gate().db?.url).toBe('http://127.0.0.1:56100');
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  });
 });
