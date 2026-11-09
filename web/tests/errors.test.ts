@@ -523,7 +523,9 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(COPY['auth.local_mailbox_hint']).toBe(
       '本机试用：验证码发到本机收件箱 http://127.0.0.1:55324（桌面「老己-收验证码」），不会发到你的真实邮箱',
     );
-    expect(Object.keys(COPY)).toHaveLength(102);
+    expect(COPY['organize.running']).toBe('正在整理，完成后会显示对比结果…');
+    expect(t('organize.running')).toBe(COPY['organize.running']);
+    expect(Object.keys(COPY)).toHaveLength(103);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(

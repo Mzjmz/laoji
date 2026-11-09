@@ -30,6 +30,7 @@ function send(res, status, type, payload = '') {
   res.end(payload);
 }
 let planFailLeft = process.env.PLAN_FAIL_ONCE === '1' ? 1 : 0;
+const organizeDelayMs = Number(process.env.ORGANIZE_DELAY_MS || 0);
 const QUOTE = '建设离线数仓 4 层模型（ODS/DWD/DWS/ADS）';
 function textOf(body) {
   return (body.messages ?? []).map((message) => message.content ?? '').join('\n');
@@ -97,6 +98,7 @@ createServer(async (req, res) => {
   if (url.pathname === '/v1/chat/completions') {
     const content = chatContent(body);
     if (content == null) { send(res, 400, 'application/json', '{"error":"plan_fail_once"}'); return; }
+    if (organizeDelayMs > 0 && textOf(body).includes('整理成 JSON')) await new Promise((resolve) => setTimeout(resolve, organizeDelayMs));
     chat += 1;
     if (body.stream) {
       const delta = JSON.stringify({ choices: [{ index: 0, delta: { content } }] });

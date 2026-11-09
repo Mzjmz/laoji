@@ -8,6 +8,7 @@ import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { useEntry } from '@/lib/knowledge/queries';
 import { touchTarget } from '@/lib/responsive';
 import { ComposerProvider, useComposer } from '../../_components/composer';
+import { OrganizeActivity } from '../../_components/OrganizeActivity';
 import { OrganizeCompare } from '../../_components/OrganizeCompare';
 import { useOrganize } from '../../_components/use-organize';
 
@@ -60,10 +61,12 @@ function EntryOrganizeInner({ entryId }: { entryId: string }) {
           data-cell={org.exhausted ? 'S36' : undefined}
           className={touchTarget}
           disabled={!e?.space_id || org.exhausted || org.running}
+          aria-busy={org.running || undefined}
           onClick={() => void organize()}
         >
           AI 整理此条目
         </Button>
+        {org.running ? <OrganizeActivity phase="running" /> : null}
         <QuotaBadge quotaKey="organize_daily" className="max-w-full" />
       </div>
       {org.error && <ErrorText copyKey={org.error.key} vars={org.error.vars} />}

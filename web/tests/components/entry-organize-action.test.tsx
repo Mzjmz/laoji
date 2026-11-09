@@ -21,6 +21,9 @@ type OrgBody = { source?: { entry_id?: string }; allow_split?: boolean };
 type FailMode = 'ok' | 'timeout' | 'upstream';
 
 let failMode: FailMode = 'ok';
+/** 挂起 runOrganize 背后的 POST /organize，直到测试放行。 */
+let organizeHold: Promise<void> | null = null;
+let releaseOrganizeHold: (() => void) | null = null;
 const organizePosts: OrgBody[] = [];
 const confirmPosts: { items?: EntryInput[] }[] = [];
 const entryPosts: EntryInput[] = [];
@@ -34,6 +37,7 @@ const watchPosts = () => [
     organizePosts.push((await request.clone().json()) as OrgBody);
     if (failMode === 'timeout') return err(504, 'AI_TIMEOUT');
     if (failMode === 'upstream') return err(502, 'AI_UPSTREAM_ERROR');
+    if (organizeHold) await organizeHold;
     return undefined;
   }),
   http.post('*/api/v1/organize/:taskId/confirm', async ({ request }) => {
@@ -66,6 +70,8 @@ const row = () => st.entries.find((e) => e.id === entryId)!;
 
 beforeEach(() => {
   failMode = 'ok';
+  organizeHold = null;
+  releaseOrganizeHold = null;
   organizePosts.length = 0;
   confirmPosts.length = 0;
   entryPosts.length = 0;
@@ -73,7 +79,12 @@ beforeEach(() => {
   entryId = st.entries[0]!.id!;
   server.use(...watchPosts(), ...knowledgeHandlers);
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  releaseOrganizeHold?.();
+  organizeHold = null;
+  releaseOrganizeHold = null;
+  cleanup();
+});
 
 const detailText = () => screen.getByTestId('detail-content').textContent;
 const organizeBtn = () => screen.getByTestId('organize-entry') as HTMLButtonElement;
@@ -218,5 +229,41 @@ describe('Q13-02 详情整理', () => {
     expect(entryPosts).toEqual([]);
     expect(st.organizeUsed).toBe(0);
     expect(organizeBtn().disabled).toBe(false);
+  });
+
+  it('进行中挂起 runOrganize：出现 organize.running，按钮禁用且 aria-busy，完成后提示消失并打开对比', async () => {
+    organizeHold = new Promise((resolve) => {
+      releaseOrganizeHold = resolve;
+    });
+    await renderDetail();
+    await waitFor(() => expect(organizeBtn().disabled).toBe(false));
+    await clickOrganize();
+    await waitFor(() =>
+      expect(document.querySelector('[data-copy-key="organize.running"]')).not.toBeNull(),
+    );
+    const hint = document.querySelector('[data-copy-key="organize.running"]');
+    expect(hint?.textContent).toBe(COPY['organize.running']);
+    expect(hint?.closest('[aria-live="polite"]')).not.toBeNull();
+    expect(organizeBtn().disabled).toBe(true);
+    expect(organizeBtn().getAttribute('aria-busy')).toBe('true');
+    expect(organizeBtn().textContent).toBe('AI 整理此条目');
+    expect(
+      [...document.querySelectorAll('[data-loading-dots] [data-bead]')].map((node) =>
+        node.getAttribute('data-bead'),
+      ),
+    ).toEqual(['blue', 'pink', 'orange']);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    const release = releaseOrganizeHold;
+    organizeHold = null;
+    releaseOrganizeHold = null;
+    release?.();
+    await screen.findByRole('dialog', { name: 'AI 整理此条目' });
+    await waitFor(() =>
+      expect(document.querySelector('[data-copy-key="organize.running"]')).toBeNull(),
+    );
+    expect(screen.getByTestId('organize-items')).toBeTruthy();
+    expect(organizeBtn().disabled).toBe(false);
+    expect(organizeBtn().getAttribute('aria-busy')).toBeNull();
   });
 });
