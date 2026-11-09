@@ -35,6 +35,8 @@ const ZERO: Usage = { tokens_in: 0, tokens_cached: 0, tokens_out: 0 };
 const JOB_SCENES = new Set<ChatScene>(['job_analyze', 'job_match', 'job_plan', 'job_questions']);
 export function bridgeKind(scene: ChatScene): BridgeKind | null {
   if (scene === 'organize') return 'organize';
+  if (scene === 'qa') return 'qa';
+  if (scene === 'chat') return 'chat';
   if (scene === 'ppt_outline' || scene === 'ppt_content') return 'ppt';
   return JOB_SCENES.has(scene) ? 'jobprep' : null;
 }
@@ -68,16 +70,18 @@ function keyOf(req: ProviderRequest): string {
   const value = rec(req)?.['idempotency_key'];
   return typeof value === 'string' && value.trim() ? value.trim() : crypto.randomUUID();
 }
-/** 只放本次请求。调用方已按 F09 脱敏；命中手机、邮箱、身份证则不入队。 */
+/** 只放本次请求。调用方已按 F09 脱敏；命中手机、邮箱、身份证则不入队。qa / chat 不带 json_schema。 */
 function payloadOf(req: ProviderRequest): Record<string, unknown> {
-  return {
+  const payload: Record<string, unknown> = {
     scene: req.scene,
     model: req.model,
     reasoning: req.reasoning,
     messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
     max_tokens: req.max_tokens,
-    json_schema: req.json_schema ?? null,
   };
+  const kind = bridgeKind(req.scene);
+  if (kind !== 'qa' && kind !== 'chat') payload.json_schema = req.json_schema ?? null;
+  return payload;
 }
 function open(row: BridgeJob): boolean {
   return row.status === 'queued' || row.status === 'running';

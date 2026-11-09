@@ -91,7 +91,7 @@ describe('BridgeProvider', () => {
       'jobprep',
     ]);
     expect(kinds(['ppt_outline', 'ppt_content', 'organize'])).toEqual(['ppt', 'ppt', 'organize']);
-    expect(kinds(['qa', 'chat', 'reading', 'title'])).toEqual([null, null, null, null]);
+    expect(kinds(['qa', 'chat', 'reading', 'title'])).toEqual(['qa', 'chat', null, null]);
     const box = mem('succeed');
     const provider = new BridgeProvider({ repo: box.repo });
     expect(await provider.chat(call({ scene: 'job_analyze', idempotency_key: 'j' }))).toEqual({
@@ -187,7 +187,7 @@ describe('BridgeProvider', () => {
     expect(box.rows.size).toBe(1);
     expect(box.rows.get('same')?.job.kind).toBe('jobprep');
   });
-  it('手机、邮箱、身份证和 qa 都不入队', async () => {
+  it('手机、邮箱、身份证不入队，reading 与 title 仍不支持', async () => {
     let calls = 0;
     const deny: BridgeChatRepo = {
       async enqueue() {
@@ -204,10 +204,50 @@ describe('BridgeProvider', () => {
       expect(error).toMatchObject({ kind: '4xx', message: 'bridge_payload_rejected' });
       expect(String(error)).not.toContain(content);
     }
-    await expect(provider.chat(call({ scene: 'qa' }))).rejects.toMatchObject({
-      kind: '4xx',
-      message: 'bridge_scene_unsupported',
-    });
+    for (const scene of ['reading', 'title'] as const) {
+      await expect(provider.chat(call({ scene }))).rejects.toMatchObject({
+        kind: '4xx',
+        message: 'bridge_scene_unsupported',
+      });
+    }
     expect(calls).toBe(0);
+  });
+  it('qa 与 chat 入队且不带 json_schema，纯文本结果可用', async () => {
+    const jobs: BridgeJob[] = [];
+    const repo: BridgeChatRepo = {
+      async enqueue(input) {
+        const job = { ...row(input, 'succeeded', jobs.length + 1), result: '合成结果，只验证接线' };
+        jobs.push(job);
+        return job;
+      },
+      async cancel() {
+        return null;
+      },
+    };
+    const provider = new BridgeProvider({ repo });
+    const schema = { name: 'MustNotStore', schema: { type: 'object' } };
+    const qa = await provider.chat(
+      call({ scene: 'qa', idempotency_key: 'qa-1', json_schema: schema }),
+    );
+    const chat = await provider.chat(
+      call({ scene: 'chat', idempotency_key: 'chat-1', json_schema: schema }),
+    );
+    await provider.chat(call({ scene: 'organize', idempotency_key: 'org-1', json_schema: schema }));
+    const plain = {
+      content: '合成结果，只验证接线',
+      usage: { tokens_in: 0, tokens_cached: 0, tokens_out: 0 },
+    };
+    expect(qa).toEqual(plain);
+    expect(chat).toEqual(plain);
+    expect(jobs.map((job) => job.kind)).toEqual(['qa', 'chat', 'organize']);
+    expect(jobs[0]?.payload_redacted).toEqual({
+      scene: 'qa',
+      model: 'grok-4.3',
+      reasoning: 'low',
+      messages: [{ role: 'user', content: 'hello' }],
+      max_tokens: 16,
+    });
+    expect(jobs[1]?.payload_redacted).not.toHaveProperty('json_schema');
+    expect(jobs[2]?.payload_redacted).toMatchObject({ json_schema: schema });
   });
 });

@@ -65,6 +65,7 @@ export function countTasklistImages(text: string): number;
 export function findBridgePii(value: unknown): 'phone' | 'email' | 'idcard' | null;
 export function safeJobId(id: unknown): string | null;
 export function formatLogLine(entry: LogEntry): string;
+export function taskFileText(job: ClaimJob): string;
 export function defaultSlotsBusy(): Promise<number>;
 export function createRunBuild(
   options?: WorkerOptions,
