@@ -3320,9 +3320,19 @@ J22 确认文案仍是附录 F `prep.resume_delete_confirm`。`DELETE /api/v1/fi
 | 每张用户表与 A 的对象，B 与 anon 都读不到也改不了 | automated | web/tests/db/rls-cross-user.test.ts:B 用本人 JWT 读改删和冒充 A 插入都是 0 行，anon 读到 0 行 |
 
 用例：`web/tests/db/rls-cross-user.test.ts`。附录 E 的 AC-G-6 证据行仍指向 `web/tests/static/rls-coverage.test.ts`。
+
 ## FX-trial-launcher 桌面启动器能读本机密钥
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
 
 `scripts/local/laoji-trial.ps1` 在 Stop 下经 `cmd.exe` 读去掉 `[inbucket]` 的临时配置，把 `API_URL`、`ANON_KEY`、`SERVICE_ROLE_KEY` 写入 `SUPABASE_*`。`--bridge` 只从子进程去掉 `OPENAI_`、`XAI_`、`DEEPSEEK_` 的 `BASE_URL` 和 `API_KEY`。探测失败时最多 3 次，间隔 1 秒。用例：`web/tests/static/local-trial.test.ts`。
 
+## T84-03 详情页加载态、错误态和两处待收录文案
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改基线 PNG，不改 openapi，不加迁移。不把 `category.empty_all` 和 `common.load_more` 接到 `t()`。
+
+岗位卡详情、读书详情、对话详情在请求未完成时显示附录 F `common.loading` 和骨架。404 显示 S39 `common.not_found`，并有返回列表。其他错误用 `LoadFailed`（`common.load_failed`），点重试会再请求。岗位卡刷新时，session 里已经不在列表中的 id 仍打开详情，这样删除后不会停在旧的硬编码加载句上。该句已从源码去掉。
+
+「当前分类还没有条目」和「加载更多」仍是原来的字面。建议键 `category.empty_all`、`common.load_more` 只登记在 `docs/spec/copy-appendix-f-reconcile.md` 第 4 节，等附录 F 收录后再接线。
+
+用例：`web/tests/components/card-stage-detail-state.test.tsx`、`web/tests/components/reading-detail-state.test.tsx`、`web/tests/components/chat-detail-state.test.tsx`。真库浏览器链：`web/e2e-local/detail-states.spec.ts`（用户前缀 `t8403-`）。附录 E 的证据行不改。
