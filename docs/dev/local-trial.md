@@ -9,6 +9,8 @@ rtk node ../scripts/local/trial.mjs --port 3001
 登录页：`http://127.0.0.1:3001/login`
 `SUPABASE_URL` 必须是本机 http 的 55321（127.0.0.1、localhost 或 `[::1]`）。还要有 `SUPABASE_ANON_KEY` 和 `SUPABASE_SERVICE_ROLE_KEY`。缺了只报变量名。Auth、REST、Storage 和 mailpit（55324）都要 200。云地址、staging（含 3100）和 production 直接拒绝。端口占用则退出，不杀进程。
 
+`TRIAL_OWNER_EMAILS` 写在 gitignore 的 `web/.env.local`，逗号分隔。本机 URL 校验和 production 拒绝都通过之后，用 service role 对本机 `invite_whitelist` 做 upsert：邮箱去掉首尾空格并转小写，备注 `trial-owner`，已有行不改。成功输出 `whitelist: ok n`，邮箱打码成 `a***@domain`。`node ../scripts/local/trial.mjs --invite <email>` 插入一行，备注 `trial-invite`。`--invite-list` 只输出条数和打码邮箱。不提供删除。staging、云地址、55322 直连和 `APP_ENV=production` 拒绝，退出码 1，输出 `url: fail`，不发请求。云端加人仍按 `docs/ops/上线runbook.md` 第 6 节。
+
 子进程固定 `APP_ENV=dev`、`AUTH_USE_SUPABASE_OTP=true`、`PREP_REPO=supabase`、`PPT_REPO=supabase`，`NEXT_PUBLIC_API_MOCKING` 为空。
 
 默认要显式设置 `LLM_PROVIDER`（xai、openai 或 deepseek）、对应密钥和本机 `*_BASE_URL`。不会静默改用 Mock。`LLM_MODE=mock` 拒绝启动。接线测试加 `--fixture http://127.0.0.1:<端口>/v1`，上游必须是本机 http，输出标明「合成结果，只验证接线」。

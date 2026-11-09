@@ -16,6 +16,7 @@ import {
   secondsRemaining,
   secondsUntilShanghaiMidnight,
 } from './policy';
+import { logTrialInviteHint } from './trial-hint';
 import type { AuthDeps, SendLog, SessionBundle } from './types';
 
 const SH_OFFSET_MS = 8 * 3600 * 1000;
@@ -106,6 +107,7 @@ export async function sendOtp(
   if (!(await deps.store.whitelisted(email))) {
     await log(false);
     await emitLoginCode(deps, 'whitelist', email);
+    logTrialInviteHint();
     throw new HttpError('NOT_INVITED', MSG.notInvited);
   }
   const profile = await deps.store.profileByEmail(email);

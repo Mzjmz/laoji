@@ -135,6 +135,7 @@ describe('local trial', () => {
     );
     expect(result.code).toBe(0);
     expect(result.text).toContain('msw: off');
+    expect(result.text).toContain('whitelist: ok 0');
     expect(result.text).toContain('supabase: 127.0.0.1:55321');
     expect(result.text).toContain('label: 合成结果，只验证接线');
     expect(result.text).not.toContain(ANON);
@@ -346,5 +347,89 @@ describe('local trial', () => {
     expect(contAt).toBeGreaterThan(text.indexOf("ErrorActionPreference = 'Stop'"));
     expect(text.slice(contAt, callAt)).toContain('cmd.exe');
     expect(text.slice(callAt)).toContain('npx supabase status -o env');
+  });
+
+  it('邀请写入只在本机校验通过后发生，已有行不进入 POST', async () => {
+    let fetches = 0;
+    const count = async () => {
+      fetches += 1;
+      return 201;
+    };
+    const blocked: [Record<string, string>, string][] = [
+      [{ ...base, SUPABASE_URL: 'http://staging.example.com' }, 'staging'],
+      [{ ...base, SUPABASE_URL: 'https://abc.supabase.co' }, 'cloud'],
+      [{ ...base, SUPABASE_URL: 'http://127.0.0.1:55322' }, 'port'],
+      [{ ...base, APP_ENV: 'production' }, 'production'],
+    ];
+    for (const [env, reason] of blocked) {
+      const result = await runTrial(env, ['--invite', 'Owner@Example.com'], { ...io(), fetch: count });
+      expect([result.code, result.text, result.text.includes(SERVICE)].join('|')).toBe(
+        `1|trial: fail\nurl: fail ${reason}\n|false`,
+      );
+    }
+    const root = path.join(path.resolve(__dirname, '../..'), 'test-results');
+    fs.mkdirSync(root, { recursive: true });
+    const dir = fs.mkdtempSync(path.join(root, 't8402-'));
+    const envPath = path.join(dir, 'owners.env');
+    fs.writeFileSync(envPath, 'TRIAL_OWNER_EMAILS=Keep@Example.com, New@Example.com\n');
+    const dirty = await runTrial(
+      { ...base, SUPABASE_URL: 'https://zz.supabase.co' },
+      ['--port', '3001', '--fixture', FIXTURE],
+      { ...io(), fetch: count, envPath },
+    );
+    expect([dirty.text, fetches].join('|')).toBe('trial: fail\nurl: fail cloud\n|0');
+    const have = new Set(['keep@example.com']);
+    const seen: { method?: string; prefer?: string; body?: string }[] = [];
+    const fetch = async (
+      _url: string,
+      _headers?: unknown,
+      init?: { method?: string; headers?: Record<string, string>; body?: string },
+    ) => {
+      seen.push({ method: init?.method, prefer: init?.headers?.prefer, body: init?.body });
+      if (!init?.method) return 200;
+      if (init.method === 'GET') {
+        return { status: 200, text: JSON.stringify([...have].map((email) => ({ email }))) };
+      }
+      if (init.method === 'POST') {
+        for (const row of JSON.parse(init.body ?? '[]') as { email: string }[]) have.add(row.email);
+        return 201;
+      }
+      return 500;
+    };
+    const started = await runTrial(base, ['--port', '3001', '--fixture', FIXTURE], { ...io(), fetch, envPath });
+    const again = await runTrial(base, ['--port', '3001', '--fixture', FIXTURE], { ...io(), fetch, envPath });
+    const posts = seen.filter((row) => row.method === 'POST');
+    expect([started.code, again.code].join('|')).toBe('0|0');
+    expect(started.text).toContain('whitelist: ok 2\nk***@example.com\nn***@example.com');
+    expect(started.text).not.toContain('keep@example.com');
+    expect(again.text).not.toContain('new@example.com');
+    expect(posts.map((row) => row.body).join('|')).toBe(
+      JSON.stringify([{ email: 'new@example.com', note: 'trial-owner' }]),
+    );
+    expect(posts.every((row) => String(row.prefer).includes('ignore-duplicates'))).toBe(true);
+    expect(seen.some((row) => row.method === 'PATCH' || row.method === 'PUT')).toBe(false);
+    const invite = await runTrial(base, ['--invite', ' New@Example.com '], { ...io(), fetch });
+    const added = await runTrial(base, ['--invite', 'Fresh@Example.com'], { ...io(), fetch });
+    expect(invite.code).toBe(0);
+    expect(invite.text).not.toContain('new@example.com');
+    expect(added.text).toContain('f***@example.com');
+    expect(seen.filter((row) => row.body?.includes('trial-invite')).map((row) => row.body)).toEqual([
+      JSON.stringify([{ email: 'fresh@example.com', note: 'trial-invite' }]),
+    ]);
+    const listed = await runTrial(base, ['--invite-list'], {
+      ...io(),
+      fetch: async (_url: string, _headers?: unknown, init?: { method?: string }) =>
+        init?.method === 'GET'
+          ? { status: 200, text: JSON.stringify([{ email: 'owner@example.com' }]) }
+          : 500,
+    });
+    expect(listed.text).toContain('whitelist: ok 1\no***@example.com');
+    expect(listed.text).not.toContain('owner@example.com');
+    const bad = await runTrial(base, ['--invite', 'not-an-email'], { ...io(), fetch: count });
+    expect([bad.text, fetches].join('|')).toBe('trial: fail\ninvite: fail\n|0');
+    expect((await runTrial(base, ['--uninvite', 'a@example.com'], io())).text).toBe(
+      'trial: fail\nargs: fail\n',
+    );
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
