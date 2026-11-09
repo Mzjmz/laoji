@@ -6,7 +6,7 @@
  * 空间和分类由登录用户自己的客户端写入。没有本机 URL 时 gate() 跳过，不连接远程库。
  * 不测 title_asc，不改 entries_max。不打印密钥。事件按 user_id 先删（外键是 on delete set null）。
  *
- * 运行：本机 API 为 127.0.0.1:55321。在 wt/S-CFG 用缓存的 Supabase CLI 2.122.0 执行
+ * 运行：SUPABASE_URL 必须是门禁端口。55321–55324 拒绝。在隔离栈上执行
  * `status -o env`，只把 SUPABASE_URL、SUPABASE_ANON_KEY、SUPABASE_SERVICE_ROLE_KEY 放进测试进程。
  * 另设 LLM_MODE=mock，避免加载 deps 时调用真实模型。在 web 目录：
  * pnpm exec vitest run tests/db/kb-entries-route.test.ts --maxWorkers=1 --no-file-parallelism

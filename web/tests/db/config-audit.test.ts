@@ -1,9 +1,9 @@
-/** 真库：配置修改写入 config_audit_log。非本机或 API 不是 55321 则跳过。审计行保留。 */
+/** 真库：配置修改写入 config_audit_log。非本机则跳过。试用端口 55321–55324 拒绝。审计行保留。 */
 import { spawnSync } from 'node:child_process';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { server } from '@/mocks/node';
-import { gate, serviceClient, signIn, type LocalDb } from './local';
+import { assertApi, dbContainer, gate, serviceClient, signIn, type LocalDb } from './local';
 
 const opened = gate();
 
@@ -39,22 +39,6 @@ function rowsOf(data: unknown): unknown[] {
 function docker(args: string[]): { status: number; stdout: string; stderr: string } {
   const run = spawnSync('docker', args, { encoding: 'utf8', windowsHide: true });
   return { status: run.status ?? 1, stdout: run.stdout ?? '', stderr: run.stderr ?? '' };
-}
-
-function containerByPort(port: string): string {
-  const listed = docker(['ps', '-q']);
-  if (listed.status !== 0) fail('docker', String(listed.status));
-  const hits: string[] = [];
-  for (const id of listed.stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)) {
-    const ports = docker(['inspect', '-f', '{{json .NetworkSettings.Ports}}', id]);
-    if (ports.status !== 0) continue;
-    if (ports.stdout.includes(`"HostPort":"${port}"`)) hits.push(id);
-  }
-  if (hits.length !== 1) fail('container', port);
-  return hits[0] ?? '';
 }
 
 function flipAndRestore(cid: string): void {
@@ -133,11 +117,7 @@ describe('配置修改审计', () => {
     return;
   }
   const db: LocalDb = opened.db;
-  const apiPort = new URL(db.url).port;
-  if (apiPort !== '55321') {
-    it.skip(`跳过：API 端口是 ${apiPort}，本用例只连 55321`, () => {});
-    return;
-  }
+  assertApi(db.url);
 
   beforeAll(() => {
     server.close();
@@ -155,7 +135,7 @@ describe('配置修改审计', () => {
     const rowKey = `qa_daily:${user.id}`;
     let quotaId: number | null = null;
     try {
-      flipAndRestore(containerByPort('55322'));
+      flipAndRestore(dbContainer(db.url));
       expect(await configValue(admin, 'system_config', 'circuit_enabled')).toEqual(circuitBefore);
       expect(await configValue(admin, 'public_config', 'wechat_login_enabled')).toEqual(
         wechatBefore,
