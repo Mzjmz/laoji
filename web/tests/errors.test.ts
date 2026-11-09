@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { ApiError, handleApiError, registerErrorSink, resolveError } from '@/lib/errors';
 import { COPY, ERROR_TABLE, SOURCE_PROBLEMS, type CopyKey } from '@/lib/generated/error-map';
 import { t } from '@/lib/i18n';
@@ -129,6 +129,8 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     ['AI_UPSTREAM_ERROR', {}, 'organize', 'ai.failed'],
     ['AI_TIMEOUT', {}, 'organize', 'organize.timeout'],
     ['AI_TIMEOUT', {}, 'prep', 'prep.failed'],
+    // 问答超时走生成映射里的 qa.timeout，不再是写死的句子加假的 common.error。
+    ['AI_TIMEOUT', {}, 'qa', 'qa.timeout'],
     ['SCANNED_PDF', {}, 'resume', 'prep.resume_parse_failed'],
     ['LIMIT_EXCEEDED', {}, 'job_cards', 'prep.job_cards_full'],
     ['LIMIT_EXCEEDED', {}, 'prep', 'prep.job_cards_full'],
@@ -429,6 +431,9 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(resolveError({ code: 'AI_TIMEOUT', message: '' }, 'organize').key).toBe(
       'organize.timeout',
     );
+    const qaTimeout = resolveError({ code: 'AI_TIMEOUT', message: '' }, 'qa');
+    expect(qaTimeout.key).toBe('qa.timeout');
+    expect(qaTimeout.text).toBe(COPY['qa.timeout']);
     expect(resolveError({ code: 'AI_UPSTREAM_ERROR', message: '' }, 'qa').key).toBe(
       'qa.interrupted',
     );
@@ -527,7 +532,8 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(t('organize.running')).toBe(COPY['organize.running']);
     expect(COPY['ppt.outline_generating']).toBe('正在生成大纲，完成后自动进入下一步…');
     expect(COPY['reading.kb_saved']).toBe('已存入知识库「{书名}」，共 {n} 条');
-    expect(Object.keys(COPY)).toHaveLength(105);
+    expect(COPY['qa.timeout']).toBe('答案可能还在生成，稍后刷新看看');
+    expect(Object.keys(COPY)).toHaveLength(106);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(

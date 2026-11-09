@@ -5,7 +5,6 @@ import { http, HttpResponse } from 'msw';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { COPY } from '@/lib/generated/error-map';
 import { clearHiddenMemory, createConversation, updateConversation } from '@/lib/chat/api';
-import { QA_TIMEOUT_HINT } from '@/lib/errors';
 import { server } from '@/mocks/node';
 import { mockChat } from '@/mocks/fe-b-chat';
 import { err } from '@/mocks/utils';
@@ -118,8 +117,10 @@ describe('C-17', () => {
     renderChat();
     await screen.findByText('想聊点什么？');
     send('超时');
-    expect((await screen.findByRole('alert')).textContent).toBe(QA_TIMEOUT_HINT);
-    once(QA_TIMEOUT_HINT);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(COPY['qa.timeout']);
+    expect(alert.getAttribute('data-copy-key')).toBe('qa.timeout');
+    once(COPY['qa.timeout']);
     for (const status of [502, 503]) {
       fresh();
       server.use(http.post(MSG, () => new HttpResponse('down', { status, headers: { 'Content-Type': 'text/plain' } })));

@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、105 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、106 条文案。
 
 ## 文案
 
@@ -37,6 +37,7 @@
 | qa.no_kb | 知识库中未找到依据 |
 | qa.non_kb_tag | 非知识库内容 |
 | qa.interrupted | 生成中断，本次不计次数 |
+| qa.timeout | 答案可能还在生成，稍后刷新看看 |
 | ai.disclaimer | AI 生成，仅供参考 |
 | quota.warn80 | 今天的{功能}还剩 {n} 次，明天 0 点恢复 |
 | quota.exhausted | 今天的{功能}次数用完了，明天 0 点（北京时间）恢复 |
@@ -151,7 +152,7 @@
 | QUOTA_EXCEEDED | 429 | kind | quota.exhausted | 按钮置灰 + hover 同句；已点击后才被拒（J25 确认、并发）时用 toast，旧预留保留 | S36、prep S36、J25（确认后已满） |
 | EMAIL_SEND_FAILED | 502 | — | auth.send_failed | 红字 + 「重新获取」 | S26 |
 | AI_UPSTREAM_ERROR | 502 | — | prep.failed、qa.interrupted、ppt.failed、ai.failed | 失败卡片 + 「重试」，不扣次数 | J5、S2（问答中断、PPT 失败） |
-| AI_TIMEOUT | 504 | — | prep.failed、organize.timeout | 同上 | J5、S1（整理超时） |
+| AI_TIMEOUT | 504 | — | prep.failed、qa.timeout、organize.timeout | 同上；问答为用户气泡下红字 + 「重试」，只出一处 | J5、S1（整理超时）、P12（问答超时） |
 | AI_CIRCUIT_OPEN | 503 | — | ai.circuit_open、prep.circuit_open | 全站 AI 入口红字，不扣次数；仅后期开启 | S35（prep 沿用） |
 | FEATURE_DISABLED | 403 | feature_* | prep.coming_soon | 入口灰态；直接调用时 toast | prep 五步「即将开放」灰态 |
 | RETRY_LIMIT | 429 | scope=card | prep.retry_limit_card | 「重试此步」置灰 + 红字 + 「重新生成」 | J16a |

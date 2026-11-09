@@ -171,6 +171,8 @@ export function ChatThread() {
   const messages = detail.data?.messages ?? [];
   const phase = detailPhase(id, detail);
   const showPending = !!pending && !persisted;
+  // 超时和裸网关只在这一处出红字，不再 toast。文案走生成映射。
+  const inlineErr = turn.inline ? resolveError(turn.inline, 'qa') : null;
 
   return (
     <div data-page="P12" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
@@ -281,8 +283,10 @@ export function ChatThread() {
           <p className="break-words text-sm text-ink">{pending.content}</p>
           {pending.failed && !turn.err && (
             <div className="mt-2 flex flex-col items-start gap-2">
-              {turn.inline && (
-                <p role="alert" className="text-xs text-pink-deep">{resolveError(turn.inline, 'qa').text}</p>
+              {inlineErr && (
+                <p role="alert" data-copy-key={inlineErr.key} className="text-xs text-pink-deep">
+                  {inlineErr.text}
+                </p>
               )}
               <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={() => void submit(pending.content, undefined, true)}>
                 重试

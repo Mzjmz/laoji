@@ -32,6 +32,7 @@ export const COPY = {
   "qa.no_kb": "知识库中未找到依据",
   "qa.non_kb_tag": "非知识库内容",
   "qa.interrupted": "生成中断，本次不计次数",
+  "qa.timeout": "答案可能还在生成，稍后刷新看看",
   "ai.disclaimer": "AI 生成，仅供参考",
   "quota.warn80": "今天的{功能}还剩 {n} 次，明天 0 点恢复",
   "quota.exhausted": "今天的{功能}次数用完了，明天 0 点（北京时间）恢复",
@@ -505,13 +506,14 @@ export const ERROR_TABLE = [
     "code": "AI_TIMEOUT",
     "status": 504,
     "details": "—",
-    "cell": "J5、S1（整理超时）",
+    "cell": "J5、S1（整理超时）、P12（问答超时）",
     "keys": [
       "prep.failed",
+      "qa.timeout",
       "organize.timeout"
     ],
-    "display": "同上",
-    "raw": "prep.failed、organize.timeout"
+    "display": "同上；问答为用户气泡下红字 + 「重试」，只出一处",
+    "raw": "prep.failed、qa.timeout（问答）、organize.timeout"
   },
   {
     "code": "AI_CIRCUIT_OPEN",
