@@ -1,4 +1,5 @@
 import type { components, operations } from '@/api/generated/schema';
+import { TERMS_VERSION } from '@/lib/terms';
 type S = components['schemas'];
 export type JobCard = S['JobCard'];
 export const ID = {
@@ -64,7 +65,7 @@ export const STUB: { [O in keyof Ops]?: Res<O> } = {
   getPublicConfig: {
     wechat_login_enabled: false,
     resume_upload_enabled: true,
-    terms_version: 'v1',
+    terms_version: TERMS_VERSION,
     feature_questions_enabled: false,
   },
   getMe: { id: 'u1', email: 'demo@example.com', nickname: '老己', onboarded: true } as Res<'getMe'>,

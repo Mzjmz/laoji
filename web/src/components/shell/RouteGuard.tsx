@@ -9,7 +9,7 @@ import { ApiError } from '@/lib/errors';
 import type { components } from '@/api/generated/schema';
 import { Skeleton } from '@/components/ui/Skeleton';
 
-export const PUBLIC_ROUTES = ['/login', '/help'];
+export const PUBLIC_ROUTES = ['/login', '/help', '/terms', '/privacy'];
 export const ONBOARDING_ROUTE = '/onboarding';
 export type GuardDecision = 'ok' | 'login' | 'onboarding' | 'home' | 'pending';
 /** 纯函数，便于测试：未登录 → /login；未引导 → /onboarding；已引导访问 /onboarding → 首页。 */

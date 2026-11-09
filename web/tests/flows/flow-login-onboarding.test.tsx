@@ -11,6 +11,7 @@ import { MOCK_OTP, authHandlers, mockAuth } from '@/mocks/fe-b-auth';
 import { chatHandlers } from '@/mocks/fe-b-chat';
 import { knowledgeHandlers, mockKnowledge } from '@/mocks/fe-b-knowledge';
 import { getMe, logout } from '@/lib/auth/api';
+import { TERMS_VERSION } from '@/lib/terms';
 import { getAccessToken, setAccessToken } from '@/lib/api/session';
 import { _resetTrack } from '@/lib/track';
 import { renderWithProviders } from '../components/render-with-providers';
@@ -198,8 +199,8 @@ describe('登录引导主流程', () => {
     await loginWithCode('new@example.com');
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/onboarding'));
     await waitFor(() => expect(bodies('/auth/verify')).toHaveLength(1));
-    expect(bodies('/auth/otp').map((b) => b.agreed_terms_version)).toEqual(['v1']);
-    expect(bodies('/auth/verify').map((b) => b.agreed_terms_version)).toEqual(['v1']);
+    expect(bodies('/auth/otp').map((b) => b.agreed_terms_version)).toEqual([TERMS_VERSION]);
+    expect(bodies('/auth/verify').map((b) => b.agreed_terms_version)).toEqual([TERMS_VERSION]);
     expect(getAccessToken()).toBe('mock-access');
     expect(localStorage.getItem('laoji:mock:auth')).toBeNull();
     expect(localStorage.getItem('laoji:mock:refresh')).toBeNull();

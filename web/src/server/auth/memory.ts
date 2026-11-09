@@ -1,4 +1,5 @@
 import 'server-only';
+import { TERMS_VERSION } from '@/lib/terms';
 import { DEFAULT_EMAIL_DAILY, DEFAULT_IP_HOURLY, MAX_FAIL } from './policy';
 import { HitWindow } from './hits';
 import type {
@@ -21,7 +22,7 @@ export interface MemoryInit {
 
 /** 单测与无 Supabase 环境的默认存储。不访问网络。 */
 export function createMemoryStore(init: MemoryInit = {}): AuthStore {
-  const terms = init.termsVersion ?? '2026-10-v1';
+  const terms = init.termsVersion ?? TERMS_VERSION;
   const quotas: Record<QuotaKey, number> = {
     otp_email_daily: init.quotas?.otp_email_daily ?? DEFAULT_EMAIL_DAILY,
     otp_ip_hourly: init.quotas?.otp_ip_hourly ?? DEFAULT_IP_HOURLY,
