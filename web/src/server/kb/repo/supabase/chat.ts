@@ -19,6 +19,14 @@ const UPLOAD_COLS = 'id,user_id,purpose,parse_status,extracted_text,file_deleted
 
 type UsageCell = { used: number; reserved: number };
 
+const QUOTA_ATTEMPTS = 32;
+
+function asInt(value: unknown): number {
+  if (typeof value === 'number' && Number.isInteger(value)) return value;
+  if (typeof value === 'string' && /^-?\d+$/.test(value)) return Number(value);
+  throw new Error('quota number');
+}
+
 /** 与真实 quota_reserve 的 task_id 错开，避免幂等命中别人的预留。 */
 const RETRY_LEDGER_TASK = 'retry-ledger';
 const retryLedgerIdem = (jobCardId: string) => `jobprep_daily:${jobCardId}:${RETRY_LEDGER_TASK}`;
@@ -100,8 +108,9 @@ function asTask(row: TaskDb): OrganizeTaskRow | null {
 }
 
 /**
- * 会话 / 整理 / qa·organize 额度。额度写入走 service_role（quota_usage 对用户只读）。
- * qa_daily、organize_daily 不能调用 quota_reserve（该函数拒绝这两种 kind）。
+ * 会话 / 整理 / qa·organize·ppt 额度。额度写入走 service_role（quota_usage 对用户只读）。
+ * qa_daily、organize_daily、ppt_daily 不能调用 quota_reserve（该函数拒绝这三种 kind）。
+ * 读到的 used 与 reserved 对不上就重读，避免并发把绝对写入盖掉。
  */
 export abstract class SupabaseChatRepo extends SupabaseBase {
   private async limitOf(u: string, key: string): Promise<number> {
@@ -120,7 +129,7 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
   }
 
   private async usageRow(u: string, key: string, date: string): Promise<UsageCell | null> {
-    return check(
+    const row = check(
       await this.svc
         .from('quota_usage')
         .select('used,reserved')
@@ -128,73 +137,88 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
         .eq('date', date)
         .eq('key', key)
         .maybeSingle(),
-    ) as UsageCell | null;
+    ) as { used: unknown; reserved: unknown } | null;
+    if (!row) return null;
+    return { used: asInt(row.used), reserved: asInt(row.reserved) };
+  }
+
+  /** 插入冲突或比较更新落空返回 false，调用方重读。不把超额写成 false。 */
+  private async writeUsage(
+    u: string,
+    key: string,
+    date: string,
+    prev: UsageCell | null,
+    next: UsageCell,
+  ): Promise<boolean> {
+    if (!prev) {
+      const inserted = await this.svc
+        .from('quota_usage')
+        .insert({ user_id: u, date, key, used: next.used, reserved: next.reserved })
+        .select('user_id');
+      if (!inserted.error) return true;
+      if (inserted.error.code === '23505') return false;
+      throw new Error(`db error ${inserted.error.code ?? 'unknown'}`);
+    }
+    const updated = await this.svc
+      .from('quota_usage')
+      .update({ used: next.used, reserved: next.reserved })
+      .eq('user_id', u)
+      .eq('date', date)
+      .eq('key', key)
+      .eq('used', prev.used)
+      .eq('reserved', prev.reserved)
+      .select('used');
+    if (updated.error) throw new Error(`db error ${updated.error.code ?? 'unknown'}`);
+    return Array.isArray(updated.data) && updated.data.length > 0;
   }
 
   async reserveQuota(u: string, key: string, date: string): Promise<boolean> {
     const limit = await this.limitOf(u, key);
-    const cur = await this.usageRow(u, key, date);
-    const used = cur?.used ?? 0;
-    const reserved = cur?.reserved ?? 0;
-    if (used + reserved >= limit) return false;
-    if (!cur) {
-      check(
-        await this.svc.from('quota_usage').insert({ user_id: u, date, key, used: 0, reserved: 1 }),
-      );
-    } else {
-      check(
-        await this.svc
-          .from('quota_usage')
-          .update({ reserved: reserved + 1 })
-          .eq('user_id', u)
-          .eq('date', date)
-          .eq('key', key),
-      );
+    for (let attempt = 0; attempt < QUOTA_ATTEMPTS; attempt += 1) {
+      const cur = await this.usageRow(u, key, date);
+      const used = cur?.used ?? 0;
+      const reserved = cur?.reserved ?? 0;
+      if (used + reserved >= limit) return false;
+      if (await this.writeUsage(u, key, date, cur, { used, reserved: reserved + 1 })) return true;
     }
-    return true;
+    const last = await this.usageRow(u, key, date);
+    if ((last?.used ?? 0) + (last?.reserved ?? 0) >= limit) return false;
+    throw new Error('db error quota_contention');
   }
 
   async settleQuota(u: string, key: string, date: string, limit: number): Promise<QuotaSettle> {
-    const cur = await this.usageRow(u, key, date);
-    const used = (cur?.used ?? 0) + 1;
-    const reserved = Math.max(0, (cur?.reserved ?? 0) - 1);
-    if (!cur) {
-      check(
-        await this.svc.from('quota_usage').insert({ user_id: u, date, key, used, reserved: 0 }),
-      );
-    } else {
-      check(
-        await this.svc
-          .from('quota_usage')
-          .update({ used, reserved })
-          .eq('user_id', u)
-          .eq('date', date)
-          .eq('key', key),
-      );
+    for (let attempt = 0; attempt < QUOTA_ATTEMPTS; attempt += 1) {
+      const cur = await this.usageRow(u, key, date);
+      const used = (cur?.used ?? 0) + 1;
+      const reserved = Math.max(0, (cur?.reserved ?? 0) - 1);
+      if (!(await this.writeUsage(u, key, date, cur, { used, reserved }))) continue;
+      let warn80 = false;
+      if (shouldLogWarn80(used, limit, false)) {
+        const ins = await this.svc
+          .from('quota_warn_log')
+          .insert({ user_id: u, kind: key, quota_date: date });
+        if (!ins.error) warn80 = true;
+        else if (ins.error.code !== '23505')
+          throw new Error(`db error ${ins.error.code ?? 'unknown'}`);
+      }
+      return { remaining: Math.max(0, limit - used - reserved), warn80 };
     }
-    let warn80 = false;
-    if (shouldLogWarn80(used, limit, false)) {
-      const ins = await this.svc
-        .from('quota_warn_log')
-        .insert({ user_id: u, kind: key, quota_date: date });
-      if (!ins.error) warn80 = true;
-      else if (ins.error.code !== '23505')
-        throw new Error(`db error ${ins.error.code ?? 'unknown'}`);
-    }
-    return { remaining: Math.max(0, limit - used - reserved), warn80 };
+    throw new Error('db error quota_contention');
   }
 
   async releaseQuota(u: string, key: string, date: string): Promise<void> {
-    const cur = await this.usageRow(u, key, date);
-    if (!cur) return;
-    check(
-      await this.svc
-        .from('quota_usage')
-        .update({ reserved: Math.max(0, cur.reserved - 1) })
-        .eq('user_id', u)
-        .eq('date', date)
-        .eq('key', key),
-    );
+    for (let attempt = 0; attempt < QUOTA_ATTEMPTS; attempt += 1) {
+      const cur = await this.usageRow(u, key, date);
+      if (!cur || cur.reserved <= 0) return;
+      if (
+        await this.writeUsage(u, key, date, cur, { used: cur.used, reserved: cur.reserved - 1 })
+      ) {
+        return;
+      }
+    }
+    const last = await this.usageRow(u, key, date);
+    if (!last || last.reserved <= 0) return;
+    throw new Error('db error quota_contention');
   }
 
   async getJobprepRetryReservation(
