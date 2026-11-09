@@ -392,7 +392,8 @@ describe('POST /conversations/{id}/messages', () => {
 
   it('只保留最近 10 轮；qa 超过 1000 字 400，reading 可以更长', async () => {
     const id = await create({ type: 'qa' });
-    for (let i = 0; i < 21; i++) {
+    // 11 个完整轮（h0..h21）。末尾没有孤立 user：没有 ok 回答跟着的 user 不进上下文。
+    for (let i = 0; i < 22; i++) {
       await st.repo.insertMessage({
         conversation_id: id,
         user_id: UID,
@@ -415,7 +416,8 @@ describe('POST /conversations/{id}/messages', () => {
     expect(ok.status).toBe(200);
     const contents = st.llm.lastReq?.messages.map((m) => m.content) ?? [];
     expect(contents.includes('h0')).toBe(false);
-    expect(contents.includes('h1')).toBe(true);
+    expect(contents.includes('h1')).toBe(false);
+    expect(contents.includes('h2')).toBe(true);
     expect(contents.at(-1)).toBe(wrapUser('newest'));
     expect(st.llm.lastReq?.messages.filter((m) => m.role !== 'system')).toHaveLength(21);
 
@@ -927,6 +929,21 @@ describe('最近 10 个已完成轮', () => {
     expect(messages.some((m) => m.content.includes('夹在轮中'))).toBe(false);
     expect(messages.some((m) => m.content.includes('结尾系统'))).toBe(false);
     expect(dialogueOf(messages)).toEqual(roundsDialogue(1, 10, wrapUser('当前问')));
+  });
+
+  it('PR-2 M1 首个 delta 前失败留下的孤立 user 不进下一次上下文', async () => {
+    const id = await create({ type: 'chat' });
+    await seedRounds(id, 1);
+    st.llm.fault = 'upstream';
+    const failed = await send(id, { content: '失败的问' });
+    expect(failed.status).toBe(502);
+    expect(st.repo.messages.filter((m) => m.role === 'user').at(-1)?.content).toBe('失败的问');
+    st.llm.fault = 'ok';
+    const next = await send(id, { content: '接着问' });
+    expect(next.status).toBe(200);
+    const dialogue = dialogueOf(st.llm.lastReq?.messages);
+    expect(dialogue).toEqual(['user:问01', 'assistant:答01', `user:${wrapUser('接着问')}`]);
+    expect(dialogue.some((m) => m.includes('失败的问'))).toBe(false);
   });
 
   it('AC-Q8-04-5: 重试成功后上下文仍重复带上中断的脏轮', async () => {
