@@ -3375,3 +3375,11 @@ J22 确认文案仍是附录 F `prep.resume_delete_confirm`。`DELETE /api/v1/fi
 ## T84 门禁独立空库
 
 `scripts/local/gate-isodb.ps1` 启用 `[local_smtp]`，`-Down` 只按项目 id `stop --no-backup`。`web/tests/db` 读 `SUPABASE_URL`、`GATE_DB_CONTAINER` 或 `DB_URL`、`MAILPIT_URL`。不默认 `supabase_db_laoji` 或 55324。55321–55324 直接拒绝。门禁端口 56100–56999。54329 只在 `ISOLATED_DB=1` 且库名带 `gate_` 或 `gate-` 前缀时作直连 SQL。需要 Supabase API 的用例没有门禁 API 时失败，不回落到 55321。证据：`web/tests/static/gate-isodb.test.ts`「门禁脚本使用独立项目并且只按项目 id 无备份停止」；`web/tests/static/db-stack-env.test.ts`「拒绝 55321-55324 与共享库，只接受门禁端口」。
+
+## T86-01 PPT 生成大纲进行中、重复点击、非 API 错误
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 openapi，不改基线 PNG。没有新迁移。不跑 tests/db。
+
+`ppt.outline_generating` 写入 `docs/spec/error-codes.json`，文案是「正在生成大纲，完成后自动进入下一步…」。`ScopeStep` 在生成大纲时禁用「下一步：生成大纲」，带 `aria-busy`，按钮旁显示这句。`run()` 在锁已占用且正在生成大纲时仍提示这句。非 `ApiError` 与空大纲 toast 并显示 `common.error`。`ApiError` 仍用 `ErrorText ctx="ppt"`。
+
+用例：`web/tests/components/ppt-outline-generating.test.tsx`。

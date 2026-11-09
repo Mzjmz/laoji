@@ -92,6 +92,8 @@ const APPENDIX_F_KEYS = [
   'reading.kb_dup',
   'common.loading',
   'common.load_failed',
+  'common.error',
+  'ppt.outline_generating',
 ] as const;
 
 const BANNED = new Set(['category.name_exists', 'entry.limit']);

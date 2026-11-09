@@ -525,7 +525,8 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     );
     expect(COPY['organize.running']).toBe('正在整理，完成后会显示对比结果…');
     expect(t('organize.running')).toBe(COPY['organize.running']);
-    expect(Object.keys(COPY)).toHaveLength(103);
+    expect(COPY['ppt.outline_generating']).toBe('正在生成大纲，完成后自动进入下一步…');
+    expect(Object.keys(COPY)).toHaveLength(104);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(

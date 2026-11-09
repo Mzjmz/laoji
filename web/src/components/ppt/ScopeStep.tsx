@@ -3,6 +3,7 @@
 import type { components } from '@/api/generated/schema';
 import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { t } from '@/lib/i18n';
 
 /** openapi PptScope。用途写在 audience；章节写在 focus_chapters。 */
 export type PptScope = components['schemas']['PptScope'];
@@ -25,6 +26,7 @@ export function ScopeStep({
   onConfirm,
   onEdit,
   onNext,
+  outlining = false,
 }: {
   scope: PptScope;
   confirmed: boolean;
@@ -32,6 +34,8 @@ export function ScopeStep({
   onConfirm: () => void;
   onEdit: () => void;
   onNext: () => void;
+  /** 正在生成大纲：按钮禁用并 aria-busy，旁边显示 ppt.outline_generating。 */
+  outlining?: boolean;
 }) {
   const valid = pagesOk(scope.pages);
   const ready = valid && scope.focus_chapters.length > 0 && scope.audience.length > 0;
@@ -151,12 +155,22 @@ export function ScopeStep({
           />
         </label>
         {!valid && <ErrorText copyKey="ppt.pages_range" />}
-        <div className="mt-3 flex justify-end">
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+          {outlining ? (
+            <p
+              className="text-xs text-fg-2"
+              data-copy-key="ppt.outline_generating"
+              aria-live="polite"
+            >
+              {t('ppt.outline_generating')}
+            </p>
+          ) : null}
           <Button
             type="button"
             className="min-h-11"
-            disabled={!confirmed || !ready}
-            onClick={() => confirmed && ready && onNext()}
+            disabled={!confirmed || !ready || outlining}
+            aria-busy={outlining || undefined}
+            onClick={() => confirmed && ready && !outlining && onNext()}
           >
             下一步：生成大纲
           </Button>

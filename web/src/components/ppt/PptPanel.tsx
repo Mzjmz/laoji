@@ -4,12 +4,14 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { useToast } from '@/components/ui/Toast';
 import { GenerateStep } from '@/components/ppt/GenerateStep';
 import { OutlineStep } from '@/components/ppt/OutlineStep';
 import { PptDonePage } from '@/components/ppt/PptDonePage';
 import { ScopeStep } from '@/components/ppt/ScopeStep';
 import { PPT_TEMPLATE_DEFAULT_ID, TemplateStep } from '@/components/ppt/TemplateStep';
 import { ApiError } from '@/lib/errors';
+import { t, type CopyKey } from '@/lib/i18n';
 import { POLL_MS, QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
 import { track } from '@/lib/track';
 import {
@@ -90,8 +92,14 @@ export function PptPanel({
   const cached = qc.getQueryData<PptStepsState>(snapKey(conversationId));
   const [state, dispatch] = useReducer(panelReducer, cached ?? fresh(bookTitle));
   const [err, setErr] = useState<ApiError | null>(null);
+  /** 非 ApiError 或大纲为空。ApiError 仍走上面的 err。 */
+  const [fault, setFault] = useState<CopyKey | null>(null);
+  /** 首次生成大纲进行中。重新生成仍在 OutlineStep。 */
+  const [outlining, setOutlining] = useState(false);
   /** needs_confirm 后重挂生成步，撤掉点击时锁上的「生成中」。 */
   const [generateEpoch, setGenerateEpoch] = useState(0);
+  const outliningRef = useRef(false);
+  const toast = useToast();
   const kept = useRef(cached != null);
   const seeded = useRef(false);
   const lock = useRef(false);
@@ -180,14 +188,26 @@ export function PptPanel({
     return () => window.clearTimeout(timer);
   }, [state.status]);
 
+  const showCommonError = () => {
+    setFault('common.error');
+    toast(t('common.error'), 'common.error');
+  };
+
   const run = async (task: () => Promise<void>) => {
-    if (!projectId || lock.current) return;
+    if (!projectId) return;
+    if (lock.current) {
+      // 连点不能无声返回。大纲进行中重复提示；其它步骤的锁不改文案。
+      if (outliningRef.current) toast(t('ppt.outline_generating'), 'ppt.outline_generating');
+      return;
+    }
     lock.current = true;
     setErr(null);
+    setFault(null);
     try {
       await task();
     } catch (e) {
       if (e instanceof ApiError) setErr(e);
+      else showCommonError();
     } finally {
       lock.current = false;
     }
@@ -198,16 +218,29 @@ export function PptPanel({
       dispatch({ type: 'goto', step: 'outline' });
       return;
     }
+    if (!projectId) return;
     const scope = state.scope;
+    if (!lock.current) {
+      outliningRef.current = true;
+      setOutlining(true);
+    }
     void run(async () => {
-      await saveOutline(projectId, { scope, step: 'scope' });
-      const updated = await generateOutline(projectId);
-      if (!updated.outline) return;
-      dispatch({
-        type: 'sync',
-        patch: { outline: updated.outline, stale_flags: updated.stale_flags },
-      });
-      dispatch({ type: 'goto', step: 'outline' });
+      try {
+        await saveOutline(projectId, { scope, step: 'scope' });
+        const updated = await generateOutline(projectId);
+        if (!updated.outline?.length) {
+          showCommonError();
+          return;
+        }
+        dispatch({
+          type: 'sync',
+          patch: { outline: updated.outline, stale_flags: updated.stale_flags },
+        });
+        dispatch({ type: 'goto', step: 'outline' });
+      } finally {
+        outliningRef.current = false;
+        setOutlining(false);
+      }
     });
   };
 
@@ -305,6 +338,7 @@ export function PptPanel({
       {marks.some((mark) => mark.copyKey) ? <ErrorText copyKey="ppt.stale" /> : null}
       {apiError ? <ErrorText error={apiError} ctx="ppt" /> : null}
       {err ? <ErrorText error={err} ctx="ppt" /> : null}
+      {fault ? <ErrorText copyKey={fault} /> : null}
       {state.step === 'scope' ? (
         <ScopeFields
           scope={state.scope}
@@ -312,6 +346,7 @@ export function PptPanel({
           onEdit={(next) => dispatch({ type: 'editScope', scope: next })}
           onConfirm={(next) => dispatch({ type: 'confirmScope', scope: next })}
           onNext={makeOutline}
+          outlining={outlining}
         />
       ) : null}
       {state.step === 'outline' && state.outline ? (
@@ -371,12 +406,14 @@ function ScopeFields({
   onEdit,
   onConfirm,
   onNext,
+  outlining = false,
 }: {
   scope: PptScope;
   locked: boolean;
   onEdit: (scope: PptScope) => void;
   onConfirm: (scope: PptScope) => void;
   onNext: () => void;
+  outlining?: boolean;
 }) {
   const [draft, setDraft] = useState(scope);
   const [confirmed, setConfirmed] = useState(locked);
@@ -399,6 +436,7 @@ function ScopeFields({
       }}
       onEdit={() => setConfirmed(false)}
       onNext={onNext}
+      outlining={outlining}
     />
   );
 }
