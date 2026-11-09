@@ -1,5 +1,10 @@
+export const USAGE: string;
 export function baselineFromSnapshot(snapshot: { counts?: Record<string, number>; bridgeJobIds?: readonly string[] }): { readonly categories: number; readonly spaces: number; readonly conversations: number; readonly events: number; readonly llm_call_log: number; readonly quota_usage: number; readonly bridge_jobs: number };
+export function assertSnapshotNew(snapPath: string, existsSync?: (path: string) => boolean): void;
+export function snapshotBody(parsed: { counts: Record<string, number>; bridgeIds: readonly string[] }, takenAt: string): string;
+export function writeSnapshot(snapPath: string, body: string, io?: { existsSync: (path: string) => boolean; writeFileSync: (path: string, body: string, options?: { flag?: string }) => void }): void;
+export function takenAtOrderReason(snapshot: { takenAt?: string }, startedAt: string): string;
 export function assertReadOnly(sql: string): void;
 export function readSql(bossEmail: string, jobIds: readonly string[]): string;
 export function parseTagged(stdout: string): { ok: boolean; counts: Record<string, number>; bridges: { id: string; status: string; createdAt: string }[]; bridgeIds: string[]; open: number; objects: string[]; rows: string[]; auth: string[]; prefix: Record<string, number> };
-export function reportFromPsql(stdout: string, ctx: { phase: 'list' | 'verify'; jobIds: readonly string[]; windowStart: string; windowEnd: string; snapshot: { counts: Record<string, number>; bridgeJobIds: readonly string[] } }): { safe: boolean; text: string };
+export function reportFromPsql(stdout: string, ctx: { phase: 'list' | 'verify'; jobIds: readonly string[]; windowStart: string; windowEnd: string; snapshot: { counts: Record<string, number>; bridgeJobIds: readonly string[]; takenAt?: string } }): { safe: boolean; text: string };

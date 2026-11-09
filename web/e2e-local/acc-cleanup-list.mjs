@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-/** Print-only removal list. No write SQL. bridge_job has no user_id (0019-0024); ids only from acc-e2e-jobs.json. */
+/** Print-only removal list. No write SQL. bridge_job has no user_id (0019-0024); ids only from acc-e2e-jobs.json.
+ * Snapshot writes takenAt and refuses to overwrite an existing file. list/verify require takenAt <= jobs.startedAt.
+ * If the boss uses the app during the acceptance window, counts change and the result is NOT SAFE by design — don't delete, report separately.
+ */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +15,12 @@ const EMAIL = /^[a-z0-9._+-]+@[a-z0-9.-]+$/i;
 const WRITE = /\b(insert|update|delete|drop|truncate|alter|create|grant|revoke|copy|call|merge|execute)\b/i;
 const TABLES = ['space', 'category', 'entry', 'conversation', 'message', 'upload_file', 'ai_task', 'job_card', 'ppt_project', 'export_job', 'quota_reservation', 'llm_call_log', 'event', 'config_audit_log'];
 const tableOf = (key) => (key === 'categories' ? 'category' : key === 'spaces' ? 'space' : key === 'conversations' ? 'conversation' : key === 'events' ? 'event' : key);
+/** Usage docs. Boss activity during the acceptance window changes counts; that verdict is NOT SAFE by design. */
+export const USAGE = [
+  'usage: node acc-cleanup-list.mjs snapshot|list|verify --boss-email a@b.c --jobs acc-e2e-jobs.json --snapshot acc-e2e-snapshot.json',
+  'snapshot writes takenAt and refuses to overwrite an existing snapshot file. list and verify require takenAt <= jobs.startedAt.',
+  "If the boss uses the app during the acceptance window, counts change and the result is NOT SAFE by design — don't delete, report separately.",
+].join('\n');
 
 /** Baseline is the run-start snapshot — never hardcode boss row counts. */
 export function baselineFromSnapshot(snapshot) {
@@ -20,6 +29,35 @@ export function baselineFromSnapshot(snapshot) {
   const out = { bridge_jobs: bridgeJobIds.length };
   for (const key of COUNT_KEYS) out[key] = Number(counts[key] ?? 0);
   return Object.freeze(out);
+}
+
+/** @param {string} snapPath @param {(path: string) => boolean} [existsSync] */
+export function assertSnapshotNew(snapPath, existsSync = fs.existsSync) {
+  if (existsSync(snapPath)) throw new Error('snapshot exists; refuse overwrite');
+}
+/** @param {{ counts: Record<string, number>, bridgeIds: readonly string[] }} parsed @param {string} takenAt */
+export function snapshotBody(parsed, takenAt) {
+  const at = String(takenAt ?? '').trim();
+  if (!Number.isFinite(Date.parse(at))) throw new Error('takenAt required');
+  return `${JSON.stringify({ counts: parsed.counts, bridgeJobIds: parsed.bridgeIds, bridgeTotal: parsed.bridgeIds.length, takenAt: at }, null, 2)}\n`;
+}
+/** @param {string} snapPath @param {string} body @param {{ existsSync: (path: string) => boolean, writeFileSync: (path: string, body: string, options?: { flag?: string }) => void }} [io] */
+export function writeSnapshot(snapPath, body, io = fs) {
+  assertSnapshotNew(snapPath, (p) => io.existsSync(p));
+  try {
+    io.writeFileSync(snapPath, body, { flag: 'wx' });
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'EEXIST') throw new Error('snapshot exists; refuse overwrite');
+    throw err;
+  }
+}
+/** Empty when snapshot.takenAt <= startedAt (jobs.startedAt). Otherwise a NOT SAFE reason. @param {{ takenAt?: string }} snapshot @param {string} startedAt */
+export function takenAtOrderReason(snapshot, startedAt) {
+  const takenAt = typeof snapshot?.takenAt === 'string' ? Date.parse(snapshot.takenAt) : NaN;
+  const start = Date.parse(String(startedAt ?? ''));
+  if (!Number.isFinite(takenAt)) return 'snapshot takenAt missing';
+  if (!Number.isFinite(start) || takenAt > start) return 'snapshot takenAt after jobs.startedAt';
+  return '';
 }
 
 export function assertReadOnly(sql) {
@@ -69,12 +107,14 @@ export function parseTagged(stdout) {
   }
   return { ok: true, ...out };
 }
-/** @param {string} stdout @param {{ phase: 'list' | 'verify', jobIds: readonly string[], windowStart: string, windowEnd: string, snapshot: { counts: Record<string, number>, bridgeJobIds: readonly string[] } }} ctx */
+/** @param {string} stdout @param {{ phase: 'list' | 'verify', jobIds: readonly string[], windowStart: string, windowEnd: string, snapshot: { counts: Record<string, number>, bridgeJobIds: readonly string[], takenAt?: string } }} ctx */
 export function reportFromPsql(stdout, ctx) {
   const parsed = parseTagged(stdout);
   const baseline = baselineFromSnapshot(ctx.snapshot);
   const reasons = [];
   if (!parsed.ok) reasons.push('psql parse');
+  const order = takenAtOrderReason(ctx.snapshot, ctx.windowStart);
+  if (order) reasons.push(order);
   const start = Date.parse(ctx.windowStart) - 2_000;
   const end = Date.parse(ctx.windowEnd) + 2_000;
   const byId = new Map(parsed.bridges.map((row) => [row.id, row]));
@@ -106,7 +146,8 @@ export function reportFromPsql(stdout, ctx) {
     `  prefix auth ${parsed.prefix.auth ?? 'na'} profile ${parsed.prefix.profile ?? 'na'}`,
     ...COUNT_KEYS.map((key) => `  boss ${key} live ${parsed.counts[key] ?? 'na'} snapshot ${ctx.snapshot.counts[key] ?? 'na'} baseline ${baseline[key]}`),
     `  snapshot bridge ids still present: ${ctx.snapshot.bridgeJobIds.every((id) => parsed.bridgeIds.includes(id))}`,
-    `  baseline bridge_jobs ${baseline.bridge_jobs}`, '',
+    `  baseline bridge_jobs ${baseline.bridge_jobs}`,
+    `  snapshot takenAt ${ctx.snapshot?.takenAt || 'missing'} jobs.startedAt ${ctx.windowStart || 'missing'}`, '',
   ].join('\n');
   return { safe, text };
 }
@@ -120,17 +161,23 @@ function psql(sql) {
 function main() {
   const argv = process.argv.slice(2); const phase = argv[0];
   if (phase !== 'snapshot' && phase !== 'list' && phase !== 'verify') {
-    process.stderr.write('usage: node acc-cleanup-list.mjs snapshot|list|verify --boss-email a@b.c --jobs acc-e2e-jobs.json --snapshot acc-e2e-snapshot.json\n');
+    process.stderr.write(`${USAGE}\n`);
     process.exit(2);
   }
   const bossEmail = (process.env.ACC_BOSS_EMAIL ?? arg(argv, '--boss-email')).trim().toLowerCase();
   const jobsPath = arg(argv, '--jobs') || 'acc-e2e-jobs.json'; const snapPath = arg(argv, '--snapshot') || 'acc-e2e-snapshot.json';
+  if (phase === 'snapshot') {
+    try { assertSnapshotNew(snapPath); }
+    catch (err) { process.stderr.write(`${err instanceof Error ? err.message : 'snapshot exists; refuse overwrite'}\naction: none\n`); process.exit(2); }
+  }
   const jobs = phase === 'snapshot' ? { jobs: [] } : JSON.parse(fs.readFileSync(jobsPath, 'utf8'));
   const jobIds = (jobs.jobs ?? []).map((row) => String(row.id ?? ''));
   const stdout = psql(readSql(bossEmail, phase === 'snapshot' ? [] : jobIds));
   if (phase === 'snapshot') {
     const parsed = parseTagged(stdout); if (!parsed.ok) throw new Error('psql parse');
-    fs.writeFileSync(snapPath, `${JSON.stringify({ counts: parsed.counts, bridgeJobIds: parsed.bridgeIds, bridgeTotal: parsed.bridgeIds.length }, null, 2)}\n`);
+    const body = snapshotBody(parsed, new Date().toISOString());
+    try { writeSnapshot(snapPath, body); }
+    catch (err) { process.stderr.write(`${err instanceof Error ? err.message : 'snapshot exists; refuse overwrite'}\naction: none\n`); process.exit(2); }
     process.stdout.write(`snapshot written ${parsed.bridgeIds.length} bridge_job ids\naction: none\n`); return;
   }
   const report = reportFromPsql(stdout, { phase, jobIds, windowStart: String(jobs.startedAt ?? ''), windowEnd: arg(argv, '--window-end') || String(jobs.updatedAt ?? ''), snapshot: JSON.parse(fs.readFileSync(snapPath, 'utf8')) });
