@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ERROR_CODES,
@@ -156,9 +158,46 @@ describe('errorResponse', () => {
     errorResponse(new Error(`db error ${code41}`), 'rid-6');
     const logged41 = JSON.parse(String(spy.mock.calls[0]?.[0])) as Record<string, unknown>;
     expect(logged41.db_code).toBeUndefined();
+    expect(JSON.stringify(logged41)).not.toContain(code41.slice(0, 40));
     expect(JSON.stringify(logged41)).not.toContain(code41);
     expect(JSON.stringify(logged41)).not.toContain('db error');
+    spy.mockClear();
+    errorResponse(new Error('db error a'), 'rid-7');
+    const logged1 = JSON.parse(String(spy.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(logged1.db_code).toBe('a');
+    expect(logged1.error_code).toBeUndefined();
+    expect(JSON.stringify(logged1)).not.toContain('db error');
+    spy.mockClear();
+    errorResponse(
+      Object.assign(new Error('db error a extra'), { code: 'UNIQUE_VIOLATION' }),
+      'rid-8',
+    );
+    const loggedExtra = JSON.parse(String(spy.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(loggedExtra.db_code).toBeUndefined();
+    expect(loggedExtra.error_code).toBeUndefined();
+    expect(JSON.stringify(loggedExtra)).not.toContain('UNIQUE_VIOLATION');
+    expect(JSON.stringify(loggedExtra)).not.toContain('db error');
     spy.mockRestore();
+  });
+
+  it('db_code extractor uses {1,40} and has no uncapped pattern', () => {
+    const src = fs.readFileSync(
+      path.resolve(__dirname, '../../../src/server/http/respond.ts'),
+      'utf8',
+    );
+    const start = src.indexOf('function internalErrorLog');
+    const end = src.indexOf('export function handle');
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const extractor = src.slice(start, end);
+    expect(extractor).toContain('/^db error ([\\w-]{1,40})$/');
+    expect(src.match(/\/\^db error [^/]*\//g)).toEqual(['/^db error ([\\w-]{1,40})$/']);
+    expect(extractor).not.toContain('[\\w-]+');
+    expect(extractor).not.toContain('[\\w-]*');
+    expect(src).not.toContain('[\\w-]+');
+    expect(extractor).not.toMatch(/\[A-Z/);
+    expect(extractor).not.toContain('.code');
+    expect(extractor).not.toContain('error_code');
   });
 });
 
