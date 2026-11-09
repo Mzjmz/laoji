@@ -90,6 +90,10 @@ describe('trial guide', () => {
     expect(doc).toContain('web/.env.local');
     expect(doc).toContain('缺省 6');
     expect(doc).toContain('一直排队');
+    expect(doc).toContain('登录被提示不在邀请名单');
+    expect(doc).toContain('TRIAL_OWNER_EMAILS');
+    expect(doc).toContain('--invite-list');
+    expect(doc).toContain('上线 runbook 第 6 节');
     expect(doc).not.toMatch(/LLM_BRIDGE_TOKEN\s*=/);
     const trialJs = path.join(LOCAL, 'trial.mjs');
     for (const file of [INSTALL, TRIAL, MAIL, trialJs]) {
@@ -108,5 +112,8 @@ describe('trial guide', () => {
     expect(doc).toContain('问答和对话各跑一个 Grok Build 任务');
     expect(doc).toContain('kind 为 `qa` 或 `chat`');
     expect(doc).toContain('可能要几分钟');
+    expect(doc).toContain('trial-owner');
+    expect(doc).toContain('trial-invite');
+    expect(doc).toContain('55322 直连');
   });
 });

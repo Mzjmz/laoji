@@ -3348,3 +3348,15 @@ J22 确认文案仍是附录 F `prep.resume_delete_confirm`。`DELETE /api/v1/fi
 「当前分类还没有条目」和「加载更多」仍是原来的字面。建议键 `category.empty_all`、`common.load_more` 只登记在 `docs/spec/copy-appendix-f-reconcile.md` 第 4 节，等附录 F 收录后再接线。
 
 用例：`web/tests/components/card-stage-detail-state.test.tsx`、`web/tests/components/reading-detail-state.test.tsx`、`web/tests/components/chat-detail-state.test.tsx`。真库浏览器链：`web/e2e-local/detail-states.spec.ts`（用户前缀 `t8403-`）。附录 E 的证据行不改。
+
+## T84-02 本地试用的邀请名单
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `service.ts` 的白名单判断，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。`auth.not_invited_local` 本条不接入。
+
+`scripts/local/trial.mjs` 在本机 URL 校验和 production 拒绝通过之后，用 service role 对本机 `invite_whitelist` 做 upsert。`TRIAL_OWNER_EMAILS` 来自 gitignore 的 `web/.env.local`，备注 `trial-owner`。`--invite` 备注 `trial-invite`。`--invite-list` 只输出条数和打码邮箱。已有行不更新。staging、云地址、55322 直连和 `APP_ENV=production` 不发请求。`APP_ENV=dev` 且 `SUPABASE_URL` 为 `http://127.0.0.1:55321` 时，403 `NOT_INVITED` 多打一行 `hint: trial.mjs --invite`，响应仍是附录 F `auth.not_invited`。共享库 tests/db 与 3001 按架构师 11-09 覆盖不跑。
+
+| check | result | evidence |
+|---|---|---|
+| 白名单判断前后没有 env 分支 | automated | web/tests/static/invite-gate.test.ts:whitelisted 前后没有 env 或 config 分支 |
+| 非本机 URL 不写名单且已有行不进 POST | automated | web/tests/static/local-trial.test.ts:邀请写入只在本机校验通过后发生，已有行不进入 POST |
+| dev 本机 403 打 hint 且响应仍是 S25 | automated | web/tests/server/auth/trial-invite-hint.test.ts:NOT_INVITED 的响应仍是 S25，日志不含邮箱 |

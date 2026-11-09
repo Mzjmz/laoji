@@ -64,19 +64,63 @@ export function parseArgs(argv) {
   let fixture;
   let bridge = false;
   let stop = false;
+  let invite;
+  let inviteList = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') return { help: true };
     if (arg === '--bridge') { bridge = true; continue; }
     if (arg === '--stop') { stop = true; continue; }
+    if (arg === '--invite-list') { inviteList = true; continue; }
+    if (arg === '--invite') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('-')) return { error: 'args' };
+      invite = argv[(i += 1)];
+      continue;
+    }
     if (arg === '--port') { port = argv[(i += 1)] ?? ''; continue; }
     if (arg === '--fixture') { fixture = argv[(i += 1)] ?? ''; continue; }
     return { error: 'args' };
   }
   if (stop) return { stop: true };
+  if (invite !== undefined || inviteList) {
+    if (bridge || fixture !== undefined || (invite !== undefined && inviteList)) return { error: 'args' };
+    if (inviteList) return { inviteList: true };
+    return { invite };
+  }
   if (bridge && fixture !== undefined) return { error: 'args' };
   if (!/^\d+$/.test(port) || BLOCKED.has(port) || Number(port) > 65535) return { error: 'port' };
   return { port, fixture, bridge };
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function normalizeTrialEmail(raw) {
+  const email = String(raw ?? '').trim().toLowerCase();
+  if (email.length < 1 || email.length > 100 || !EMAIL_RE.test(email)) return '';
+  return email;
+}
+
+export function parseOwnerEmails(raw) {
+  const seen = new Set();
+  const out = [];
+  for (const part of String(raw ?? '').split(',')) {
+    const email = normalizeTrialEmail(part);
+    if (!email || seen.has(email)) continue;
+    seen.add(email);
+    out.push(email);
+  }
+  return out;
+}
+
+export function maskEmail(email) {
+  const at = email.indexOf('@');
+  if (at < 1) return '';
+  return `${email.slice(0, 1)}***@${email.slice(at + 1)}`;
+}
+
+function whitelistLines(emails) {
+  return [`whitelist: ok ${emails.length}`, ...emails.map(maskEmail)];
 }
 
 export function parseEnvFile(text) {
@@ -295,7 +339,117 @@ function localStatus(url, headers, method) {
   });
 }
 
-export function realFetch(url, headers = {}) {
+function isLocalWhitelistUrl(raw) {
+  let url;
+  try { url = new URL(raw); } catch { return false; }
+  return url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port === '55321' && url.pathname === '/rest/v1/invite_whitelist';
+}
+
+function serviceHeaders(env, extra) {
+  const key = String(env.SUPABASE_SERVICE_ROLE_KEY ?? '');
+  return { apikey: key, authorization: `Bearer ${key}`, accept: 'application/json', ...extra };
+}
+
+function realRest(url, init) {
+  if (!isLocalWhitelistUrl(url)) return Promise.resolve({ status: 0, text: '' });
+  return new Promise((resolve) => {
+    const req = http.request(url, { method: init.method, headers: init.headers, timeout: 5000 }, (res) => {
+      const chunks = [];
+      let size = 0;
+      res.on('data', (chunk) => {
+        size += chunk.length;
+        if (size <= 262144) chunks.push(chunk);
+      });
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, text: size <= 262144 ? Buffer.concat(chunks).toString('utf8') : '' }));
+    });
+    req.on('timeout', () => { req.destroy(); resolve({ status: 0, text: '' }); });
+    req.on('error', () => resolve({ status: 0, text: '' }));
+    if (init.body) req.write(init.body);
+    req.end();
+  });
+}
+
+async function callWhitelist(fetchImpl, url, init) {
+  if (!isLocalWhitelistUrl(url)) return { status: 0, text: '' };
+  try {
+    const result = await fetchImpl(url, init.headers, init);
+    if (typeof result === 'number') return { status: result, text: '' };
+    if (result && typeof result.status === 'number') return { status: result.status, text: String(result.text ?? '') };
+  } catch { /* keep the failure text free of URL and key */ }
+  return { status: 0, text: '' };
+}
+
+/** Insert missing rows only. An existing email is left as it is, including its note. */
+async function writeWhitelist(env, origin, emails, note, fetchImpl) {
+  if (emails.length === 0) return { ok: true };
+  const listed = await callWhitelist(fetchImpl, `${origin}/rest/v1/invite_whitelist?select=email`, {
+    method: 'GET', headers: serviceHeaders(env),
+  });
+  if (listed.status !== 200) return { ok: false };
+  let rows;
+  try { rows = JSON.parse(listed.text || '[]'); } catch { return { ok: false }; }
+  if (!Array.isArray(rows)) return { ok: false };
+  const have = new Set(rows.flatMap((row) => (row && typeof row.email === 'string' ? [row.email] : [])));
+  const missing = emails.filter((email) => !have.has(email));
+  if (missing.length === 0) return { ok: true };
+  const inserted = await callWhitelist(fetchImpl, `${origin}/rest/v1/invite_whitelist?on_conflict=email`, {
+    method: 'POST',
+    headers: serviceHeaders(env, { 'content-type': 'application/json', prefer: 'resolution=ignore-duplicates,return=minimal' }),
+    body: JSON.stringify(missing.map((email) => ({ email, note }))),
+  });
+  return { ok: inserted.status === 200 || inserted.status === 201 || inserted.status === 204 || inserted.status === 409 };
+}
+
+function ownersFrom(io) {
+  if (typeof io?.envPath !== 'string' || io.envPath === '') return { code: 0, emails: [] };
+  if (!envFileAllowed(io.envPath)) return fail('trial: fail\nenv: fail');
+  let text = '';
+  try { text = readFileSync(io.envPath, 'utf8'); } catch (error) {
+    if (error?.code !== 'ENOENT') return fail('trial: fail\nenv: fail');
+  }
+  return { code: 0, emails: parseOwnerEmails(parseEnvFile(text).TRIAL_OWNER_EMAILS) };
+}
+
+function gateLocal(env) {
+  const missing = REQUIRED.filter((name) => blank(env[name]));
+  if (missing.length > 0) return fail(`trial: fail\nmissing: ${missing.join(', ')}`);
+  const supabase = classifySupabaseUrl(env.SUPABASE_URL);
+  if (!supabase.ok) return fail(`trial: fail\nurl: fail ${supabase.reason}`);
+  const db = classifyDbUrl(env.SUPABASE_DB_URL);
+  if (!db.ok) return fail(`trial: fail\nurl: fail ${db.reason}`);
+  if (env.VERCEL_ENV === 'production' || env.APP_ENV === 'production' || env.APP_ENV === 'prod') {
+    return fail('trial: fail\nurl: fail production');
+  }
+  return { code: 0, origin: supabase.origin };
+}
+
+async function inviteCommand(env, origin, raw, fetchImpl) {
+  const email = normalizeTrialEmail(raw);
+  if (!email) return fail('trial: fail\ninvite: fail');
+  const wrote = await writeWhitelist(env, origin, [email], 'trial-invite', fetchImpl);
+  if (!wrote.ok) return fail('trial: fail\nwhitelist: fail');
+  return done(0, ['trial: pass', ...whitelistLines([email])].join('\n'));
+}
+
+async function listCommand(env, origin, fetchImpl) {
+  const result = await callWhitelist(fetchImpl, `${origin}/rest/v1/invite_whitelist?select=email&order=email.asc`, {
+    method: 'GET', headers: serviceHeaders(env),
+  });
+  if (result.status !== 200) return fail('trial: fail\nwhitelist: fail');
+  let rows;
+  try { rows = JSON.parse(result.text || '[]'); } catch { return fail('trial: fail\nwhitelist: fail'); }
+  if (!Array.isArray(rows)) return fail('trial: fail\nwhitelist: fail');
+  const emails = [];
+  for (const row of rows) {
+    const email = normalizeTrialEmail(row?.email);
+    if (!email) return fail('trial: fail\nwhitelist: fail');
+    emails.push(email);
+  }
+  return done(0, ['trial: pass', ...whitelistLines(emails)].join('\n'));
+}
+
+export function realFetch(url, headers = {}, init) {
+  if (init && typeof init.method === 'string') return realRest(url, init);
   return localStatus(url, headers, 'GET');
 }
 
@@ -334,18 +488,18 @@ export async function runStop(io) {
 
 export async function runTrial(env, argv, io) {
   const args = parseArgs(argv);
-  if (args.help) return done(0, 'usage: node ../scripts/local/trial.mjs --port 3001 [--fixture <local-url> | --bridge | --stop]');
+  if (args.help) return done(0, 'usage: node ../scripts/local/trial.mjs --port 3001 [--fixture <local-url> | --bridge | --stop | --invite <email> | --invite-list]');
   if (args.stop) return runStop(io);
   if (args.error) return fail(`trial: fail\n${args.error}: fail`);
-  const missing = REQUIRED.filter((name) => blank(env[name]));
-  if (missing.length > 0) return fail(`trial: fail\nmissing: ${missing.join(', ')}`);
-  const supabase = classifySupabaseUrl(env.SUPABASE_URL);
-  if (!supabase.ok) return fail(`trial: fail\nurl: fail ${supabase.reason}`);
-  const db = classifyDbUrl(env.SUPABASE_DB_URL);
-  if (!db.ok) return fail(`trial: fail\nurl: fail ${db.reason}`);
-  if (env.VERCEL_ENV === 'production' || env.APP_ENV === 'production' || env.APP_ENV === 'prod') {
-    return fail('trial: fail\nurl: fail production');
-  }
+  const gate = gateLocal(env);
+  if (gate.code) return gate;
+  const redactResult = (result) => ({ code: result.code, text: redact(result.text, env) });
+  if (args.inviteList) return redactResult(await listCommand(env, gate.origin, io.fetch));
+  if (args.invite !== undefined) return redactResult(await inviteCommand(env, gate.origin, args.invite, io.fetch));
+  const owners = ownersFrom(io);
+  if (owners.code) return redactResult(owners);
+  const wrote = await writeWhitelist(env, gate.origin, owners.emails, 'trial-owner', io.fetch);
+  if (!wrote.ok) return fail('trial: fail\nwhitelist: fail');
   const model = modelDecision(env, args.fixture, args.bridge === true);
   if (model.code !== 0) return { code: 1, text: redact(model.text, env) };
   for (const name of ['APP_URL', 'XAI_BASE_URL', 'OPENAI_BASE_URL', 'DEEPSEEK_BASE_URL', 'LLM_BRIDGE_URL']) {
@@ -356,7 +510,7 @@ export async function runTrial(env, argv, io) {
     if (!got.ok) return fail(`trial: fail\nurl: fail ${got.reason}`);
   }
   if (await io.portBusy(Number(args.port))) return fail('trial: fail\nport: busy');
-  const probed = await probeAll(env, supabase.origin, io.fetch, model.mode === 'fixture' ? model.upstream : '', io.pause);
+  const probed = await probeAll(env, gate.origin, io.fetch, model.mode === 'fixture' ? model.upstream : '', io.pause);
   if (!probed.ok) return { code: 1, text: redact(`trial: fail\n${probed.lines.join('\n')}\n`, env) };
   let decision = model;
   if (model.mode === 'bridge') {
@@ -392,7 +546,7 @@ export async function runTrial(env, argv, io) {
     decision.mode === 'fixture' ? ` --fixture ${decision.upstream}` : decision.mode === 'bridge' ? ' --bridge' : ''
   }`;
   const lines = [
-    'trial: pass', 'supabase: 127.0.0.1:55321', ...probed.lines, 'msw: off', 'otp: supabase',
+    'trial: pass', 'supabase: 127.0.0.1:55321', ...whitelistLines(owners.emails), ...probed.lines, 'msw: off', 'otp: supabase',
     'prep_repo: supabase', 'ppt_repo: supabase', 'app_env: dev', `port: ${args.port}`,
     `url: http://127.0.0.1:${args.port}/login`,
     decision.mode === 'fixture' ? 'model: fixture' : decision.mode === 'bridge' ? 'model: bridge' : 'model: local',
