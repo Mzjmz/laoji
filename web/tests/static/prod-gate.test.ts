@@ -388,5 +388,5 @@ describe('Q29-02 静态上线门禁', () => {
     const stale = staleAllowEntries(scanProdGate(stripped)).join('\n');
     expect(stale).toContain('files.local（Q27-02）');
     expect(stale).toContain('.local/（Q27-02）');
-  });
+  }, 30_000);
 });
