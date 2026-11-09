@@ -5,7 +5,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { XiaojiPose } from '@/components/ui/Xiaoji';
 import { usePublicConfig } from '@/lib/api/hooks';
 import { t } from '@/lib/i18n';
-import { checklistEntryHref, PREP_SPACE_ID } from '@/lib/prep/links';
+import { checklistEntryHref } from '@/lib/prep/links';
 import type { PrepCard, PrepChecklistItem } from '@/lib/prep/types';
 import { track } from '@/lib/track';
 import { EVIDENCE, LEVEL } from './model';
@@ -111,7 +111,7 @@ export function MatchView({
             <Button type="button" variant="secondary" onClick={() => onUpload()}>
               写自述
             </Button>
-            <Link href={`/knowledge/new?space_id=${PREP_SPACE_ID}`}>去记录</Link>
+            <Link href="/knowledge/new">去记录</Link>
           </div>
         </div>
       )}

@@ -3,7 +3,7 @@
  * 拆解、匹配、备战清单都在这里生成，id 用正式的字符串。
  */
 import type { components } from '@/api/generated/schema';
-import { PREP_CATEGORY_ID } from '@/lib/prep/links';
+import { PREP_CATEGORY_ID } from '@/mocks/prep/ids';
 import type { PrepChecklistItem } from '@/lib/prep/types';
 import { st, type Rec } from './state';
 

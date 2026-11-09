@@ -16,10 +16,13 @@ export interface DrawerPrefill {
   text?: string;
   spaceId?: string;
   categoryId?: string;
+  /** 清单项上的目标分类。只有它属于最终空间时才选中。 */
+  targetCategoryId?: string;
 }
 interface DrawerTarget {
   spaceId?: string;
   categoryId?: string;
+  targetCategoryId?: string;
 }
 interface Composer {
   drawerOpen: boolean;
@@ -59,8 +62,13 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         const prefill = asPrefill(input);
         const spaceId = prefill.spaceId || undefined;
         const categoryId = prefill.categoryId || undefined;
+        const targetCategoryId = prefill.targetCategoryId || undefined;
         setDrawerText(prefill.text ?? '');
-        setDrawerPrefill(spaceId || categoryId ? { spaceId, categoryId } : null);
+        setDrawerPrefill(
+          spaceId || categoryId || targetCategoryId
+            ? { spaceId, categoryId, targetCategoryId }
+            : null,
+        );
         setDrawerEpoch((n) => n + 1);
         setDrawerOpen(true);
       },

@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 /**
  * T54-08 / T67-08 AC-09-8：备战清单「去补笔记」走 checklistEntryHref，进入 /knowledge/new。
- * 匹配区渲染 checklist，点击后按这条 href 打开知识库 new 页（KnowledgeShell 同壳）。
- * 录入抽屉必须可见，空间和分类下拉与 query 的 space_id、category_id 一致。
- * T54-01 已合入：抽屉打开后，「其他空间」「大数据开发」同时出现在栏 2 和 option 上。
+ * 链接只带 job_card_id、checklist_item_id 和非空 target_category_id。
+ * 空间列表第一项不是岗位空间。抽屉选中岗位空间，分类是属于该空间的 target。
  * 栏 2 用 within(space-nav) 取这两段回显，不断言全页唯一。抽屉值和选项断言不放宽。
  */
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -12,7 +11,8 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MatchView } from '@/components/prep/MatchView';
 import { server } from '@/mocks/node';
-import { checklistEntryHref, PREP_SPACE_ID } from '@/lib/prep/links';
+import { checklistEntryHref } from '@/lib/prep/links';
+import { PREP_SPACE_ID } from '@/mocks/prep/ids';
 import type { PrepCard, PrepChecklistItem } from '@/lib/prep/types';
 import { renderWithProviders } from './render-with-providers';
 
@@ -149,8 +149,9 @@ describe('AC-09-8 去补笔记', () => {
 
     const q = href.split('?')[1] ?? '';
     search = new URLSearchParams(q);
-    expect(search.get('space_id')).toBe(PREP_SPACE_ID);
-    expect(search.get('category_id')).toBe(TARGET_CATEGORY);
+    expect(search.get('space_id')).toBeNull();
+    expect(search.get('category_id')).toBeNull();
+    expect(search.get('target_category_id')).toBe(TARGET_CATEGORY);
     expect(search.get('job_card_id')).toBe(CARD_ID);
     expect(search.get('checklist_item_id')).toBe(ITEM_ID);
 
@@ -169,10 +170,10 @@ describe('AC-09-8 去补笔记', () => {
     await waitFor(() => {
       const space = screen.getByTestId('drawer-space') as HTMLSelectElement;
       const category = screen.getByTestId('drawer-category') as HTMLSelectElement;
-      expect(space.value).toBe(search.get('space_id'));
-      expect(category.value).toBe(search.get('category_id'));
-      expect(space.querySelector(`option[value="${search.get('space_id')}"]`)).toBeTruthy();
-      expect(category.querySelector(`option[value="${search.get('category_id')}"]`)).toBeTruthy();
+      expect(space.value).toBe(PREP_SPACE_ID);
+      expect(category.value).toBe(TARGET_CATEGORY);
+      expect(space.querySelector(`option[value="${PREP_SPACE_ID}"]`)).toBeTruthy();
+      expect(category.querySelector(`option[value="${TARGET_CATEGORY}"]`)).toBeTruthy();
     });
   });
 });

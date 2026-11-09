@@ -19,7 +19,7 @@ import { makeQueryClient } from '@/lib/api/hooks';
 import { getJobCard, listJobCards } from '@/lib/api/prep';
 import { registerErrorSink } from '@/lib/errors';
 import { t } from '@/lib/i18n';
-import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/lib/prep/links';
+import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/mocks/prep/ids';
 import { mockPrep } from '@/mocks/fe-a-prep';
 import { server } from '@/mocks/node';
 
@@ -312,9 +312,12 @@ describe('岗位准备三步主流程', () => {
     expect((screen.getAllByTestId(/^check-/)[1] as HTMLInputElement).checked).toBe(false);
 
     const link = screen.getByTestId(`to-note-${itemId}`);
-    expect(link.getAttribute('href')).toContain(`space_id=${PREP_SPACE_ID}`);
-    expect(link.getAttribute('href')).toContain(`category_id=${PREP_CATEGORY_ID}`);
-    expect(link.getAttribute('href')).toContain(`job_card_id=${id}`);
+    const noteQuery = new URLSearchParams((link.getAttribute('href') ?? '').split('?')[1] ?? '');
+    expect(noteQuery.get('space_id')).toBeNull();
+    expect(noteQuery.get('category_id')).toBeNull();
+    expect(noteQuery.get('target_category_id')).toBe(PREP_CATEGORY_ID);
+    expect(noteQuery.get('checklist_item_id')).toBe(itemId);
+    expect(noteQuery.get('job_card_id')).toBe(id);
     nav.search = (link.getAttribute('href') ?? '').split('?')[1] ?? '';
     renderApp(
       <KnowledgeShell>

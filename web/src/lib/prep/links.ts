@@ -1,7 +1,3 @@
-/** 与 fixtures 里的系统空间一致。去补笔记打开 /knowledge/new，由录入抽屉预填空间和分类。 */
-export const PREP_SPACE_ID = '00000000-0000-4000-8000-000000000001';
-export const PREP_CATEGORY_ID = '00000000-0000-4000-8000-0000000000a1';
-
 /** 从新建笔记回到匹配页。查询串只给回跳，不写入抽屉正文。 */
 export function prepMatchReturnHref(jobCardId: string, checklistItemId?: string) {
   const q = new URLSearchParams();
@@ -10,15 +6,17 @@ export function prepMatchReturnHref(jobCardId: string, checklistItemId?: string)
   return `/prep/match?${q.toString()}`;
 }
 
+/**
+ * 去补笔记。不写 space_id / category_id（真实用户的空间不是夹具 id）。
+ * 分类只在 target_category_id 非空时带上，由录入抽屉核对它是否属于最终空间。
+ */
 export function checklistEntryHref(
   cardId: string,
   item: { id?: string; target_category_id?: string | null },
 ) {
-  const q = new URLSearchParams({
-    space_id: PREP_SPACE_ID,
-    category_id: item.target_category_id ?? PREP_CATEGORY_ID,
-    job_card_id: cardId,
-  });
+  const q = new URLSearchParams({ job_card_id: cardId });
   if (item.id) q.set('checklist_item_id', item.id);
+  const target = item.target_category_id?.trim() ?? '';
+  if (target) q.set('target_category_id', target);
   return `/knowledge/new?${q.toString()}`;
 }

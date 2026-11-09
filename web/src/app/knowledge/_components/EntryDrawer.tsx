@@ -1,6 +1,7 @@
 'use client';
 /** P06 录入抽屉：手写/粘贴、上传两个 tab；空间和分类下拉；「直接保存」「提交 AI 整理」。S7 上传校验、S8 整理中/超时、S36 次数用完。 */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
@@ -25,12 +26,43 @@ const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-i
 const DRAWER_TITLE = '标题（可空，默认取第一行）';
 const DRAWER_TEXT = '写下或粘贴笔记';
 
+type SpaceLike = { id?: string; type?: string; is_system?: boolean };
+
+/** 预填 id 不在列表里就丢掉。然后：地址栏当前空间、第一个非系统岗位空间、第一个非读书系统空间。 */
+export function resolveDrawerSpace(
+  spaces: SpaceLike[] | undefined,
+  prefillId: string | undefined,
+  selectedId: string | undefined,
+): string | undefined {
+  const list = spaces ?? [];
+  const known = (id?: string) => !!id && list.some((space) => space.id === id);
+  if (known(prefillId)) return prefillId;
+  if (known(selectedId)) return selectedId;
+  const role = list.find((space) => !space.is_system && space.type === 'role');
+  if (role?.id) return role.id;
+  return list.find((space) => !(space.is_system && space.type === 'reading'))?.id;
+}
+
+/** 分类只在它属于这个空间时留下。显式 category 优先于清单 target。 */
+export function resolveDrawerCategory(
+  categories: { id?: string }[] | undefined,
+  categoryId: string | undefined,
+  targetCategoryId: string | undefined,
+): string | undefined {
+  const ids = new Set(categories?.map((category) => category.id));
+  if (categoryId && ids.has(categoryId)) return categoryId;
+  if (targetCategoryId && ids.has(targetCategoryId)) return targetCategoryId;
+  return undefined;
+}
+
 export function EntryDrawer() {
   const c = useComposer();
   const qc = useQueryClient();
   const toast = useToast();
+  const params = useSearchParams();
   const spaces = useSpaces();
   const sel = useKbSelection(spaces.data);
+  const selectedSpaceId = params?.get('space') ?? undefined;
   const [tab, setTab] = useState<Tab>('text');
   const [spaceId, setSpaceId] = useState<string | undefined>();
   const [categoryId, setCategoryId] = useState<string | undefined>();
@@ -40,38 +72,47 @@ export function EntryDrawer() {
   const [uploadErr, setUploadErr] = useState<ReturnType<typeof uploadErrorKey> | null>(null);
   const [busy, setBusy] = useState(false);
   const org = useOrganize();
-  const cats = useCategories(spaceId);
-  const appliedEpoch = useRef<number | null>(null);
+  const [appliedEpoch, setAppliedEpoch] = useState<number | null>(null);
+  const applying = c.drawerOpen && appliedEpoch !== c.drawerEpoch;
+  const draftSpaceId = applying
+    ? resolveDrawerSpace(spaces.data, c.drawerPrefill?.spaceId, selectedSpaceId)
+    : undefined;
+  const cats = useCategories(applying ? draftSpaceId : spaceId);
 
   useEffect(() => {
     if (!c.drawerOpen) {
-      appliedEpoch.current = null;
+      if (appliedEpoch !== null) setAppliedEpoch(null);
       return;
     }
     // 同一次打开只套用一次。用户改空间或正文后，选择结果变化不再覆盖。
-    if (appliedEpoch.current === c.drawerEpoch) return;
+    if (appliedEpoch === c.drawerEpoch) return;
+    // 空间列表没回来之前不能判断预填 id 在不在，也不能落到岗位空间。
+    if (spaces.isPending) return;
     const pre = c.drawerPrefill;
-    // 没有预填空间时，等空间列表出来再落到 use-kb-selection，避免打开早于请求。
-    if (!pre?.spaceId && spaces.isPending) return;
-    appliedEpoch.current = c.drawerEpoch;
-    if (pre) {
-      setSpaceId(pre.spaceId ?? sel.spaceId);
-      setCategoryId(pre.categoryId);
-    } else {
-      setSpaceId(sel.spaceId);
-      setCategoryId(sel.categoryId);
-    }
+    const nextSpace = resolveDrawerSpace(spaces.data, pre?.spaceId, selectedSpaceId);
+    const rawCategory = pre ? pre.categoryId : sel.categoryId;
+    const rawTarget = pre?.targetCategoryId;
+    if (nextSpace && (rawCategory || rawTarget) && cats.isPending) return;
+    setAppliedEpoch(c.drawerEpoch);
+    setSpaceId(nextSpace);
+    setCategoryId(
+      nextSpace ? resolveDrawerCategory(cats.data, rawCategory, rawTarget) : undefined,
+    );
     setText(c.drawerText);
     setFile(null);
     setUploadErr(null);
     setTab('text');
   }, [
+    appliedEpoch,
     c.drawerEpoch,
     c.drawerOpen,
     c.drawerPrefill,
     c.drawerText,
+    cats.data,
+    cats.isPending,
     sel.categoryId,
-    sel.spaceId,
+    selectedSpaceId,
+    spaces.data,
     spaces.isPending,
   ]);
 

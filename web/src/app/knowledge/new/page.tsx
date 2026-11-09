@@ -12,6 +12,7 @@ function OpenEntry() {
   const c = useComposer();
   const spaceId = q.get('space_id') || undefined;
   const categoryId = q.get('category_id') || undefined;
+  const targetCategoryId = q.get('target_category_id') || undefined;
   const jobCardId = q.get('job_card_id') || undefined;
   const itemId = q.get('checklist_item_id') || undefined;
   const opened = useRef<string | null>(null);
@@ -22,12 +23,13 @@ function OpenEntry() {
   }, [jobCardId]);
 
   useEffect(() => {
-    const key = `${spaceId ?? ''}\n${categoryId ?? ''}`;
+    const key = `${spaceId ?? ''}\n${categoryId ?? ''}\n${targetCategoryId ?? ''}`;
     if (opened.current === key) return;
     opened.current = key;
-    if (spaceId || categoryId) c.openDrawer({ spaceId, categoryId });
-    else c.openDrawer();
-  }, [c, spaceId, categoryId]);
+    if (spaceId || categoryId || targetCategoryId) {
+      c.openDrawer({ spaceId, categoryId, targetCategoryId });
+    } else c.openDrawer();
+  }, [c, spaceId, categoryId, targetCategoryId]);
 
   // ComposerProvider 在知识库布局上，离开本页外壳还在。开发模式会先卸载再挂上，
   // 所以只在这次卸载没有马上再挂上时关抽屉。
@@ -60,7 +62,7 @@ function OpenEntry() {
   );
 }
 
-/** 备战清单「去补笔记」落到这里，在知识库外壳里打开录入抽屉并预填空间和分类。 */
+/** 备战清单「去补笔记」和「去记录」落到这里。不在用户列表里的空间和分类由录入抽屉丢掉。 */
 export default function KnowledgeNewPage() {
   return (
     <Suspense
