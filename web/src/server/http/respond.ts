@@ -68,7 +68,7 @@ export function errorResponse(err: unknown, requestId: string, route?: string): 
   if (!(err instanceof HttpError)) {
     // 未处理错误记 request_id、错误码、路由模板和错误名。不记原因正文。
     // 路由优先用已有路由表；否则纯数字、UUID、全 hex，或不少于 16 位且含数字的 base64url 段换成 :id。
-    // 仅当 message 匹配 ^db error [\w-]+$ 时记 db_code。不记 error_code、请求体、请求头、cookie 或密钥。
+    // 仅当 message 匹配 ^db error [\w-]{1,40}$ 时记 db_code。不记 error_code、请求体、请求头、cookie 或密钥。
     console.error(JSON.stringify(internalErrorLog(err, requestId, route)));
   }
   const body = {
@@ -154,7 +154,7 @@ function internalErrorLog(
   }
   logged.error_name = [...redactLogText(name)].slice(0, 80).join('') || 'Unknown';
   const message = err instanceof Error ? err.message : '';
-  const dbCode = /^db error ([\w-]+)$/.exec(message)?.[1];
+  const dbCode = /^db error ([\w-]{1,40})$/.exec(message)?.[1];
   if (dbCode) logged.db_code = dbCode;
   return logged;
 }

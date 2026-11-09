@@ -663,11 +663,11 @@ describe('B-4 bridge token', () => {
             XAI_API_KEY: 'xai-sentinel-b4',
           }),
         );
-        expect(text.split('\n')[0]).toBe(
-          'Missing required environment variables: LLM_BRIDGE_TOKEN',
-        );
-        expect(text).not.toContain('xai-sentinel-b4');
-        expect(text).not.toContain('bridge');
+        // 只看错误首行。堆栈含工作树路径，目录名里的 bridge 不能当成产品失败。
+        const line = text.split('\n')[0] ?? '';
+        expect(line).toBe('Missing required environment variables: LLM_BRIDGE_TOKEN');
+        expect(line).not.toContain('xai-sentinel-b4');
+        expect(line).not.toContain('bridge');
       }
       expect(() =>
         assertRequiredEnv({ ...shape, LLM_PROVIDER: 'bridge', LLM_BRIDGE_TOKEN: 'present-b4' }),
