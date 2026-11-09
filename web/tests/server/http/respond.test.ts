@@ -63,7 +63,6 @@ describe('errorResponse', () => {
           request_id: 'rid-2',
           code: 'INTERNAL_ERROR',
           error_name: 'Error',
-          error_message: 'secret',
         }),
       ],
     ]);
@@ -78,12 +77,13 @@ describe('errorResponse', () => {
     const cookieSecret = 'cookie-secret-value';
     const bodySecret = 'body-secret-value';
     const querySecret = 'query-secret-value';
+    const fileId = '11111111-1111-4111-8111-111111111111';
     const wrapped = handle(async () => {
       throw new TypeError(`boom ${email} Bearer ${token}\nsecond-line-secret`);
     });
     const res = await wrapped(
-      new Request(`http://x/api/v1/me?q=${querySecret}`, {
-        method: 'POST',
+      new Request(`http://x/api/v1/files/${fileId}?q=${querySecret}`, {
+        method: 'DELETE',
         headers: { authorization: `Bearer ${headerSecret}`, cookie: `sid=${cookieSecret}` },
         body: bodySecret,
       }),
@@ -99,12 +99,13 @@ describe('errorResponse', () => {
       code: string;
       route: string;
       error_name: string;
-      error_message: string;
     };
     expect(logged.code).toBe('INTERNAL_ERROR');
-    expect(logged.route).toBe('POST /api/v1/me');
+    expect(logged.route).toBe('DELETE /api/v1/files/:id');
     expect(logged.error_name).toBe('TypeError');
-    expect(logged.error_message).toContain('boom');
+    expect(logged).not.toHaveProperty('error_message');
+    expect(line).not.toContain(fileId);
+    expect(line).not.toContain('boom');
     expect(line).not.toContain(email);
     expect(line).not.toContain(token);
     expect(line).not.toContain(headerSecret);
@@ -112,15 +113,38 @@ describe('errorResponse', () => {
     expect(line).not.toContain(bodySecret);
     expect(line).not.toContain(querySecret);
     expect(line).not.toContain('second-line-secret');
+    spy.mockClear();
+    const uuid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const tokenSeg = 'abcdef0123456789';
+    await wrapped(new Request(`http://x/api/internal/jobs/${uuid}/99/${tokenSeg}`), {});
+    const internal = JSON.parse(String(spy.mock.calls[0]?.[0])) as { route: string };
+    expect(internal.route).toBe('GET /api/internal/jobs/:id/:id/:id');
+    expect(String(spy.mock.calls[0]?.[0])).not.toContain(uuid);
+    expect(String(spy.mock.calls[0]?.[0])).not.toContain(tokenSeg);
+    spy.mockClear();
+    await wrapped(new Request('http://x/api/v1/files/short-slug', { method: 'DELETE' }), {});
+    const registered = JSON.parse(String(spy.mock.calls[0]?.[0])) as { route: string };
+    expect(registered.route).toBe('DELETE /api/v1/files/:id');
     spy.mockRestore();
   });
 
-  it('INTERNAL_ERROR cause line keeps the first 200 chars of the first line', async () => {
+  it('INTERNAL_ERROR log drops the message and keeps a safe err.code', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    errorResponse(new Error(`${'A'.repeat(240)}\nTAIL`), 'rid-3');
-    const logged = JSON.parse(String(spy.mock.calls[0]?.[0])) as { error_message: string };
-    expect(logged.error_message).toBe('A'.repeat(200));
-    expect(JSON.stringify(spy.mock.calls)).not.toContain('TAIL');
+    const err = new Error(`${'A'.repeat(240)}\nTAIL`);
+    (err as Error & { code: string }).code = '23505';
+    errorResponse(err, 'rid-3');
+    const logged = JSON.parse(String(spy.mock.calls[0]?.[0])) as { error_code?: string };
+    expect(logged.error_code).toBe('23505');
+    expect(logged).not.toHaveProperty('error_message');
+    const dumped = JSON.stringify(spy.mock.calls);
+    expect(dumped).not.toContain('TAIL');
+    expect(dumped).not.toContain('A'.repeat(40));
+    spy.mockClear();
+    const bad = Object.assign(new Error('secret'), { code: 'not safe' });
+    errorResponse(bad, 'rid-4');
+    const second = JSON.parse(String(spy.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(second.error_code).toBeUndefined();
+    expect(JSON.stringify(second)).not.toContain('secret');
     spy.mockRestore();
   });
 });

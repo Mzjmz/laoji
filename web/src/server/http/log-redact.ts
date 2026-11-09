@@ -54,7 +54,7 @@ export function scrubLogRecord(
 
 /**
  * 原因行里的邮箱、手机、证件号换成占位符，Bearer 令牌换成 [token]。
- * 不按 64 字丢掉整段；调用方再截到 200 字。折叠后仍像证件号的整段换成 [redacted]。
+ * 不按 64 字丢掉整段。折叠后仍像证件号、手机或邮箱的整段换成 [redacted]。
  */
 export function redactLogText(value: string): string {
   const withoutToken = value.replace(/\bBearer\s+\S+/gi, '[token]');

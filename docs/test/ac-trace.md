@@ -413,7 +413,7 @@ openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 Job
 
 ## Q23-06 日志字段
 
-这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。`console.*` 与 logger 参数不得出现 phone、email、resume_text、jd_text、content、prompt 风格字段。safe-log 与 llm/log 丢掉手机、邮箱、简历和 JD 正文，短白名单字段和日志行形状不变。respond 仍丢掉手机、邮箱和证件号。FX-respond-log 起，未处理的 INTERNAL_ERROR 另外记下路由、错误名和最多 200 字的原因，见文末。
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。`console.*` 与 logger 参数不得出现 phone、email、resume_text、jd_text、content、prompt 风格字段。safe-log 与 llm/log 丢掉手机、邮箱、简历和 JD 正文，短白名单字段和日志行形状不变。respond 仍丢掉手机、邮箱和证件号。FX-respond-log 起，未处理的 INTERNAL_ERROR 另外记下路由模板和错误名，不记原因正文，见文末。
 
 | check | result | evidence |
 |---|---|---|
@@ -421,7 +421,7 @@ openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 Job
 | safe-log | automated | web/tests/static/log-pii.test.ts:safe-log 丢掉手机、邮箱、简历和 JD，短白名单行形状不变 |
 | llm call log | automated | web/tests/static/log-pii.test.ts:llm/log 调用行丢掉手机、邮箱、简历和 JD，列集合不变 |
 | llm event | automated | web/tests/static/log-pii.test.ts:llm/log 事件 props 丢掉手机、邮箱、简历和 JD，金额字段保留 |
-| respond | automated | web/tests/static/log-pii.test.ts:respond 日志丢掉手机、邮箱和证件号，INTERNAL_ERROR 记下错误名和截断原因 |
+| respond | automated | web/tests/static/log-pii.test.ts:respond 日志丢掉手机、邮箱和证件号，INTERNAL_ERROR 记下错误名且没有 error_message |
 
 ## Q24-05 重试次数改数埋点
 
@@ -3348,12 +3348,13 @@ J22 确认文案仍是附录 F `prep.resume_delete_confirm`。`DELETE /api/v1/fi
 
 用例：`web/tests/components/card-stage-detail-state.test.tsx`、`web/tests/components/reading-detail-state.test.tsx`、`web/tests/components/chat-detail-state.test.tsx`。真库浏览器链：`web/e2e-local/detail-states.spec.ts`（用户前缀 `t8403-`）。附录 E 的证据行不改。
 ## FX-respond-log 未处理错误记下路由和原因
+## FX-respond-log 未处理错误记下路由模板和错误名
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
 
-`errorResponse` 把不是 `HttpError` 的异常仍回 500 `INTERNAL_ERROR`，响应正文仍是「服务暂时不可用，请稍后再试」。日志在 `request_id` 和 `code` 之外增加 `route`（方法加 pathname，没有查询串）、`error_name`，以及 `error_message`（原因的第一行，按码位截到 200）。`handle` 把当前请求的路由传进去。邮箱、手机、证件号走已有的 `maskPiiPlaceholders`，Bearer 令牌换成 `[token]`。折叠后仍像证件号的整段换成 `[redacted]`。敏感的 `request_id` 仍整段丢掉。不记请求体、请求头、cookie 或密钥，也不记堆栈的后面几行。
+`errorResponse` 把不是 `HttpError` 的异常仍回 500 `INTERNAL_ERROR`，响应正文仍是「服务暂时不可用，请稍后再试」。日志在 `request_id` 和 `code` 之外记下 `route`（方法加路径模板，没有查询串）和 `error_name`。已有路由表命中时用该模板，参数段写成 `:id`（例如 `DELETE /api/v1/files/:id`）。未命中时，把 UUID、纯数字，或不少于 16 位的 hex/base64url 段换成 `:id`。`err.code` 只在匹配 `^[A-Z0-9_]{2,40}$` 时记为 `error_code`。不记 `error_message`，不记原因正文、请求体、请求头、cookie 或密钥。敏感的 `request_id` 仍整段丢掉。
 
 | check | result | evidence |
 |---|---|---|
-| INTERNAL_ERROR 日志带路由和错误名，且没有邮箱或 Bearer 令牌 | automated | web/tests/server/http/respond.test.ts:INTERNAL_ERROR log carries route and error name and omits email and bearer token |
+| INTERNAL_ERROR 日志带路由模板和错误名，且没有邮箱、Bearer 或 error_message | automated | web/tests/server/http/respond.test.ts:INTERNAL_ERROR log carries route and error name and omits email and bearer token |
 

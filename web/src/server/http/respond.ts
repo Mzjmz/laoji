@@ -1,4 +1,5 @@
 import type { components } from '@/api/generated/schema';
+import { ROUTES } from '@/mocks/generated/routes';
 import { redactLogText, scrubLogRecord } from './log-redact';
 
 export type ErrorCode = components['schemas']['Error']['code'];
@@ -65,9 +66,9 @@ export function errorResponse(err: unknown, requestId: string, route?: string): 
   const e =
     err instanceof HttpError ? err : new HttpError('INTERNAL_ERROR', '服务暂时不可用，请稍后再试');
   if (!(err instanceof HttpError)) {
-    // 未处理错误记 request_id、错误码、路由、错误名，以及原因的第一行（最多 200 字）。
-    // 邮箱、手机、证件号和 Bearer 令牌先替换。不记请求体、请求头、cookie 或密钥。
-    // 敏感的 request_id 整段丢掉。
+    // 未处理错误记 request_id、错误码、路由模板和错误名。不记原因正文。
+    // 路由优先用已有路由表；否则把 UUID、纯数字、16 位以上 hex/base64url 段换成 :id。
+    // err.code 仅在匹配 ^[A-Z0-9_]{2,40}$ 时记为 error_code。不记请求体、请求头、cookie 或密钥。
     console.error(JSON.stringify(internalErrorLog(err, requestId, route)));
   }
   const body = {
@@ -102,9 +103,38 @@ export async function readJson(req: Request, optional = false): Promise<unknown>
   }
 }
 
-/** 方法 + pathname，不含查询串。 */
+/** 纯数字，或不少于 16 位的 hex/base64url（UUID 含在后者里）。 */
+const ID_SEGMENT = /^(?:\d+|[A-Za-z0-9_-]{16,})$/;
+const SAFE_ERR_CODE = /^[A-Z0-9_]{2,40}$/;
+
+/** 方法 + 路径模板，不含查询串。命中路由表时用模板，否则按段换成 :id。 */
 function routeLabel(req: Request): string {
-  return `${req.method} ${new URL(req.url).pathname}`;
+  const pathname = new URL(req.url).pathname;
+  let prefix = '';
+  if (pathname.startsWith('/api/v1/')) prefix = '/api/v1';
+  else if (pathname.startsWith('/api/')) prefix = '/api';
+  const got = prefix ? pathname.slice(prefix.length).split('/') : [];
+  let best = '';
+  let bestScore = -1;
+  for (const route of prefix ? ROUTES : []) {
+    if (route.method !== req.method.toLowerCase()) continue;
+    const parts = route.path.split('/');
+    if (parts.length !== got.length) continue;
+    let score = 0;
+    let ok = true;
+    for (let i = 0; i < parts.length && ok; i++) {
+      const part = parts[i] ?? '';
+      const seg = got[i] ?? '';
+      if (part.startsWith('{') && part.endsWith('}')) ok = seg !== '';
+      else if (part === seg) score += 1;
+      else ok = false;
+    }
+    if (!ok || score <= bestScore) continue;
+    bestScore = score;
+    best = prefix + parts.map((part) => (part.startsWith('{') ? ':id' : part)).join('/');
+  }
+  const segs = pathname.split('/').map((seg) => (ID_SEGMENT.test(seg) ? ':id' : seg));
+  return `${req.method} ${best || segs.join('/')}`;
 }
 
 function internalErrorLog(
@@ -113,16 +143,14 @@ function internalErrorLog(
   route?: string,
 ): Record<string, string | number | boolean | null> {
   const name = err instanceof Error && err.name ? err.name : 'Unknown';
-  const raw = err instanceof Error ? err.message : '';
-  const first = raw.split(/\r?\n/, 1)[0] ?? '';
-  const cause = [...redactLogText(first)].slice(0, 200).join('');
   const logged = scrubLogRecord({ request_id: requestId, code: 'INTERNAL_ERROR' });
   if (route) {
     const safeRoute = redactLogText(route);
     if (safeRoute) logged.route = safeRoute;
   }
   logged.error_name = [...redactLogText(name)].slice(0, 80).join('') || 'Unknown';
-  if (cause) logged.error_message = cause;
+  const rawCode = typeof err === 'object' && err ? (err as { code?: unknown }).code : '';
+  if (typeof rawCode === 'string' && SAFE_ERR_CODE.test(rawCode)) logged.error_code = rawCode;
   return logged;
 }
 
