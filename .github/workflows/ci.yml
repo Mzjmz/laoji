@@ -59,6 +59,9 @@ jobs:
         run: |
           test -z "${TEST_HOOKS_ENABLED}" || { echo "prod 构建禁止开启 TEST_HOOKS"; exit 1; }
           pnpm build
+      - name: 浏览器产物不得含 service_role
+        working-directory: ${{ github.workspace }}
+        run: node scripts/check-no-service-role.mjs
       - name: 脚本保护分支
         working-directory: ${{ github.workspace }}
         run: bash scripts/staging/deploy.test.sh && bash scripts/db-docker.test.sh
