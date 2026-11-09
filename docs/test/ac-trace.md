@@ -3217,6 +3217,8 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 |---|---|---|
 | 20 路只剩 3 次时恰好 3 笔成功；释放后可再试；同一笔结算与释放只生效一次 | automated | web/tests/db/quota-concurrency.test.ts:20 路只剩 3 次时恰好 3 笔成功，失败释放后可再试，同一笔结算与释放只生效一次 |
 
+`SupabaseChatRepo.releaseQuota` 比较更新重试耗尽且预留仍大于 0 时，用现有 `console.error` 记一条 JSON（`QUOTA_RELEASE_EXHAUSTED`、`reservation_id` 为 `user_id:date:key`、`scene` 为额度键），然后返回。不写密钥、正文或上游错误，不抛 `quota_contention`，调用方原来的错误继续向外传。qa、organize、ppt 都走这一处。L3 只改了这一个释放重试；`reserveQuota` 与 `settleQuota` 耗尽仍抛。岗位卡 `retry.ts` 不改。用例：`web/tests/server/kb/quota-release-exhaust.test.ts`。
+
 ## T82-01 押题生成与失败步重试，真库浏览器链
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
