@@ -3371,3 +3371,14 @@ J22 确认文案仍是附录 F `prep.resume_delete_confirm`。`DELETE /api/v1/fi
 | Supabase 领取把新租约传给 bridge_claim | automated | web/tests/server/bridge/lease.test.ts:领取时把 1080 秒租约传给 bridge_claim |
 | 内存仓库在 15 分钟后仍认当前持有者 | automated | web/tests/server/bridge/lease.test.ts:内存仓库跑满 15 分钟后仍能 complete |
 | worker 崩溃后不在租约内被重领，到总时限置为 timeout | automated | web/tests/server/bridge/lease.test.ts:worker 崩溃后不在租约内被重领，到总时限置为 timeout |
+
+## T84 门禁独立空库
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移文件。
+
+`scripts/local/gate-isodb.ps1` 的 `-Up` 在临时目录里另起一套 Supabase，项目 id 为 `gate-<id>`，端口取自 56100–56999 的空闲端口，并应用该分支从 0001 到最新的迁移。标准输出只有键名和 API 端口。`-Down` 只对这个项目 id 执行 `stop --no-backup`，然后删除临时目录。
+
+| check | result | evidence |
+|---|---|---|
+| 脚本不引用共享端口或 laoji 项目 id，并且 stop --no-backup 带上门禁项目 id | automated | web/tests/static/gate-isodb.test.ts:门禁脚本使用独立项目并且只按项目 id 无备份停止 |
+
