@@ -278,4 +278,73 @@ describe('local trial', () => {
     expect(kept).toEqual([22]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  it('bridge 丢掉子进程的云厂商地址和密钥，不改调用方环境', async () => {
+    const root = path.join(path.resolve(__dirname, '../..'), 'test-results');
+    fs.mkdirSync(root, { recursive: true });
+    const dir = fs.mkdtempSync(path.join(root, 'fx-trial-'));
+    const env = {
+      ...base,
+      OPENAI_BASE_URL: 'https://api.openai.com/v1',
+      OPENAI_API_KEY: 'openai-secret-value',
+      XAI_BASE_URL: 'https://api.x.ai/v1',
+      XAI_API_KEY: 'xai-secret-value-ok',
+      DEEPSEEK_BASE_URL: 'https://api.deepseek.com/v1',
+      DEEPSEEK_API_KEY: 'deepseek-secret-value',
+    };
+    const before = JSON.stringify(env);
+    const spawned: Spec[] = [];
+    const workers: Spec[] = [];
+    const result = await runTrial(env, ['--port', '3001', '--bridge'], io({
+      spawned, workers, envPath: path.join(dir, 'bridge.env'), randomToken: () => 'bridge-token-secret-value',
+    }));
+    const names = ['OPENAI_BASE_URL', 'OPENAI_API_KEY', 'XAI_BASE_URL', 'XAI_API_KEY', 'DEEPSEEK_BASE_URL', 'DEEPSEEK_API_KEY'];
+    const child = { ...spawned[0]?.env, ...workers[0]?.env };
+    const leaked = names.filter((name) => child[name] !== undefined || result.text.includes(String(env[name as keyof typeof env])));
+    expect([result.code, JSON.stringify(env) === before, leaked.join(',')].join('|')).toBe('0|true|');
+    expect(spawned[0]?.env?.LLM_PROVIDER).toBe('bridge');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('探测失败后最多再试两次，间隔 1 秒', async () => {
+    const waits: number[] = [];
+    let mail = 0;
+    const pause = async (ms: number) => { waits.push(ms); };
+    const once = await runTrial(base, ['--port', '3001', '--fixture', FIXTURE], {
+      ...io(),
+      pause,
+      fetch: async (url: string) => {
+        if (!url.includes(':55324')) return 200;
+        mail += 1;
+        if (mail === 1) throw new Error('down');
+        return 200;
+      },
+    });
+    const afterOnce = waits.length;
+    const down = await runTrial(base, ['--port', '3001', '--fixture', FIXTURE], {
+      ...io(),
+      pause,
+      fetch: async (url: string) => (url.includes(':55324') ? Promise.reject(new Error('down')) : 200),
+    });
+    expect([once.code, once.text.includes('mailpit: pass'), mail, afterOnce].join('|')).toBe('0|true|2|1');
+    expect(down.code).toBe(1);
+    expect(down.text).toContain('mailpit: fail');
+    expect(down.text).toContain('auth: pass');
+    expect(waits).toEqual([1000, 1000, 1000]);
+  });
+
+  it('启动器映射 API_URL，且 Stop 下不直接跑 npx supabase', () => {
+    const text = fs.readFileSync(path.join(path.dirname(SCRIPT), 'laoji-trial.ps1'), 'utf8');
+    const contAt = text.indexOf("ErrorActionPreference = 'Continue'");
+    const callAt = text.indexOf('npx supabase');
+    expect(text).toMatch(/API_URL = 'SUPABASE_URL'/);
+    expect(text).toMatch(/ANON_KEY = 'SUPABASE_ANON_KEY'/);
+    expect(text).toMatch(/SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY'/);
+    expect(text).toContain('inbucket');
+    expect(text).not.toMatch(/^\s*&?\s*npx supabase\b/m);
+    expect(text).not.toContain('2>$null');
+    expect(contAt).toBeGreaterThan(text.indexOf("ErrorActionPreference = 'Stop'"));
+    expect(text.slice(contAt, callAt)).toContain('cmd.exe');
+    expect(text.slice(callAt)).toContain('npx supabase status -o env');
+  });
 });

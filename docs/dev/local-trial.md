@@ -14,3 +14,6 @@ rtk node ../scripts/local/trial.mjs --port 3001
 默认要显式设置 `LLM_PROVIDER`（xai、openai 或 deepseek）、对应密钥和本机 `*_BASE_URL`。不会静默改用 Mock。`LLM_MODE=mock` 拒绝启动。接线测试加 `--fixture http://127.0.0.1:<端口>/v1`，上游必须是本机 http，输出标明「合成结果，只验证接线」。
 
 `--bridge` 把 `LLM_PROVIDER` 设为 `bridge`。问答和对话各跑一个 Grok Build 任务（`bridge_job` 的 kind 为 `qa` 或 `chat`），可能要几分钟。向量固定 `EMBEDDING_PROVIDER=mock`（输出写 `embedding: mock`）。令牌只放在 gitignore 的 `web/.env.local`：没有 `LLM_BRIDGE_TOKEN` 时生成一次，已有则沿用，不打印、不放进命令行。`BRIDGE_DEV_SLOTS` 从同一文件读取，缺省 6。然后无窗口启动 `tools/bridge-worker/worker.mjs`。`LLM_BRIDGE_URL` 为本机试用端口，`BRIDGE_WT_DIR` 为 `D:\codeSpace\BigModel\laoji\wt\bridge-trial`。`POST /api/internal/bridge/claim` 返回 204 或 200 才算启动成功。`node ../scripts/local/trial.mjs --stop` 只结束这次记下的试用进程和桥接进程。桌面入口见 `docs/试用说明.md`。
+
+桌面脚本读 status 时先去掉临时副本里的 `[inbucket]`，并把 `API_URL`、`ANON_KEY`、`SERVICE_ROLE_KEY` 映成 `SUPABASE_*`。PowerShell 5.1 的 Stop 下不直接调用 `npx supabase`。
+`--bridge` 只从子进程去掉 `OPENAI_`、`XAI_`、`DEEPSEEK_` 的 `BASE_URL` 和 `API_KEY`，不改用户环境。探测失败时最多 3 次，间隔 1 秒。

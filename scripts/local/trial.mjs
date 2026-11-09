@@ -213,6 +213,7 @@ export function buildChildEnv(env, decision) {
     child.LLM_BRIDGE_URL = decision.upstream;
     child.LLM_BRIDGE_TOKEN = decision.token;
     child.BRIDGE_DEV_SLOTS = String(decision.slots);
+    for (const prefix of ['OPENAI', 'XAI', 'DEEPSEEK']) { delete child[`${prefix}_BASE_URL`]; delete child[`${prefix}_API_KEY`]; }
   }
   return child;
 }
@@ -242,7 +243,8 @@ function loadBridgeFile(io) {
   return merged;
 }
 
-async function probeAll(env, origin, fetchImpl, fixture) {
+async function probeAll(env, origin, fetchImpl, fixture, pause) {
+  const wait = pause ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const jobs = [
     ['auth', `${origin}/auth/v1/health`, false],
     ['rest', `${origin}/rest/v1/`, true],
@@ -253,8 +255,13 @@ async function probeAll(env, origin, fetchImpl, fixture) {
   const lines = [];
   let ok = true;
   for (const [name, url, withKey] of jobs) {
+    const headers = withKey ? probeHeaders(url, env) : {};
     let status = 0;
-    try { status = await fetchImpl(url, withKey ? probeHeaders(url, env) : {}); } catch { status = 0; }
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try { status = await fetchImpl(url, headers); } catch { status = 0; }
+      if (status === 200 || attempt === 2) break;
+      await wait(1000);
+    }
     if (status !== 200) ok = false;
     lines.push(`${name}: ${status === 200 ? 'pass' : 'fail'}`);
   }
@@ -343,12 +350,13 @@ export async function runTrial(env, argv, io) {
   if (model.code !== 0) return { code: 1, text: redact(model.text, env) };
   for (const name of ['APP_URL', 'XAI_BASE_URL', 'OPENAI_BASE_URL', 'DEEPSEEK_BASE_URL', 'LLM_BRIDGE_URL']) {
     if (model.mode === 'fixture' && name !== 'APP_URL') continue;
+    if (model.mode === 'bridge' && name !== 'APP_URL' && name !== 'LLM_BRIDGE_URL') continue;
     if (blank(env[name])) continue;
     const got = classifyUrl(env[name]);
     if (!got.ok) return fail(`trial: fail\nurl: fail ${got.reason}`);
   }
   if (await io.portBusy(Number(args.port))) return fail('trial: fail\nport: busy');
-  const probed = await probeAll(env, supabase.origin, io.fetch, model.mode === 'fixture' ? model.upstream : '');
+  const probed = await probeAll(env, supabase.origin, io.fetch, model.mode === 'fixture' ? model.upstream : '', io.pause);
   if (!probed.ok) return { code: 1, text: redact(`trial: fail\n${probed.lines.join('\n')}\n`, env) };
   let decision = model;
   if (model.mode === 'bridge') {
