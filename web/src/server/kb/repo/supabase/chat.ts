@@ -225,22 +225,53 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
     userId: string,
     jobCardId: string,
   ): Promise<JobprepRetryReservation | null> {
-    const raw = check(
-      await this.svc
-        .from('quota_reservation')
-        .select(
-          'id,user_id,job_card_id,quota_date,status,phase,lease_token,expires_at,step2_failed_at,release_reason',
-        )
-        .eq('user_id', userId)
-        .eq('job_card_id', jobCardId)
-        .eq('kind', 'jobprep_daily')
-        .eq('idem_key', retryLedgerIdem(jobCardId))
-        .maybeSingle(),
-    ) as RetryDb | null;
-    return raw ? mapRetry(raw) : null;
+    const active = await this.readRetryRow(userId, jobCardId, { reserved: true });
+    if (active) return active;
+    return this.readRetryRow(userId, jobCardId, { reserved: false });
   }
 
+  /**
+   * 同卡 kind 在 status=reserved 时只能有一行（quota_reservation_active_uq）。
+   * 流水线留下的那一行 idem 不是 retry-ledger。重试必须更新它，不能再插一行。
+   */
   async saveJobprepRetryReservation(row: JobprepRetryReservation): Promise<void> {
+    const patch = {
+      lease_token: row.leaseToken,
+      quota_date: row.quotaDate,
+      status: row.status,
+      phase: row.phase,
+      expires_at: row.expiresAt,
+      step2_failed_at: row.step2FailedAt,
+      release_reason: row.releaseReason,
+      ...(row.status === 'settled' ? { settled_at: new Date(this.now()).toISOString() } : {}),
+      ...(row.status === 'released' ? { released_at: new Date(this.now()).toISOString() } : {}),
+    };
+    const owned = check(
+      await this.svc
+        .from('quota_reservation')
+        .select('id')
+        .eq('id', row.id)
+        .eq('user_id', row.userId)
+        .maybeSingle(),
+    ) as { id: string } | null;
+    if (owned) {
+      await this.writeRetryRow(owned.id, row.userId, patch);
+      return;
+    }
+    const active = check(
+      await this.svc
+        .from('quota_reservation')
+        .select('id')
+        .eq('user_id', row.userId)
+        .eq('job_card_id', row.jobCardId)
+        .eq('kind', 'jobprep_daily')
+        .eq('status', 'reserved')
+        .maybeSingle(),
+    ) as { id: string } | null;
+    if (active) {
+      await this.writeRetryRow(active.id, row.userId, patch);
+      return;
+    }
     check(
       await this.svc.from('quota_reservation').upsert(
         {
@@ -250,17 +281,47 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
           kind: 'jobprep_daily',
           task_id: RETRY_LEDGER_TASK,
           idem_key: retryLedgerIdem(row.jobCardId),
-          lease_token: row.leaseToken,
-          quota_date: row.quotaDate,
-          status: row.status,
-          phase: row.phase,
-          expires_at: row.expiresAt,
-          step2_failed_at: row.step2FailedAt,
-          release_reason: row.releaseReason,
+          ...patch,
         },
         { onConflict: 'idem_key' },
       ),
     );
+  }
+
+  private async readRetryRow(
+    userId: string,
+    jobCardId: string,
+    which: { reserved: boolean },
+  ): Promise<JobprepRetryReservation | null> {
+    let query = this.svc
+      .from('quota_reservation')
+      .select(
+        'id,user_id,job_card_id,quota_date,status,phase,lease_token,expires_at,step2_failed_at,release_reason',
+      )
+      .eq('user_id', userId)
+      .eq('job_card_id', jobCardId)
+      .eq('kind', 'jobprep_daily');
+    query = which.reserved
+      ? query.eq('status', 'reserved')
+      : query.eq('idem_key', retryLedgerIdem(jobCardId));
+    const raw = check(await query.maybeSingle()) as RetryDb | null;
+    return raw ? mapRetry(raw) : null;
+  }
+
+  private async writeRetryRow(
+    id: string,
+    userId: string,
+    patch: Record<string, string | null>,
+  ): Promise<void> {
+    const updated = await this.svc
+      .from('quota_reservation')
+      .update(patch)
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select('id');
+    check(updated);
+    if (!Array.isArray(updated.data) || updated.data.length !== 1)
+      throw new Error('db error no_data');
   }
 
   async getUploadTexts(u: string, ids: string[]): Promise<UploadTextRow[]> {
