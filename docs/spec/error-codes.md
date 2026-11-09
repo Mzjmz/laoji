@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、102 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、103 条文案。
 
 ## 文案
 
@@ -23,6 +23,7 @@
 | upload.scanned_pdf | 暂不支持扫描版 PDF |
 | upload.bad_type | 不支持 .{ext} 格式 |
 | organize.timeout | 整理超时，原文已保留，未扣次数 |
+| organize.running | 正在整理，完成后会显示对比结果… |
 | entry.version_conflict | 这条内容在别处改过了，你的草稿已保留。刷新后可以重新编辑。 |
 | entry.limit | 这个空间的条目满了，删掉一些再添加吧 |
 | entry.too_long | 这条内容过长，请缩短后再试 |

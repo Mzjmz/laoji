@@ -75,8 +75,15 @@ export default {
           '20%,60%': { transform: 'translateX(-4px)' },
           '40%,80%': { transform: 'translateX(4px)' },
         },
+        'bead-hop': {
+          '0%, 80%, 100%': { transform: 'none' },
+          '40%': { transform: 'translateY(-3px)' },
+        },
       },
-      animation: { shake: 'shake 0.4s ease-in-out' },
+      animation: {
+        shake: 'shake 0.4s ease-in-out',
+        'bead-hop': 'bead-hop 0.9s ease-in-out infinite',
+      },
     },
   },
   plugins: [],

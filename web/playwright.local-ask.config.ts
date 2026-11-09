@@ -58,7 +58,7 @@ process.env.T81_FIXTURE_ORIGIN = FIX;
 // prettier-ignore
 export default defineConfig({
   testDir: './e2e-local',
-  testMatch: ['kb-search-ask.spec.ts', 'empty-error-states.spec.ts'],
+  testMatch: ['kb-search-ask.spec.ts', 'empty-error-states.spec.ts', 'organize-running.spec.ts'],
   fullyParallel: false,
   workers: 1, timeout: 180_000, expect: { timeout: 45_000 },
   use: { baseURL: APP, trace: 'off', screenshot: 'off', video: 'off', serviceWorkers: 'block' },
