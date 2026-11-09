@@ -14,7 +14,7 @@ import { request } from '@/lib/api/client';
 import { isJobCardInFlight, makeQueryClient } from '@/lib/api/hooks';
 import { registerErrorSink } from '@/lib/errors';
 import { t } from '@/lib/i18n';
-import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/lib/prep/links';
+import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/mocks/prep/ids';
 import type { PrepCard } from '@/lib/prep/types';
 import { _queue, _resetTrack } from '@/lib/track';
 import { mockPrep } from '@/mocks/fe-a-prep';
@@ -200,9 +200,7 @@ describe('面试准备页面', () => {
     expect(screen.queryByTestId('match-score')).toBeNull();
     expect(screen.getByRole('button', { name: '上传简历' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '写自述' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: '去记录' }).getAttribute('href')).toContain(
-      PREP_SPACE_ID,
-    );
+    expect(screen.getByRole('link', { name: '去记录' }).getAttribute('href')).toBe('/knowledge/new');
     expect(screen.getByTestId('prep-stage').querySelector('img')).toBeNull();
   });
 
@@ -222,9 +220,12 @@ describe('面试准备页面', () => {
     renderApp(<PrepApp view="match" pollMs={20} />);
     expect(((await screen.findByTestId(`check-${itemId}`)) as HTMLInputElement).checked).toBe(true);
     const link = screen.getByTestId(`to-note-${itemId}`);
-    expect(link.getAttribute('href')).toContain(`space_id=${PREP_SPACE_ID}`);
-    expect(link.getAttribute('href')).toContain(`category_id=${PREP_CATEGORY_ID}`);
-    expect(link.getAttribute('href')).toContain(`job_card_id=${card.id}`);
+    const noteQuery = new URLSearchParams((link.getAttribute('href') ?? '').split('?')[1] ?? '');
+    expect(noteQuery.get('space_id')).toBeNull();
+    expect(noteQuery.get('category_id')).toBeNull();
+    expect(noteQuery.get('target_category_id')).toBe(PREP_CATEGORY_ID);
+    expect(noteQuery.get('checklist_item_id')).toBe(itemId);
+    expect(noteQuery.get('job_card_id')).toBe(card.id);
     link.addEventListener('click', (event) => event.preventDefault());
     fireEvent.click(link);
     expect(_queue().some((ev) => ev.name === 'checklist_to_entry')).toBe(true);

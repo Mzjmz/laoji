@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { request } from '@/lib/api/client';
 import { ApiError } from '@/lib/errors';
-import { PREP_CATEGORY_ID } from '@/lib/prep/links';
+import { PREP_CATEGORY_ID } from '@/mocks/prep/ids';
 import type { PrepCard, PrepChecklistItem } from '@/lib/prep/types';
 import { mockPrep } from '@/mocks/fe-a-prep';
 

@@ -20,7 +20,7 @@ import { MOCK_BASE, err } from './handlers';
 import { STUB } from './fixtures';
 import { API_MOCKING } from '@/lib/env';
 import type { Category, Entry, EntryInput, OrganizeResult, Space } from '@/lib/knowledge/api';
-import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/lib/prep/links';
+import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/mocks/prep/ids';
 
 const p = (path: string) => MOCK_BASE + path;
 /** 带 FE-A 场景（?mock= / x-mock-scenario）或请求体不合本 mock 口径时返回 undefined，交给 FE-A 通用 handler */

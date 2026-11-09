@@ -8,7 +8,7 @@ import { EntryList } from '@/app/knowledge/_components/EntryList';
 import KnowledgeNewPage from '@/app/knowledge/new/page';
 import { CARD_KEY } from '@/components/prep/model';
 import * as k from '@/lib/knowledge/api';
-import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/lib/prep/links';
+import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/mocks/prep/ids';
 import { knowledgeHandlers, mockKnowledge } from '@/mocks/fe-b-knowledge';
 import { server } from '@/mocks/node';
 import { renderWithProviders } from './render-with-providers';

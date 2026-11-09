@@ -9,7 +9,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { COPY } from '@/lib/generated/error-map';
 import { t } from '@/lib/i18n';
-import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/lib/prep/links';
+import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/mocks/prep/ids';
 import { loginOnboarded } from './helpers/login';
 
 /** 居中对话框没有内部滚动。720 高时页脚「保存并解析」在视口外。 */
@@ -178,15 +178,18 @@ test('AC-09-8 备战清单勾选刷新后仍在，去补笔记打开 P06 并预�
   await expect(kept.getByRole('checkbox', { name: HIVE })).toBeChecked();
 
   const note = kept.getByRole('link', { name: '去补笔记' });
-  await expect(note).toHaveAttribute('href', new RegExp(`space_id=${PREP_SPACE_ID}`));
-  await expect(note).toHaveAttribute('href', new RegExp(`category_id=${PREP_CATEGORY_ID}`));
+  const href = new URL((await note.getAttribute('href')) ?? '', 'http://local');
+  expect(href.searchParams.get('space_id')).toBeNull();
+  expect(href.searchParams.get('category_id')).toBeNull();
+  expect(href.searchParams.get('target_category_id')).toBe(PREP_CATEGORY_ID);
   await note.click();
   await expect(page).toHaveURL(/\/knowledge\/new\?/);
   const url = new URL(page.url());
   const cardId = url.searchParams.get('job_card_id') ?? '';
   const itemId = url.searchParams.get('checklist_item_id') ?? '';
-  expect(url.searchParams.get('space_id')).toBe(PREP_SPACE_ID);
-  expect(url.searchParams.get('category_id')).toBe(PREP_CATEGORY_ID);
+  expect(url.searchParams.get('space_id')).toBeNull();
+  expect(url.searchParams.get('category_id')).toBeNull();
+  expect(url.searchParams.get('target_category_id')).toBe(PREP_CATEGORY_ID);
   expect(cardId).toBeTruthy();
   expect(itemId).not.toBe('');
   await expect(page.getByRole('heading', { name: '新建笔记' })).toBeVisible();
