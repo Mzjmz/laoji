@@ -1,3 +1,4 @@
+import { BRIDGE_TOTAL_LIMIT_MS } from '../bridge/repo.js';
 import { ConfigProvider, EMBEDDING_DIM, type GatewayConfig } from './config.js';
 import { calcCost, calcEmbedCost } from './cost.js';
 import type { EventWriter, LlmCallLogWriter } from './log.js';
@@ -340,12 +341,21 @@ export class LLMGateway {
     return timeoutMs;
   }
 
+  /**
+   * 桥接等待用 BRIDGE_TOTAL_LIMIT_MS，场景 timeout_ms 不缩短。
+   * timeoutMsOverride 仍覆盖，只给测试用。
+   */
+  private providerWaitMs(sceneTimeoutMs: number): number {
+    if (this.d.timeoutMsOverride != null) return this.d.timeoutMsOverride;
+    return this.d.provider.name === 'bridge' ? BRIDGE_TOTAL_LIMIT_MS : sceneTimeoutMs;
+  }
+
   async chat(r: GatewayRequest): Promise<GatewayResult> {
     const cfg = await this.preflight();
     const route = cfg.routes[r.scene];
     const plan = planAttempts(route.model, route.fallback, cfg.max_retries);
     const provider = this.provider(r.scene);
-    const routeTimeoutMs = this.d.timeoutMsOverride ?? route.timeout_ms;
+    const routeTimeoutMs = this.providerWaitMs(route.timeout_ms);
     let lastErr: unknown;
     for (let i = 0; i < plan.length; i++) {
       const { model, n } = plan[i]!;
@@ -393,13 +403,14 @@ export class LLMGateway {
   /**
    * 流式：首个 delta 发出前失败按同样的计划重试/降级；发出首个 delta 后出错不再重试，抛 LLMError（调用方标 interrupted）。
    * 首字超时 = 路由 timeout_ms（问答类建议在 model_routes 配 15000）。有 deadlineAt 时再与截止前 2 秒取更小值。
+   * 桥接提供方改用 BRIDGE_TOTAL_LIMIT_MS，不用场景 timeout_ms。
    */
   async *stream(r: GatewayRequest): AsyncIterable<StreamChunk & { model?: ModelId }> {
     const cfg = await this.preflight();
     const route = cfg.routes[r.scene];
     const plan = planAttempts(route.model, route.fallback, cfg.max_retries);
     const provider = this.provider(r.scene);
-    const routeTimeoutMs = this.d.timeoutMsOverride ?? route.timeout_ms;
+    const routeTimeoutMs = this.providerWaitMs(route.timeout_ms);
     let lastErr: unknown;
     for (let i = 0; i < plan.length; i++) {
       const { model, n } = plan[i]!;
