@@ -3187,3 +3187,19 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 `scripts/ops/health-check.mjs` 的表探针改为 `((select 1 from public.<t> limit 0) union all select 1)`。白名单正则同步。`web/tests/static/health-check.test.ts` 里原先标 `it.fails` 的这条改为 `it`，断言仍是不含 `limit 0 union all`。只读，不写库。依据是运维巡检，附录 E 没有独立编号。
 
 用例：`web/tests/static/health-check.test.ts`。附录 E 没有对应的新行。
+
+## T82-02 跳过引导后的空态与常见错误态，真后端
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不用浏览器 MSW，也不用 page.route 替代 /api/v1。
+
+`web/e2e-local/empty-error-states.spec.ts` 挂在 `web/playwright.local-ask.config.ts`，复用 `ask-fixture.mjs`。用户前缀 `t8202-`。模型回答是「合成结果，只验证接线」。
+
+跳过（AC-03-2）：`POST /me/onboarding` 的 roles 是空数组。库里只有 1 个未删除的 reading 系统空间「读书」，没有分类，`onboarded` 为 true，`target_roles` 为空。P04 空态是 S5「当前分类还没有条目」。附录 F `space.empty`（还没有空间，先建一个吧）是零空间的 S4，跳过之后不出现。退出后再登录直达 P04，不再出现引导。
+
+无匹配（AC-07-3）：关键词检索不存在的词，200 且 total 为 0，显示 S9 和「去问 AI」。
+
+空库导出（AC-14-3）：导出按钮置灰，提示 `export.empty`。直接 POST `/exports` 返回 422 `EXPORT_EMPTY`。`export_daily` 的 used 与 reserved 不变，没有 `export_job` 行。
+
+无依据（AC-08-2）：空库提问显示 `qa.no_kb` 与 `qa.non_kb_tag`，不出现引用卡。`qa_daily` used 加 1，reserved 为 0。助手消息 `no_kb_hit` 为 true，正文是夹具那句。
+
+用例：`web/e2e-local/empty-error-states.spec.ts`。附录 E 的 AC-03-2 仍指向 `web/tests/flows/flow-login-onboarding.test.tsx`。AC-07-3 仍指向 `web/tests/flows/flow-kb-search-ask.test.tsx`。AC-08-2 仍指向 `web/tests/chat-api.test.ts`。AC-14-3 仍指向 `web/tests/components/settings-export.test.tsx`。
