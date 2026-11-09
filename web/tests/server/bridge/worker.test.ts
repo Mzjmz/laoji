@@ -454,7 +454,11 @@ describe('bridge worker', () => {
     );
     expect(countTasklistImages(busy)).toBe(8);
     const dir = await tempDir();
-    let child: EventEmitter & { pid: number; emit: (event: 'exit', code: number) => boolean };
+    let child!: EventEmitter & {
+      pid: number;
+      kill: () => void;
+      emit: (event: 'exit', code: number) => boolean;
+    };
     const run = createRunBuild({
       wtDir: dir,
       env: { GROK_BUILD_BIN: DEFAULT_BUILD_BIN },
