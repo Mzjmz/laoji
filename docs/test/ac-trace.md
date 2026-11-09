@@ -804,7 +804,7 @@ origin/main `c7e18616` 上，questions（#506）、CRUD（Q27-06）、checklist�
 
 `0019_bridge_job.sql` 与 `down/0019_bridge_job.down.sql` 只写入仓库，不对本机或远程任何库执行。生产迁移清单不含 `0018_placeholder` 与 `0019_bridge_job`（`docs/ops/上线runbook.md` 第 1.4 节）。`0019` 只允许在本地库和测试库执行。`0018_placeholder.sql` 只有一行注释和 `select 1;`。`0016_placeholder` 与 `0017_job_card_redact_status` 已由 Q27-10a（#543）合入；本分支不改这两个文件，也不改 `scripts/check-migrations.sh`。
 
-`bridge_job` 开 RLS，不建策略，并 revoke anon 与 authenticated。`bridge_claim` 先把超时（`timeout`）或次数已满且租约结束（`max_attempts`）的行置为 failed，再用一条 `FOR UPDATE SKIP LOCKED` 领取。租约 120 秒，上限 3 次，总时限 15 分钟。`bridge_complete` 只接受当前未过期租约的持有者，否则不改行。`bridge_purge` 把超过 24 小时的 `payload_redacted` 和 `result` 置空，保留 id、status、时间和 attempts。`POST /api/internal/cron` 在鉴权通过后调用一次 `purgeBridgeJobs`。生产或没有 service key 时这次调用直接返回，不访问数据库。
+`bridge_job` 开 RLS，不建策略，并 revoke anon 与 authenticated。`bridge_claim` 先把超时（`timeout`）或次数已满且租约结束（`max_attempts`）的行置为 failed，再用一条 `FOR UPDATE SKIP LOCKED` 领取。服务端领取时传的租约是 1080 秒（18 分钟，长过 worker 的 15 分钟单任务上限加 3 分钟余量；0019 的 SQL 默认值仍是 120，服务端不使用），上限 3 次，总时限 15 分钟。`bridge_complete` 只接受当前未过期租约的持有者，否则不改行。`bridge_purge` 把超过 24 小时的 `payload_redacted` 和 `result` 置空，保留 id、status、时间和 attempts。`POST /api/internal/cron` 在鉴权通过后调用一次 `purgeBridgeJobs`。生产或没有 service key 时这次调用直接返回，不访问数据库。
 
 入队前用与简历兜底相同的正则拒绝手机号、邮箱和身份证号，命中抛 `BridgePayloadError`，不插入。同一 `idempotency_key` 再次入队返回已有行。调用方轮询退避 5–15 秒；超时的 `error` 是 `timeout`，由调用方映射为 `AI_TIMEOUT`。本任务不启动 worker，也不打开终端或浏览器。
 
@@ -3360,3 +3360,14 @@ J22 确认文案仍是附录 F `prep.resume_delete_confirm`。`DELETE /api/v1/fi
 | 白名单判断前后没有 env 分支 | automated | web/tests/static/invite-gate.test.ts:whitelisted 前后没有 env 或 config 分支 |
 | 非本机 URL 不写名单且已有行不进 POST | automated | web/tests/static/local-trial.test.ts:邀请写入只在本机校验通过后发生，已有行不进入 POST |
 | dev 本机 403 打 hint 且响应仍是 S25 | automated | web/tests/server/auth/trial-invite-hint.test.ts:NOT_INVITED 的响应仍是 S25，日志不含邮箱 |
+
+## FX-bridge-lease 租约长过 worker 单任务上限
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 SQL、不加迁移、不改 openapi、不加可见文案。`BRIDGE_LEASE_SECONDS` 由 `BRIDGE_WORKER_JOB_LIMIT_MS`（与 worker 的 `JOB_LIMIT_MS` 一致）加 3 分钟余量得出，为 1080 秒。worker 不续租，超过 120 秒的任务不再因租约到期被 `/complete` 拒成 409、也不会被再次领取重跑。代价：租约长过 15 分钟总时限，worker 崩溃后任务不会在租约内被重领，到总时限置为 `timeout`，`max_attempts` 重领实际不再触发。续租心跳需要迁移，另排。`MemoryBridgeRepo` 的租约可注入，`repo.test.ts` 按 SQL 默认 120 秒测租约机制。
+
+| check | result | evidence |
+|---|---|---|
+| 租约毫秒数大于 worker 单任务上限加 120 秒，且与 worker 常量一致 | automated | web/tests/server/bridge/lease.test.ts:租约长过 worker 单任务上限加两分钟 |
+| Supabase 领取把新租约传给 bridge_claim | automated | web/tests/server/bridge/lease.test.ts:领取时把 1080 秒租约传给 bridge_claim |
+| 内存仓库在 15 分钟后仍认当前持有者 | automated | web/tests/server/bridge/lease.test.ts:内存仓库跑满 15 分钟后仍能 complete |
+| worker 崩溃后不在租约内被重领，到总时限置为 timeout | automated | web/tests/server/bridge/lease.test.ts:worker 崩溃后不在租约内被重领，到总时限置为 timeout |

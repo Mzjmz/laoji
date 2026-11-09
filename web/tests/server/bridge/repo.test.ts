@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BRIDGE_LEASE_SECONDS,
   BRIDGE_MAX_ATTEMPTS,
   BRIDGE_POLL_MAX_SECONDS,
   BRIDGE_POLL_MIN_SECONDS,
@@ -11,11 +10,13 @@ import {
   type BridgeKind,
 } from '@/server/bridge/repo';
 
-const LEASE = BRIDGE_LEASE_SECONDS * 1000;
+// 这里测 0019 的租约机制，按 SQL 默认 lease_seconds=120 构造。服务端实际租约见 lease.test.ts。
+const LEASE_SECONDS = 120;
+const LEASE = LEASE_SECONDS * 1000;
 
 function harness() {
   let t = Date.parse('2026-10-28T00:00:00.000Z');
-  const repo = new MemoryBridgeRepo(() => new Date(t));
+  const repo = new MemoryBridgeRepo(() => new Date(t), LEASE_SECONDS);
   return {
     repo,
     advance(ms: number) {
