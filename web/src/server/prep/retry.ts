@@ -32,8 +32,8 @@ import { boundReservationRepo } from '@/server/prep/reservation-supabase';
 
 /**
  * 对齐 0003 quota_retry_start / quota_step2_failed 的列。
- * 岗位解析预留记在 quota_usage，没有 quota_reserve 行，所以账本单独 upsert 到 quota_reservation，
- * 不调用 quota_reserve / quota_finish（那两个会再改 quota_usage）。
+ * 岗位解析预留记在 quota_usage。流水线若已有本卡 reserved 行，重试沿用那一行（不改 idem_key），
+ * 不调用 quota_reserve / quota_finish（那两个会再改 quota_usage）。没有 reserved 行才 upsert retry-ledger。
  * 每卡、每用户当日次数不写额度：数 event 表当天（上海 0 点起，含起点、不含次日 0 点）
  * name=jd_analyze_step_retry 的行。用户按 user_id，卡按 props.job_card_id。
  * 下面的 Map 只缓存账本。clearRetryLedger 不清事件行。
@@ -143,10 +143,34 @@ async function retryCounts(ctx: Ctx, jobCardId: string, day: string) {
   return { card, user };
 }
 
-/** 步骤 2 失败后的预留。已有行沿用受理日，不跟卡的 updated_at 走。 */
+/** 进程内租约对齐已采纳的 reserved 行，提交步骤时令牌才对得上。 */
+function alignPrepLease(rec: Reservation): void {
+  const live = prepReservation(rec.jobCardId);
+  if (
+    live &&
+    live.leaseToken === rec.leaseToken &&
+    live.status === rec.status &&
+    live.phase === rec.phase
+  ) {
+    return;
+  }
+  openPrepReservation({
+    jobCardId: rec.jobCardId,
+    userId: rec.userId,
+    acceptedAt: new Date(Date.parse(`${rec.quotaDate}T04:00:00.000Z`)),
+    phase: rec.phase,
+    expiresAt: new Date(rec.expiresAt).toISOString(),
+    leaseToken: rec.leaseToken,
+  });
+}
+
+/** 步骤 2 失败后的预留。已有本卡 reserved 行就沿用（含流水线 idem），不跟卡的 updated_at 走。 */
 async function adoptStep2(ctx: Ctx, row: JobCardRow): Promise<Reservation> {
   const prev = await loadReservation(ctx, row.id);
-  if (prev) return prev;
+  if (prev) {
+    if (prev.status === 'reserved') alignPrepLease(prev);
+    return prev;
+  }
   const quotaDate = shanghaiDate(new Date(row.updated_at));
   const created: Reservation = {
     id: crypto.randomUUID(),
@@ -263,6 +287,8 @@ async function quotaStep2Failed(
 async function settleOnce(ctx: Ctx, rec: Reservation, token: string, nowMs: number): Promise<void> {
   if (prepReservation(rec.jobCardId)?.status === 'settled') {
     rec.status = 'settled';
+    // 次数已在步骤落库时结过。这里只把同一条预留写成 settled，不再 settleQuota。
+    await persist(ctx, rec);
     return;
   }
   const ok = await settlePrepReservation(rec.jobCardId, token, nowMs, () =>

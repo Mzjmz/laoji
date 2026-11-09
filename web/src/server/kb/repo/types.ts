@@ -366,15 +366,15 @@ export interface Repo {
   releaseQuota(userId: string, key: string, date: string): Promise<void>;
   /**
    * 本卡失败步重试账本。没有行返回 null。
-   * 按 user_id + job_card_id + 固定 idem_key 读 quota_reservation，不调 RPC。
+   * 先读本卡 status=reserved 的 jobprep_daily（流水线用过的 idem_key 都算），没有再读 retry-ledger。不调 RPC。
    */
   getJobprepRetryReservation(
     userId: string,
     jobCardId: string,
   ): Promise<JobprepRetryReservation | null>;
   /**
-   * 写入或覆盖本卡账本（idem_key 唯一）。
-   * 直接 upsert 行，不调用 quota_reserve / quota_finish，避免再改 quota_usage。
+   * 已有本卡预留则更新那一行，不新插 reserved。没有行才 upsert retry-ledger。
+   * 不调用 quota_reserve / quota_finish，避免再改 quota_usage。
    */
   saveJobprepRetryReservation(row: JobprepRetryReservation): Promise<void>;
 

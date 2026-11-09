@@ -225,20 +225,25 @@ describe('SupabaseCoreRepo', () => {
       step2FailedAt: '2026-10-28T02:00:00.000Z',
       releaseReason: null,
     };
+    const stored = {
+      id: row.id,
+      user_id: row.userId,
+      job_card_id: row.jobCardId,
+      quota_date: row.quotaDate,
+      status: row.status,
+      phase: row.phase,
+      lease_token: row.leaseToken,
+      expires_at: row.expiresAt,
+      step2_failed_at: row.step2FailedAt,
+      release_reason: row.releaseReason,
+    };
+    let calls = 0;
     const svc = fake({
-      quota_reservation: {
-        data: {
-          id: row.id,
-          user_id: row.userId,
-          job_card_id: row.jobCardId,
-          quota_date: row.quotaDate,
-          status: row.status,
-          phase: row.phase,
-          lease_token: row.leaseToken,
-          expires_at: row.expiresAt,
-          step2_failed_at: row.step2FailedAt,
-          release_reason: row.releaseReason,
-        },
+      quota_reservation: () => {
+        calls += 1;
+        // save 先按 id、再按本卡 reserved 查找。都没有才 upsert。get 再读到这一行。
+        if (calls <= 2) return { data: null };
+        return { data: stored };
       },
     });
     const repo = core(null, svc);
