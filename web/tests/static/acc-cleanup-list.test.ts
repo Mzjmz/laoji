@@ -7,7 +7,6 @@ const snapCounts = { categories: 99, spaces: 11, conversations: 42, events: 3, l
 const bossIds = Array.from({ length: 23 }, (_, i) => `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`);
 const JOB = '00000000-0000-4000-8000-000000000099';
 const T0 = '2026-11-09T10:00:00Z';
-const counts = Object.entries(snapCounts).map(([key, value]) => `bcount|${key}|${value}`);
 const stdout = (patch: { status?: string; at?: string; open?: string; extra?: string; counts?: Record<string, number> } = {}) => {
   const c = patch.counts ?? snapCounts;
   const lines = Object.entries(c).map(([key, value]) => `bcount|${key}|${value}`);
