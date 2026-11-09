@@ -145,7 +145,7 @@ echo $!
 3. `npm --prefix web run build`。
 4. 按上面的停止步骤，用记下的 PID 结束正在跑的 Next。
 5. 再执行 `APP_ENV=staging npm --prefix web run start`，记下新的 PID。
-6. 健康检查：`node scripts/ops/health-check.mjs`。退出码 0，且输出里有 `health-check: pass`。用法是 `node scripts/ops/health-check.mjs [--dry]`。回滚核对用默认实查。`--dry` 不连接。脚本拒绝非本机的 `SUPABASE_URL` 或 `SUPABASE_DB_URL`。不把地址写成生产域名。`web/tests/static/health-check.test.ts` 已有一条 `it.fails`（DEFECT）：表探针在 PostgreSQL 15 上 `limit 0 union all` 语法错误。本节不改那个脚本。实查因此失败时停下来看输出，不要改成按进程名停止，也不要执行迁移去绕过。
+6. 健康检查：`node scripts/ops/health-check.mjs`。退出码 0，且输出里有 `health-check: pass`。用法是 `node scripts/ops/health-check.mjs [--dry]`。回滚核对用默认实查。`--dry` 不连接。脚本拒绝非本机的 `SUPABASE_URL` 或 `SUPABASE_DB_URL`。不把地址写成生产域名。表探针的 `LIMIT` 写在括号里，PostgreSQL 15 可以解析。实查失败时停下来看输出，不要改成按进程名停止，也不要执行迁移去绕过。
 7. staging 迁移只前滚。任何远程迁移都要老板单独批准。未批准不执行。不 `db push`，不 `db reset`，不改已合并的迁移文件。构建和启动不包含迁移。脚本里的迁移步骤只调用 `bash scripts/check-migrations.sh supabase/migrations`。
 
 `scripts/staging/deploy.sh --apply` 还会执行脚本里其余已打印的步骤，包括只读 SQL、发码探测，以及不会返回的启动命令。停止和健康检查不靠 `--apply`。不要对生产执行 `--apply`。

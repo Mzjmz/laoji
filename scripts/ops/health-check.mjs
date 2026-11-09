@@ -26,7 +26,7 @@ const SQL_LINE = [
   /^begin;$/,
   /^set local transaction_read_only = on;$/,
   /^select 'version:' \|\| version from supabase_migrations\.schema_migrations order by version;$/,
-  /^select 'table:[a-z_]+' from \(select 1 from public\.[a-z_]+ limit 0 union all select 1\) as probe limit 1;$/,
+  /^select 'table:[a-z_]+' from \(\(select 1 from public\.[a-z_]+ limit 0\) union all select 1\) as probe limit 1;$/,
   /^rollback;$/,
 ];
 
@@ -148,7 +148,7 @@ export function readOnlySql(tables) {
   for (const table of tables) {
     if (!/^[a-z_]+$/.test(table)) throw new Error('sql');
     lines.push(
-      `select 'table:${table}' from (select 1 from public.${table} limit 0 union all select 1) as probe limit 1;`,
+      `select 'table:${table}' from ((select 1 from public.${table} limit 0) union all select 1) as probe limit 1;`,
     );
   }
   lines.push('rollback;');

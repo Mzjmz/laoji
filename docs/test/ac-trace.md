@@ -3179,3 +3179,11 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 运行：本机 API `127.0.0.1:55321`，Mailpit `127.0.0.1:55324`。在 `wt/tmp-T71-03` 用缓存的 Supabase CLI 2.122.0 执行 `status -o env`，只把 `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 放进测试进程。在 `web` 目录：`pnpm exec vitest run tests/db/auth-otp-http.test.ts tests/db/auth-session.test.ts --maxWorkers=1 --no-file-parallelism`。
 
 用例：`web/tests/db/auth-otp-http.test.ts`。附录 E 的 AC-01 证据行仍指向原来的 mock 用例。
+
+## T82-04 health-check 表探针 PG15 语法
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`scripts/ops/health-check.mjs` 的表探针改为 `((select 1 from public.<t> limit 0) union all select 1)`。白名单正则同步。`web/tests/static/health-check.test.ts` 里原先标 `it.fails` 的这条改为 `it`，断言仍是不含 `limit 0 union all`。只读，不写库。依据是运维巡检，附录 E 没有独立编号。
+
+用例：`web/tests/static/health-check.test.ts`。附录 E 没有对应的新行。
