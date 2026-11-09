@@ -111,6 +111,7 @@ function asTask(row: TaskDb): OrganizeTaskRow | null {
  * 会话 / 整理 / qa·organize·ppt 额度。额度写入走 service_role（quota_usage 对用户只读）。
  * qa_daily、organize_daily、ppt_daily 不能调用 quota_reserve（该函数拒绝这三种 kind）。
  * 读到的 used 与 reserved 对不上就重读，避免并发把绝对写入盖掉。
+ * 释放的比较更新重试耗尽时只记日志并返回，不抛，避免盖住调用方原来的错误。
  */
 export abstract class SupabaseChatRepo extends SupabaseBase {
   private async limitOf(u: string, key: string): Promise<number> {
@@ -218,7 +219,14 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
     }
     const last = await this.usageRow(u, key, date);
     if (!last || last.reserved <= 0) return;
-    throw new Error('db error quota_contention');
+    // quota_usage 没有单独的预留 uuid。reservation_id 用主键 user_id:date:key。scene 是额度键。
+    console.error(
+      JSON.stringify({
+        code: 'QUOTA_RELEASE_EXHAUSTED',
+        reservation_id: `${u}:${date}:${key}`,
+        scene: key,
+      }),
+    );
   }
 
   async getJobprepRetryReservation(
