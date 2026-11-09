@@ -8,16 +8,59 @@ param(
 
 $ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Continue'
+$Script:PortsClaimed = $false
 
-$Cli = 'D:\developSoftware\nodeJs24\node_cache\_npx\91eb58246759989d\node_modules\supabase\dist\supabase.js'
+# CLI: SUPABASE_CLI or GATE_ISODB_CLI when that file exists. Else supabase\dist\supabase.js
+# one level under the _npx cache next to node, next to node's parent, or %LOCALAPPDATA%\npm-cache\_npx.
+# Keep the pinned path when the scan sees it; else the newest hit; else the pinned path. A missing file fails later. This script does not launch a package runner.
+# Work files, including .env.gate, live under this D: root. Not the process temp directory on C:.
+$FallbackCli = 'D:\developSoftware\nodeJs24\node_cache\_npx\91eb58246759989d\node_modules\supabase\dist\supabase.js'
 $Root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$Work = Join-Path (Join-Path $env:TEMP 'gate-isodb') $Name
+$GateRoot = 'D:\codeSpace\BigModel\laoji\tmp\gate-isodb'
+New-Item -ItemType Directory -Path $GateRoot -Force | Out-Null
+$Work = Join-Path $GateRoot $Name
 $projectId = 'gate-' + $Name
 
 function Fail([string]$Message) {
+  if ($Script:PortsClaimed) {
+    $Script:PortsClaimed = $false
+    try { Release-OwnClaims } catch { }
+  }
   [Console]::Error.WriteLine("gate-isodb: $Message")
   exit 1
 }
+
+function Resolve-GateCli {
+  foreach ($key in @('SUPABASE_CLI', 'GATE_ISODB_CLI')) {
+    $candidate = [Environment]::GetEnvironmentVariable($key)
+    if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { return $candidate }
+  }
+  $roots = New-Object System.Collections.Generic.List[string]
+  $nodeCmd = Get-Command node.exe -ErrorAction SilentlyContinue
+  if (-not $nodeCmd) { $nodeCmd = Get-Command node -ErrorAction SilentlyContinue }
+  if ($nodeCmd) {
+    $nodeDir = Split-Path -Parent $nodeCmd.Source
+    $roots.Add((Join-Path $nodeDir 'node_cache\_npx'))
+    $roots.Add((Join-Path (Split-Path -Parent $nodeDir) 'node_cache\_npx'))
+  }
+  if ($env:LOCALAPPDATA) { $roots.Add((Join-Path $env:LOCALAPPDATA 'npm-cache\_npx')) }
+  $best = $null; $bestTime = [datetime]::MinValue; $sawFallback = $false
+  foreach ($root in $roots) {
+    if (-not (Test-Path -LiteralPath $root)) { continue }
+    foreach ($hashDir in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
+      $candidate = Join-Path $hashDir.FullName 'node_modules\supabase\dist\supabase.js'
+      if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+      if ($candidate -eq $FallbackCli) { $sawFallback = $true }
+      $when = (Get-Item -LiteralPath $candidate).LastWriteTime
+      if ($when -gt $bestTime) { $bestTime = $when; $best = $candidate }
+    }
+  }
+  if ($sawFallback) { return $FallbackCli }
+  if ($best) { return $best }
+  return $FallbackCli
+}
+
+$Cli = Resolve-GateCli
 
 function Invoke-GateCli([string]$Cwd, [string[]]$CliArgs) {
   $nodeCmd = Get-Command node.exe -ErrorAction SilentlyContinue
@@ -25,7 +68,7 @@ function Invoke-GateCli([string]$Cwd, [string[]]$CliArgs) {
   if (-not $nodeCmd) { Fail 'node missing' }
   if (-not (Test-Path -LiteralPath $Cli)) { Fail 'cli missing' }
   $dir = $Cwd
-  if (-not (Test-Path -LiteralPath $dir)) { $dir = $env:TEMP }
+  if (-not (Test-Path -LiteralPath $dir)) { $dir = $GateRoot }
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $nodeCmd.Source
   $psi.WorkingDirectory = $dir
@@ -54,7 +97,7 @@ function Invoke-GateCli([string]$Cwd, [string[]]$CliArgs) {
 }
 
 function Stop-GateProject {
-  $cwd = $env:TEMP
+  $cwd = $GateRoot
   $cliArgs = @('stop', '--project-id', $projectId, '--no-backup', '--yes')
   if (Test-Path -LiteralPath (Join-Path $Work 'supabase\config.toml')) {
     $cwd = $Work
@@ -64,19 +107,90 @@ function Stop-GateProject {
   return $result.Code
 }
 
+# Two -Up processes share Local\gate-isodb-ports. Claims go in $GateRoot\.port-locks
+# before the mutex is released, so the next -Up cannot take the same 561xx ports.
+function Get-PortLockDir {
+  $dir = Join-Path $GateRoot '.port-locks'
+  New-Item -ItemType Directory -Path $dir -Force | Out-Null
+  return $dir
+}
+function Read-Claim([string]$Path) {
+  $name = ''; $claimPid = 0
+  foreach ($line in ([IO.File]::ReadAllText($Path) -split '\r?\n')) {
+    if ($line -match '^name=([a-z0-9](?:[a-z0-9-]{0,30})?)$') { $name = $Matches[1] }
+    elseif ($line -match '^pid=(\d+)$') { [void][int]::TryParse($Matches[1], [ref]$claimPid) }
+  }
+  return @{ Name = $name; Pid = $claimPid }
+}
+function Test-ClaimLive($claim) {
+  if (-not $claim.Name -or $claim.Pid -le 0) { return $false }
+  return [bool](Get-Process -Id $claim.Pid -ErrorAction SilentlyContinue)
+}
+function Remove-OwnClaimFiles {
+  $dir = Join-Path $GateRoot '.port-locks'
+  if (-not (Test-Path -LiteralPath $dir)) { return }
+  foreach ($file in @(Get-ChildItem -LiteralPath $dir -Filter '*.lock' -File -ErrorAction SilentlyContinue)) {
+    $claim = Read-Claim $file.FullName
+    if ($claim.Name -ne $Name) { continue }
+    if ($claim.Pid -ne $PID -and (Test-ClaimLive $claim)) { continue }
+    Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
+  }
+}
+function Enter-PortMutex {
+  $mutex = New-Object System.Threading.Mutex($false, 'Local\gate-isodb-ports')
+  $held = $false
+  try { $held = $mutex.WaitOne(30000) } catch {
+    $ex = $_.Exception
+    $abandoned = $ex -is [System.Threading.AbandonedMutexException] -or $ex.InnerException -is [System.Threading.AbandonedMutexException]
+    if ($abandoned) { $held = $true } else { $mutex.Dispose(); throw }
+  }
+  if (-not $held) { $mutex.Dispose(); Fail 'port lock' }
+  return $mutex
+}
+function Exit-PortMutex($mutex) {
+  try { [void]$mutex.ReleaseMutex() } catch { }
+  $mutex.Dispose()
+}
+function Release-OwnClaims {
+  $mutex = Enter-PortMutex
+  try { Remove-OwnClaimFiles } finally { Exit-PortMutex $mutex }
+}
 function Get-FreePorts([int]$Count) {
-  $busy = @{}
-  foreach ($listener in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()) {
-    $busy[[int]$listener.Port] = $true
-  }
-  $found = @()
-  $port = 56100
-  while ($found.Count -lt $Count -and $port -le 56999) {
-    if (-not $busy.ContainsKey($port)) { $found += $port }
-    $port++
-  }
-  if ($found.Count -lt $Count) { Fail 'no free ports' }
-  return ,$found
+  $mutex = Enter-PortMutex
+  try {
+    Remove-OwnClaimFiles
+    $busy = @{}
+    foreach ($listener in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()) {
+      $busy[[int]$listener.Port] = $true
+    }
+    $dir = Get-PortLockDir
+    foreach ($file in @(Get-ChildItem -LiteralPath $dir -Filter '*.lock' -File -ErrorAction SilentlyContinue)) {
+      $locked = 0
+      if (-not [int]::TryParse($file.BaseName, [ref]$locked) -or $locked -lt 56100 -or $locked -gt 56999) { continue }
+      $claim = Read-Claim $file.FullName
+      if (Test-ClaimLive $claim) { $busy[$locked] = $true } else { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue }
+    }
+    $found = @(); $port = 56100
+    while ($found.Count -lt $Count -and $port -le 56999) {
+      if (-not $busy.ContainsKey($port)) { $found += $port }
+      $port++
+    }
+    if ($found.Count -lt $Count) { Fail 'no free ports' }
+    $Script:PortsClaimed = $true
+    $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes("name=$Name`npid=$PID`n")
+    try {
+      foreach ($chosen in $found) {
+        $path = Join-Path $dir ([string]$chosen + '.lock')
+        $stream = New-Object System.IO.FileStream($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+      }
+    } catch {
+      Remove-OwnClaimFiles
+      $Script:PortsClaimed = $false
+      Fail 'port lock'
+    }
+    return ,$found
+  } finally { Exit-PortMutex $mutex }
 }
 
 function Write-GateConfig([int[]]$Ports) {
@@ -144,11 +258,13 @@ function Get-MigrationCount {
   return $n
 }
 
+if ($MyInvocation.InvocationName -ne '.') {
 if ($Up -eq $Down) { Fail 'choose -Up or -Down' }
 if ($Name -notmatch '^[a-z0-9]([a-z0-9-]{0,30})?$') { Fail 'bad name' }
 
 if ($Down) {
   $code = Stop-GateProject
+  Release-OwnClaims
   if (Test-Path -LiteralPath $Work) { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
   if (Test-Path -LiteralPath $Work) { Fail 'remove failed' }
   if ($code -ne 0) { Fail 'stop failed' }
@@ -207,3 +323,4 @@ Write-Output 'SERVICE_ROLE_KEY'
 Write-Output $uri.Port
 Write-Output "MAILPIT_URL`n$($mailUri.Port)`nGATE_DB_CONTAINER`n$dbContainer`nDB_PORT`n$dbListen"
 exit 0
+}

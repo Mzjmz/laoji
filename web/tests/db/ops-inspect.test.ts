@@ -1,7 +1,9 @@
 /**
- * 巡检 SQL。没有本机 URL 时 gate() 跳过，不连接远程库。
+ * 巡检 SQL。没有本机 URL 时 gate() 直接拒绝，不跳过，不连接远程库。
  * 只读：不写邮箱、简历、JD、密钥或正文。
  * Docker 上的 inspect.sql 用 pg_stat_user_tables 的插入、更新、删除计数核对没有写入。
+ * 54329 只在 ISOLATED_DB=1 且库名 gate_/gate- 时允许，并且它不是 55321–55324。
+ * 端口不允许时先抛错，不调用 docker。判定见 inspect-slot.ts，断言在 tests/static/inspect-slot.test.ts。
  * 本机 Supabase 与别的 db 用例共用，这里只发 count / select，不比较全表行数。
  */
 import { spawnSync } from 'node:child_process';
@@ -10,6 +12,7 @@ import path from 'node:path';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { server } from '@/mocks/node';
+import { resolveInspectTarget, type PortIo } from './inspect-slot';
 import { gate, serviceClient } from './local';
 
 const opened = gate();
@@ -73,43 +76,24 @@ function psqlText(cid: string, database: string, sql: string): string {
   return run.stdout.replaceAll('\r', '').trim();
 }
 
+function realPortIo(): PortIo {
+  return {
+    listIds() {
+      const listed = docker(['ps', '-q', '--filter', 'ancestor=pgvector/pgvector:pg15']);
+      expect(listed.status, listed.stderr.slice(0, 200)).toBe(0);
+      return listed.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    },
+    portsOf(id) {
+      const ports = docker(['inspect', '-f', '{{json .NetworkSettings.Ports}}', id]);
+      expect(ports.status).toBe(0);
+      return ports.stdout;
+    },
+  };
+}
+
 function localInspectDb(): { cid: string; database: string } {
-  const listed = docker(['ps', '-q', '--filter', 'ancestor=pgvector/pgvector:pg15']);
-  expect(listed.status, listed.stderr.slice(0, 200)).toBe(0);
-  const hits: string[] = [];
-  for (const id of listed.stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)) {
-    const ports = docker(['inspect', '-f', '{{json .NetworkSettings.Ports}}', id]);
-    expect(ports.status).toBe(0);
-    if (
-      ports.stdout.includes('"HostIp":"127.0.0.1"') &&
-      ports.stdout.includes('"HostPort":"54329"')
-    ) {
-      hits.push(id);
-    }
-  }
-  expect(hits).toHaveLength(1);
-  const cid = hits[0] ?? '';
-  const names = psqlText(
-    cid,
-    'postgres',
-    "select datname from pg_database where datistemplate = false order by case when datname = 'be1test' then 0 else 1 end, datname",
-  );
-  for (const name of names
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)) {
-    expect(name).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/);
-    const has = psqlText(
-      cid,
-      name,
-      "select case when to_regclass('public.upload_file') is null then 'no' else 'yes' end",
-    );
-    if (has === 'yes') return { cid, database: name };
-  }
-  throw new Error('no local database has public.upload_file');
+  // 54329 的拒绝/允许在 resolveInspectTarget 里完成，并且先于任何 docker 调用。
+  return resolveInspectTarget(realPortIo(), process.env);
 }
 
 function tupleChange(cid: string, database: string): string {
@@ -146,10 +130,7 @@ type Filter = {
 };
 
 describe('local inspect counts', () => {
-  if (!opened.db) {
-    it.skip(opened.skip, () => {});
-    return;
-  }
+  if (!opened.db) throw new Error('refuse env');
   const db = opened.db;
 
   beforeAll(() => {
