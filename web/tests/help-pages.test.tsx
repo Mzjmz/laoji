@@ -141,7 +141,7 @@ describe('AC-16-9 简历隐私帮助页', () => {
   });
 
   it('AC-16-9 未登录可以打开 /help 和 /help/resume-privacy', () => {
-    expect(PUBLIC_ROUTES).toEqual(['/login', '/help']);
+    expect(PUBLIC_ROUTES).toEqual(['/login', '/help', '/terms', '/privacy']);
     const denied = new ApiError(401, { code: 'UNAUTHORIZED', message: '' });
     expect(decide('/help', undefined, denied)).toBe('ok');
     expect(decide('/help/resume-privacy', undefined, denied)).toBe('ok');

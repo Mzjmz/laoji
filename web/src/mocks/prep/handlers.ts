@@ -6,6 +6,7 @@
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import type { PrepChecklistItem } from '@/lib/prep/types';
 import { stickyWarn80 } from '@/lib/quota-warn';
+import { TERMS_VERSION } from '@/lib/terms';
 import { STUB } from '../fixtures';
 import { err, MOCK_BASE } from '../utils';
 import { applyInput } from './card-write';
@@ -138,7 +139,7 @@ export const prepHandlers: HttpHandler[] = [
     return HttpResponse.json({
       wechat_login_enabled: false,
       resume_upload_enabled: st.uploadEnabled,
-      terms_version: 'v1',
+      terms_version: TERMS_VERSION,
       feature_questions_enabled: st.questions,
       job_cards_max: st.cardsMax,
       resume_files_max: st.resumeFilesMax,

@@ -1,3 +1,4 @@
+import { TERMS_VERSION } from '@/lib/terms';
 import type {
   OnboardingPlan,
   CategoryRow,
@@ -50,7 +51,7 @@ export class MemoryRepo implements Repo {
   profiles = new Map<string, ProfileRow>();
   publicConfig: Record<string, unknown> = {
     wechat_login_enabled: false,
-    terms_version: '2026-10-v1',
+    terms_version: TERMS_VERSION,
     resume_upload_enabled: true,
   };
   quotaDefaults: Record<string, number> = {

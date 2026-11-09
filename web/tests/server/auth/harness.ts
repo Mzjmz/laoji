@@ -3,6 +3,7 @@ import { POST as logoutRoute } from '@/app/api/v1/auth/logout/route';
 import { POST as otpRoute } from '@/app/api/v1/auth/otp/route';
 import { POST as refreshRoute } from '@/app/api/v1/auth/refresh/route';
 import { POST as verifyRoute } from '@/app/api/v1/auth/verify/route';
+import { TERMS_VERSION } from '@/lib/terms';
 import { setAuthDeps } from '@/server/auth/deps';
 import { createMemoryStore, createMockMailer, createMockOtp } from '@/server/auth/memory';
 import { createSessionPort } from '@/server/auth/session';
@@ -12,7 +13,7 @@ import type { EventRow } from '@/server/kb/repo/types';
 // 生产判定默认安全（APP_ENV 未设即生产），走 mock 的 auth 测试显式声明 dev。只在 auth 测试局部设置，不动共享 tests/setup.ts。
 vi.stubEnv('APP_ENV', 'dev');
 
-export const TERMS = '2026-10-v1';
+export const TERMS = TERMS_VERSION;
 type Route = (req: Request, ctx: unknown) => Promise<Response>;
 
 export function harness(init?: {

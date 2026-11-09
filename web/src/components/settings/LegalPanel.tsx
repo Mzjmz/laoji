@@ -1,8 +1,8 @@
 import Link from 'next/link';
 
 /**
- * A2 未在本基线，没有 lib/terms.ts 的 TERMS_VERSION。
- * 只链到草稿路由 /terms 与 /privacy。
+ * 草稿正文在 /terms 与 /privacy，版本号只写 TERMS_VERSION。
+ * 定稿前这里仍标明待法务提供。
  */
 export function LegalPanel() {
   return (
