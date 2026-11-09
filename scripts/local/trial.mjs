@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-/** Local trial. Process env only. Never prints secrets or kills another process. */
-import { spawn } from 'node:child_process';
+/** Local trial. Process env only, except the gitignored bridge token file. Never prints secrets. */
+import { execFile, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
@@ -15,6 +17,10 @@ const BASE_FOR = { xai: 'XAI_BASE_URL', openai: 'OPENAI_BASE_URL', deepseek: 'DE
 const REQUIRED = ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'];
 const SECRETS = [...REQUIRED.slice(1), ...Object.values(KEY_FOR), 'LLM_BRIDGE_TOKEN', 'CRON_SECRET', 'PPT_DOWNLOAD_SIGN_SECRET', 'SUPABASE_DB_URL'];
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web');
+const WORKER = path.resolve(WEB, '../tools/bridge-worker/worker.mjs');
+export const BRIDGE_WT_DIR = 'D:\\codeSpace\\BigModel\\laoji\\wt\\bridge-trial';
+const PID_FILE = path.join(BRIDGE_WT_DIR, 'launcher.json');
+const DENY_PIDS = new Set([30012, 32668]);
 const blank = (value) => typeof value !== 'string' || value.trim() === '';
 const done = (code, text) => ({ code, text: text.endsWith('\n') ? text : `${text}\n` });
 const fail = (text) => done(1, text);
@@ -56,15 +62,85 @@ export function classifyDbUrl(raw) {
 export function parseArgs(argv) {
   let port = '3001';
   let fixture;
+  let bridge = false;
+  let stop = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') return { help: true };
+    if (arg === '--bridge') { bridge = true; continue; }
+    if (arg === '--stop') { stop = true; continue; }
     if (arg === '--port') { port = argv[(i += 1)] ?? ''; continue; }
     if (arg === '--fixture') { fixture = argv[(i += 1)] ?? ''; continue; }
     return { error: 'args' };
   }
+  if (stop) return { stop: true };
+  if (bridge && fixture !== undefined) return { error: 'args' };
   if (!/^\d+$/.test(port) || BLOCKED.has(port) || Number(port) > 65535) return { error: 'port' };
-  return { port, fixture };
+  return { port, fixture, bridge };
+}
+
+export function parseEnvFile(text) {
+  const map = {};
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    let value = trimmed.slice(eq + 1).trim();
+    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) value = value.slice(1, -1);
+    map[key] = value;
+  }
+  return map;
+}
+
+export function slotsFrom(raw) {
+  if (raw == null || String(raw).trim() === '') return 6;
+  const n = Number(String(raw).trim());
+  return Number.isInteger(n) && n >= 0 && n <= 32 ? n : 6;
+}
+
+/** Keep an existing token. Append a missing token and the default slot count. */
+export function mergeBridgeEnv(text, token) {
+  const map = parseEnvFile(text);
+  const hadToken = typeof map.LLM_BRIDGE_TOKEN === 'string' && map.LLM_BRIDGE_TOKEN.trim() !== '';
+  const nextToken = hadToken ? map.LLM_BRIDGE_TOKEN.trim() : token;
+  const hadSlots = map.BRIDGE_DEV_SLOTS != null && String(map.BRIDGE_DEV_SLOTS).trim() !== '';
+  let out = String(text ?? '');
+  if (out.length > 0 && !out.endsWith('\n')) out += '\n';
+  if (!hadToken) out += `LLM_BRIDGE_TOKEN=${nextToken}\n`;
+  if (!hadSlots) out += 'BRIDGE_DEV_SLOTS=6\n';
+  return { token: nextToken, slots: slotsFrom(map.BRIDGE_DEV_SLOTS), text: out, wrote: !hadToken || !hadSlots };
+}
+
+export function envFileAllowed(file) {
+  const resolved = path.resolve(file);
+  const upper = resolved.toUpperCase();
+  if (!upper.startsWith('D:\\')) return false;
+  if (process.env.VITEST === 'true') {
+    return upper.startsWith(`${path.resolve(WEB, 'test-results').toUpperCase()}\\`);
+  }
+  return upper === path.resolve(WEB, '.env.local').toUpperCase();
+}
+
+export function ownedCommand(cmd) {
+  const text = String(cmd ?? '').replaceAll('/', '\\').toLowerCase();
+  if (!text || text.includes('grok.exe')) return false;
+  return text.includes('\\tools\\bridge-worker\\worker.mjs')
+    || text.includes('\\scripts\\local\\trial.mjs')
+    || text.includes('\\next\\dist\\bin\\next');
+}
+
+export function stopTargets(record, commands) {
+  const seen = new Set();
+  const out = [];
+  for (const pid of [record?.owner, record?.next, record?.worker]) {
+    if (!Number.isInteger(pid) || pid <= 0 || DENY_PIDS.has(pid) || seen.has(pid)) continue;
+    seen.add(pid);
+    if (ownedCommand(commands?.[pid])) out.push(pid);
+  }
+  return out;
 }
 
 function providerGap(env, provider, baseRequired) {
@@ -77,7 +153,12 @@ function providerGap(env, provider, baseRequired) {
   return { missing };
 }
 
-export function modelDecision(env, fixture) {
+export function modelDecision(env, fixture, bridge = false) {
+  if (bridge) {
+    if (fixture !== undefined) return fail('trial: fail\nargs: fail');
+    if (env.LLM_MODE === 'mock' || env.LLM_PROVIDER === 'mock') return fail('trial: fail\nmodel: fail mock');
+    return { code: 0, mode: 'bridge' };
+  }
   if (fixture !== undefined) {
     if (fixture === '') return fail('trial: fail\nmissing: FIXTURE_URL');
     const got = classifyUrl(fixture);
@@ -126,6 +207,13 @@ export function buildChildEnv(env, decision) {
     delete child.DEEPSEEK_BASE_URL;
     delete child.LLM_BRIDGE_URL;
   }
+  if (decision.mode === 'bridge') {
+    child.LLM_PROVIDER = 'bridge';
+    child.EMBEDDING_PROVIDER = 'mock';
+    child.LLM_BRIDGE_URL = decision.upstream;
+    child.LLM_BRIDGE_TOKEN = decision.token;
+    child.BRIDGE_DEV_SLOTS = String(decision.slots);
+  }
   return child;
 }
 
@@ -136,6 +224,22 @@ function redact(text, env) {
     if (typeof value === 'string' && value.length >= 8) out = out.split(value).join('[redacted]');
   }
   return out.split('local-fixture').join('[redacted]');
+}
+
+function loadBridgeFile(io) {
+  const file = io.envPath ?? path.join(WEB, '.env.local');
+  if (!envFileAllowed(file)) return fail('trial: fail\nenv: fail');
+  let text = '';
+  try { text = readFileSync(file, 'utf8'); } catch (error) {
+    if (error?.code !== 'ENOENT') return fail('trial: fail\nenv: fail');
+  }
+  const existing = parseEnvFile(text).LLM_BRIDGE_TOKEN?.trim() ?? '';
+  const token = existing || (io.randomToken ?? (() => randomBytes(32).toString('hex')))();
+  if (typeof token !== 'string' || token.trim().length < 16 || /[\r\n\s]/.test(token)) return fail('trial: fail\nenv: fail');
+  const merged = mergeBridgeEnv(text, token.trim());
+  if (!merged.wrote) return merged;
+  try { writeFileSync(file, merged.text, { encoding: 'utf8' }); } catch { return fail('trial: fail\nenv: fail'); }
+  return merged;
 }
 
 async function probeAll(env, origin, fetchImpl, fixture) {
@@ -157,17 +261,39 @@ async function probeAll(env, origin, fetchImpl, fixture) {
   return { ok, lines };
 }
 
-export function realFetch(url, headers = {}) {
-  let parsed;
-  try { parsed = new URL(url); } catch { return Promise.reject(new Error('fetch')); }
-  if (parsed.protocol !== 'http:' || !LOCAL.has(parsed.hostname) || parsed.port === '3100' || parsed.port === '3000' || parsed.port === '') {
-    return Promise.reject(new Error('fetch'));
+async function waitClaim(io, origin, token) {
+  const tries = io.claimTries ?? 180;
+  const pause = io.pause ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const url = `${origin}/api/internal/bridge/claim`;
+  const headers = { authorization: `Bearer ${token}`, 'x-bridge-worker': 'trial-health' };
+  for (let i = 0; i < tries; i += 1) {
+    let status = 0;
+    try { status = await io.claim(url, headers); } catch { status = 0; }
+    if (status === 204 || status === 200) return true;
+    if (i < tries - 1) await pause(1000);
   }
+  return false;
+}
+
+function localStatus(url, headers, method) {
+  let parsed;
+  try { parsed = new URL(url); } catch { return method === 'GET' ? Promise.reject(new Error('fetch')) : Promise.resolve(0); }
+  const blocked = parsed.protocol !== 'http:' || !LOCAL.has(parsed.hostname) || parsed.port === '3100' || parsed.port === '3000' || parsed.port === '';
+  if (blocked) return method === 'GET' ? Promise.reject(new Error('fetch')) : Promise.resolve(0);
   return new Promise((resolve) => {
-    const req = http.get(url, { headers, timeout: 3000 }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+    const req = http.request(url, { method, headers, timeout: 3000 }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
     req.on('timeout', () => { req.destroy(); resolve(0); });
     req.on('error', () => resolve(0));
+    req.end();
   });
+}
+
+export function realFetch(url, headers = {}) {
+  return localStatus(url, headers, 'GET');
+}
+
+export function realClaim(url, headers = {}) {
+  return localStatus(url, headers, 'POST');
 }
 
 export function realPortBusy(port) {
@@ -187,9 +313,22 @@ export function realPortBusy(port) {
   });
 }
 
+export async function runStop(io) {
+  const record = await io.readPid();
+  if (!record) return fail('trial: fail\nstop: none');
+  const commands = await io.commands(record);
+  const targets = stopTargets(record, commands);
+  for (const pid of targets) {
+    try { io.kill(pid); } catch { /* already gone */ }
+  }
+  io.clearPid?.();
+  return done(0, `trial: stop\nstopped: ${targets.join(',')}\n`);
+}
+
 export async function runTrial(env, argv, io) {
   const args = parseArgs(argv);
-  if (args.help) return done(0, 'usage: node ../scripts/local/trial.mjs --port 3001 [--fixture <local-url>]');
+  if (args.help) return done(0, 'usage: node ../scripts/local/trial.mjs --port 3001 [--fixture <local-url> | --bridge | --stop]');
+  if (args.stop) return runStop(io);
   if (args.error) return fail(`trial: fail\n${args.error}: fail`);
   const missing = REQUIRED.filter((name) => blank(env[name]));
   if (missing.length > 0) return fail(`trial: fail\nmissing: ${missing.join(', ')}`);
@@ -200,7 +339,7 @@ export async function runTrial(env, argv, io) {
   if (env.VERCEL_ENV === 'production' || env.APP_ENV === 'production' || env.APP_ENV === 'prod') {
     return fail('trial: fail\nurl: fail production');
   }
-  const model = modelDecision(env, args.fixture);
+  const model = modelDecision(env, args.fixture, args.bridge === true);
   if (model.code !== 0) return { code: 1, text: redact(model.text, env) };
   for (const name of ['APP_URL', 'XAI_BASE_URL', 'OPENAI_BASE_URL', 'DEEPSEEK_BASE_URL', 'LLM_BRIDGE_URL']) {
     if (model.mode === 'fixture' && name !== 'APP_URL') continue;
@@ -211,17 +350,64 @@ export async function runTrial(env, argv, io) {
   if (await io.portBusy(Number(args.port))) return fail('trial: fail\nport: busy');
   const probed = await probeAll(env, supabase.origin, io.fetch, model.mode === 'fixture' ? model.upstream : '');
   if (!probed.ok) return { code: 1, text: redact(`trial: fail\n${probed.lines.join('\n')}\n`, env) };
-  const child = buildChildEnv(env, model);
+  let decision = model;
+  if (model.mode === 'bridge') {
+    const loaded = loadBridgeFile(io);
+    if (loaded.code) return { code: 1, text: redact(loaded.text, env) };
+    decision = { ...model, upstream: `http://127.0.0.1:${args.port}`, token: loaded.token, slots: loaded.slots };
+  }
+  const child = buildChildEnv(env, decision);
   if (child.NEXT_PUBLIC_API_MOCKING === 'enabled') return fail('trial: fail\nmsw: on');
   const proc = io.spawn({ port: args.port, env: child });
-  const command = `node ../scripts/local/trial.mjs --port ${args.port}${model.mode === 'fixture' ? ` --fixture ${model.upstream}` : ''}`;
+  let worker;
+  if (decision.mode === 'bridge') {
+    if (typeof io.spawnWorker !== 'function' || typeof io.claim !== 'function') {
+      proc.kill();
+      return fail('trial: fail\nstart: fail');
+    }
+    const spec = {
+      args: [WORKER],
+      env: { ...child, BRIDGE_WT_DIR },
+      windowsHide: true,
+      shell: false,
+    };
+    worker = io.spawnWorker(spec);
+    const healthy = await waitClaim(io, decision.upstream, decision.token);
+    if (!healthy) {
+      worker.kill();
+      proc.kill();
+      return { code: 1, text: redact('trial: fail\nbridge: fail\n', { ...env, LLM_BRIDGE_TOKEN: decision.token }) };
+    }
+    io.writePid?.({ owner: process.pid, next: proc.pid, worker: worker.pid });
+  }
+  const command = `node ../scripts/local/trial.mjs --port ${args.port}${
+    decision.mode === 'fixture' ? ` --fixture ${decision.upstream}` : decision.mode === 'bridge' ? ' --bridge' : ''
+  }`;
   const lines = [
     'trial: pass', 'supabase: 127.0.0.1:55321', ...probed.lines, 'msw: off', 'otp: supabase',
     'prep_repo: supabase', 'ppt_repo: supabase', 'app_env: dev', `port: ${args.port}`,
-    `url: http://127.0.0.1:${args.port}/login`, model.mode === 'fixture' ? 'model: fixture' : 'model: local',
-    ...(model.mode === 'fixture' ? ['label: 合成结果，只验证接线'] : []), `pid: ${proc.pid}`, `command: ${command}`,
+    `url: http://127.0.0.1:${args.port}/login`,
+    decision.mode === 'fixture' ? 'model: fixture' : decision.mode === 'bridge' ? 'model: bridge' : 'model: local',
+    ...(decision.mode === 'fixture' ? ['label: 合成结果，只验证接线'] : []),
+    ...(decision.mode === 'bridge' ? ['embedding: mock', `slots: ${decision.slots}`, `worker: ${worker.pid}`] : []),
+    `pid: ${proc.pid}`, `command: ${command}`,
   ];
-  return { code: 0, text: redact(`${lines.join('\n')}\n`, env), env: child, pid: proc.pid };
+  return {
+    code: 0,
+    text: redact(`${lines.join('\n')}\n`, decision.token ? { ...env, LLM_BRIDGE_TOKEN: decision.token } : env),
+    env: child,
+    pid: proc.pid,
+  };
+}
+
+const stops = [];
+function trackChild(child) {
+  const stop = () => { if (child.exitCode === null && child.pid) child.kill(); };
+  if (stops.push(stop) === 1) {
+    const stopAll = () => { for (const fn of stops) fn(); };
+    for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { stopAll(); process.exit(0); });
+  }
+  return { pid: child.pid ?? 0, kill: stop };
 }
 
 function realSpawn(spec) {
@@ -229,11 +415,31 @@ function realSpawn(spec) {
   const child = spawn(process.execPath, [nextBin, 'dev', '--hostname', '127.0.0.1', '--port', String(spec.port)], {
     cwd: WEB, env: spec.env, stdio: 'inherit', windowsHide: true,
   });
-  const stop = () => { if (child.exitCode === null && child.pid) child.kill(); };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
-  child.on('exit', (code) => process.exit(code ?? 0));
-  return { pid: child.pid ?? 0, kill: stop };
+  child.on('exit', (code) => { for (const fn of stops) fn(); process.exit(code ?? 0); });
+  return trackChild(child);
+}
+
+function realSpawnWorker(spec) {
+  return trackChild(spawn(process.execPath, spec.args, {
+    cwd: path.dirname(spec.args[0]), env: spec.env, stdio: 'ignore', windowsHide: true, shell: false,
+  }));
+}
+
+function commandOf(pid) {
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { windowsHide: true, timeout: 8000 }, (err, stdout) => resolve(err ? '' : String(stdout ?? '')));
+  });
+}
+
+function readPid() {
+  try { return JSON.parse(readFileSync(PID_FILE, 'utf8')); } catch { return null; }
+}
+function writePid(record) {
+  mkdirSync(BRIDGE_WT_DIR, { recursive: true });
+  writeFileSync(PID_FILE, `${JSON.stringify({ owner: record.owner, next: record.next, worker: record.worker })}\n`);
+}
+function clearPid() {
+  try { unlinkSync(PID_FILE); } catch { /* none */ }
 }
 
 function ranAsCli() {
@@ -242,7 +448,20 @@ function ranAsCli() {
 }
 
 if (ranAsCli()) {
-  runTrial(process.env, process.argv.slice(2), { fetch: realFetch, portBusy: realPortBusy, spawn: realSpawn })
-    .then((result) => { process.stdout.write(result.text); if (result.code !== 0) process.exit(result.code); })
+  const argv = process.argv.slice(2);
+  const opening = parseArgs(argv).stop
+    ? runStop({
+      readPid,
+      clearPid,
+      kill: (pid) => process.kill(pid),
+      commands: async (record) => Object.fromEntries(await Promise.all(
+        [record?.owner, record?.next, record?.worker].filter((pid) => Number.isInteger(pid) && pid > 0).map(async (pid) => [pid, await commandOf(pid)]),
+      )),
+    })
+    : runTrial(process.env, argv, {
+      fetch: realFetch, portBusy: realPortBusy, spawn: realSpawn, spawnWorker: realSpawnWorker, claim: realClaim,
+      envPath: path.join(WEB, '.env.local'), writePid,
+    });
+  opening.then((result) => { process.stdout.write(result.text); if (result.code !== 0) process.exit(result.code); })
     .catch(() => { process.stdout.write('trial: fail\nstart: fail\n'); process.exit(1); });
 }
