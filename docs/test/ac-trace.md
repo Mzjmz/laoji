@@ -3142,3 +3142,12 @@ GET /quota 的 items 里没有传入的 key 时不渲染。`remaining=0` 使用�
 | check | result | evidence |
 |---|---|---|
 | 超时写成 failed 时记一条 export_md，success=false，entry_count=0；两次 GET 只记一条；埋点抛错时 GET 仍返回 failed | automated | web/tests/server/export/stale.test.ts:判超时成功时恰好记一条 export_md |
+
+
+## T77-03 staging 导出复测与 D1 download-link
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不改阈值。附录 E 的 AC-G-4 证据行仍指向 `web/tests/components/lazy-ppt-panel.test.tsx`。本项不关闭 AC-G-4。附录 E 的 AC-12-9 证据行不改。
+
+2026-11-09 在 staging 上只复测了 `t72-exp` 的 1,000 条导出，10 个样本，报告在 `docs/perf/staging-c17b-export-recheck-2026-11-09.md`。p50 10.740 s，p75 13.824 s，p95 20.951 s，10 个样本都在 60 秒以内。测点只有上海这一台电脑。`scripts/perf/cleanup.mjs --target staging` 成功的那次退出码 0，带标签条目、该用户导出任务和 `exports` 对象都是 0。
+
+同一轮用两个 `t7703-*@example.test` 用户核对 download-link。A 请求随机 uuid，以及 A 请求 B 名下 `file_key` 为空的项目，都是 404 `NOT_FOUND`，响应里没有 `url`。没有发 OTP。结束后这类用户是 0。
