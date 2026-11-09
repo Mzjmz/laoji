@@ -107,7 +107,7 @@ async function prefixedIds(admin: SupabaseClient): Promise<string[]> {
     if (listed.error) throw new Error('list users failed');
     for (const user of listed.data.users) {
       const email = user.email?.toLowerCase() ?? '';
-      if (email.startsWith('t8203-') && email.endsWith('@example.test')) ids.push(user.id);
+      if (email.startsWith('tfxfd-') && email.endsWith('@example.test')) ids.push(user.id);
     }
     if (listed.data.users.length < 200) break;
   }
@@ -135,7 +135,7 @@ test('AC-09-47 上传合成简历建卡，确认 prep.resume_delete_confirm 后�
   const admin = createClient(supabaseUrl, must('SUPABASE_SERVICE_ROLE_KEY'), {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const email = `t8203-${crypto.randomUUID()}@example.test`;
+  const email = `tfxfd-${crypto.randomUUID()}@example.test`;
   const password = `Local-${crypto.randomUUID()}`;
   const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (created.error || !created.data.user)
@@ -265,9 +265,6 @@ test('AC-09-47 上传合成简历建卡，确认 prep.resume_delete_confirm 后�
       );
       await confirm.getByRole('button', { name: '确认删除' }).click();
       const deletedRes = await pending;
-      if (deletedRes.status() !== 204) {
-        test.fail(true, 'DEFECT: DELETE /files/{id} 未注册 kb deps，返回 500');
-      }
       expect(deletedRes.status()).toBe(204);
       await expect(confirm).toBeHidden();
       await expect(editor.getByRole('button', { name: '删除简历' })).toHaveCount(0);

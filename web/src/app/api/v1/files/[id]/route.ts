@@ -1,3 +1,4 @@
+import '@/server/kb/deps';
 import { getDeps, requireUser } from '@/server/kb/context';
 import { handle, noContent } from '@/server/http/respond';
 import { getResumeDeps, handleDeleteFile } from '@/server/resume';
