@@ -103,7 +103,8 @@ export const COPY = {
   "chat.example_1": "项目经历怎么讲才不像流水账？",
   "chat.example_2": "帮我出 3 道 Hive 调优题",
   "chat.example_3": "Flink 反压是怎么回事？",
-  "auth.local_mailbox_hint": "本机试用：验证码发到本机收件箱 http://127.0.0.1:55324（桌面「老己-收验证码」），不会发到你的真实邮箱"
+  "auth.local_mailbox_hint": "本机试用：验证码发到本机收件箱 http://127.0.0.1:55324（桌面「老己-收验证码」），不会发到你的真实邮箱",
+  "ppt.outline_generating": "正在生成大纲，完成后自动进入下一步…"
 } as const;
 export type CopyKey = keyof typeof COPY;
 export const ERROR_TABLE = [
