@@ -70,7 +70,13 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
             <EmptyCards onCreate={() => choose('__new__')} />
           )}
           {selected && selected !== '__new__' && (
-            <CardStage id={selected} view={view} pollMs={pollMs} onProgress={onProgress} />
+            <CardStage
+              id={selected}
+              view={view}
+              pollMs={pollMs}
+              onProgress={onProgress}
+              onBack={() => choose(items.find((c) => c.id && c.id !== selected)?.id ?? null)}
+            />
           )}
         </div>
       </div>

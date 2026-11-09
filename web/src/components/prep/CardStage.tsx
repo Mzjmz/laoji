@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
+import { DetailGate, isDetailMissing, type DetailPhase } from '@/components/ui/DetailStatus';
 import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
 import {
   canRetryJobCard,
@@ -86,11 +87,13 @@ export function CardStage({
   view,
   pollMs,
   onProgress,
+  onBack,
 }: {
   id: string;
   view: View;
   pollMs?: number;
   onProgress?: (n: number) => void;
+  onBack?: () => void;
 }) {
   const q = useJobCard(id, { pollMs });
   const card = q.data as PrepCard | undefined;
@@ -125,7 +128,24 @@ export function CardStage({
     }, pollMs ?? POLL_MS);
     return () => window.clearInterval(timer);
   }, [card?.redact_status, id, pollMs, qc]);
-  if (!card) return <p className="text-sm text-fg-3">加载岗位卡…</p>;
+  const phase: DetailPhase = q.isError
+    ? isDetailMissing(q.error)
+      ? 'missing'
+      : 'failed'
+    : q.isPending || !card
+      ? 'pending'
+      : 'ready';
+  if (phase !== 'ready' || !card) {
+    return (
+      <DetailGate
+        phase={phase === 'ready' ? 'pending' : phase}
+        onRetry={() => void q.refetch()}
+        onBack={onBack}
+        pendingId="card-detail-pending"
+        failedId="card-detail-failed"
+      />
+    );
+  }
   const running = card.phase === 'running' || card.analyze_status === 'generating';
   const awaiting = canRetryJobCard(card);
   const exhausted = !!job && (job.remaining ?? 0) <= 0 && !awaiting;

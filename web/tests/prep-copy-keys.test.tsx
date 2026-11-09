@@ -243,6 +243,10 @@ describe('附录 F prep.*：PrepApp 六态的 data-copy-key', () => {
       document.querySelector('[data-copy-key="prep.job_cards_full"]')?.getAttribute('data-cell'),
     ).toBe('J15');
     expect((screen.getByTestId('new-card') as HTMLButtonElement).disabled).toBe(true);
+    await screen.findByTestId('card-stage');
+    await waitFor(() =>
+      expect(document.querySelector('[data-copy-key="common.loading"]')).toBeNull(),
+    );
     absent([
       'prep.no_card',
       'prep.failed',
