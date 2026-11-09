@@ -3307,3 +3307,16 @@ J22 确认文案仍是附录 F `prep.resume_delete_confirm`。`DELETE /api/v1/fi
 | 调用 getDeps 的 route.ts 导入 kb deps | automated | web/tests/static/route-deps-import.test.ts:api 路由调用 getDeps 时导入 kb deps |
 | J22 确认后 DELETE /files/{id} 为 204 | automated | web/e2e-local/prep-resume-delete.spec.ts:AC-09-47 上传合成简历建卡，确认 prep.resume_delete_confirm 后删除，快照与分析仍在，新建卡不再列出 |
 
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。`web/e2e-local/mvp-14-steps.spec.ts` 用一个 `t8108-` 邮箱、一次浏览器会话走登录页、协议、Mailpit OTP、引导、空间/分类/条目与编辑刷新、检索/问答/整理、合成简历与 JD、岗位卡三步与刷新、失败步重试且岗位解析不重复扣、读书到 PPT 大纲/模板/生成并下载非空 pptx、设置页六项额度、知识库 ZIP、退出刷新回登录、第二次 OTP 后条目仍在。模型只打本机夹具，输出带「合成结果，只验证接线」。不拦截 `/api/v1`。附录 E 的证据行不改。
+
+## L1 跨用户 RLS
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/tests/db/rls-cross-user.test.ts` 经 gate() 只连本机 55321/55322。没有本机 URL 时跳过。admin API 建 l1rls- 用户 A、B，不发 OTP。运行时从 pg_class / pg_policies 找出带 user_id 或 auth.uid() 策略的 public 表，给 A 各插一行。B 用本人 JWT 做 select、update、delete 和冒充 A 插入。anon 无会话 select。每个桶在 A 的目录下放一个 l1rls- 对象。期望读 0、改 0。只清理 l1rls- 用户和对象。播种在 `web/tests/db/rls-cross-user.seed.ts`。
+
+| check | result | evidence |
+|---|---|---|
+| 每张用户表与 A 的对象，B 与 anon 都读不到也改不了 | automated | web/tests/db/rls-cross-user.test.ts:B 用本人 JWT 读改删和冒充 A 插入都是 0 行，anon 读到 0 行 |
+
+用例：`web/tests/db/rls-cross-user.test.ts`。附录 E 的 AC-G-6 证据行仍指向 `web/tests/static/rls-coverage.test.ts`。
