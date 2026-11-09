@@ -1,0 +1,17 @@
+import 'server-only';
+import type { Env } from '@/server/testConfig/env';
+
+/**
+ * 本机试用。三个条件同时成立才为 true。只返回布尔，不把 env 值传到前端。
+ * APP_ENV 恰好为 dev，VERCEL_ENV 不是 production，SUPABASE_URL 的 origin 恰好是本机 55321。
+ */
+export function isLocalTrial(env: Env): boolean {
+  if (env.APP_ENV !== 'dev' || env.VERCEL_ENV === 'production') return false;
+  let origin = '';
+  try {
+    origin = new URL(env.SUPABASE_URL ?? '').origin;
+  } catch {
+    return false;
+  }
+  return origin === 'http://127.0.0.1:55321' || origin === 'http://localhost:55321';
+}

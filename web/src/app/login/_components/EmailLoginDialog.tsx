@@ -20,9 +20,12 @@ function FieldError({ k, vars }: { k: string; vars?: Record<string, string | num
 export function EmailLoginDialog({
   login,
   onClose,
+  localTrial = false,
 }: {
   login: ReturnType<typeof useLogin>;
   onClose: () => void;
+  /** 服务端算好的布尔。为 true 时提示验证码在本机收件箱，不暴露 env。 */
+  localTrial?: boolean;
 }) {
   const { s, dispatch, send, verify, left, configState, retryConfig } = login;
   const configReady = configState === 'ready';
@@ -142,6 +145,11 @@ export function EmailLoginDialog({
           </Button>
         </form>
         <p className="mt-4 text-xs text-fg-3">未注册的邮箱验证后自动注册 · 验证码 10 分钟内有效</p>
+        {localTrial ? (
+          <p className="mt-2 break-words text-xs text-fg-3" data-copy-key="auth.local_mailbox_hint">
+            {t('auth.local_mailbox_hint')}
+          </p>
+        ) : null}
       </div>
     </Dialog>
   );

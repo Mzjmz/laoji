@@ -20,7 +20,7 @@ const TAGS = ['知识库', '面试准备', '读书 PPT', '对话'];
 export const focusRing =
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2';
 
-export function LoginScreen() {
+export function LoginScreen({ localTrial = false }: { localTrial?: boolean }) {
   const login = useLogin();
   const { s, dispatch } = login;
   const toast = useToast();
@@ -132,7 +132,9 @@ export function LoginScreen() {
           · 遇到问题？联系 mzpppplz@163.com
         </footer>
       </section>
-      {open && <EmailLoginDialog login={login} onClose={() => setOpen(false)} />}
+      {open && (
+        <EmailLoginDialog login={login} localTrial={localTrial} onClose={() => setOpen(false)} />
+      )}
     </main>
   );
 }
