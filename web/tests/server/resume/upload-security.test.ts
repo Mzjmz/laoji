@@ -12,6 +12,7 @@ vi.mock('@/server/kb/context', async () => {
   const { HttpError } = await import('@/server/http/respond');
   return {
     getDeps: () => ({}),
+    registerDepsFactory() {},
     async requireUser(req: Request) {
       const m = /^Bearer\s+t-(.+)$/i.exec(req.headers.get('authorization') ?? '');
       if (!m?.[1]) throw new HttpError('UNAUTHORIZED', '登录已过期，请重新登录');

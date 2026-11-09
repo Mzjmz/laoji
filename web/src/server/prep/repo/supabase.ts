@@ -1,5 +1,6 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getServiceClient } from '@/server/db/supabase';
 import type { MemoryJobCardRepo } from './memory';
 import {
   JOB_CARDS_MAX,
@@ -178,8 +179,9 @@ export class SupabaseJobCardRepo implements JobCardRepo {
    * 语句失败则整句回滚，不留 pending/used 的中间态。客户端角色没有这两列的写权限。
    */
   async claimJ14FreeRegen(userId: string, id: string): Promise<boolean> {
-    const updated = check(
-      await this.db
+    // 0022：authenticated 不能写消费两列。用户令牌 42501 时改用 service_role，条件不变。
+    const q = (db: SupabaseClient) =>
+      db
         .from('job_card')
         .update({
           j14_free_regen_used: true,
@@ -192,9 +194,9 @@ export class SupabaseJobCardRepo implements JobCardRepo {
         .eq('j14_free_pending', true)
         .eq('j14_free_regen_used', false)
         .select('id')
-        .maybeSingle(),
-    );
-    return updated != null;
+        .maybeSingle();
+    const first = await q(this.db);
+    return check(first.error?.code === '42501' ? await q(getServiceClient()) : first) != null;
   }
 
   async list(userId: string): Promise<JobCardRow[]> {
