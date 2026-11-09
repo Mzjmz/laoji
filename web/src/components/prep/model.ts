@@ -21,8 +21,8 @@ export function remembered() {
 }
 
 /**
- * 选中哪张卡只看接口列表里的 id。
- * __new__ 是新建弹窗，不写入 session，列表刷新时保留。
+ * 列表里的 id 优先。__new__ 是新建弹窗，不写入 session，列表刷新时保留。
+ * 刷新后 session 里的 id 已不在列表中时仍选中它，详情区显示已删除。
  */
 export function chooseCardId(
   ids: readonly string[],
@@ -32,5 +32,7 @@ export function chooseCardId(
   if (current === '__new__') return '__new__';
   if (current && ids.includes(current)) return current;
   if (stored && ids.includes(stored)) return stored;
+  if (current && current === stored) return current;
+  if (!current && stored) return stored;
   return ids[0] ?? null;
 }

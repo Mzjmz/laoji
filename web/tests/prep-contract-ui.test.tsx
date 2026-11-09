@@ -59,6 +59,7 @@ function renderApp(ui: ReactElement) {
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   registerErrorSink({ toast: () => {}, toLogin: () => {} });
 });
 
