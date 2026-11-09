@@ -24,6 +24,14 @@ import { touchTarget } from '@/lib/responsive';
 
 const rootOf = (type: ConvType) => (type === 'reading' ? '/reading' : '/chat');
 
+function ConvMutationError({ error }: { error: unknown }) {
+  if (error instanceof ApiError) {
+    return <ErrorText className="mt-2" error={error} ctx="conversation" />;
+  }
+  if (error) return <ErrorText className="mt-2" copyKey="common.error" />;
+  return null;
+}
+
 /** 列表顺序是界面顺序（今天，然后更早）。删掉当前条后，打开紧挨在后面的一条；没有就打开前面一条。 */
 function neighborAfterDelete(ordered: Conversation[], id: string): string | undefined {
   const idx = ordered.findIndex((c) => c.id === id);
@@ -47,8 +55,9 @@ export function ConvList({
   const [q, setQ] = useState('');
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
-  const [renameError, setRenameError] = useState<ApiError | null>(null);
+  const [renameError, setRenameError] = useState<unknown>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<unknown>(null);
   const list = useQuery({
     queryKey: ['conversations', type, q],
     queryFn: () => listConversations(type, q),
@@ -72,11 +81,8 @@ export function ConvList({
     try {
       await updateConversation(renaming.id, { title });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 400 && e.code === 'VALIDATION_ERROR') {
-        setRenameError(e);
-        return;
-      }
-      throw e;
+      setRenameError(e);
+      return;
     }
     closeRename();
     await refresh();
@@ -85,12 +91,18 @@ export function ConvList({
     if (!deleting) return;
     const id = deleting;
     const ordered = [...groups.today, ...groups.earlier];
-    await deleteConversation(id);
+    try {
+      await deleteConversation(id);
+    } catch (e) {
+      setRemoveError(e);
+      return;
+    }
     if (current === id) {
       const neighbor = neighborAfterDelete(ordered, id);
       router.push(neighbor ? `${rootOf(type)}?c=${neighbor}` : rootOf(type));
     }
     setDeleting(null);
+    setRemoveError(null);
     await refresh();
   };
 
@@ -141,6 +153,7 @@ export function ConvList({
             variant="ghost"
             className={touchTarget}
             onClick={() => {
+              setRemoveError(null);
               setDeleting(c.id!);
               setMenu(null);
             }}
@@ -217,15 +230,25 @@ export function ConvList({
           value={renaming?.title ?? ''}
           onChange={(e) => renaming && setRenaming({ ...renaming, title: e.target.value })}
         />
-        {renameError && <ErrorText className="mt-2" error={renameError} />}
+        <ConvMutationError error={renameError} />
       </Dialog>
       <Dialog
         open={!!deleting}
-        onClose={() => setDeleting(null)}
+        onClose={() => {
+          setDeleting(null);
+          setRemoveError(null);
+        }}
         title="删除会话？"
         footer={
           <>
-            <Button type="button" variant="secondary" onClick={() => setDeleting(null)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setDeleting(null);
+                setRemoveError(null);
+              }}
+            >
               取消
             </Button>
             <Button type="button" onClick={() => void remove()}>
@@ -235,6 +258,7 @@ export function ConvList({
         }
       >
         <p className="text-sm text-fg-2">删除后这份会话不再出现在列表里。</p>
+        <ConvMutationError error={removeError} />
       </Dialog>
     </div>
   );
