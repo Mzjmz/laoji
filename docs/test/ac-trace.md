@@ -413,7 +413,7 @@ openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 Job
 
 ## Q23-06 日志字段
 
-这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。`console.*` 与 logger 参数不得出现 phone、email、resume_text、jd_text、content、prompt 风格字段。safe-log 与 llm/log 丢掉手机、邮箱、简历和 JD 正文，短白名单字段和日志行形状不变。respond 仍丢掉手机、邮箱和证件号。未处理的 INTERNAL_ERROR 仍回 500，正文仍是「服务暂时不可用，请稍后再试」，并记下 `route`（方法加路径模板，无查询串）和 `error_name`。命中路由表时参数写成 `:id`。未命中时，纯数字、UUID、全 hex，或不少于 16 位且含数字的 base64url 段换成 `:id`；`/api/v1/prep/interview-questions` 这类普通词保留。只在消息匹配 `^db error [\w-]+$` 时把记号记为 `db_code`，否则不记 `db_code` 或 `error_code`。不记 `error_message`、原因正文、请求体、请求头、cookie 或密钥。
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。`console.*` 与 logger 参数不得出现 phone、email、resume_text、jd_text、content、prompt 风格字段。safe-log 与 llm/log 丢掉手机、邮箱、简历和 JD 正文，短白名单字段和日志行形状不变。respond 仍丢掉手机、邮箱和证件号。未处理的 INTERNAL_ERROR 仍回 500，正文仍是「服务暂时不可用，请稍后再试」，并记下 `route`（方法加路径模板，无查询串）和 `error_name`。命中路由表时参数写成 `:id`。未命中时，纯数字、UUID、全 hex，或不少于 16 位且含数字的 base64url 段换成 `:id`；`/api/v1/prep/interview-questions` 这类普通词保留。只在消息匹配 `^db error [\w-]{1,40}$` 时把记号记为 `db_code`，否则不记 `db_code` 或 `error_code`。不记 `error_message`、原因正文、请求体、请求头、cookie 或密钥。
 
 | check | result | evidence |
 |---|---|---|
