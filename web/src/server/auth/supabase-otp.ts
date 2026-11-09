@@ -51,5 +51,7 @@ export function createSupabaseOtp(client: AuthClient): OtpPort {
 }
 
 export function supabaseOtp(env: Env = process.env): OtpPort {
-  return createSupabaseOtp(getServiceClient(env));
+  // verifyOtp 会把用户会话写进这个客户端。和 store 共用单例时，后面的 markVerified
+  // 以 authenticated 更新 otp_verify_attempt，该表没有给这个角色授权，接口 500。
+  return createSupabaseOtp(getServiceClient({ ...env }));
 }
