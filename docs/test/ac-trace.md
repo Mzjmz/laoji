@@ -3206,3 +3206,13 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 ## T81-08 老板试用步骤 1–13 本地串联
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。`web/e2e-local/mvp-14-steps.spec.ts` 用一个 `t8108-` 邮箱、一次浏览器会话走登录页、协议、Mailpit OTP、引导、空间/分类/条目与编辑刷新、检索/问答/整理、合成简历与 JD、岗位卡三步与刷新、失败步重试且岗位解析不重复扣、读书到 PPT 大纲/模板/生成并下载非空 pptx、设置页六项额度、知识库 ZIP、退出刷新回登录、第二次 OTP 后条目仍在。模型只打本机夹具，输出带「合成结果，只验证接线」。不拦截 `/api/v1`。附录 E 的证据行不改。
+## L3 配额并发
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行不改。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/tests/db/quota-concurrency.test.ts` 经 `gate()` 只连本机 Supabase。API 不是 55321 就拒绝。一个 `l3q-` 用户把 `export_daily` 和 `organize_daily` 的上限设为 3。20 路 `quota_reserve` 恰好 3 笔成功，其余返回空 id，`used+reserved` 不超过 3。失败释放后 reserved 为 0、used 不变，再预留成功一次。同一笔预留并发结算与释放只有一边返回 true，used 只在 settled 时为 1。`organize_daily` 走比较更新，同样恰好 3 笔预留。qa、organize、ppt 不能调用 `quota_reserve`。旧的绝对写入会在并发下超限，比较更新只改服务端，不改表。大纲路由的 20 路夹具放不进 400 行，本项不提交这段 HTTP。
+
+| check | result | evidence |
+|---|---|---|
+| 20 路只剩 3 次时恰好 3 笔成功；释放后可再试；同一笔结算与释放只生效一次 | automated | web/tests/db/quota-concurrency.test.ts:20 路只剩 3 次时恰好 3 笔成功，失败释放后可再试，同一笔结算与释放只生效一次 |
+
