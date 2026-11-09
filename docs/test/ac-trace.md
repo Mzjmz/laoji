@@ -3203,6 +3203,7 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 无依据（AC-08-2）：空库提问显示 `qa.no_kb` 与 `qa.non_kb_tag`，不出现引用卡。`qa_daily` used 加 1，reserved 为 0。助手消息 `no_kb_hit` 为 true，正文是夹具那句。
 
 用例：`web/e2e-local/empty-error-states.spec.ts`。附录 E 的 AC-03-2 仍指向 `web/tests/flows/flow-login-onboarding.test.tsx`。AC-07-3 仍指向 `web/tests/flows/flow-kb-search-ask.test.tsx`。AC-08-2 仍指向 `web/tests/chat-api.test.ts`。AC-14-3 仍指向 `web/tests/components/settings-export.test.tsx`。
+
 ## T81-08 老板试用步骤 1–13 本地串联
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。`web/e2e-local/mvp-14-steps.spec.ts` 用一个 `t8108-` 邮箱、一次浏览器会话走登录页、协议、Mailpit OTP、引导、空间/分类/条目与编辑刷新、检索/问答/整理、合成简历与 JD、岗位卡三步与刷新、失败步重试且岗位解析不重复扣、读书到 PPT 大纲/模板/生成并下载非空 pptx、设置页六项额度、知识库 ZIP、退出刷新回登录、第二次 OTP 后条目仍在。模型只打本机夹具，输出带「合成结果，只验证接线」。不拦截 `/api/v1`。附录 E 的证据行不改。
@@ -3223,3 +3224,11 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 `web/e2e-local/prep-questions-retry.spec.ts` 用真实邮件码登录（前缀 `t8201-`），建卡后让本机夹具对 `job_match` 回一次不可重试的失败。页面出现 `prep.step_failed`，库里 `analyze_status=partial`、`quota_reservation.status=reserved`。点 `retry-step` 时期望卡为 ready，`jobprep_daily` 只结算 1 次。真库上该请求返回 INTERNAL_ERROR：重试账本再插入一行 reserved，撞上 `quota_reservation_active_uq`（23505）。用例以 `test.fail` 记下这个缺陷，不改 src。其后的空库匹配与押题因此走不到。模型上游是本机夹具，合成结果，只验证接线。不拦截 `/api/v1`。
 
 用例：`web/e2e-local/prep-questions-retry.spec.ts`。附录 E 的 AC-09-15、AC-09-4、AC-09-17a、AC-09-50、AC-16-10 证据行仍指向原来的 `web/tests` 用例。
+
+## T83-04 main 上 lint 未用 jsonOr 与 prod-gate 超时
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务路由，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/src/mocks/fe-b-knowledge.ts` 删掉没有调用方的 `jsonOr`。`fallThrough` 仍在整理、上传和检索处理器里使用，mock 行为不变。`web/tests/static/prod-gate.test.ts` 里「受检目录里的占位域名、alg none 和本机回落都在白名单里」的超时改为 30 秒。白名单条数、排除规则和断言都不改。
+
+用例：`web/tests/static/prod-gate.test.ts`。附录 E 没有对应的新行。

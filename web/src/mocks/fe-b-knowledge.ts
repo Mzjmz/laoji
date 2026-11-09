@@ -26,15 +26,6 @@ const p = (path: string) => MOCK_BASE + path;
 /** 带 FE-A 场景（?mock= / x-mock-scenario）或请求体不合本 mock 口径时返回 undefined，交给 FE-A 通用 handler */
 const fallThrough = (r: Request) =>
   !!r.headers.get('x-mock-scenario') || new URL(r.url).searchParams.has('mock');
-async function jsonOr<T>(r: Request, ok: (b: T) => boolean): Promise<T | undefined> {
-  if (fallThrough(r)) return undefined;
-  try {
-    const b = (await r.clone().json()) as T;
-    return b && ok(b) ? b : undefined;
-  } catch {
-    return undefined;
-  }
-}
 export const SPACE_MAX = 20;
 export const CATEGORY_MAX = 50;
 export const ORGANIZE_DAILY = 30;
