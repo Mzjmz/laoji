@@ -62,6 +62,8 @@ export function resolveBuildArgs(
   cwd: string,
 ): string[];
 export function countTasklistImages(text: string): number;
+export function ownChildCount(): number;
+export function defaultSlotsBusy(): Promise<number>;
 export function findBridgePii(value: unknown): 'phone' | 'email' | 'idcard' | null;
 export function safeJobId(id: unknown): string | null;
 export function formatLogLine(entry: LogEntry): string;

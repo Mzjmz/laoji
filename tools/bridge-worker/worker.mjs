@@ -1,5 +1,5 @@
 // 无窗口领取循环。日志只有 job_id 和 status。不写 payload、result，也不把子进程输出并进本日志。
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { appendFileSync, createWriteStream, mkdirSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -129,15 +129,22 @@ function wtDirOf(options, env) {
   return options.wtDir || env.BRIDGE_WT_DIR || DEFAULT_WT_DIR;
 }
 
+const ownPids = new Set();
+
+/** 只数本进程 spawn 且尚未退出的子进程。机器上其它 grok.exe 不占槽。 */
+export function ownChildCount() {
+  return ownPids.size;
+}
+
+function trackChild(child) {
+  const pid = child?.pid;
+  if (typeof pid !== 'number') return;
+  ownPids.add(pid);
+  child.on?.('exit', () => ownPids.delete(pid));
+}
+
 export function defaultSlotsBusy() {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'tasklist',
-      ['/FI', 'IMAGENAME eq grok.exe', '/FO', 'CSV', '/NH'],
-      { windowsHide: true },
-      (err, stdout) => (err ? reject(err) : resolve(countTasklistImages(stdout))),
-    );
-  });
+  return Promise.resolve(ownChildCount());
 }
 
 function fileLog(env) {
@@ -220,6 +227,7 @@ export function createRunBuild(options = {}) {
       cwd: dir,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    trackChild(child);
     child.stdout?.pipe(buildLog, { end: false });
     child.stderr?.pipe(buildLog, { end: false });
     try {
@@ -340,6 +348,7 @@ export async function runWorker(options = {}) {
       await wait('slots_error');
       continue;
     }
+    // 领取前检查。满了就退避，不先 claim。
     if (count >= slots) {
       await wait('slots_full');
       continue;
