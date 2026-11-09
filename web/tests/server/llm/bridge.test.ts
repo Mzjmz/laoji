@@ -186,16 +186,6 @@ describe('BridgeProvider', () => {
     expect(waits.slice(capAt, -1).every((ms) => ms === 15_000)).toBe(true);
     expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(BRIDGE_TOTAL_LIMIT_MS);
   });
-  it('deadlineAt 早于 15 分钟就取消', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(2_000_000);
-    const box = mem('stay');
-    const provider = new BridgeProvider({ repo: box.repo, sleep: clock() });
-    expect(
-      await miss(provider.chat(call({ deadlineAt: 2_010_000, idempotency_key: 'd' }))),
-    ).toMatchObject({ kind: 'timeout' });
-    expect(box.rows.get('d')?.job.status).toBe('cancelled');
-  });
   it('请求 timeout_ms 为 60 秒也不在总时限前取消', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
@@ -254,6 +244,62 @@ describe('BridgeProvider', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(await pending).toMatchObject({ code: 'AI_TIMEOUT' });
     expect(attempts).toBe(1);
+  });
+  it('场景 timeout 和 deadline 不取消；超过 29 秒的已领取任务仍返回回答', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const cancelled: string[] = [];
+    const repo: BridgeChatRepo = {
+      async enqueue(input) {
+        const status = Date.now() >= 35_000 ? 'succeeded' : 'running';
+        return {
+          id: 'job-slow',
+          idempotency_key: input.idempotency_key,
+          kind: input.kind,
+          status,
+          payload_redacted: input.payload_redacted,
+          result: status === 'succeeded' ? { content: 'slow-ok', usage: USAGE } : null,
+          error: null,
+          attempts: 1,
+          claimed_by: 'w',
+        } as BridgeJob;
+      },
+      async cancel(id) {
+        cancelled.push(id);
+        return null;
+      },
+    };
+    const answer = await new BridgeProvider({
+      repo,
+      sleep: async (ms) => {
+        await vi.advanceTimersByTimeAsync(ms);
+      },
+    }).chat(
+      call({
+        scene: 'chat',
+        idempotency_key: 'slow',
+        timeout_ms: 29_000,
+        deadlineAt: 29_000,
+      }),
+    );
+    expect(answer).toEqual({ content: 'slow-ok', usage: USAGE });
+    expect(cancelled).toEqual([]);
+    expect(Date.now()).toBeGreaterThanOrEqual(35_000);
+  });
+  it('显式 stop 信号取消仍在跑的任务', async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    const box = mem('stay');
+    const error = await miss(
+      new BridgeProvider({
+        repo: box.repo,
+        sleep: async () => {
+          ac.abort();
+        },
+      }).chat(call({ signal: ac.signal, idempotency_key: 'stop', scene: 'chat' })),
+    );
+    expect(error).toMatchObject({ kind: 'timeout', message: 'user stop' });
+    expect(box.cancelled).toEqual(['job-1']);
   });
   it('重复幂等键复用已有任务，不插入第二行', async () => {
     const box = mem('succeed');

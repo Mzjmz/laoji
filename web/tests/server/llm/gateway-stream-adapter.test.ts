@@ -240,7 +240,10 @@ describe('gateway stream 适配器', () => {
       code: 'AI_TIMEOUT',
       status: 504,
     });
-    expect(repo.messages).toHaveLength(0);
+    expect(repo.messages.filter((m) => m.role === 'user')).toEqual([
+      expect.objectContaining({ content: '还没出字', status: 'ok' }),
+    ]);
+    expect(repo.messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
     const slowCfg = { llm_timeout_ms: { qa: 30 }, llm_max_retries: 0 };
     const slow = wire(scripted(deltas('已出字'), 80), slowCfg, -1);
     const finished = await take(slow.llm.stream(req('问')));

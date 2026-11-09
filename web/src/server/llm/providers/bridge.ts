@@ -1,4 +1,4 @@
-// 不注册。进程内 enqueue，5→15 秒轮询。超时 cancel。不启动 worker。
+// 不注册。进程内 enqueue，5→15 秒轮询。只在 15 分钟总时限或 req.signal（显式停止）时 cancel。不启动 worker。
 import {
   BRIDGE_POLL_MAX_SECONDS,
   BRIDGE_POLL_MIN_SECONDS,
@@ -62,12 +62,9 @@ function rec(value: unknown): Record<string, unknown> | undefined {
     ? (value as Record<string, unknown>)
     : undefined;
 }
-function num(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
 function keyOf(req: ProviderRequest): string {
-  const value = rec(req)?.['idempotency_key'];
-  return typeof value === 'string' && value.trim() ? value.trim() : crypto.randomUUID();
+  const value = req.idempotency_key?.trim();
+  return value ? value : crypto.randomUUID();
 }
 /** 只放本次请求。调用方已按 F09 脱敏；命中手机、邮箱、身份证则不入队。qa / chat 不带 json_schema。 */
 function payloadOf(req: ProviderRequest): Record<string, unknown> {
@@ -119,30 +116,36 @@ export class BridgeProvider implements LLMProvider {
     const payload = payloadOf(req);
     if (findBridgePii(payload)) throw new UpstreamError('4xx', 'bridge_payload_rejected');
     const start = this.now();
-    // 场景 timeout_ms 不缩短这次等待。Grok Build 常要数分钟，截止只用总时限。
-    let end = start + BRIDGE_TOTAL_LIMIT_MS;
-    const deadline = num(rec(req)?.['deadlineAt']) ?? num(this.opts.deadlineAt);
-    if (deadline != null) end = Math.min(end, deadline);
-    if (!(end > start) || req.signal.aborted)
-      throw new UpstreamError('timeout', 'upstream timeout');
+    // 场景 timeout_ms 与请求 deadline 不缩短这次等待。Grok Build 常要数分钟，截止只用总时限。页断开也不取消。
+    const end = start + BRIDGE_TOTAL_LIMIT_MS;
+    if (req.signal.aborted) throw new UpstreamError('timeout', 'user stop');
     const input: BridgeEnqueue = { idempotency_key: keyOf(req), kind, payload_redacted: payload };
     let row = await this.put(input);
     for (let step = 0; open(row); step += 1) {
+      if (req.signal.aborted) {
+        await this.stop(row.id);
+        throw new UpstreamError('timeout', 'user stop');
+      }
       const left = end - this.now();
-      if (!(left > 0) || req.signal.aborted) {
+      if (!(left > 0)) {
         await this.stop(row.id);
         throw new UpstreamError('timeout', 'upstream timeout');
       }
-      let aborted = false;
       try {
         await this.sleep(Math.min(bridgeBackoffSeconds(step) * 1000, left), req.signal);
       } catch (error) {
         if (!(error instanceof UpstreamError) || error.kind !== 'timeout') throw error;
-        aborted = true;
+        if (open(row)) await this.stop(row.id);
+        if (req.signal.aborted) throw new UpstreamError('timeout', 'user stop');
+        throw error;
       }
       row = await this.put(input);
-      if (aborted || req.signal.aborted || (this.now() >= end && open(row))) {
-        if (open(row)) await this.stop(row.id);
+      if (req.signal.aborted && open(row)) {
+        await this.stop(row.id);
+        throw new UpstreamError('timeout', 'user stop');
+      }
+      if (this.now() >= end && open(row)) {
+        await this.stop(row.id);
         throw new UpstreamError('timeout', 'upstream timeout');
       }
     }

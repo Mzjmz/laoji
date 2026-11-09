@@ -31,6 +31,7 @@ const CTX_ROUNDS = 10;
 /**
  * 模型上下文里的历史。库里的 system 不占一轮。
  * 中断或失败的助手连同紧挨着的上一条 user 整轮丢掉；retry 成功后那一轮不再出现。
+ * 这只决定下一次提示词。库里的消息不删。页面断开后 bridge 仍完成的回答是 status=ok，这一轮会留下。
  * 封顶仍是 20 条，和原先 qa/reading 的窗口一致。
  */
 function contextHistory(rows: MessageRow[]): ChatMessage[] {
@@ -174,7 +175,7 @@ async function trackAsk(
   }
 }
 
-/** POST /conversations/{id}/messages。成功才扣 qa_daily。首个 delta 前的模型错误返回 HTTP，不扣次。 */
+/** POST /conversations/{id}/messages。成功才扣 qa_daily。用户消息在调用模型前落库，GET 能读到；响应仍是原来的 SSE，不加 user 事件。首个 delta 前的模型错误仍返回 HTTP、不扣次，用户消息保留。 */
 export async function sendMessage(
   ctx: Ctx,
   conversationId: string,
@@ -259,10 +260,13 @@ export async function sendMessage(
     signal,
     redacted_count: maskTally.count,
   };
+  let userSaved = false;
   async function saveUser() {
+    if (userSaved) return;
     const current = conv;
     if (!current) throw notFound();
-    await ctx.repo.insertMessage({
+    userSaved = true;
+    const row = await ctx.repo.insertMessage({
       conversation_id: current.id,
       user_id: ctx.userId,
       role: 'user',
@@ -277,17 +281,23 @@ export async function sendMessage(
       tokens_out: 0,
       status: 'ok',
     });
+    req.idempotency_key = row.id;
     if (!current.title) {
       const title = [...content.trim().replace(/\s+/g, ' ')].slice(0, 30).join('');
       if (title) await ctx.repo.updateConversation(ctx.userId, current.id, { title });
     }
+  }
+  try {
+    await saveUser();
+  } catch (e) {
+    await hold.release();
+    throw e;
   }
   const deltas: string[] = [];
   let done: Extract<LlmStreamChunk, { type: 'done' }> | null = null;
   let started = false;
   try {
     for await (const chunk of ctx.llm.stream(req)) {
-      if (signal?.aborted) throw new HttpError('AI_UPSTREAM_ERROR', '模型服务出错，请重试');
       if (chunk.type === 'delta') {
         started = true;
         deltas.push(chunk.text);
@@ -303,7 +313,6 @@ export async function sendMessage(
     }
     const http = toLlmHttpError(e);
     try {
-      await saveUser();
       await ctx.repo.insertMessage({
         conversation_id: conv.id,
         user_id: ctx.userId,
@@ -350,7 +359,6 @@ export async function sendMessage(
   const citations = judged.invalid ? [] : judged.citations;
   const no_kb_hit = conv.use_kb && citations.length === 0;
   try {
-    await saveUser();
     const assistant = await ctx.repo.insertMessage({
       conversation_id: conv.id,
       user_id: ctx.userId,

@@ -45,7 +45,7 @@ Q8-07、Q8-08、Q8-09 的尖已经变基。Q8-07 首落地 `a8dbe1df06fe140c5024
 - `引用片段不在原文、或条目不在范围内，整组丢弃`
 - `草稿不被引用；向量失败时退回关键词仍可引用`
 - `done.warn80：额度 5 已用 3，本次结算首次到 80%`
-- `熔断、超时、上游错误不扣额度，也不写消息`
+- `熔断、超时、上游错误不扣额度，保留用户消息`
 - `限流与额度用尽都不调用模型`
 - `中断不扣额度；retry_of 该条可成功，成功消息再重试 → 409`
 - `只保留最近 10 轮；qa 超过 1000 字 400，reading 可以更长`
@@ -88,7 +88,7 @@ Q7-01（#195，不在 `35ad356`）另有 `AC-08-1 知识库命中时回答逐段
 
 | 标签 | 用例 |
 |---|---|
-| covered | `routes-messages.test.ts`：`中断不扣额度；retry_of 该条可成功，成功消息再重试 → 409`。同文件：`熔断、超时、上游错误不扣额度，也不写消息`。 |
+| covered | `routes-messages.test.ts`：`中断不扣额度；retry_of 该条可成功，成功消息再重试 → 409`。同文件：`熔断、超时、上游错误不扣额度，保留用户消息`。 |
 | frontend(Q6/Q7) | `ask-p08.test.tsx`：`AC-08-4 回答中断提示 qa.interrupted，次数不变，重试带 retry_of`。`chat-p12.test.tsx`：`AC-08-4 对话页中断后提示 qa.interrupted，重试带 retry_of 且此前不计次`。`chat-errors.test.tsx` 的 P12/P13 `ai.failed`、`qa.interrupted`、`ai.circuit_open` 四条都是普通 `it`（在 `35ad356`）。`web/tests/client-stream.test.ts`：`AC-08-4 中断：无 done 即 onError INTERRUPTED`。 |
 
 同基线网关 `web/tests/server/llm/gateway.test.ts`（Q6-05 已在尖上）另有：`AC-08-4 流式中途 abort，计次钩子调用 0 次`、`AC-08-4 上游 5xx 返回 AI_UPSTREAM_ERROR，计次钩子调用 0 次`、`AC-08-4 上游超时返回 AI_TIMEOUT，计次钩子调用 0 次`、`AC-08-4 熔断错误码对齐 error-codes.json 的 ai.circuit_open，计次钩子调用 0 次`。
