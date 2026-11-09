@@ -19,3 +19,7 @@ rtk node ../scripts/local/trial.mjs --port 3001
 
 桌面脚本读 status 时先去掉临时副本里的 `[inbucket]`，并把 `API_URL`、`ANON_KEY`、`SERVICE_ROLE_KEY` 映成 `SUPABASE_*`。PowerShell 5.1 的 Stop 下不直接调用 `npx supabase`。
 `--bridge` 只从子进程去掉 `OPENAI_`、`XAI_`、`DEEPSEEK_` 的 `BASE_URL` 和 `API_KEY`，不改用户环境。探测失败时最多 3 次，间隔 1 秒。
+
+## 合并门禁空库
+
+每个合并门禁用自己的空库，用完即删。`scripts/local/gate-isodb.ps1 -Up -Name <id>` 在 `%TEMP%\gate-isodb\<id>` 另起一套：复制本分支 `supabase/`，去掉 `[inbucket]`，项目 id 为 `gate-<id>`，端口从 56100–56999 的空闲端口里取。固定 CLI 从 0001 迁到该分支最新。标准输出只有 `API_URL`、`ANON_KEY`、`SERVICE_ROLE_KEY` 和 API 端口。值在同目录 `.env.gate`（gitignore 的 `.env*`，目录内另写 `.gitignore`）。`-Down -Name <id>` 只对这个项目 id 执行 `stop --no-backup`，再删除临时目录。
