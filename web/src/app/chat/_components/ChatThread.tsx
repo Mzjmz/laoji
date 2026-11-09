@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { DetailGate, detailPhase } from '@/components/ui/DetailStatus';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { QuotaBadge } from '@/components/ui/QuotaBadge';
@@ -101,11 +102,14 @@ export function ChatThread() {
 
   const empty = list.isSuccess && (list.data.items?.length ?? 0) === 0 && !id;
   const messages = detail.data?.messages ?? [];
+  const phase = detailPhase(id, detail);
 
   return (
     <div data-page="P12" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="min-w-0 break-words text-base text-ink">{detail.data?.title || '对话'}</h1>
+        <h1 className="min-w-0 break-words text-base text-ink">
+          {phase === 'ready' ? detail.data?.title || '对话' : ''}
+        </h1>
         <Checkbox
           className={touchTarget}
           label="引用知识库"
@@ -164,6 +168,14 @@ export function ChatThread() {
             })}
           </div>
         </div>
+      ) : phase !== 'ready' ? (
+        <DetailGate
+          phase={phase}
+          onRetry={() => void detail.refetch()}
+          href="/chat"
+          pendingId="chat-detail-pending"
+          failedId="chat-detail-failed"
+        />
       ) : (
         <Bubbles
           messages={messages}

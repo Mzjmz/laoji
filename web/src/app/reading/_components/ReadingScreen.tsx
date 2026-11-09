@@ -16,6 +16,7 @@ import {
   useMinWidth,
 } from '@/lib/responsive';
 import { Button } from '@/components/ui/Button';
+import { DetailGate, detailPhase } from '@/components/ui/DetailStatus';
 import { Dialog } from '@/components/ui/Dialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -137,6 +138,7 @@ export function ReadingScreen() {
 
   const messages = detail.data?.messages ?? [];
   const empty = list.isSuccess && (list.data.items?.length ?? 0) === 0 && !id;
+  const phase = detailPhase(id, detail);
   const dup = org?.hint?.match(/(\d+)/);
   const inShell = useMinWidth(SHELL_SECONDARY_MIN);
   const asideWide = useMinWidth(SHELL_ASIDE_MIN);
@@ -181,6 +183,14 @@ export function ReadingScreen() {
               }
             />
           </div>
+        ) : phase !== 'ready' ? (
+          <DetailGate
+            phase={phase}
+            onRetry={() => void detail.refetch()}
+            href="/reading"
+            pendingId="reading-detail-pending"
+            failedId="reading-detail-failed"
+          />
         ) : (
           <>
             <header className="flex flex-wrap items-center justify-between gap-2">
