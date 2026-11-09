@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、103 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、104 条文案。
 
 ## 文案
 
@@ -100,6 +100,7 @@
 | profile.nickname_too_long | 昵称最多 20 个字 |
 | profile.delete_by_email | 请发邮件至 mzpppplz@163.com 申请注销，我们核实后在 7 个工作日内处理，数据将被永久删除。 |
 | reading.kb_dup | 这本书已经有 {n} 条笔记 |
+| reading.kb_saved | 已存入知识库「{书名}」，共 {n} 条 |
 | reading.empty | 还没有读书会话，新建一个开始读书吧 |
 | conversation.book_title_too_long | 书名最多 50 个字 |
 | conversation.book_author_too_long | 作者名最多 50 个字 |
