@@ -78,7 +78,7 @@
 | AC-09-14 | automated | web/tests/components/analysis-truth-strategy.test.tsx:AC-09-14 岗位解析完成时真相局含优势、挑战和避雷建议 |
 | AC-09-15 | automated | web/tests/prep-questions-page.test.tsx:AC-09-15 开关打开后 prep-03 不重定向并按六类显示题数，关闭时重定向，命中条目保留 entry_ids，PATCH 后刷新仍在 |
 | AC-09-16 | automated | web/tests/components/jobcard-form-limits.test.tsx:AC-09-16 岗位卡简历上传 |
-| AC-09-17a | automated | web/tests/prep-mock.test.ts:AC-09-17a 步骤 2 失败保留预留，重试成功只结算 1 次 |
+| AC-09-17a | automated | web/tests/server/prep/retry-adopt-hold.test.ts:AC-09-17a 重试沿用本卡已有 jobprep_daily 预留，成功后 used 加 1、reserved 回到 0 |
 | AC-09-17b | automated | web/tests/prep-mock.test.ts:AC-09-17b 步骤 3 失败与重试不再改配额 |
 | AC-09-18 | automated | web/tests/server/prep/match.test.ts:AC-09-18 quote 不在原文时丢弃该证据，技能降为 gap，分数按 §4.6 重算 |
 | AC-09-19 | automated | web/tests/server/prep-score.test.ts:固定档位与权重算出 §4.6 整数分，仅条目证据最高部分 |
@@ -111,7 +111,7 @@
 | AC-09-47 | automated | web/tests/prep-mock.test.ts:AC-09-47 删卡保留共享简历，删简历清空正文但保留各卡快照 |
 | AC-09-48 | automated | web/tests/prep-mock-contract.test.ts:AC-09-48: 简历上传关闭时 POST /job-cards 仍返回 201，不返回 RESUME_UPLOAD_DISABLED |
 | AC-09-49 | automated | web/tests/server/prep/lease-fence.test.ts:AC-09-49 结算先于过期清理：只结算一次，清理返回 0 |
-| AC-09-50 | automated | web/tests/server/prep/partial-expiry-ag0950.test.ts:AC-09-50 上午 10:00 受理，步骤 2 失败后预留到受理日 24:00，再过 15 分钟清理 used 与 reserved 不变 |
+| AC-09-50 | automated | web/tests/server/prep/retry-adopt-hold.test.ts:AC-09-50 重试再失败仍保持 reserved 与 awaiting_retry，used 与 reserved 不变 |
 | AC-09-51 | automated | web/tests/flows/flow-prep-mutex.test.tsx:AC-09-51 同卡第二次生成返回 409 TASK_IN_PROGRESS，设置页已用次数不变 |
 | AC-09-52 | automated | web/tests/prep-mock-contract.test.ts:AC-09-52: RETRY_EXPIRED 与 AC-09-48 RESUME_UPLOAD_DISABLED 的错误体封闭匹配 Error |
 | AC-09-53 | automated | web/tests/flows/flow-prep-mutex.test.tsx:AC-09-53(a) 同卡 awaiting_retry 确认重新生成不是 409，设置页已用次数不变 |
@@ -3273,3 +3273,15 @@ DEFECT：`web/src/app/api/v1/files/[id]/route.ts` 没有 `import '@/server/kb/de
 `web/tests/db/j14-free-pending.test.ts` 的「up down up 不重置已有 used」仍在 55322 与 54329 上依次执行 DOWN22、DOWN21、UP21、UP22。四个文件改由 `psql --single-transaction` 放进同一个事务，提交前别的会话看不到 `job_card.j14_free_pending` 被删掉。断言不变：原先 `j14_free_regen_used=true` 的行仍是 true，重新加回的 pending 是默认 false；authenticated 不能 UPDATE `j14_free_regen_used`，可以 UPDATE `title`，`service_role` 仍有表级 UPDATE。`finally` 仍再执行一次 UP21 与 UP22，两库收尾时列在、0021/0022 处于 up。
 
 用例：`web/tests/db/j14-free-pending.test.ts`。附录 E 没有对应的新行。
+
+## T83-02 重试沿用本卡已有的 jobprep 预留
+
+AC-09-17a、AC-09-50 的证据行改指 `web/tests/server/prep/retry-adopt-hold.test.ts`。受理日 24:00 仍由 `web/tests/server/prep/partial-expiry-ag0950.test.ts` 覆盖，那条不再占证据行。不改 openapi，不加可见文案，不改基线 PNG。没有新迁移。
+
+T82-01 的缺陷：`POST /job-cards/{id}/retry` 只按 idem `jobprep_daily:{id}:retry-ledger` 查找。流水线留下的 reserved 行用的是别的 idem，查找落空后再插入一行，撞上 `quota_reservation_active_uq`（23505），响应 INTERNAL_ERROR。
+
+重试改为读本卡 `status=reserved` 的 `jobprep_daily`，不管流水线用过哪个 idem，并更新这一行。没有 reserved 行时才 upsert retry-ledger。成功时这一行改为 settled，`quota_usage` 的 used 加 1、reserved 减 1，整轮只计 1 次。再失败时仍是 reserved、`phase=awaiting_retry`，used 与 reserved 不变。释放只在到期、删卡或重试次数用完，见 `supabase/migrations/0002_jobcard_ppt_export.sql` 第 114–119 行；重试再失败回到 awaiting_retry、到期仍是受理日 24 点，见同文件第 114 行和 `web/src/server/prep/reservation.ts` 第 113–116 行。
+
+`web/e2e-local/prep-questions-retry.spec.ts` 不再使用 `test.fail`。用户前缀是 `t8302-`。模型仍是本机夹具，合成结果，只验证接线。押题开关开着：三步重试成功后页面进度是 50，押题 ready 后卡上 progress 是 100。
+
+用例：`web/tests/server/prep/retry-adopt-hold.test.ts`。浏览器链：`web/e2e-local/prep-questions-retry.spec.ts`。
