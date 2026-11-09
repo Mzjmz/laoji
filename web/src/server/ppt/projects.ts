@@ -292,6 +292,26 @@ const DAY_MS = 86_400_000;
 export type PptSchedule = (task: () => Promise<void>) => void;
 export const readPptx = (db: PptDb, id: string) => db.projects.get(id)?.file?.bytes ?? null;
 
+/**
+ * 文件和项目行已经写成 succeeded 之后才结算。
+ * 结算失败只记日志并 release，不把行改回 failed，避免界面说已退回却已扣次。
+ */
+export async function settlePptAfterPersist(hold: {
+  settle: () => Promise<unknown>;
+  release: () => Promise<void>;
+}): Promise<void> {
+  try {
+    await hold.settle();
+  } catch {
+    console.error(JSON.stringify({ code: 'PPT_QUOTA_SETTLE_FAILED' }));
+    try {
+      await hold.release();
+    } catch {
+      console.error(JSON.stringify({ code: 'PPT_QUOTA_RELEASE_FAILED' }));
+    }
+  }
+}
+
 export async function generatePpt(ctx: Ctx, db: PptDb, id: string, schedule: PptSchedule) {
   const p = own(db, ctx.userId, id);
   if (p.status === 'generating') return view(p);
@@ -323,18 +343,12 @@ export async function generatePpt(ctx: Ctx, db: PptDb, id: string, schedule: Ppt
       const key = pptObjectKey(p.userId, p.id);
       const storage = getPptStorage();
       if (storage) await storage.put(key, bytes, PPTX_MIME);
-      await hold.settle();
       const file = {
         key,
         ...(storage ? {} : { bytes }),
         fileExpiresAt: new Date(started + 30 * DAY_MS).toISOString(),
         downloadExpiresAt: new Date(started + 7 * DAY_MS).toISOString(),
       };
-      p.file = file;
-      p.status = 'succeeded';
-      p.step = 'generate';
-      p.error = null;
-      unflag(p, 'generate');
       const record = {
         id: p.id,
         userId: p.userId,
@@ -346,11 +360,17 @@ export async function generatePpt(ctx: Ctx, db: PptDb, id: string, schedule: Ppt
         linkReissueDate: null,
         linkReissueCount: 0,
       };
-      savePptDownloadRow(record);
       await savePptDownloadIfConfigured(record);
+      savePptDownloadRow(record);
+      p.file = file;
+      p.status = 'succeeded';
+      p.step = 'generate';
+      p.error = null;
+      unflag(p, 'generate');
+      await settlePptAfterPersist(hold);
       success = true;
     } catch {
-      // 失败时退回 ppt_daily，大纲保留（PRD F12）。
+      // 落库未完成才标失败并退回 ppt_daily。大纲保留（PRD F12）。
       p.status = 'failed';
       p.error = 'ppt.failed';
       await hold.release();

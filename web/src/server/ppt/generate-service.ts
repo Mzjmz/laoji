@@ -6,7 +6,7 @@ import { getUserClient } from '@/server/db/supabase';
 import { HttpError, invalid, notFound } from '@/server/http/respond';
 import { uuid } from '@/server/http/validate';
 import { pptProjectView } from './project-service';
-import type { PptProjectRepo, PptSchedule } from './projects';
+import { settlePptAfterPersist, type PptProjectRepo, type PptSchedule } from './projects';
 import { buildPptx } from './render';
 import { SupabasePptProjectRepo } from './repo-supabase';
 import { getPptStorage, PPTX_MIME, pptObjectKey } from './storage';
@@ -72,7 +72,6 @@ export async function generatePptFromRepo(
       const key = pptObjectKey(userId, projectId);
       const storage = getPptStorage();
       if (storage) await storage.put(key, bytes, PPTX_MIME);
-      await hold.settle();
       const saved = await repo.update(userId, projectId, {
         status: 'succeeded',
         step: 'generate',
@@ -83,8 +82,10 @@ export async function generatePptFromRepo(
         stale_flags: clearGenerateFlag(flags),
       });
       if (!saved) throw new Error('ppt row missing');
+      await settlePptAfterPersist(hold);
       success = true;
     } catch {
+      // 行还没写成 succeeded。结算失败不进这里。
       await hold.release();
       await repo.update(userId, projectId, { status: 'failed', error: 'ppt.failed' });
     } finally {

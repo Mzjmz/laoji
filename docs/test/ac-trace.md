@@ -3285,3 +3285,11 @@ T82-01 的缺陷：`POST /job-cards/{id}/retry` 只按 idem `jobprep_daily:{id}:
 `web/e2e-local/prep-questions-retry.spec.ts` 不再使用 `test.fail`。用户前缀是 `t8302-`。模型仍是本机夹具，合成结果，只验证接线。押题开关开着：三步重试成功后页面进度是 50，押题 ready 后卡上 progress 是 100。
 
 用例：`web/tests/server/prep/retry-adopt-hold.test.ts`。浏览器链：`web/e2e-local/prep-questions-retry.spec.ts`。
+
+## T83-05 PPT 生成先落库后结算
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改文案键，不改 openapi，不改基线 PNG。没有新迁移。
+
+`generatePpt` 与 `generatePptFromRepo` 在文件写入、并且项目行写成 `succeeded` 之后，才结算 `ppt_daily`。`repo.update` 写成功行失败，或 `savePptDownloadIfConfigured` 失败时，不调用结算。`release` 把 reserved 退回生成前，status 为 `failed`，error 为附录 F `ppt.failed`，used 不变。结算本身抛错时，项目行保持 `succeeded`，记 `PPT_QUOTA_SETTLE_FAILED`（不含错误原文），再 `release`，不把行改成 failed。`ppt_generate` 的 success 与用户可见的成功一致。正常生成每次只结算一次。`ppt_daily` 默认上限 3 时，第 2 次成功结算仍是 warn80、剩余 1。`holdQuota` 的 warn80 规则没有改。
+
+用例：`web/tests/server/ppt/generate-persist-before-settle.test.ts`。附录 E 的 AC-16-6 证据行仍指向 `web/tests/server/kb/svc-quota-warn80.test.ts`。
