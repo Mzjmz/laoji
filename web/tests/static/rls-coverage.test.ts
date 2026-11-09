@@ -34,6 +34,7 @@ const SERVER_ONLY: readonly ServerOnlyTable[] = [
     table: 'bridge_job',
     reason: '桥接任务仅 service_role，0019 写明不建策略并 revoke anon/authenticated',
   },
+  { table: 'config_audit_log', reason: '配置审计，0024 不建策略，仅 service_role，只追加' },
 ];
 
 const CREATE_TABLE =
