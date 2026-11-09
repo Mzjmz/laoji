@@ -5,6 +5,8 @@ export const BUILD_SPAWN_OPTIONS: { windowsHide: true; detached: false; shell: f
 export const POLL_MIN_SECONDS: number;
 export const POLL_MAX_SECONDS: number;
 export const JOB_LIMIT_MS: number;
+export const COMPLETE_MAX_ATTEMPTS: number;
+export const COMPLETE_LIMIT_MS: number;
 export const DEFAULT_DEV_SLOTS: number;
 
 export interface LogEntry {
@@ -66,9 +68,23 @@ export function ownChildCount(): number;
 export function defaultSlotsBusy(): Promise<number>;
 export function findBridgePii(value: unknown): 'phone' | 'email' | 'idcard' | null;
 export function safeJobId(id: unknown): string | null;
+export function completeDelayMs(step: number, rand?: number): number;
 export function formatLogLine(entry: LogEntry): string;
+export function completeJob(
+  fetchImpl: (
+    url: string,
+    init: { method: string; headers: Record<string, string>; body: string },
+  ) => Promise<{ status: number }>,
+  url: string,
+  headers: Record<string, string>,
+  outcome: { ok: boolean; result?: unknown; error?: string },
+  sleep: (ms: number) => Promise<void>,
+  signal: AbortSignal | undefined,
+  log: (entry: LogEntry) => void,
+  jobId: string,
+  clock?: () => number,
+): Promise<{ exit?: number }>;
 export function taskFileText(job: ClaimJob): string;
-export function defaultSlotsBusy(): Promise<number>;
 export function createRunBuild(
   options?: WorkerOptions,
 ): (job: ClaimJob, ctx: RunBuildContext) => Promise<unknown>;
