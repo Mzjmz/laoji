@@ -245,7 +245,11 @@ function isStale(job: ExportJob, nowMs: number): boolean {
   return nowMs - at > EXPORT_STALE_MS;
 }
 
-/** 只读当前用户的任务。过期的排队或生成先条件写成 failed 再读一次。过了 expires_at 返回 410；succeeded 时现签 24 小时 URL。 */
+/**
+ * 只读当前用户的任务。过期的排队或生成先条件写成 failed。
+ * 只有这次 transition 返回 true 才记一条 export_md（scope、entry_count 0、success false）。
+ * 埋点失败不改变响应。再读一次。过了 expires_at 返回 410；succeeded 时现签 24 小时 URL。
+ */
 export async function getExport(
   ctx: Ctx,
   rawId: string,
@@ -257,13 +261,14 @@ export async function getExport(
   const now = ctx.clock.now();
   if (isStale(job, now.getTime())) {
     const cutoff = new Date(now.getTime() - EXPORT_STALE_MS).toISOString();
-    await ports.jobs.transition(
+    const wrote = await ports.jobs.transition(
       ctx.userId,
       job.id,
       ['queued', 'generating'],
       { status: 'failed', error: 'export_failed', finished_at: now.toISOString() },
       cutoff,
     );
+    if (wrote) await reportExport(ctx, job.scope, 0, false);
     const again = await ports.jobs.get(ctx.userId, id);
     if (!again) throw notFound();
     job = again;
