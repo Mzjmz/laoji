@@ -166,7 +166,12 @@ describe('export stale jobs', () => {
         storage_path: null,
       });
       expect([...s.quota.rows.values()][0]?.status).toBe('settled');
-      expect(s.ctx.repo.events.filter((event) => event.name === 'export_md')).toEqual([]);
+      expect(s.ctx.repo.events.filter((event) => event.name === 'export_md')).toEqual([
+        expect.objectContaining({
+          name: 'export_md',
+          props: { scope: 'all', entry_count: 0, success: false },
+        }),
+      ]);
       expect(spy).toHaveBeenCalledWith(JSON.stringify({ code: 'EXPORT_JOB_STALE' }));
     } finally {
       spy.mockRestore();
@@ -186,6 +191,64 @@ describe('export stale jobs', () => {
     expect(spy.mock.calls[0]?.[2]).toEqual(['queued', 'generating']);
     expect(spy.mock.calls[0]?.[4]).toBe(new Date(s.now() - EXPORT_STALE_MS).toISOString());
     expect((await s.jobs.get(UID, id))?.finished_at).toBe(new Date(s.now()).toISOString());
+  });
+
+  it('判超时成功时恰好记一条 export_md，success 为 false，entry_count 为 0', async () => {
+    const s = setup();
+    const id = await put(s, 'generating', s.now() - EXPORT_STALE_MS - 1);
+    expect(await getExport(s.ctx, id, s.ports)).toMatchObject({
+      status: 'failed',
+      download_url: null,
+    });
+    const rows = s.ctx.repo.events.filter((event) => event.name === 'export_md');
+    expect(rows).toEqual([
+      expect.objectContaining({
+        user_id: UID,
+        name: 'export_md',
+        props: { scope: 'all', entry_count: 0, success: false },
+      }),
+    ]);
+    expect(Object.keys(rows[0]!.props).sort()).toEqual(['entry_count', 'scope', 'success']);
+  });
+
+  it('连续两次 GET 只记一条 export_md', async () => {
+    const s = setup();
+    const id = await put(s, 'queued', s.now() - EXPORT_STALE_MS - 1);
+    expect((await getExport(s.ctx, id, s.ports)).status).toBe('failed');
+    expect((await getExport(s.ctx, id, s.ports)).status).toBe('failed');
+    const rows = s.ctx.repo.events.filter((event) => event.name === 'export_md');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.props).toEqual({ scope: 'all', entry_count: 0, success: false });
+
+    const lost = await put(s, 'generating', s.now() - EXPORT_STALE_MS - 1);
+    const spy = vi.spyOn(s.jobs, 'transition').mockResolvedValue(false);
+    try {
+      expect((await getExport(s.ctx, lost, s.ports)).status).toBe('generating');
+      expect(s.ctx.repo.events.filter((event) => event.name === 'export_md')).toHaveLength(1);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('埋点写入抛错时 GET 仍返回 failed', async () => {
+    const s = setup();
+    const id = await put(s, 'generating', s.now() - EXPORT_STALE_MS - 1);
+    const spy = vi.spyOn(s.ctx.repo, 'insertEvents').mockRejectedValue(new Error('event down'));
+    try {
+      expect(await getExport(s.ctx, id, s.ports)).toMatchObject({
+        status: 'failed',
+        download_url: null,
+      });
+      expect(await s.jobs.get(UID, id)).toMatchObject({
+        status: 'failed',
+        error: 'export_failed',
+      });
+      expect(s.ctx.repo.events.filter((event) => event.name === 'export_md')).toEqual([]);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

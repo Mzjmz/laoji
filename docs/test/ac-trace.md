@@ -3132,3 +3132,13 @@ GET /quota 的 items 里没有传入的 key 时不渲染。`remaining=0` 使用�
 | check | result | evidence |
 |---|---|---|
 | mock routes and schema.d.ts match generators | automated | web/tests/static/generated-drift.test.ts:T80-02 gen-mock-routes --check 与仓库 routes.ts 一致 |
+
+## T80-01 查询超时失败后补记 export_md(success=false)
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`getExport` 发现排队或生成超过 20 分钟时，条件更新写成 failed。只有这次 `transition` 返回 true 才记一条 `export_md`。props 是任务的 `scope`、`entry_count: 0`、`success: false`。没有打包，条目数按 0。埋点写入失败不改变响应。连续两次 GET 只记一条。
+
+| check | result | evidence |
+|---|---|---|
+| 超时写成 failed 时记一条 export_md，success=false，entry_count=0；两次 GET 只记一条；埋点抛错时 GET 仍返回 failed | automated | web/tests/server/export/stale.test.ts:判超时成功时恰好记一条 export_md |
