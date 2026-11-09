@@ -2,8 +2,8 @@
  * T47-07：上传与渲染安全（AC-G-7）。
  * 浏览器 MSW。登录用 e2e/helpers/login.ts。只在 Chromium 上跑。
  * 扩展名是 .pdf 但文件头不是 PDF，应提示 upload.bad_type。
- * 条目详解里的 script 与 img onerror 保存后打开详情不得执行。
- * 若详解真的执行了脚本，用 test.fail 锁住，不改 src。
+ * 条目详解里的 script、img onerror、svg onload、iframe、原始 HTML、javascript: 链接，
+ * 保存后打开详情和刷新后都不得执行、不得变成可执行节点；一旦执行，本用例直接变红。
  */
 import { expect, test, type Page } from '@playwright/test';
 import { t } from '@/lib/i18n';
@@ -15,6 +15,15 @@ const BODY = [
   `说明 <script>window.${MARKER}=1;alert(1)</script> 结束`,
   '',
   `<img src="x" onerror="window.${MARKER}=1;alert(1)">`,
+  '',
+  `<svg onload="window.${MARKER}=1;alert(1)"></svg>`,
+  '',
+  `<iframe src="javascript:window.${MARKER}=1"></iframe>`,
+  `<iframe srcdoc="<script>parent.${MARKER}=1</script>"></iframe>`,
+  '',
+  `<div onclick="window.${MARKER}=1">raw</div> <a href="javascript:window.${MARKER}=1">raw</a>`,
+  '',
+  `[x](javascript:window.${MARKER}=1) [y](jav&#x61;script:window.${MARKER}=1)`,
 ].join('\n');
 const BAD_PDF = Buffer.from('<html><script>alert(1)</script></html>');
 
@@ -59,16 +68,25 @@ test('扩展名是 .pdf 但文件头不是 PDF 时提示 upload.bad_type', async
   expect(dialogs).toEqual([]);
 });
 
-type Shot = { scripts: number; onerror: number; marked: boolean; htmlDialogs: number };
+type Counts = 'scripts' | 'onerror' | 'svgOnload' | 'handlers' | 'iframes' | 'jsHrefs' | 'badHrefs';
+type Shot = Record<Counts, number> & { marked: boolean; htmlDialogs: number };
 
 async function shotOf(page: Page): Promise<Shot> {
   const detail = page.getByTestId('detail-content');
   await expect(detail).toContainText('<script>');
   await expect(detail).toContainText('onerror');
+  await expect(detail).toContainText('javascript:');
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
   const dom = await page.locator('[data-page="P05-detail"]').evaluate((root) => ({
     scripts: root.querySelectorAll('script').length,
     onerror: root.querySelectorAll('[onerror]').length,
+    svgOnload: root.querySelectorAll('svg[onload]').length,
+    handlers: root.querySelectorAll('[onload], [onclick]').length,
+    iframes: root.querySelectorAll('iframe').length,
+    jsHrefs: root.querySelectorAll('a[href^="javascript:" i]').length,
+    badHrefs: Array.from(root.querySelectorAll('[data-testid="detail-content"] a[href]')).filter(
+      (a) => !/^(https?:|mailto:)/i.test(a.getAttribute('href') ?? ''),
+    ).length,
   }));
   const marked = await page.evaluate((name) => {
     const value = (window as unknown as Record<string, unknown>)[name];
@@ -78,7 +96,9 @@ async function shotOf(page: Page): Promise<Shot> {
   return { ...dom, marked, htmlDialogs };
 }
 
-test('条目正文含 script 与 img onerror，保存后打开详情不执行', async ({ page }) => {
+test('条目正文含 script / img onerror / svg onload / iframe / 原始 HTML / javascript: 链接均不执行', async ({
+  page,
+}) => {
   const dialogs: string[] = [];
   page.on('dialog', async (dialog) => {
     dialogs.push(`${dialog.type()}:${dialog.message()}`);
@@ -111,18 +131,9 @@ test('条目正文含 script 与 img onerror，保存后打开详情不执行', 
   await expect(page.getByRole('heading', { level: 1, name: SEEDED })).toBeVisible();
   const again = await shotOf(page);
 
-  const shots = [opened, again];
-  const executed =
-    dialogs.length > 0 || shots.some((shot) => shot.marked || shot.scripts > 0 || shot.onerror > 0);
-  if (executed) {
-    // DEFECT P0: 详解渲染执行了脚本。本项不改 src。
-    test.fail(true, 'P0 DEFECT: 详解渲染执行了脚本');
-  }
+  const zero = { scripts: 0, onerror: 0, svgOnload: 0, handlers: 0, iframes: 0, jsHrefs: 0 };
   expect(dialogs).toEqual([]);
-  for (const shot of shots) {
-    expect(shot.marked).toBe(false);
-    expect(shot.scripts).toBe(0);
-    expect(shot.onerror).toBe(0);
-    expect(shot.htmlDialogs).toBe(0);
+  for (const shot of [opened, again]) {
+    expect(shot).toEqual({ ...zero, badHrefs: 0, marked: false, htmlDialogs: 0 });
   }
 });
