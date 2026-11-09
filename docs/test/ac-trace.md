@@ -3239,6 +3239,16 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 
 用例：`web/e2e-local/prep-questions-retry.spec.ts`。附录 E 的 AC-09-15、AC-09-4、AC-09-17a、AC-09-50、AC-16-10 证据行仍指向原来的 `web/tests` 用例。
 
+## FX-chat-worker 桥接对话在断开后仍留下问答
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。`web/tests/db` 按架构师覆盖跳过，不连 55322。
+
+bridge 只认 15 分钟总时限和显式停止信号，不继承场景 60 秒，也不因页面断开取消已入队任务。网关对 bridge 不重试。调用方断开且不是场景超时，`llm_call_log.error` 记 `client_abort`，不记 `network`。用户消息在入队前写入 `public.message`，幂等键用这条消息的 id，同一问只对应一个 `bridge_job`。GET 能读到该行。POST 响应仍是 delta、citations、done，没有新的 SSE 事件。首个 delta 前的模型错误仍返回 HTTP、不扣次，用户消息留在库里。上下文窗口仍会丢掉「中断或失败的助手及其上一条 user」，这只影响下一次提示词，不删库。
+
+`web/e2e-local/chat-real-bridge.spec.ts` 打已有试用（默认 `http://127.0.0.1:3001`），不用 webServer，不用 page.route。账号前缀 `fxcw-`。界面上立刻显示用户气泡和等待态交给 FX-chat-ui，本项不改那些前端文件。
+
+用例：`web/tests/server/llm/bridge.test.ts`、`web/tests/server/llm/gateway.test.ts`、`web/tests/server/kb/routes-messages.test.ts`。附录 E 没有对应的新行。
+
 ## T83-04 main 上 lint 未用 jsonOr 与 prod-gate 超时
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务路由，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
