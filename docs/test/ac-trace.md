@@ -3258,11 +3258,11 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `web/src`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
 
-`web/e2e-local/prep-resume-delete.spec.ts` 只连本机 55321。登录用 `signInWithPassword` 做场景准备，用户前缀 `t8203-`。模型上游是 `prep-model-fixture.mjs`，标「合成结果，只验证接线」。浏览器不拦截 `/api/v1`。
+`web/e2e-local/prep-resume-delete.spec.ts` 只连本机 55321。登录用 `signInWithPassword` 做场景准备，用户前缀 `tfxfd-`。模型上游是 `prep-model-fixture.mjs`，标「合成结果，只验证接线」。浏览器不拦截 `/api/v1`。
 
 上传合成简历并建卡 A，三步到 ready。编辑框确认文案是附录 F `prep.resume_delete_confirm`（J22）。用例接着断言确认后 `DELETE /files/{fileId}` 为 204，`resume_text_redacted` 为空，`file_deleted_at` 与 `resume_deleted_at` 非空，admin 列出 `uploads/{userId}` 时简历对象不在、JD 对象仍在，A 卡快照与分析仍在，新建卡下拉不再列出，再删一次不是 5xx。
 
-DEFECT：`web/src/app/api/v1/files/[id]/route.ts` 没有 `import '@/server/kb/deps'`。`getDeps` 的 factory 为空，删除在 `resume_delete` 之前返回 500 `INTERNAL_ERROR`，行不改。其它 v1 路由都有这行。本任务不改 `web/src`。用例在状态不是 204 时 `test.fail`，标题写 DEFECT。
+J22 删除链：`web/src/app/api/v1/files/[id]/route.ts` 首行是 `import '@/server/kb/deps'`，与 `web/src/app/api/v1/files/route.ts` 第 1 行相同。`getDeps(req)` 使用已注册的工厂。确认删除后断言 204，不再 `test.fail`。`web/src/app/api` 下其余调用 `getDeps` 的 route.ts 本来就有这行导入。静态用例在调用 `getDeps` 却不加载该模块时失败。
 
 用例：`web/e2e-local/prep-resume-delete.spec.ts`。附录 E 的 AC-09-47 证据行仍指向 `web/tests/prep-mock.test.ts`。附录 E 的 AC-09-39 证据行仍指向 `web/tests/prep-ui.test.tsx`。
 
@@ -3293,3 +3293,15 @@ T82-01 的缺陷：`POST /job-cards/{id}/retry` 只按 idem `jobprep_daily:{id}:
 `generatePpt` 与 `generatePptFromRepo` 在文件写入、并且项目行写成 `succeeded` 之后，才结算 `ppt_daily`。`repo.update` 写成功行失败，或 `savePptDownloadIfConfigured` 失败时，不调用结算。`release` 把 reserved 退回生成前，status 为 `failed`，error 为附录 F `ppt.failed`，used 不变。结算本身抛错时，项目行保持 `succeeded`，记 `PPT_QUOTA_SETTLE_FAILED`（不含错误原文），再 `release`，不把行改成 failed。`ppt_generate` 的 success 与用户可见的成功一致。正常生成每次只结算一次。`ppt_daily` 默认上限 3 时，第 2 次成功结算仍是 warn80、剩余 1。`holdQuota` 的 warn80 规则没有改。
 
 用例：`web/tests/server/ppt/generate-persist-before-settle.test.ts`。附录 E 的 AC-16-6 证据行仍指向 `web/tests/server/kb/svc-quota-warn80.test.ts`。
+
+## FX-files-delete DELETE /files/{id} 注册 kb deps
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+J22 确认文案仍是附录 F `prep.resume_delete_confirm`。`DELETE /api/v1/files/{id}` 在路由加载 `@/server/kb/deps` 之后返回 204。用户前缀 `tfxfd-`，清理只删这个前缀。登录仍用 `signInWithPassword`，不发邮件码。
+
+| check | result | evidence |
+|---|---|---|
+| 调用 getDeps 的 route.ts 导入 kb deps | automated | web/tests/static/route-deps-import.test.ts:api 路由调用 getDeps 时导入 kb deps |
+| J22 确认后 DELETE /files/{id} 为 204 | automated | web/e2e-local/prep-resume-delete.spec.ts:AC-09-47 上传合成简历建卡，确认 prep.resume_delete_confirm 后删除，快照与分析仍在，新建卡不再列出 |
+
