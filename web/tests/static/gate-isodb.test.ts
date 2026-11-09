@@ -21,6 +21,12 @@ describe('gate isolated db', () => {
     expect(src).toContain('56999');
     expect(src).toContain('.env.gate');
     expect(src).toContain('inbucket');
+    expect(src).toContain('enabled = true');
+    expect(src).not.toContain('enabled = false');
+    expect(src).toContain('GATE_DB_CONTAINER');
+    expect(src).toContain('MAILPIT_URL');
+    expect(src).toContain('DB_PORT');
+    expect(src).toContain('/api/v1/info');
     expect(src).toContain(
       'D:\\developSoftware\\nodeJs24\\node_cache\\_npx\\91eb58246759989d\\node_modules\\supabase\\dist\\supabase.js',
     );

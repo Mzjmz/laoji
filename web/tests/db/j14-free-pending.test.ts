@@ -11,7 +11,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { server } from '@/mocks/node';
 import { SupabaseJobCardRepo } from '@/server/prep/repo/supabase';
 import type { CardRedactFailReason, CardRedactStatus, JobCardRow } from '@/server/prep/repo/types';
-import { gate, serviceClient, signIn, type LocalDb } from './local';
+import { dbContainer, gate, serviceClient, signIn, sqlDatabase, type LocalDb } from './local';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const UP21 = path.join(ROOT, 'supabase/migrations/0021_job_card_j14_free_pending.sql');
@@ -70,20 +70,9 @@ function docker(args: string[]): { status: number; stdout: string; stderr: strin
   return { status: run.status ?? 1, stdout: run.stdout ?? '', stderr: run.stderr ?? '' };
 }
 
-function containerByPort(port: string): string {
-  const listed = docker(['ps', '-q']);
-  expect(listed.status, listed.stderr.slice(0, 200)).toBe(0);
-  const hits: string[] = [];
-  for (const id of listed.stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)) {
-    const ports = docker(['inspect', '-f', '{{json .NetworkSettings.Ports}}', id]);
-    if (ports.status !== 0) continue;
-    if (ports.stdout.includes(`"HostPort":"${port}"`)) hits.push(id);
-  }
-  expect(hits, port).toHaveLength(1);
-  return hits[0] ?? '';
+function sqlTargets(): { container: string; database: string }[] {
+  if (!opened.db) return [];
+  return [{ container: dbContainer(opened.db.url), database: sqlDatabase() }];
 }
 
 function psql(cid: string, database: string, sql: string): Promise<string> {
@@ -214,8 +203,9 @@ describe('job_card.j14_free_pending 落在本地库', () => {
   const db: LocalDb = opened.db;
   beforeAll(async () => {
     server.close();
-    await ensureConsumeGrants(containerByPort('55322'), 'postgres');
-    await ensureConsumeGrants(containerByPort('54329'), 'laoji_test');
+    for (const target of sqlTargets()) {
+      await ensureConsumeGrants(target.container, target.database);
+    }
   }, 60_000);
 
   it('默认 false；failed 再换成有快照的 ok 才 pending；条件领取只成功一次', async () => {
@@ -335,7 +325,7 @@ describe('job_card.j14_free_pending 落在本地库', () => {
         analyze_status: 'generating',
       });
 
-      const cid = containerByPort('55322');
+      const cid = dbContainer(db.url);
       const sqlUser = crypto.randomUUID();
       const sqlCard = crypto.randomUUID();
       try {
@@ -380,7 +370,7 @@ describe('job_card.j14_free_pending 落在本地库', () => {
     const user = await signIn(db, admin, 'j14fail');
     const repo = new SupabaseJobCardRepo(admin);
     const cardIds: string[] = [];
-    const cid = containerByPort('55322');
+    const cid = dbContainer(db.url);
     const probe = `alter table public.job_card drop constraint if exists job_card_j14_consume_probe;
 alter table public.job_card add constraint job_card_j14_consume_probe
   check (not (j14_free_regen_used and j14_free_pending = false and analyze_status = 'generating')) not valid`;
@@ -464,12 +454,8 @@ alter table public.job_card add constraint job_card_j14_consume_probe
   }, 30_000);
 
   it('up down up 不重置已有 used', async () => {
-    const targets = [
-      { port: '55322', database: 'postgres' },
-      { port: '54329', database: 'laoji_test' },
-    ];
-    for (const target of targets) {
-      const cid = containerByPort(target.port);
+    for (const target of sqlTargets()) {
+      const cid = target.container;
       const userId = crypto.randomUUID();
       const cardId = crypto.randomUUID();
       try {

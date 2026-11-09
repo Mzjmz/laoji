@@ -6,11 +6,11 @@ import { EXPORT_STALE_MS, getExport } from '@/server/export/service';
 import { supabaseExportPorts } from '@/server/export/supabase';
 import type { Ctx } from '@/server/kb/context';
 import { MemoryRepo } from '@/server/kb/repo/memory';
-import { gate, serviceClient, signIn, type LocalDb } from './local';
+import { assertApi, gate, serviceClient, signIn, type LocalDb } from './local';
 
 /**
  * 真库：超时 export_job 的条件更新，以及过期的 export_daily 预留。
- * gate() 非本机则整组跳过。本机 API 是 55321，背后的库是 55322。
+ * gate() 非本机则整组跳过。API 只接受门禁端口 56100–56999，拒绝 55321–55324。
  * 不跑迁移。时间用改列，不睡眠。只删本次用户，并按 id 证明行已消失。
  * EXPORT_STALE_MS 用 service.ts 的导出。清扫只更新本次插入的 id。
  */
@@ -227,7 +227,7 @@ describe('导出超时与过期预留真库', () => {
   });
 
   it('过期预留只减一次 reserved，超时 generating 被 getExport 与清扫写成 failed，再次运行影响 0 行，succeeded 保持不变', async () => {
-    if (new URL(db.url).port !== '55321') throw new Error('refuse port');
+    assertApi(db.url);
     expect(STALE_AGE_MS).toBeGreaterThan(EXPORT_STALE_MS);
     const admin = serviceClient(db);
     const user = await signIn(db, admin, 'stale');

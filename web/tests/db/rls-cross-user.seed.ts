@@ -1,4 +1,4 @@
-/** L1 播种：超级用户在本机 55322 执行。给 A 的每张用户表插一行，并给出试探载荷。 */
+/** L1 播种：超级用户在隔离门禁库容器内执行。给 A 的每张用户表插一行，并给出试探载荷。 */
 
 export const SEED_FN = `
 create function pg_temp.l1_seed(p_uid uuid, p_email text) returns jsonb

@@ -2,7 +2,7 @@
  * T71-03：产品 /auth/otp → GoTrue 发信 → 本机 Mailpit 取 6 位码 → /auth/verify。
  * AUTH_USE_SUPABASE_OTP=true 后 setAuthDeps(null)，不替换 OtpPort / AuthStore / session。
  * 不调用 admin.generateLink。只给本次 t7103- 合成邮箱写 invite_whitelist。
- * 捕获服务是 127.0.0.1:55324（临时副本 wt/tmp-T71-03 的 [inbucket]，本项不启停栈）。
+ * 捕获服务只读 MAILPIT_URL，拒绝 55324。本项不启停栈。
  * CLI status -o env 在 wt/tmp-T71-03 执行，密钥只进进程。没有本机 URL 时 gate() 跳过。
  * 只删本次邮箱的日志、白名单、验证码信和用户。不打印验证码或邮件全文。
  */
@@ -13,10 +13,10 @@ import { POST as otpRoute } from '@/app/api/v1/auth/otp/route';
 import { POST as refreshRoute } from '@/app/api/v1/auth/refresh/route';
 import { POST as verifyRoute } from '@/app/api/v1/auth/verify/route';
 import { setAuthDeps } from '@/server/auth/deps';
-import { gate, serviceClient, type LocalDb } from './local';
+import { gate, mailpitUrl, serviceClient, type LocalDb } from './local';
 
 const opened = gate();
-const MAILPIT = 'http://127.0.0.1:55324';
+const MAILPIT = opened.db ? mailpitUrl(opened.db.url) : '';
 const COOLDOWN_WAIT_MS = 61_000;
 
 type Body = {

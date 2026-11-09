@@ -1,14 +1,14 @@
 /**
- * L1：本机 API 55321、库 55322。两个 l1rls- 用户由 admin API 创建。
+ * L1：隔离门禁栈（.env.gate 的 API URL + GATE_DB_CONTAINER/DB_URL）。两个 l1rls- 用户由 admin API 创建。
  * 公共表在运行时从 pg_class / pg_policies 枚举：有 user_id，或策略里写 auth.uid()。
  * 给 A 每张表一行、每个桶一个对象。B 用 anon key 签出会话（不是 service role）
  * 对 A 做 select / update / delete / 按 A 插入。anon 无会话。读到 0 行且改到 0 行。
- * 只删除 l1rls- 用户和这些用户目录下的对象。
+ * 只删除 l1rls- 用户和这些用户目录下的对象。拒绝 55321–55324。
  */
 import { spawnSync } from 'node:child_process';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, describe, expect, it } from 'vitest';
-import { gate, serviceClient, type LocalDb } from './local';
+import { dbContainer, gate, serviceClient, type LocalDb } from './local';
 import { SEED_FN } from './rls-cross-user.seed';
 
 const opened = gate();
@@ -72,20 +72,6 @@ function docker(
     maxBuffer: 8 * 1024 * 1024,
   });
   return { status: run.status ?? 1, stdout: run.stdout ?? '', stderr: run.stderr ?? '' };
-}
-function container55322(): string {
-  const listed = docker(['ps', '-q']);
-  if (listed.status !== 0) throw new Error('docker ps');
-  const hits: string[] = [];
-  for (const id of listed.stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)) {
-    const ports = docker(['inspect', '-f', '{{json .NetworkSettings.Ports}}', id]);
-    if (ports.status === 0 && ports.stdout.includes('"HostPort":"55322"')) hits.push(id);
-  }
-  if (hits.length !== 1) throw new Error('55322 container');
-  return hits[0] ?? '';
 }
 function psql(cid: string, sql: string): string {
   const run = docker(
@@ -261,8 +247,7 @@ describe('跨用户 RLS：B 与 anon 碰不到 A 的行和对象', () => {
   }, 30_000);
 
   it('每张用户表和每个桶都是 0 行读、0 行改', async () => {
-    if (new URL(db.url).port !== '55321') throw new Error('api port');
-    cid = container55322();
+    cid = dbContainer(db.url);
     admin = serviceClient(db);
     const swept = await sweep(admin, cid);
     console.log(`swept-before ${swept}`);
