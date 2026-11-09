@@ -68,3 +68,12 @@ rg -n "Unprocessable|status" web/src/server/export/service.ts
 rg -n "VALIDATION_ERROR" docs/spec/error-codes.json docs/spec/error-codes.md api/openapi.yaml
 rg -n "fileId" api/openapi.yaml web/src/components/prep/JobCardForm.tsx "web/src/app/api/v1/files/[id]/route.ts"
 ```
+
+## 4. T84-03 待收录的两处硬编码
+
+这两句还不是附录 F 的键，`docs/spec/error-codes.json` 和 `t()` 都没有。字面保持不动。建议 PM 收录后再另案接到 `t()`。本任务不接线，也不改附录 F、json 和生成物。
+
+| 建议键 | 当前字面 | 源码 file:line | 建议 |
+|---|---|---|---|
+| `category.empty_all` | 当前分类还没有条目 | 未选分类时 `web/src/app/knowledge/_components/EntryList.tsx:110`。选中分类仍用已有的 `category.empty`。 | **a**。收录进附录 F 之后再改成 `t('category.empty_all')`。收录前不改字面。 |
+| `common.load_more` | 加载更多 | `web/src/app/knowledge/_components/EntryList.tsx:177`，`web/src/app/knowledge/search/_components/SearchScreen.tsx:283`。进行中已经是 `common.loading`。 | **a**。收录后两处再改成 `t('common.load_more')`。收录前不改字面。 |
