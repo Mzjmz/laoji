@@ -30,7 +30,7 @@ const CTX_ROUNDS = 10;
 
 /**
  * 模型上下文里的历史。库里的 system 不占一轮。
- * 中断或失败的助手连同紧挨着的上一条 user 整轮丢掉；retry 成功后那一轮不再出现。
+ * 中断或失败的助手连同紧挨着的上一条 user 整轮丢掉；没有 ok 回答跟着的 user 也丢掉；retry 成功后那一轮不再出现。
  * 这只决定下一次提示词。库里的消息不删。页面断开后 bridge 仍完成的回答是 status=ok，这一轮会留下。
  * 封顶仍是 20 条，和原先 qa/reading 的窗口一致。
  */
@@ -40,8 +40,10 @@ function contextHistory(rows: MessageRow[]): ChatMessage[] {
   for (let i = 0; i < seq.length; i++) {
     const cur = seq[i];
     const next = seq[i + 1];
-    if (cur.role === 'user' && next?.role === 'assistant' && next.status !== 'ok') {
-      i += 1;
+    // 用户消息先于模型调用入库。只有紧跟 status=ok 的 assistant 才算完整一轮，
+    // 否则（失败没留 assistant、后面又是 user、或在末尾）这条 user 不进上下文。
+    if (cur.role === 'user' && (next?.role !== 'assistant' || next.status !== 'ok')) {
+      if (next?.role === 'assistant') i += 1;
       continue;
     }
     if (cur.role === 'assistant' && cur.status !== 'ok') continue;
