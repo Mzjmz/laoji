@@ -3320,3 +3320,9 @@ J22 确认文案仍是附录 F `prep.resume_delete_confirm`。`DELETE /api/v1/fi
 | 每张用户表与 A 的对象，B 与 anon 都读不到也改不了 | automated | web/tests/db/rls-cross-user.test.ts:B 用本人 JWT 读改删和冒充 A 插入都是 0 行，anon 读到 0 行 |
 
 用例：`web/tests/db/rls-cross-user.test.ts`。附录 E 的 AC-G-6 证据行仍指向 `web/tests/static/rls-coverage.test.ts`。
+## FX-trial-launcher 桌面启动器能读本机密钥
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`scripts/local/laoji-trial.ps1` 在 Stop 下经 `cmd.exe` 读去掉 `[inbucket]` 的临时配置，把 `API_URL`、`ANON_KEY`、`SERVICE_ROLE_KEY` 写入 `SUPABASE_*`。`--bridge` 只从子进程去掉 `OPENAI_`、`XAI_`、`DEEPSEEK_` 的 `BASE_URL` 和 `API_KEY`。探测失败时最多 3 次，间隔 1 秒。用例：`web/tests/static/local-trial.test.ts`。
+
