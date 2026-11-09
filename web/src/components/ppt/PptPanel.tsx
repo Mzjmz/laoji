@@ -10,9 +10,13 @@ import { OutlineStep } from '@/components/ppt/OutlineStep';
 import { PptDonePage } from '@/components/ppt/PptDonePage';
 import { ScopeStep } from '@/components/ppt/ScopeStep';
 import { PPT_TEMPLATE_DEFAULT_ID, TemplateStep } from '@/components/ppt/TemplateStep';
+import { ENTRY_TITLE_MAX } from '@/lib/code-point-length';
 import { ApiError } from '@/lib/errors';
 import { t, type CopyKey } from '@/lib/i18n';
 import { POLL_MS, QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
+import { createEntry } from '@/lib/knowledge/api';
+import { kqk } from '@/lib/knowledge/queries';
+import { readingTargetName, resolveReadingTarget } from '@/lib/knowledge/reading-target';
 import { track } from '@/lib/track';
 import {
   createProject,
@@ -20,12 +24,13 @@ import {
   generateOutline,
   getProject,
   listTemplates,
-  saveOutline,
+  saveOutline as savePptOutline,
 } from '@/lib/ppt/api';
 import {
   pptStepMarks,
   pptStepsReducer,
   pptStepsState,
+  type OutlinePage,
   type PptScope,
   type PptStep,
   type PptStepsAction,
@@ -53,6 +58,29 @@ function fresh(bookTitle: string): PptStepsState {
 }
 
 const snapKey = (conversationId: string) => ['ppt', 'panel', conversationId] as const;
+
+/** 《书名》大纲。书名为空时用分类回退名。标题最长 100 个码点，后缀留着。 */
+function outlineEntryTitle(bookTitle: string): string {
+  const name = bookTitle.trim() || readingTargetName(bookTitle);
+  const head = '《';
+  const tail = '》大纲';
+  const room = ENTRY_TITLE_MAX - [...head].length - [...tail].length;
+  return `${head}${[...name].slice(0, Math.max(0, room)).join('')}${tail}`;
+}
+
+/** 每页标题一行，要点各成一行。页与页之间空一行。 */
+function outlineContent(pages: OutlinePage[]): string {
+  return pages
+    .map((page) => {
+      const lines = [page.title];
+      for (const point of page.points) {
+        const text = point.trim();
+        if (text) lines.push(`- ${text}`);
+      }
+      return lines.join('\n');
+    })
+    .join('\n\n');
+}
 
 async function loadOrCreateProject(conversationId: string) {
   const key = `laoji:ppt-project:${conversationId}`;
@@ -96,6 +124,9 @@ export function PptPanel({
   const [fault, setFault] = useState<CopyKey | null>(null);
   /** 首次生成大纲进行中。重新生成仍在 OutlineStep。 */
   const [outlining, setOutlining] = useState(false);
+  /** 大纲写入知识库进行中。ref 挡住同一次渲染里的连点。 */
+  const [savingOutline, setSavingOutline] = useState(false);
+  const savingOutlineRef = useRef(false);
   /** needs_confirm 后重挂生成步，撤掉点击时锁上的「生成中」。 */
   const [generateEpoch, setGenerateEpoch] = useState(0);
   const outliningRef = useRef(false);
@@ -226,7 +257,7 @@ export function PptPanel({
     }
     void run(async () => {
       try {
-        await saveOutline(projectId, { scope, step: 'scope' });
+        await savePptOutline(projectId, { scope, step: 'scope' });
         const updated = await generateOutline(projectId);
         if (!updated.outline?.length) {
           showCommonError();
@@ -249,7 +280,7 @@ export function PptPanel({
     const templateId =
       state.templateSelected && state.templateId ? state.templateId : PPT_TEMPLATE_DEFAULT_ID;
     void run(async () => {
-      const saved = await saveOutline(projectId, { template_id: templateId, step: 'template' });
+      const saved = await savePptOutline(projectId, { template_id: templateId, step: 'template' });
       dispatch({
         type: 'sync',
         patch: {
@@ -285,6 +316,48 @@ export function PptPanel({
         setGenerateEpoch((n) => n + 1);
       }
     });
+  };
+
+  const saveOutline = () => {
+    if (savingOutlineRef.current) return;
+    const outline = state.outline;
+    if (!outline?.length) {
+      setFault('common.error');
+      return;
+    }
+    savingOutlineRef.current = true;
+    setSavingOutline(true);
+    setErr(null);
+    setFault(null);
+    const pages = outline;
+    void (async () => {
+      try {
+        const target = await resolveReadingTarget(bookTitle);
+        await createEntry({
+          space_id: target.space_id,
+          category_id: target.category_id,
+          title: outlineEntryTitle(bookTitle),
+          content_md: outlineContent(pages),
+          source_type: 'reading',
+          status: 'active',
+        });
+        toast(
+          t('reading.kb_saved', { 书名: readingTargetName(bookTitle), n: 1 }),
+          'reading.kb_saved',
+        );
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: kqk.spaces }),
+          qc.invalidateQueries({ queryKey: kqk.categories(target.space_id) }),
+          qc.invalidateQueries({ queryKey: ['entries'] }),
+        ]);
+      } catch (e) {
+        if (e instanceof ApiError) setErr(e);
+        else setFault('common.error');
+      } finally {
+        savingOutlineRef.current = false;
+        setSavingOutline(false);
+      }
+    })();
   };
 
   const pick = (step: PptStep) => {
@@ -357,7 +430,7 @@ export function PptPanel({
             const outline = state.outline;
             if (!outline) return;
             void run(async () => {
-              const saved = await saveOutline(projectId, { outline, step: 'outline' });
+              const saved = await savePptOutline(projectId, { outline, step: 'outline' });
               dispatch({ type: 'sync', patch: { stale_flags: saved.stale_flags } });
               dispatch({ type: 'goto', step: 'template' });
             });
@@ -393,6 +466,8 @@ export function PptPanel({
             (state.generated ? created.data?.download_url_expires_at : undefined)
           }
           onRegenerate={runGenerate}
+          onSaveOutline={saveOutline}
+          savingOutline={savingOutline}
         />
       ) : null}
     </section>

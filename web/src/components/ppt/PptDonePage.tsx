@@ -44,6 +44,8 @@ export type PptDonePageProps = {
   /** 重新生成由上层调用 generate（计 1 次 ppt_daily）。本页不发该请求。 */
   onRegenerate?: () => void;
   onSaveOutline?: () => void;
+  /** 大纲正在写入知识库。按钮禁用，挡住连点。 */
+  savingOutline?: boolean;
 };
 
 /** P13 ④ 生成完成。下载每次 POST download-link 现签，不缓存长期链接。 */
@@ -54,6 +56,7 @@ export function PptDonePage({
   downloadUrlExpiresAt,
   onRegenerate,
   onSaveOutline,
+  savingOutline = false,
 }: PptDonePageProps) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<CopyKey | null>(null);
@@ -113,7 +116,17 @@ export function PptDonePage({
         <Button type="button" variant="secondary" className={touchTarget} onClick={onRegenerate}>
           重新生成
         </Button>
-        <Button type="button" variant="secondary" className={touchTarget} onClick={onSaveOutline}>
+        <Button
+          type="button"
+          variant="secondary"
+          className={touchTarget}
+          disabled={savingOutline}
+          aria-busy={savingOutline || undefined}
+          onClick={() => {
+            if (savingOutline) return;
+            onSaveOutline?.();
+          }}
+        >
           大纲存入知识库
         </Button>
       </div>
