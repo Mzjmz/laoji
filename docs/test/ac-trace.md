@@ -3203,3 +3203,6 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 无依据（AC-08-2）：空库提问显示 `qa.no_kb` 与 `qa.non_kb_tag`，不出现引用卡。`qa_daily` used 加 1，reserved 为 0。助手消息 `no_kb_hit` 为 true，正文是夹具那句。
 
 用例：`web/e2e-local/empty-error-states.spec.ts`。附录 E 的 AC-03-2 仍指向 `web/tests/flows/flow-login-onboarding.test.tsx`。AC-07-3 仍指向 `web/tests/flows/flow-kb-search-ask.test.tsx`。AC-08-2 仍指向 `web/tests/chat-api.test.ts`。AC-14-3 仍指向 `web/tests/components/settings-export.test.tsx`。
+## T81-08 老板试用步骤 1–13 本地串联
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。`web/e2e-local/mvp-14-steps.spec.ts` 用一个 `t8108-` 邮箱、一次浏览器会话走登录页、协议、Mailpit OTP、引导、空间/分类/条目与编辑刷新、检索/问答/整理、合成简历与 JD、岗位卡三步与刷新、失败步重试且岗位解析不重复扣、读书到 PPT 大纲/模板/生成并下载非空 pptx、设置页六项额度、知识库 ZIP、退出刷新回登录、第二次 OTP 后条目仍在。模型只打本机夹具，输出带「合成结果，只验证接线」。不拦截 `/api/v1`。附录 E 的证据行不改。

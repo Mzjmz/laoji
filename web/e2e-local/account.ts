@@ -6,8 +6,10 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 const URL = 'http://127.0.0.1:55321';
 const MAIL = 'http://127.0.0.1:55324';
-const LIKE = 't81-02-%@example.test';
-const budgetPath = join(tmpdir(), 't81-02-otp-budget.json');
+const PREFIX = process.env.T81_ACCOUNT_PREFIX ?? 't81-02';
+const LIKE = `${PREFIX}-%@example.test`;
+const budgetPath = join(tmpdir(), `${PREFIX}-otp-budget.json`);
+const perAddress = Boolean(process.env.T81_ACCOUNT_PREFIX);
 
 type Db = SupabaseClient;
 type Ledger = {
@@ -48,14 +50,29 @@ function writeStamps(values: number[]) {
   writeFileSync(budgetPath, JSON.stringify(values));
 }
 
-async function recentSends(db: Db): Promise<number> {
+// prettier-ignore
+function addressMap(): Record<string, number[]> {
+  try {
+    const raw = JSON.parse(readFileSync(budgetPath, 'utf8')) as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const now = Date.now(), out: Record<string, number[]> = {};
+    for (const [key, value] of Object.entries(raw)) {
+      const kept = Array.isArray(value) ? value.filter((item): item is number => typeof item === 'number' && now - item < 3_600_000) : [];
+      if (kept.length) out[key] = kept;
+    }
+    return out;
+  } catch { return {}; }
+}
+
+async function recentSends(db: Db, email?: string): Promise<number> {
   const since = new Date(Date.now() - 3_600_000).toISOString();
-  const { count, error } = await db
+  const built = db
     .from('otp_send_log')
     .select('id', { count: 'exact', head: true })
     .like('email', LIKE)
     .eq('success', true)
     .gte('created_at', since);
+  const { count, error } = await (email ? built.eq('email', email) : built);
   if (error) throw new Error('otp budget read failed');
   return count ?? 0;
 }
@@ -107,30 +124,41 @@ async function ourUsers(db: Db): Promise<string[]> {
     if (listed.error) throw new Error('list users failed');
     for (const user of listed.data.users) {
       const email = user.email?.toLowerCase() ?? '';
-      if (email.startsWith('t81-02-') && email.endsWith('@example.test')) ids.push(user.id);
+      if (email.startsWith(`${PREFIX}-`) && email.endsWith('@example.test')) ids.push(user.id);
     }
     if (listed.data.users.length < 200) break;
   }
   return ids;
 }
 
+// prettier-ignore
 async function sweep(seenMail: string[]): Promise<Record<string, number>> {
   const db = admin();
   const users = await ourUsers(db);
+  const extra: Record<string, number> = {};
+  if (users.length) {
+    for (const table of ['llm_call_log', 'event'] as const) {
+      const dropped = await db.from(table).delete({ count: 'exact' }).in('user_id', users);
+      if (dropped.error) throw new Error(`cleanup ${table} failed`);
+      extra[table] = dropped.count ?? 0;
+    }
+  }
   let storage = 0;
   for (const userId of users) {
-    const listed = await db.storage.from('exports').list(userId);
+    for (const bucket of ['exports', 'uploads', 'ppt'] as const) {
+    const listed = await db.storage.from(bucket).list(userId);
     if (listed.error) throw new Error('storage list failed');
-    const paths = (listed.data ?? []).map((file) => `${userId}/${file.name}`);
+    const paths = (listed.data ?? []).flatMap((file) => (file.id ? [`${userId}/${file.name}`] : []));
     if (paths.length) {
-      const removed = await db.storage.from('exports').remove(paths);
+      const removed = await db.storage.from(bucket).remove(paths);
       if (removed.error) throw new Error('storage remove failed');
       storage += paths.length;
+    }
     }
     const deleted = await db.auth.admin.deleteUser(userId);
     if (deleted.error) throw new Error('delete user failed');
   }
-  const counts: Record<string, number> = { users: users.length, storage };
+  const counts: Record<string, number> = { users: users.length, storage, ...extra };
   for (const table of ['invite_whitelist', 'otp_send_log', 'otp_verify_attempt'] as const) {
     const { count, error } = await db.from(table).delete({ count: 'exact' }).like('email', LIKE);
     if (error) throw new Error(`cleanup ${table} failed`);
@@ -152,14 +180,24 @@ async function prepare(): Promise<Prepared> {
   const db = admin();
   const ping = await fetch(`${MAIL}/api/v1/info`);
   if (!ping.ok) throw new Error(`mailpit info ${ping.status}`);
-  const email = `t81-02-${crypto.randomUUID().replaceAll('-', '').slice(0, 8)}@example.test`;
-  const inserted = await db.from('invite_whitelist').insert({ email, note: 'T81-02' });
+  const email = `${PREFIX}-${crypto.randomUUID().replaceAll('-', '').slice(0, 8)}@example.test`;
+  // prettier-ignore
+  const inserted = await db.from('invite_whitelist').insert({ email, note: PREFIX === 't81-02' ? 'T81-02' : 'T81-08' });
   if (inserted.error) throw new Error('whitelist insert failed');
   const seen = new Set<string>();
   return {
     email,
     mailIds: () => [...seen],
+    // prettier-ignore
     async sendAllowed() {
+      if (perAddress) {
+        const map = addressMap(), mine = map[email] ?? [];
+        const dbCount = await recentSends(db, email);
+        if (mine.length >= 2 || dbCount >= 2) throw new Error(`otp budget file=${mine.length} db=${dbCount}`);
+        map[email] = [...mine, Date.now()];
+        writeFileSync(budgetPath, JSON.stringify(map));
+        return;
+      }
       const fileCount = stamps().length;
       const dbCount = await recentSends(db);
       if (fileCount >= 2 || dbCount >= 2) {
@@ -170,6 +208,13 @@ async function prepare(): Promise<Prepared> {
       writeStamps(next);
     },
     releaseSend() {
+      if (perAddress) {
+        const map = addressMap();
+        map[email]?.pop();
+        if (!map[email]?.length) delete map[email];
+        writeFileSync(budgetPath, JSON.stringify(map));
+        return;
+      }
       const next = stamps();
       next.pop();
       writeStamps(next);
@@ -240,6 +285,7 @@ export const test = base.extend<{ account: Prepared }>({
       try {
         const counts = await sweep(account?.mailIds() ?? []);
         info.annotations.push({ type: 'cleanup', description: JSON.stringify(counts) });
+        if (perAddress) console.log(`T81-08-cleanup ${JSON.stringify(counts)}`);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'cleanup failed';
         info.annotations.push({ type: 'cleanup', description: message });
