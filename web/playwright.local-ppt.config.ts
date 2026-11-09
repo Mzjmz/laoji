@@ -1,15 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { applyIsolatedGate } from './e2e-local/isolated-env';
 import { APP_ORIGIN, APP_PORT, FIXTURE_ORIGIN, FIXTURE_PORT } from './e2e-local/ports';
 
-// prettier-ignore
-function requireLocalSupabase() {
-  let supabase: URL;
-  try { supabase = new URL(process.env.SUPABASE_URL ?? ''); } catch { throw new Error('SUPABASE_URL missing'); }
-  const localHost = supabase.hostname === '127.0.0.1' || supabase.hostname === 'localhost';
-  if (!localHost || supabase.port !== '55321') throw new Error('SUPABASE_URL is not local 55321');
-  if (!process.env.SUPABASE_ANON_KEY?.trim() || !process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) throw new Error('local supabase key missing');
-}
-requireLocalSupabase();
+applyIsolatedGate();
 
 const nextEnv: Record<string, string> = {};
 for (const [key, value] of Object.entries(process.env)) {

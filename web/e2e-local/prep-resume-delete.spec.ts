@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { expect, test, type Page } from '@playwright/test';
+import { assertApiUrl } from './isolated-env';
 
 const LABEL = '合成结果，只验证接线';
 const CONFIRM = '删除后不可恢复。已建岗位卡里的简历副本不会删除，如需删除请删卡。';
@@ -130,8 +131,7 @@ test('AC-09-47 上传合成简历建卡，确认 prep.resume_delete_confirm 后�
 }) => {
   test.setTimeout(180_000);
   const supabaseUrl = must('SUPABASE_URL');
-  const supa = new URL(supabaseUrl);
-  if (supa.hostname !== '127.0.0.1' || supa.port !== '55321') throw new Error('not local 55321');
+  assertApiUrl(supabaseUrl);
   const admin = createClient(supabaseUrl, must('SUPABASE_SERVICE_ROLE_KEY'), {
     auth: { persistSession: false, autoRefreshToken: false },
   });

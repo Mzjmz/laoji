@@ -2,10 +2,10 @@
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { assertApiUrl, loadIsolatedGate } from './isolated-env';
 
 const LABEL = '合成结果，只验证接线';
-const APP_OK = 'http://127.0.0.1:55321';
-const MAIL = 'http://127.0.0.1:55324';
+const MAIL = loadIsolatedGate().mailUrl;
 const CATS = ['behavioral', 'learning', 'pressure', 'project', 'self_awareness', 'technical'];
 const JD = path.resolve(__dirname, '../../eval/fixtures/jd/jr-01.md');
 const RESUME = path.resolve(__dirname, '../tests/fixtures/resume/resume-redact-sample.md');
@@ -19,7 +19,7 @@ type Api = { url: () => string; request: () => { method: () => string } };
 // prettier-ignore
 function must(name: string): string { const value = process.env[name]; if (!value) throw new Error(`missing ${name}`); return value; }
 // prettier-ignore
-function admin(): Db { const url = must('SUPABASE_URL'); if (new URL(url).origin !== APP_OK) throw new Error('not local 55321'); return createClient(url, must('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } }); }
+function admin(): Db { const url = assertApiUrl(must('SUPABASE_URL')); return createClient(url, must('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } }); }
 // prettier-ignore
 function addresses(value: unknown): string[] { if (!Array.isArray(value)) return []; return value.flatMap((item) => { if (!item || typeof item !== 'object') return []; const row = item as Record<string, unknown>; const addr = row.Address ?? row.address; return typeof addr === 'string' ? [addr.toLowerCase()] : []; }); }
 // prettier-ignore
