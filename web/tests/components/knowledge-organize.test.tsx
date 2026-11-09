@@ -7,6 +7,7 @@ import { server } from '@/mocks/node';
 import { err } from '@/mocks/utils';
 import { knowledgeHandlers, mockKnowledge, ORGANIZE_DAILY } from '@/mocks/fe-b-knowledge';
 import { useQuota } from '@/lib/api/hooks';
+import { COPY } from '@/lib/generated/error-map';
 import type { EntryInput } from '@/lib/knowledge/api';
 import { renderWithProviders } from './render-with-providers';
 
@@ -21,6 +22,9 @@ import { EntryList } from '@/app/knowledge/_components/EntryList';
 
 /** 下一次 POST /organize 直接 504。用来测对比页「重新整理」，不靠正文里的超时标记。 */
 let failOrganize = false;
+/** 第二次整理（重新整理）挂起，直到测试放行。 */
+let reorganizeHold: Promise<void> | null = null;
+let releaseReorganizeHold: (() => void) | null = null;
 const entryPosts: EntryInput[] = [];
 const organizePosts: { source?: { text?: string } }[] = [];
 const confirmPosts: { items: EntryInput[] }[] = [];
@@ -33,6 +37,7 @@ const watchPosts = () => [
   http.post('*/api/v1/organize', async ({ request }) => {
     organizePosts.push((await request.clone().json()) as { source?: { text?: string } });
     if (failOrganize) return err(504, 'AI_TIMEOUT');
+    if (reorganizeHold && organizePosts.length > 1) await reorganizeHold;
     return undefined;
   }),
   http.post('*/api/v1/organize/:taskId/confirm', async ({ request }) => {
@@ -81,6 +86,8 @@ const spaceId = () => st.spaces[0]!.id!;
 
 beforeEach(() => {
   failOrganize = false;
+  reorganizeHold = null;
+  releaseReorganizeHold = null;
   entryPosts.length = 0;
   organizePosts.length = 0;
   confirmPosts.length = 0;
@@ -88,7 +95,12 @@ beforeEach(() => {
   mockKnowledge.reset();
   server.use(...watchPosts(), ...knowledgeHandlers, quotaLive());
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  releaseReorganizeHold?.();
+  reorganizeHold = null;
+  releaseReorganizeHold = null;
+  cleanup();
+});
 
 const paste = (text: string) =>
   fireEvent.change(screen.getByTestId('drawer-text'), { target: { value: text } });
@@ -225,5 +237,35 @@ describe('Q7-04 OrganizeCompare', () => {
     expect(confirmPosts).toEqual([]);
     expect(st.organizeUsed).toBe(ORGANIZE_DAILY);
     expect(screen.getByTestId('quota-probe').textContent).toBe(`0/${ORGANIZE_DAILY}`);
+  });
+
+  it('重新整理进行中按钮换成 organize.running，放行后回到「重新整理」', async () => {
+    reorganizeHold = new Promise((resolve) => {
+      releaseReorganizeHold = resolve;
+    });
+    await organizeToCompare('虚构进行中原文');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '重新整理' }));
+    });
+    await waitFor(() =>
+      expect(document.querySelector('[data-copy-key="organize.running"]')?.textContent).toBe(
+        COPY['organize.running'],
+      ),
+    );
+    const running = screen.getByRole('button', {
+      name: COPY['organize.running'],
+    }) as HTMLButtonElement;
+    expect(running.disabled).toBe(true);
+    expect(running.getAttribute('aria-busy')).toBe('true');
+    const release = releaseReorganizeHold;
+    reorganizeHold = null;
+    releaseReorganizeHold = null;
+    release?.();
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: '重新整理' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
+    expect(document.querySelector('[data-copy-key="organize.running"]')).toBeNull();
   });
 });

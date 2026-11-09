@@ -8,9 +8,11 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
 import { ApiError } from '@/lib/errors';
+import { t } from '@/lib/i18n';
 import { confirmOrganize, type EntryInput } from '@/lib/knowledge/api';
 import { duplicatesByIndex } from '@/lib/knowledge/organize';
 import { narrowPage, touchTarget } from '@/lib/responsive';
+import { OrganizeBeads } from './OrganizeActivity';
 import { useComposer } from './composer';
 import { useOrganize } from './use-organize';
 
@@ -125,9 +127,17 @@ export function OrganizeCompare() {
           variant="ghost"
           className={touchTarget}
           disabled={org.running || org.exhausted}
+          aria-busy={org.running || undefined}
           onClick={() => void reorganize()}
         >
-          {org.running ? '整理中…' : '重新整理'}
+          {org.running ? (
+            <>
+              <OrganizeBeads />
+              <span data-copy-key="organize.running">{t('organize.running')}</span>
+            </>
+          ) : (
+            '重新整理'
+          )}
         </Button>
         <Button
           type="button"
