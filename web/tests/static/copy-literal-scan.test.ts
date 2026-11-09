@@ -27,34 +27,7 @@ const MIN_EXACT = 4;
 const MIN_CONTAINS = 6;
 const MIN_CLAUSE = 9;
 
-const ALLOW: Allow[] = [
-  { file: API_TS, key: 'qa.non_kb_tag', reason: REASON_TAG },
-  {
-    file: 'src/components/prep/StateCells.tsx',
-    key: 'prep.card_deleted',
-    reason: REASON_Q19,
-  },
-  {
-    file: 'src/components/prep/StateCells.tsx',
-    key: 'prep.match_no_resume',
-    reason: REASON_Q19,
-  },
-  {
-    file: 'src/components/prep/StateCells.tsx',
-    key: 'prep.upload_resume_cta',
-    reason: REASON_Q19,
-  },
-  {
-    file: 'src/components/prep/StateCells.tsx',
-    key: 'prep.match_guide',
-    reason: REASON_Q19,
-  },
-  {
-    file: 'src/app/login/_components/LoginScreen.tsx',
-    key: 'prep.coming_soon',
-    reason: REASON_Q19,
-  },
-];
+const ALLOW: Allow[] = [{ file: API_TS, key: 'qa.non_kb_tag', reason: REASON_TAG }];
 
 function readCopy(json = fs.readFileSync(COPY_PATH, 'utf8')): Record<string, string> {
   const parsed = JSON.parse(json) as { copy?: Record<string, string> };
@@ -222,6 +195,16 @@ export function formatHit(hit: Finding): string {
   return `${hit.file}:${hit.line} ${hit.keys.join('+')} ${hit.detail}`;
 }
 
+/** 没有对应发现的白名单。失败信息用该条的 file 和 key。 */
+export function unmatchedAllow(
+  hits: readonly Finding[],
+  allow: readonly Allow[] = ALLOW,
+): string[] {
+  return allow
+    .filter((entry) => !hits.some((hit) => hit.file === entry.file && hit.keys.includes(entry.key)))
+    .map((entry) => `${entry.file} ${entry.key}`);
+}
+
 function signature(hit: Kept): string {
   return `${hit.file} ${hit.keys.join('+')} ${hit.reason}`;
 }
@@ -279,12 +262,6 @@ describe('附录 F 字面量扫描', () => {
 
   it('t()、注释和点名白名单放行，换一个文件仍失败', () => {
     const soon = copy['prep.coming_soon'] ?? '';
-    const deleted = copy['prep.card_deleted'] ?? '';
-    const noResume = copy['prep.match_no_resume'] ?? '';
-    const cta = copy['prep.upload_resume_cta'] ?? '';
-    const guide = copy['prep.match_guide'] ?? '';
-    const clause = guide.split('。')[0] ?? '';
-    const variant = `${clause}。写一段自述或记录几条知识，就能计算匹配度`;
     const files: SourceFile[] = [
       {
         path: 'src/app/knowledge/_components/CategoryActions.tsx',
@@ -293,21 +270,6 @@ describe('附录 F 字面量扫描', () => {
       {
         path: API_TS,
         text: `const tagged = content.includes('${copy['qa.non_kb_tag']}');`,
-      },
-      {
-        path: 'src/app/login/_components/LoginScreen.tsx',
-        text: `export function Badge() { return <span>${soon}</span>; }`,
-      },
-      {
-        path: 'src/components/prep/StateCells.tsx',
-        text: [
-          `const sub = 'toast「${deleted}」';`,
-          `export function Cell() {`,
-          `  return <span>${noResume}</span>;`,
-          `  return <span>不放「${cta}」</span>;`,
-          `  return <div>${variant}</div>;`,
-          '}',
-        ].join('\n'),
       },
       {
         path: 'src/app/other.tsx',
@@ -319,16 +281,7 @@ describe('附录 F 字面量扫描', () => {
       `src/app/knowledge/_components/CategoryActions.tsx:1 category.name_exists ${copy['category.name_exists']}`,
       `src/app/other.tsx:1 prep.coming_soon ${soon}`,
     ]);
-    expect(kept.map(signature).sort()).toEqual(
-      [
-        `src/app/login/_components/LoginScreen.tsx prep.coming_soon ${REASON_Q19}`,
-        `src/components/prep/StateCells.tsx prep.card_deleted ${REASON_Q19}`,
-        `src/components/prep/StateCells.tsx prep.match_guide ${REASON_Q19}`,
-        `src/components/prep/StateCells.tsx prep.match_no_resume ${REASON_Q19}`,
-        `src/components/prep/StateCells.tsx prep.upload_resume_cta ${REASON_Q19}`,
-        `${API_TS} qa.non_kb_tag ${REASON_TAG}`,
-      ].sort(),
-    );
+    expect(kept.map(signature).sort()).toEqual([`${API_TS} qa.non_kb_tag ${REASON_TAG}`].sort());
   });
 
   it('web/src 的命中只剩带原因的白名单', () => {
@@ -343,5 +296,10 @@ describe('附录 F 字面量扫描', () => {
     expect(dropped.map(formatHit)).toEqual([]);
     expect(kept.map(signature).sort()).toEqual([`${API_TS} qa.non_kb_tag ${REASON_TAG}`].sort());
     expect(kept.filter((hit) => hit.reason === REASON_Q19)).toHaveLength(0);
+  });
+
+  it('每条白名单至少命中一条发现', () => {
+    const stale = unmatchedAllow(scanCopyLiterals(loadSrc(), phrases));
+    expect(stale, stale.join('\n')).toEqual([]);
   });
 });
