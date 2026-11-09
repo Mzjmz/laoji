@@ -676,4 +676,45 @@ describe('bridge 路由', () => {
     });
     expect(calls - before).toBe(1);
   });
+
+  it('PR-2 M2 bridge 页面先断开、作业后来真失败时记上游原因，不记 client_abort', async () => {
+    const page = new AbortController();
+    page.abort();
+    const failing: LLMProvider = {
+      name: 'bridge',
+      async chat() {
+        throw new UpstreamError('5xx', 'bridge failed');
+      },
+      async *stream() {
+        throw new Error('unused');
+      },
+      async embed() {
+        throw new Error('unused');
+      },
+    };
+    const log = new InMemoryLogWriter();
+    const gw = new LLMGateway({
+      provider: failing,
+      config: new ConfigProvider(new StaticConfigSource({}), 0),
+      log,
+      env: {},
+      sleep: async () => {},
+    });
+    await expect(
+      gw.chat({ scene: 'chat', messages: msgs, signal: page.signal }),
+    ).rejects.toMatchObject({ code: 'AI_UPSTREAM_ERROR' });
+    expect(log.rows.map((row) => row.error)).toEqual(['5xx']);
+    const stop = new AbortController();
+    stop.abort();
+    const stopped = new InMemoryLogWriter();
+    const gw2 = new LLMGateway({
+      provider: failing,
+      config: new ConfigProvider(new StaticConfigSource({}), 0),
+      log: stopped,
+      env: {},
+      sleep: async () => {},
+    });
+    await gw2.chat({ scene: 'chat', messages: msgs, userStop: stop.signal }).catch(() => {});
+    expect(stopped.rows.map((row) => row.error)).toEqual(['client_abort']);
+  });
 });

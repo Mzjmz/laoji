@@ -417,7 +417,7 @@ export class LLMGateway {
           cost_usd: calcCost(model, res.usage, cfg.prices, this.d.events),
         };
       } catch (e) {
-        const callerAborted = r.signal?.aborted ?? false;
+        const callerAborted = (bridge ? r.userStop?.aborted : r.signal?.aborted) ?? false;
         const err = this.asUpstream(e, tc.timedOut(), callerAborted);
         const usage: Usage = (e as { usage?: Usage }).usage ?? {
           tokens_in: 0,
@@ -484,7 +484,7 @@ export class LLMGateway {
         }
         throw new UpstreamError('malformed', 'stream ended without done');
       } catch (e) {
-        const callerAborted = r.signal?.aborted ?? false;
+        const callerAborted = (bridge ? r.userStop?.aborted : r.signal?.aborted) ?? false;
         const err = this.asUpstream(e, tc.timedOut(), callerAborted);
         const kind = this.loggedKind(err, tc.timedOut(), callerAborted);
         await this.log(
