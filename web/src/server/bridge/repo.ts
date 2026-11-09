@@ -5,8 +5,14 @@ import { getServiceClient, type Env } from '@/server/db/supabase';
 import { idChecksumOk } from '@/server/resume/redact';
 import { isNonProdAppEnv } from '@/server/testConfig/env';
 
-/** 租约 120 秒，上限 3。轮询退避 5–15 秒。总时限 15 分钟，超时 error=timeout，调用方映射 AI_TIMEOUT。 */
-export const BRIDGE_LEASE_SECONDS = 120;
+/**
+ * worker 单任务上限，与 tools/bridge-worker/worker.mjs 的 JOB_LIMIT_MS 保持一致（改一处要改两处，
+ * tests/server/bridge/lease.test.ts 会对照两边）。worker 不续租，所以租约必须长过它再加余量。
+ */
+export const BRIDGE_WORKER_JOB_LIMIT_MS = 15 * 60 * 1000;
+export const BRIDGE_LEASE_MARGIN_MS = 3 * 60 * 1000;
+/** 租约 1080 秒（18 分钟），上限 3。轮询退避 5–15 秒。总时限 15 分钟，超时 error=timeout，调用方映射 AI_TIMEOUT。 */
+export const BRIDGE_LEASE_SECONDS = (BRIDGE_WORKER_JOB_LIMIT_MS + BRIDGE_LEASE_MARGIN_MS) / 1000;
 export const BRIDGE_MAX_ATTEMPTS = 3;
 export const BRIDGE_POLL_MIN_SECONDS = 5;
 export const BRIDGE_POLL_MAX_SECONDS = 15;
@@ -103,7 +109,11 @@ function at(iso: string | null): number {
 export class MemoryBridgeRepo implements BridgeRepo {
   private readonly rows: BridgeJob[] = [];
   private gate: Promise<void> = Promise.resolve();
-  constructor(private readonly now: () => Date = () => new Date()) {}
+  /** leaseSeconds 对应 bridge_claim 的 lease_seconds 参数；默认用服务端租约。 */
+  constructor(
+    private readonly now: () => Date = () => new Date(),
+    private readonly leaseSeconds: number = BRIDGE_LEASE_SECONDS,
+  ) {}
   enqueue(input: BridgeEnqueue): Promise<BridgeJob> {
     return this.lock(() => this.enqueueSync(input));
   }
@@ -181,7 +191,7 @@ export class MemoryBridgeRepo implements BridgeRepo {
     row.status = 'running';
     row.attempts += 1;
     row.claimed_by = worker;
-    row.claim_expires_at = new Date(now + BRIDGE_LEASE_SECONDS * 1000).toISOString();
+    row.claim_expires_at = new Date(now + this.leaseSeconds * 1000).toISOString();
     return copy(row);
   }
   private completeSync(input: BridgeComplete): BridgeJob | null {
