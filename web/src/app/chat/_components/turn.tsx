@@ -35,6 +35,8 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<ApiError | null>(null);
   const [inline, setInline] = useState<ApiError | null>(null);
+  // 本轮是用户点了停止。新一轮发送时清掉。
+  const [stopped, setStopped] = useState(false);
   const abortRef = useRef<(() => void) | null>(null);
   const lastRef = useRef<{ convId: string; content: string; fileIds?: string[] } | null>(null);
   const send = (convId: string, content: string, retryOf?: string, fileIds?: string[]) => {
@@ -43,6 +45,7 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
     setLive('');
     setErr(null);
     setInline(null);
+    setStopped(false);
     const run = sendStream(
       convId,
       {
@@ -88,7 +91,12 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
     send(prev.convId, prev.content, retryOf, prev.fileIds);
   };
   const exhausted = quota.item('qa_daily')?.remaining === 0;
-  return { live, busy, err, inline, send, retry, stop: () => abortRef.current?.(), exhausted };
+  const stop = () => {
+    if (!busy) return;
+    setStopped(true);
+    abortRef.current?.();
+  };
+  return { live, busy, err, inline, stopped, send, retry, stop, exhausted };
 }
 
 /** 熔断走错误态（ai.circuit_open）并给重试；其余错误只出红字。 */

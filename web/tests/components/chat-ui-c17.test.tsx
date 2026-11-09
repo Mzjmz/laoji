@@ -2,9 +2,16 @@
 /** C-17：乐观气泡、空会话、超时与 502/503 只出现一次、停止 abort。 */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { COPY } from '@/lib/generated/error-map';
-import { clearHiddenMemory, createConversation, updateConversation } from '@/lib/chat/api';
+import { USER_STOP_REASON } from '@/lib/api/client';
+import {
+  clearHiddenMemory,
+  createConversation,
+  hideConversation,
+  unhideConversation,
+  updateConversation,
+} from '@/lib/chat/api';
 import { server } from '@/mocks/node';
 import { mockChat } from '@/mocks/fe-b-chat';
 import { err } from '@/mocks/utils';
@@ -132,20 +139,78 @@ describe('C-17', () => {
     }
   });
 
-  it('停止会 abort 进行中的请求', async () => {
-    let signal: AbortSignal | undefined;
-    server.use(http.post(MSG, async ({ request }) => {
-      signal = request.signal;
-      await new Promise<void>((resolve) => {
-        if (request.signal.aborted) resolve();
-        else request.signal.addEventListener('abort', () => resolve(), { once: true });
-      });
-      return new HttpResponse(null, { status: 499 });
-    }));
+  /** 挂住 POST 直到被 abort；delta=true 时先出半句，停止后像服务端那样落下 user + interrupted。 */
+  function stopHandler(delta: boolean) {
+    const seen: { signal?: AbortSignal } = {};
+    server.use(
+      http.post(MSG, ({ params, request }) => {
+        seen.signal = request.signal;
+        const convId = String(params.conversationId);
+        const persist = () => {
+          if (!delta) return;
+          const at = new Date().toISOString();
+          type Row = (typeof mockChat.state.messages)[number];
+          mockChat.state.messages.push(
+            { id: crypto.randomUUID(), conversation_id: convId, role: 'user', content: '停一下', status: 'ok', created_at: at } as Row,
+            { id: crypto.randomUUID(), conversation_id: convId, role: 'assistant', content: '半句', status: 'interrupted', created_at: at } as Row,
+          );
+        };
+        const body = new ReadableStream<Uint8Array>({
+          start(ctrl) {
+            if (delta) ctrl.enqueue(new TextEncoder().encode('event: delta\ndata: {"text":"半句"}\n\n'));
+            request.signal.addEventListener('abort', () => { persist(); ctrl.error(request.signal.reason); }, { once: true });
+          },
+        });
+        return new HttpResponse(body, { headers: { 'Content-Type': 'text/event-stream' } });
+      }),
+    );
+    return seen;
+  }
+
+  it('出过 delta 后停止：reason=userStop，只剩一条用户消息、中断气泡可重试、无 pending、不计次', async () => {
+    const seen = stopHandler(true);
     renderChat();
     await screen.findByText('想聊点什么？');
     send('停一下');
     fireEvent.click(await screen.findByRole('button', { name: '停止' }));
-    await waitFor(() => expect(signal?.aborted).toBe(true));
+    await waitFor(() => expect(seen.signal?.aborted).toBe(true));
+    expect(seen.signal?.reason).toBe(USER_STOP_REASON);
+    await waitFor(() => expect(document.querySelector('[data-role="assistant"][data-status="interrupted"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-pending]')).toBeNull());
+    expect(users()).toHaveLength(1);
+    expect(users()[0]?.textContent).toContain('停一下');
+    expect(document.querySelectorAll('[data-copy-key="qa.interrupted"]')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: '停止' })).toBeNull();
+    // 只有中断气泡那一处红字，没有超时 / 网关 / toast 另报。
+    expect(screen.getAllByRole('alert').map((n) => n.getAttribute('data-copy-key'))).toEqual(['qa.interrupted']);
+    expect(mockChat.state.qaUsed).toBe(0);
+  });
+
+  it('未出 delta 就停止：气泡转失败可重试、不出错误红字、不留空未命名', async () => {
+    const seen = stopHandler(false);
+    renderChat();
+    await screen.findByText('想聊点什么？');
+    send('停一下');
+    fireEvent.click(await screen.findByRole('button', { name: '停止' }));
+    await waitFor(() => expect(seen.signal?.reason).toBe(USER_STOP_REASON));
+    await waitFor(() => expect(users()[0]?.getAttribute('data-status')).toBe('failed'));
+    expect(users()).toHaveLength(1);
+    expect(users()[0]?.textContent).toContain('停一下');
+    expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: '停止' })).toBeNull();
+    await waitFor(() => expect(mockChat.state.convs.filter((row) => !row.deleted && !row.title)).toHaveLength(0));
+    expect(mockChat.state.qaUsed).toBe(0);
+  });
+
+  it('会话栏：隐藏集一变就过滤，取消隐藏后回来', async () => {
+    await openKept();
+    const id = mockChat.state.convs.find((row) => row.title === '留下')?.id ?? '';
+    expect(id).not.toBe('');
+    act(() => hideConversation(id));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '留下' })).toBeNull());
+    act(() => unhideConversation(id));
+    await screen.findByRole('button', { name: '留下' });
   });
 });

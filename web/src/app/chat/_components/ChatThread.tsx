@@ -84,12 +84,13 @@ export function ChatThread() {
       setPending(null);
       return;
     }
-    if ((turn.inline || turn.err) && !pending.failed) {
+    // 停止后服务端没落下这条（未出 delta）：气泡转失败、给重试，空会话照样清掉。
+    if ((turn.inline || turn.err || turn.stopped) && !pending.failed) {
       setPending({ ...pending, failed: true });
       return;
     }
     const convId = born.current;
-    if (!pending.failed || !turn.inline || !convId) return;
+    if (!pending.failed || !(turn.inline || turn.stopped) || !convId) return;
     const stamp = gen.current;
     hideConversation(convId);
     void (async () => {
@@ -109,7 +110,7 @@ export function ChatThread() {
       await qc.invalidateQueries({ queryKey: ['conversations', 'chat'] });
       if (idRef.current === convId) router.replace('/chat');
     })();
-  }, [turn.busy, turn.inline, turn.err, pending, persisted, qc, router]);
+  }, [turn.busy, turn.inline, turn.err, turn.stopped, pending, persisted, qc, router]);
   const kbOn = useKb;
   const scopeId = spaceId || detail.data?.space_scope?.space_id || spaces.data?.[0]?.id || '';
   // Request still omits unused Scope keys. Schema requires all three; fill is a follow-up.

@@ -55,11 +55,14 @@ export function ConvList({
     queryKey: ['conversations', type, q],
     queryFn: () => listConversations(type, q),
   });
-  const [hiddenTick, setHiddenTick] = useState(0);
-  useEffect(() => subscribeHidden(() => setHiddenTick((n) => n + 1)), []);
-  const items = (list.data?.items ?? []).filter(
-    (c) => hiddenTick >= 0 && (!c.id || !hiddenConversationIds().has(c.id)),
-  );
+  // 隐藏集每变一次换一份快照，过滤只认这份快照。首帧为空，挂载后从 sessionStorage 补上。
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const sync = () => setHidden(new Set(hiddenConversationIds()));
+    sync();
+    return subscribeHidden(sync);
+  }, []);
+  const items = (list.data?.items ?? []).filter((c) => !c.id || !hidden.has(c.id));
   const groups = groupByDay(items);
   const refresh = () => qc.invalidateQueries({ queryKey: ['conversations', type] });
   const open = (id: string) => router.push(`${rootOf(type)}?c=${id}`);
