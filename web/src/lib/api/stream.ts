@@ -50,9 +50,12 @@ export function streamMessage(
   convId: string,
   body: StreamBody,
   opts: StreamHandlers & { signal?: AbortSignal } = {},
-): { abort: () => void; done: Promise<void> } {
+): { abort: (reason?: unknown) => void; done: Promise<void> } {
   const ctl = new AbortController();
-  opts.signal?.addEventListener('abort', () => ctl.abort());
+  // 外部 signal 的 reason（如 USER_STOP_REASON）原样传给 fetch，不丢。
+  const outer = opts.signal;
+  if (outer?.aborted) ctl.abort(outer.reason);
+  else outer?.addEventListener('abort', () => ctl.abort(outer.reason), { once: true });
   let finished = false;
   const done = (async () => {
     try {
@@ -95,5 +98,5 @@ export function streamMessage(
       if (!finished) opts.onError?.({ code: 'INTERRUPTED', message: 'aborted' });
     }
   })();
-  return { abort: () => ctl.abort(), done };
+  return { abort: (reason?: unknown) => ctl.abort(reason), done };
 }
