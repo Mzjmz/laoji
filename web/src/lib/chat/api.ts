@@ -1,9 +1,11 @@
 /**
- * FE-4 调用层：会话 CRUD + 反馈。流式只走 FE-A streamMessage，不另写 SSE 解析。
+ * FE-4 调用层：会话 CRUD + 反馈。流式仍走 FE-A streamMessage。
  * 引用判定与额度阈值给 mock / 测试共用（PRD §4.4、F08）。
  */
+import { USER_STOP_REASON } from '@/api/client';
 import { request } from '@/lib/api/client';
 import { streamMessage, type StreamHandlers } from '@/lib/api/stream';
+import type { ApiErrorBody } from '@/lib/errors';
 import type { CopyKey } from '@/lib/i18n';
 import type { components } from '@/api/generated/schema';
 
@@ -137,11 +139,89 @@ export const setFeedback = (messageId: string, feedback: 'up' | 'down' | null) =
     body: { feedback },
   });
 
-/** 重试：带 retry_of=被中断的 assistant 消息 id，不自动续传。 */
+const HIDDEN_KEY = 'fx-chat-hidden-conv';
+const hiddenIds = new Set<string>();
+const hiddenListen = new Set<() => void>();
+function syncHidden(write: boolean) {
+  try {
+    if (!write) {
+      for (const id of JSON.parse(sessionStorage.getItem(HIDDEN_KEY) || '[]') as unknown[])
+        if (typeof id === 'string' && id) hiddenIds.add(id);
+      return;
+    }
+    sessionStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenIds]));
+  } catch {
+    /* 没有 sessionStorage 时只留在这次页面里 */
+  }
+  if (write) hiddenListen.forEach((fn) => fn());
+}
+
+/** 失败留下的空会话。刷新后仍从 sessionStorage 滤掉。 */
+export function hideConversation(id: string) {
+  syncHidden(false);
+  hiddenIds.add(id);
+  syncHidden(true);
+}
+export function unhideConversation(id: string) {
+  syncHidden(false);
+  if (hiddenIds.delete(id)) syncHidden(true);
+}
+export function hiddenConversationIds(): ReadonlySet<string> {
+  syncHidden(false);
+  return hiddenIds;
+}
+export function subscribeHidden(fn: () => void) {
+  hiddenListen.add(fn);
+  return () => void hiddenListen.delete(fn);
+}
+/** 测试清内存。sessionStorage 留给刷新用例。 */
+export function clearHiddenMemory() {
+  hiddenIds.clear();
+  hiddenListen.forEach((fn) => fn());
+}
+
+const bareGatewayBody = (status: number): ApiErrorBody => ({
+  code: 'INTERNAL_ERROR',
+  message: 'gateway',
+  details: { source: 'bare_gateway', status },
+});
+
+/** 非 JSON 的 502/503 补成兜底体。JSON 错误原样交给 FE-A。 */
+async function normalizeGateway(res: Response): Promise<Response> {
+  if (res.status !== 502 && res.status !== 503) return res;
+  try {
+    const parsed = JSON.parse(await res.clone().text()) as ApiErrorBody;
+    if (parsed && typeof parsed.code === 'string') return res;
+  } catch {
+    /* 非 JSON */
+  }
+  return new Response(JSON.stringify(bareGatewayBody(res.status)), {
+    status: res.status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+/** abort() 才是用户停止（reason=userStop）。卸页面不调用它。解析仍走 streamMessage。 */
 export function sendStream(
   convId: string,
   body: { content: string; retry_of?: string; file_ids?: string[] },
-  handlers: StreamHandlers & { signal?: AbortSignal },
+  handlers: StreamHandlers,
 ) {
-  return streamMessage(convId, body, handlers);
+  const ctl = new AbortController();
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const res = await orig(input, init);
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    return method === 'POST' && url.includes('/messages') ? normalizeGateway(res) : res;
+  };
+  const run = streamMessage(convId, body, { ...handlers, signal: ctl.signal });
+  return {
+    abort: () => {
+      if (!ctl.signal.aborted) ctl.abort(USER_STOP_REASON);
+    },
+    done: run.done.finally(() => {
+      globalThis.fetch = orig;
+    }),
+  };
 }
