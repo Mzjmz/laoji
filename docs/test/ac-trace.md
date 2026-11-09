@@ -3243,3 +3243,13 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 |---|---|---|
 | 试用说明不再写 T81-06，路径是 trial，并写明问答与槽位 | automated | web/tests/static/local-desktop.test.ts:试用说明写明问答走 Grok Build，停止和快捷方式命令指向 trial 检出 |
 | local-trial 写明问答也走 bridge | automated | web/tests/static/local-desktop.test.ts:local-trial 写明问答也走 bridge |
+
+## T82-05 配置修改审计日志
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不新增应用写配置的接口，不加可见文案，不改 openapi，不改基线 PNG。配置读路径和约 5 秒缓存口径不变。AC-16-1、AC-16-2 的证据行不改，现有用例保持绿。
+
+`supabase/migrations/0024_config_audit.sql` 新增 `config_audit_log`。`system_config`、`public_config`、`quota_config` 在插入、更新、删除之后各写一行。`row_key` 对 system 与 public 取 key；quota 有用户时取 key 加 user_id。触发器函数 `config_audit_write()` 是 security definer，`search_path` 为 public。表启用 RLS，不建策略。收回 anon 与 authenticated 的全部权限，并收回 service_role 的 update、delete、truncate。写入只经触发器。审计行永久保留，不清理。保留期限待老板在《上线门禁卡点表-1109》L7 决定。
+
+回滚文件是 `supabase/migrations/down/0024_config_audit.down.sql`。批准来源：老板 2026-11-07 15:35 经总控PM。迁移只应用到本地 54329 和 55322；staging 和生产的远端执行要等老板审批后再做。
+
+用例：`web/tests/db/config-audit.test.ts`。没有本机 Supabase 时整组跳过。白名单理由在 `web/tests/static/rls-coverage.test.ts`。

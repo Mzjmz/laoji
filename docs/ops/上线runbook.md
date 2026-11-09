@@ -232,6 +232,9 @@ update system_config
 
 `daily_budget_usd` 的 value 是 jsonb 数字。改完用第 1 步再查一遍。值班记录写时间、操作人、键名、旧值、新值。
 
+只读查看审计：`select id, table_name, op, row_key, user_id, old_value, new_value, db_role, actor_uid, changed_at from config_audit_log order by id desc;` 用 service_role 或库所有者。审计行永久保留，不清理。
+远端执行 0024 需老板审批。不 `db push`，不 `migration up` 远端，不连 3100。
+
 5. 排障时保持生产 `app_env` 为 production，保持 `TEST_HOOKS_ENABLED` 为空。负责：运维。
 
 ## 4. 轮换三把密钥
