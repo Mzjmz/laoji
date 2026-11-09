@@ -15,3 +15,11 @@ export function isLocalTrial(env: Env): boolean {
   }
   return origin === 'http://127.0.0.1:55321' || origin === 'http://localhost:55321';
 }
+
+/**
+ * 本机试用且对话走 bridge。比较用 ===，不 trim、不改大小写。只返回布尔。
+ * fixture 把 LLM_PROVIDER 设为 xai，这里为 false。
+ */
+export function isTrialBridge(env: Env): boolean {
+  return isLocalTrial(env) && env.LLM_PROVIDER === 'bridge';
+}

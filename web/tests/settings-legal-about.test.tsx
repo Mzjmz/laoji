@@ -47,15 +47,29 @@ describe('P14 协议与隐私、关于老己', () => {
     expect(text).toContain(`版本 ${APP_VERSION}`);
     expect(text).toContain('AI 回答和面试点评仅供参考，请对照引用来源');
     expect(text).not.toContain('EMBEDDING_PROVIDER=mock');
+    expect(text).not.toContain(
+      '试用模式：检索使用模拟向量，只能按关键词找到条目，不是真实语义检索。',
+    );
     expect(SUPPORT_EMAIL).toBe('mzpppplz@163.com');
     expect(screen.getByRole('link', { name: SUPPORT_EMAIL }).getAttribute('href')).toBe(
       `mailto:${SUPPORT_EMAIL}`,
     );
   });
 
-  it('桥接试用打开时关于页标明向量是 mock', () => {
+  it('桥接试用打开时关于页用 about.embedding_mock 说明，变量名只作小字', () => {
     renderWithProviders(<AboutPanel embeddingMock />);
-    expect(document.body.textContent).toContain('EMBEDDING_PROVIDER=mock');
+    const note = screen.getByTestId('about-embedding-mock');
+    expect(note.textContent).toContain(
+      '试用模式：检索使用模拟向量，只能按关键词找到条目，不是真实语义检索。',
+    );
+    const provider = screen.getByTestId('about-embedding-provider');
+    expect(provider.textContent).toBe('EMBEDDING_PROVIDER=mock');
+    expect(provider.className).toContain('text-xs');
+    expect(note.contains(provider)).toBe(true);
+    const naked = [...document.querySelectorAll('p')].filter(
+      (node) => node.textContent === 'EMBEDDING_PROVIDER=mock',
+    );
+    expect(naked).toHaveLength(0);
   });
 
   it('设置子导航包含协议与隐私和关于老己', () => {

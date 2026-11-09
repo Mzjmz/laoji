@@ -8,6 +8,7 @@ import { qk } from '@/lib/api/hooks';
 import { getMe } from '@/lib/auth/api';
 import { cn } from '@/lib/utils';
 import { XiaojiMini } from '@/components/ui/Xiaoji';
+import { TrialBridgeNotice } from './trial-bridge';
 import { bindSearchShortcut, handleSearchShortcut } from './search-shortcut';
 
 /* eslint-disable @next/next/no-img-element -- 静态导航图标；顶栏头像是签名 URL */
@@ -98,6 +99,7 @@ export function AppShell({
   const avatarUrl = me.data?.avatar_url?.trim() ?? '';
   return (
     <div className="flex min-h-screen min-w-0 flex-col">
+      <TrialBridgeNotice />
       <header className="flex min-h-16 min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-card px-6 shadow-card">
         <Link href="/knowledge" className="flex shrink-0 items-center gap-2 text-base text-ink">
           <XiaojiMini />
