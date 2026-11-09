@@ -22,7 +22,16 @@ export class ApiError extends Error {
 
 /** 调用方所处场景，用于在对照表同一行的多个 key 里选一个（规则见对照表「文案 key」列）。 */
 export type ErrorContext =
-  'default' | 'prep' | 'resume' | 'qa' | 'ppt' | 'organize' | 'export' | 'space' | 'job_cards';
+  | 'default'
+  | 'prep'
+  | 'resume'
+  | 'qa'
+  | 'ppt'
+  | 'organize'
+  | 'export'
+  | 'space'
+  | 'job_cards'
+  | 'conversation';
 
 export interface ResolvedError {
   key: CopyKey;

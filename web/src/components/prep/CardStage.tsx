@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { DetailGate, isDetailMissing, type DetailPhase } from '@/components/ui/DetailStatus';
 import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
 import {
@@ -106,6 +107,7 @@ export function CardStage({
   const [holdRedact, setHoldRedact] = useState(false);
   const [regen, setRegen] = useState(false);
   const [form, setForm] = useState<'edit' | 'resume' | null>(null);
+  const [checkError, setCheckError] = useState<unknown>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const tracked = useRef(new Set<string>());
   const report = (e: unknown) => {
@@ -255,18 +257,28 @@ export function CardStage({
           card={card}
           onUpload={(intent) => setForm(intent === 'resume' ? 'resume' : 'edit')}
           onToggle={async (item, done) => {
-            const items = checklist.map((it) =>
-              it.id === item.id ? { ...it, done } : { ...it, done: !!it.done },
-            );
-            const next = await patchChecklist(id, items);
-            qc.setQueryData(qk.jobCard(id), next);
-            if (done && !tracked.current.has(item.id)) {
-              tracked.current.add(item.id);
-              track('checklist_item_check', { job_card_id: id, checklist_item_id: item.id });
+            setCheckError(null);
+            try {
+              const items = checklist.map((it) =>
+                it.id === item.id ? { ...it, done } : { ...it, done: !!it.done },
+              );
+              const next = await patchChecklist(id, items);
+              qc.setQueryData(qk.jobCard(id), next);
+              if (done && !tracked.current.has(item.id)) {
+                tracked.current.add(item.id);
+                track('checklist_item_check', { job_card_id: id, checklist_item_id: item.id });
+              }
+            } catch (e) {
+              setCheckError(e);
             }
           }}
         />
       )}
+      {checkError instanceof ApiError ? (
+        <ErrorText error={checkError} ctx="prep" />
+      ) : checkError ? (
+        <ErrorText copyKey="common.error" />
+      ) : null}
       {view !== 'questions' && (
         <div className="mt-4 flex flex-wrap gap-2">
           {running && (

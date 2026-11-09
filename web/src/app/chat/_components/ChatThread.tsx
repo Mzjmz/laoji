@@ -21,11 +21,18 @@ import {
   type Message,
   type Scope,
 } from '@/lib/chat/api';
+import { ApiError } from '@/lib/errors';
 import { t } from '@/lib/i18n';
 import { useSpaces } from '@/lib/knowledge/queries';
 import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
 import { track } from '@/lib/track';
 import { Bubbles, Composer, Disclaimer, TurnFailure, useTurn, userContentBefore } from './turn';
+
+function ChatMutationError({ error }: { error: unknown }) {
+  if (error instanceof ApiError) return <ErrorText error={error} ctx="conversation" />;
+  if (error) return <ErrorText copyKey="common.error" />;
+  return null;
+}
 
 export function ChatThread() {
   const sp = useSearchParams();
@@ -49,6 +56,7 @@ export function ChatThread() {
   const pendingDraft = useRef<string | null>(null);
   const [useKb, setUseKb] = useState(false);
   const [spaceId, setSpaceId] = useState('');
+  const [mutError, setMutError] = useState<unknown>(null);
   useEffect(() => {
     if (detail.data) setUseKb(!!detail.data.use_kb);
   }, [detail.data]);
@@ -70,34 +78,52 @@ export function ChatThread() {
   const scope = (): Scope => ({ mode: 'space', space_id: scopeId || undefined }) as Scope;
 
   const submit = async (content: string, retryOf?: string) => {
+    setMutError(null);
     let convId = id;
     if (!convId) {
-      const c = await createConversation({
-        type: 'chat',
-        use_kb: kbOn,
-        space_scope: kbOn ? scope() : undefined,
-      });
-      convId = c.id!;
-      router.replace(`/chat?c=${convId}`);
+      try {
+        const c = await createConversation({
+          type: 'chat',
+          use_kb: kbOn,
+          space_scope: kbOn ? scope() : undefined,
+        });
+        convId = c.id!;
+        router.replace(`/chat?c=${convId}`);
+      } catch (e) {
+        setMutError(e);
+        return;
+      }
     }
     if (!retryOf) pendingDraft.current = textRef.current;
     turn.send(convId, content, retryOf);
   };
 
   const toggle = async (next: boolean) => {
+    setMutError(null);
     setUseKb(next);
-    if (id) {
+    if (!id) return;
+    try {
       await updateConversation(id, { use_kb: next, space_scope: next ? scope() : undefined });
       await qc.invalidateQueries({ queryKey: ['conversation', id] });
+    } catch (e) {
+      setUseKb(!!detail.data?.use_kb);
+      setMutError(e);
     }
   };
   const pickSpace = async (next: string) => {
+    setMutError(null);
     setSpaceId(next);
-    if (id)
+    if (!id) return;
+    try {
       await updateConversation(id, {
         use_kb: true,
         space_scope: { mode: 'space', space_id: next } as Scope,
       });
+      await qc.invalidateQueries({ queryKey: ['conversation', id] });
+    } catch (e) {
+      setSpaceId(detail.data?.space_scope?.space_id ?? '');
+      setMutError(e);
+    }
   };
 
   const empty = list.isSuccess && (list.data.items?.length ?? 0) === 0 && !id;
@@ -131,6 +157,7 @@ export function ChatThread() {
           ))}
         </select>
       )}
+      <ChatMutationError error={mutError} />
       {empty ? (
         <div data-cell="S20">
           <EmptyState
@@ -139,12 +166,15 @@ export function ChatThread() {
             action={
               <Button
                 type="button"
-                onClick={() =>
-                  void createConversation({ type: 'chat', use_kb: kbOn }).then(async (c) => {
-                    await qc.invalidateQueries({ queryKey: ['conversations', 'chat'] });
-                    router.replace(`/chat?c=${c.id}`);
-                  })
-                }
+                onClick={() => {
+                  setMutError(null);
+                  void createConversation({ type: 'chat', use_kb: kbOn })
+                    .then(async (c) => {
+                      await qc.invalidateQueries({ queryKey: ['conversations', 'chat'] });
+                      router.replace(`/chat?c=${c.id}`);
+                    })
+                    .catch((e: unknown) => setMutError(e));
+                }}
               >
                 新建对话
               </Button>
