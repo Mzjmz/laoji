@@ -3216,3 +3216,10 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 |---|---|---|
 | 20 路只剩 3 次时恰好 3 笔成功；释放后可再试；同一笔结算与释放只生效一次 | automated | web/tests/db/quota-concurrency.test.ts:20 路只剩 3 次时恰好 3 笔成功，失败释放后可再试，同一笔结算与释放只生效一次 |
 
+## T82-01 押题生成与失败步重试，真库浏览器链
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/e2e-local/prep-questions-retry.spec.ts` 用真实邮件码登录（前缀 `t8201-`），建卡后让本机夹具对 `job_match` 回一次不可重试的失败。页面出现 `prep.step_failed`，库里 `analyze_status=partial`、`quota_reservation.status=reserved`。点 `retry-step` 时期望卡为 ready，`jobprep_daily` 只结算 1 次。真库上该请求返回 INTERNAL_ERROR：重试账本再插入一行 reserved，撞上 `quota_reservation_active_uq`（23505）。用例以 `test.fail` 记下这个缺陷，不改 src。其后的空库匹配与押题因此走不到。模型上游是本机夹具，合成结果，只验证接线。不拦截 `/api/v1`。
+
+用例：`web/e2e-local/prep-questions-retry.spec.ts`。附录 E 的 AC-09-15、AC-09-4、AC-09-17a、AC-09-50、AC-16-10 证据行仍指向原来的 `web/tests` 用例。

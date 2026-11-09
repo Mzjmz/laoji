@@ -82,7 +82,7 @@ const shared = childEnv({
 
 // prettier-ignore
 export default defineConfig({
-  testDir: './e2e-local', testMatch: 'prep-persistent.spec.ts', fullyParallel: false,
+  testDir: './e2e-local', testMatch: ['prep-persistent.spec.ts', 'prep-questions-retry.spec.ts'], fullyParallel: false,
   forbidOnly: !!process.env.CI, retries: 0, workers: 1, timeout: 180_000, expect: { timeout: 20_000 },
   reporter: 'list', outputDir: './test-results/t81-03',
   use: { baseURL: `http://127.0.0.1:${APP}`, trace: 'off', screenshot: 'off', video: 'off', serviceWorkers: 'block' },
