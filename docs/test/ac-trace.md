@@ -413,7 +413,7 @@ openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 Job
 
 ## Q23-06 日志字段
 
-这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。`console.*` 与 logger 参数不得出现 phone、email、resume_text、jd_text、content、prompt 风格字段。safe-log、llm/log、respond 丢掉手机、邮箱、简历和 JD 正文。短白名单字段和日志行形状不变。
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。`console.*` 与 logger 参数不得出现 phone、email、resume_text、jd_text、content、prompt 风格字段。safe-log 与 llm/log 丢掉手机、邮箱、简历和 JD 正文，短白名单字段和日志行形状不变。respond 仍丢掉手机、邮箱和证件号。FX-respond-log 起，未处理的 INTERNAL_ERROR 另外记下路由、错误名和最多 200 字的原因，见文末。
 
 | check | result | evidence |
 |---|---|---|
@@ -421,7 +421,7 @@ openapi 2.3.8：`retryJobCardStep` 的 202 响应体是请求内跑完后的 Job
 | safe-log | automated | web/tests/static/log-pii.test.ts:safe-log 丢掉手机、邮箱、简历和 JD，短白名单行形状不变 |
 | llm call log | automated | web/tests/static/log-pii.test.ts:llm/log 调用行丢掉手机、邮箱、简历和 JD，列集合不变 |
 | llm event | automated | web/tests/static/log-pii.test.ts:llm/log 事件 props 丢掉手机、邮箱、简历和 JD，金额字段保留 |
-| respond | automated | web/tests/static/log-pii.test.ts:respond 日志丢掉手机、邮箱、简历和 JD，只留错误码和安全的 request_id |
+| respond | automated | web/tests/static/log-pii.test.ts:respond 日志丢掉手机、邮箱和证件号，INTERNAL_ERROR 记下错误名和截断原因 |
 
 ## Q24-05 重试次数改数埋点
 
@@ -3347,3 +3347,13 @@ J22 确认文案仍是附录 F `prep.resume_delete_confirm`。`DELETE /api/v1/fi
 「当前分类还没有条目」和「加载更多」仍是原来的字面。建议键 `category.empty_all`、`common.load_more` 只登记在 `docs/spec/copy-appendix-f-reconcile.md` 第 4 节，等附录 F 收录后再接线。
 
 用例：`web/tests/components/card-stage-detail-state.test.tsx`、`web/tests/components/reading-detail-state.test.tsx`、`web/tests/components/chat-detail-state.test.tsx`。真库浏览器链：`web/e2e-local/detail-states.spec.ts`（用户前缀 `t8403-`）。附录 E 的证据行不改。
+## FX-respond-log 未处理错误记下路由和原因
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`errorResponse` 把不是 `HttpError` 的异常仍回 500 `INTERNAL_ERROR`，响应正文仍是「服务暂时不可用，请稍后再试」。日志在 `request_id` 和 `code` 之外增加 `route`（方法加 pathname，没有查询串）、`error_name`，以及 `error_message`（原因的第一行，按码位截到 200）。`handle` 把当前请求的路由传进去。邮箱、手机、证件号走已有的 `maskPiiPlaceholders`，Bearer 令牌换成 `[token]`。折叠后仍像证件号的整段换成 `[redacted]`。敏感的 `request_id` 仍整段丢掉。不记请求体、请求头、cookie 或密钥，也不记堆栈的后面几行。
+
+| check | result | evidence |
+|---|---|---|
+| INTERNAL_ERROR 日志带路由和错误名，且没有邮箱或 Bearer 令牌 | automated | web/tests/server/http/respond.test.ts:INTERNAL_ERROR log carries route and error name and omits email and bearer token |
+

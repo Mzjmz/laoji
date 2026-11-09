@@ -140,15 +140,22 @@ describe('log redaction samples', () => {
     }
     absent(JSON.stringify(spy.mock.calls));
     expect(spy.mock.calls).toEqual([
-      [JSON.stringify({ code: 'INTERNAL_ERROR' })],
-      [JSON.stringify({ code: 'INTERNAL_ERROR' })],
-      [JSON.stringify({ code: 'INTERNAL_ERROR' })],
-      [JSON.stringify({ code: 'INTERNAL_ERROR' })],
+      [JSON.stringify({ code: 'INTERNAL_ERROR', error_name: 'Error', error_message: '[手机]' })],
+      [JSON.stringify({ code: 'INTERNAL_ERROR', error_name: 'Error', error_message: '[邮箱]' })],
+      [JSON.stringify({ code: 'INTERNAL_ERROR', error_name: 'Error', error_message: '[证件号]' })],
+      [JSON.stringify({ code: 'INTERNAL_ERROR', error_name: 'Error', error_message: '[redacted]' })],
     ]);
     spy.mockClear();
     errorResponse(new Error('secret stack'), 'rid-2');
     expect(spy.mock.calls).toEqual([
-      [JSON.stringify({ request_id: 'rid-2', code: 'INTERNAL_ERROR' })],
+      [
+        JSON.stringify({
+          request_id: 'rid-2',
+          code: 'INTERNAL_ERROR',
+          error_name: 'Error',
+          error_message: 'secret stack',
+        }),
+      ],
     ]);
     spy.mockRestore();
   });

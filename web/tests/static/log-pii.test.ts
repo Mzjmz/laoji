@@ -251,17 +251,30 @@ describe('log pii', () => {
     noProbe(JSON.stringify(calls));
   });
 
-  it('respond 日志丢掉手机、邮箱、简历和 JD，只留错误码和安全的 request_id', async () => {
+  it('respond 日志丢掉手机、邮箱和证件号，INTERNAL_ERROR 记下错误名和截断原因', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const leaked = errorResponse(new Error(PACKED), PHONE);
     expect(leaked.status).toBe(500);
-    expect(((await leaked.json()) as { code: string }).code).toBe('INTERNAL_ERROR');
-    noProbe(JSON.stringify(spy.mock.calls));
-    expect(JSON.stringify(spy.mock.calls)).toContain('INTERNAL_ERROR');
+    const body = (await leaked.json()) as { code: string; message: string };
+    expect(body.code).toBe('INTERNAL_ERROR');
+    expect(body.message).not.toContain(PHONE);
+    expect(body.message).not.toContain('简历正文');
+    const dumped = JSON.stringify(spy.mock.calls);
+    expect(dumped).not.toContain(PHONE);
+    expect(dumped).not.toContain(EMAIL);
+    expect(dumped).toContain('INTERNAL_ERROR');
+    expect(dumped).toContain('error_name');
     spy.mockClear();
     errorResponse(new Error('secret stack'), 'rid-2');
     expect(spy.mock.calls).toEqual([
-      [JSON.stringify({ request_id: 'rid-2', code: 'INTERNAL_ERROR' })],
+      [
+        JSON.stringify({
+          request_id: 'rid-2',
+          code: 'INTERNAL_ERROR',
+          error_name: 'Error',
+          error_message: 'secret stack',
+        }),
+      ],
     ]);
     spy.mockRestore();
   });

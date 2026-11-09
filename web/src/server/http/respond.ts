@@ -1,5 +1,5 @@
 import type { components } from '@/api/generated/schema';
-import { scrubLogRecord } from './log-redact';
+import { redactLogText, scrubLogRecord } from './log-redact';
 
 export type ErrorCode = components['schemas']['Error']['code'];
 /** 错误码 → HTTP 状态，以 openapi 2.3.7 x-error-codes 为准（29 个）。RESUME_REDACT_FAILED 只留在内部日志。 */
@@ -61,14 +61,14 @@ export function newRequestId(): string {
   return crypto.randomUUID();
 }
 
-export function errorResponse(err: unknown, requestId: string): Response {
+export function errorResponse(err: unknown, requestId: string, route?: string): Response {
   const e =
     err instanceof HttpError ? err : new HttpError('INTERNAL_ERROR', '服务暂时不可用，请稍后再试');
   if (!(err instanceof HttpError)) {
-    // 日志只记 request_id 与错误码（开发规范 §8，不记请求体）。敏感的 request_id 整段丢掉。
-    console.error(
-      JSON.stringify(scrubLogRecord({ request_id: requestId, code: 'INTERNAL_ERROR' })),
-    );
+    // 未处理错误记 request_id、错误码、路由、错误名，以及原因的第一行（最多 200 字）。
+    // 邮箱、手机、证件号和 Bearer 令牌先替换。不记请求体、请求头、cookie 或密钥。
+    // 敏感的 request_id 整段丢掉。
+    console.error(JSON.stringify(internalErrorLog(err, requestId, route)));
   }
   const body = {
     code: e.code,
@@ -102,6 +102,30 @@ export async function readJson(req: Request, optional = false): Promise<unknown>
   }
 }
 
+/** 方法 + pathname，不含查询串。 */
+function routeLabel(req: Request): string {
+  return `${req.method} ${new URL(req.url).pathname}`;
+}
+
+function internalErrorLog(
+  err: unknown,
+  requestId: string,
+  route?: string,
+): Record<string, string | number | boolean | null> {
+  const name = err instanceof Error && err.name ? err.name : 'Unknown';
+  const raw = err instanceof Error ? err.message : '';
+  const first = raw.split(/\r?\n/, 1)[0] ?? '';
+  const cause = [...redactLogText(first)].slice(0, 200).join('');
+  const logged = scrubLogRecord({ request_id: requestId, code: 'INTERNAL_ERROR' });
+  if (route) {
+    const safeRoute = redactLogText(route);
+    if (safeRoute) logged.route = safeRoute;
+  }
+  logged.error_name = [...redactLogText(name)].slice(0, 80).join('') || 'Unknown';
+  if (cause) logged.error_message = cause;
+  return logged;
+}
+
 /** route handler 包装：统一捕获错误、带 request_id。 */
 export function handle<C>(fn: (req: Request, ctx: C) => Promise<Response>) {
   return async (req: Request, ctx: C): Promise<Response> => {
@@ -109,7 +133,7 @@ export function handle<C>(fn: (req: Request, ctx: C) => Promise<Response>) {
     try {
       return await fn(req, ctx);
     } catch (err) {
-      return errorResponse(err, rid);
+      return errorResponse(err, rid, routeLabel(req));
     }
   };
 }

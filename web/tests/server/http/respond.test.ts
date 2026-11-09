@@ -49,14 +49,78 @@ describe('errorResponse', () => {
       request_id: 'rid-1',
     });
   });
-  it('hides unknown errors as INTERNAL_ERROR and logs only id and code', async () => {
+  it('hides unknown errors as INTERNAL_ERROR and logs the redacted cause', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = errorResponse(new Error('secret'), 'rid-2');
     expect(res.status).toBe(500);
     const body = (await res.json()) as { code: string; message: string; error?: unknown };
     expect(body.code).toBe('INTERNAL_ERROR');
+    expect(body.message).not.toContain('secret');
     expect(body.error).toBeUndefined();
-    expect(JSON.stringify(spy.mock.calls)).not.toContain('secret');
+    expect(spy.mock.calls).toEqual([
+      [
+        JSON.stringify({
+          request_id: 'rid-2',
+          code: 'INTERNAL_ERROR',
+          error_name: 'Error',
+          error_message: 'secret',
+        }),
+      ],
+    ]);
+    spy.mockRestore();
+  });
+
+  it('INTERNAL_ERROR log carries route and error name and omits email and bearer token', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const email = 'person@example.com';
+    const token = 'super-secret-token-value';
+    const headerSecret = 'header-secret-value';
+    const cookieSecret = 'cookie-secret-value';
+    const bodySecret = 'body-secret-value';
+    const querySecret = 'query-secret-value';
+    const wrapped = handle(async () => {
+      throw new TypeError(`boom ${email} Bearer ${token}\nsecond-line-secret`);
+    });
+    const res = await wrapped(
+      new Request(`http://x/api/v1/me?q=${querySecret}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${headerSecret}`, cookie: `sid=${cookieSecret}` },
+        body: bodySecret,
+      }),
+      {},
+    );
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { code: string; message: string };
+    expect(body.code).toBe('INTERNAL_ERROR');
+    expect(body.message).not.toContain(email);
+    expect(body.message).not.toContain(token);
+    const line = String(spy.mock.calls[0]?.[0]);
+    const logged = JSON.parse(line) as {
+      code: string;
+      route: string;
+      error_name: string;
+      error_message: string;
+    };
+    expect(logged.code).toBe('INTERNAL_ERROR');
+    expect(logged.route).toBe('POST /api/v1/me');
+    expect(logged.error_name).toBe('TypeError');
+    expect(logged.error_message).toContain('boom');
+    expect(line).not.toContain(email);
+    expect(line).not.toContain(token);
+    expect(line).not.toContain(headerSecret);
+    expect(line).not.toContain(cookieSecret);
+    expect(line).not.toContain(bodySecret);
+    expect(line).not.toContain(querySecret);
+    expect(line).not.toContain('second-line-secret');
+    spy.mockRestore();
+  });
+
+  it('INTERNAL_ERROR cause line keeps the first 200 chars of the first line', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    errorResponse(new Error(`${'A'.repeat(240)}\nTAIL`), 'rid-3');
+    const logged = JSON.parse(String(spy.mock.calls[0]?.[0])) as { error_message: string };
+    expect(logged.error_message).toBe('A'.repeat(200));
+    expect(JSON.stringify(spy.mock.calls)).not.toContain('TAIL');
     spy.mockRestore();
   });
 });
