@@ -520,7 +520,10 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(COPY['category.name_exists']).toBe('分类名已存在，换一个吧');
     expect(COPY['entry.limit']).toBe('这个空间的条目满了，删掉一些再添加吧');
     expect(COPY['entry.draft_overwrite_title']).toBe('恢复草稿');
-    expect(Object.keys(COPY)).toHaveLength(101);
+    expect(COPY['auth.local_mailbox_hint']).toBe(
+      '本机试用：验证码发到本机收件箱 http://127.0.0.1:55324（桌面「老己-收验证码」），不会发到你的真实邮箱',
+    );
+    expect(Object.keys(COPY)).toHaveLength(102);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(

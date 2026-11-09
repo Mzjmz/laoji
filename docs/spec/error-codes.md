@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、101 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、102 条文案。
 
 ## 文案
 
@@ -107,6 +107,7 @@
 | chat.example_1 | 项目经历怎么讲才不像流水账？ |
 | chat.example_2 | 帮我出 3 道 Hive 调优题 |
 | chat.example_3 | Flink 反压是怎么回事？ |
+| auth.local_mailbox_hint | 本机试用：验证码发到本机收件箱 http://127.0.0.1:55324（桌面「老己-收验证码」），不会发到你的真实邮箱 |
 
 ## 错误码
 
