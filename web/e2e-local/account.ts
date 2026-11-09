@@ -3,9 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base, expect } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { loadIsolatedGate } from './isolated-env';
 
-const URL = 'http://127.0.0.1:55321';
-const MAIL = 'http://127.0.0.1:55324';
+const isolated = loadIsolatedGate();
+const URL = isolated.apiUrl;
+const MAIL = isolated.mailUrl;
 const PREFIX = process.env.T81_ACCOUNT_PREFIX ?? 't81-02';
 const LIKE = `${PREFIX}-%@example.test`;
 const budgetPath = join(tmpdir(), `${PREFIX}-otp-budget.json`);
@@ -30,9 +32,9 @@ type Prepared = {
 };
 
 function admin(): Db {
-  const service = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
-  if (process.env.SUPABASE_URL !== URL || !service) throw new Error('local supabase env missing');
-  return createClient(URL, service, { auth: { persistSession: false, autoRefreshToken: false } });
+  return createClient(URL, isolated.service, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 }
 
 function stamps(): number[] {

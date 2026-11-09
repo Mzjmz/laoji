@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { expect, test, type Page } from '@playwright/test';
+import { assertApiUrl } from './isolated-env';
 
 const LABEL = '合成结果，只验证接线';
 const CHECK = `${LABEL}：补一条指标口径笔记`;
@@ -42,8 +43,7 @@ async function postFile(page: Page, nth: number, file: string): Promise<void> {
 test('AC-09-2 AC-09-8 AC-09-26 AC-16-10 上传简历和 JD，三步成功，刷新仍是同一张卡，额度不重复扣', async ({ browser, request }) => {
   test.setTimeout(180_000);
   const supabaseUrl = must('SUPABASE_URL');
-  const supa = new URL(supabaseUrl);
-  if (supa.hostname !== '127.0.0.1' || supa.port !== '55321') throw new Error('not local 55321');
+  assertApiUrl(supabaseUrl);
   const admin = createClient(supabaseUrl, must('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } });
   const email = `t81-03.${crypto.randomUUID()}@example.com`;
   const password = `Local-${crypto.randomUUID()}`;

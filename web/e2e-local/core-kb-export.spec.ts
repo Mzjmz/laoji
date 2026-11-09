@@ -3,8 +3,10 @@ import { inflateRawSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test } from './account';
+import { loadIsolatedGate } from './isolated-env';
 
 const PORT = 38102;
+const API_PORT = loadIsolatedGate().apiPort;
 const SPACE = 'T8102空间';
 const CATEGORY = 'T8102分类';
 const TITLE = 'T8102标题';
@@ -31,7 +33,7 @@ function allowLocal(page: Page) {
       throw new Error(`blocked host ${url.hostname}`);
     }
     const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
-    if (port !== PORT && port !== 55321) throw new Error(`blocked port ${port}`);
+    if (port !== PORT && port !== API_PORT) throw new Error(`blocked port ${port}`);
   });
 }
 

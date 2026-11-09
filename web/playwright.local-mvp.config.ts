@@ -1,30 +1,11 @@
-/** T81-08：chromium。应用 38108，夹具 38158。密钥只进子进程。临时副本只给 status。 */
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+/** T81-08：chromium。应用 38108，夹具 38158。密钥只进子进程。隔离门禁库，不读试用栈。 */
 import { defineConfig, devices } from '@playwright/test';
+import { applyIsolatedGate } from './e2e-local/isolated-env';
 
 const APP = 'http://127.0.0.1:38108';
 const FIX = 'http://127.0.0.1:38158';
-
-// prettier-ignore
-function localSupabase() {
-  const src = readFileSync('D:\\codeSpace\\BigModel\\laoji\\wt\\S-CFG\\supabase\\config.toml', 'utf8');
-  const toml = src.replace(/\n\[inbucket\][\s\S]*?(?=\n\[|\s*$)/, '\n');
-  const root = join(tmpdir(), 't81-08-sbproj'), dest = join(root, 'supabase', 'config.toml');
-  mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, toml);
-  let raw = '';
-  try { raw = execFileSync('cmd.exe', ['/d', '/s', '/c', 'npx supabase status -o env'], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); }
-  catch { throw new Error('supabase status failed'); }
-  const env: Record<string, string> = {};
-  for (const line of raw.split(/\r?\n/)) { const match = /^([A-Z0-9_]+)="(.*)"$/.exec(line); if (match?.[1] && match[2] !== undefined) env[match[1]] = match[2]; }
-  if (env.API_URL !== 'http://127.0.0.1:55321') throw new Error('SUPABASE_URL is not local 55321');
-  if (!env.ANON_KEY || !env.SERVICE_ROLE_KEY) throw new Error('supabase status missing key names');
-  return { url: env.API_URL, anon: env.ANON_KEY, service: env.SERVICE_ROLE_KEY };
-}
-
-const db = localSupabase();
+const loaded = applyIsolatedGate();
+const db = { url: loaded.apiUrl, anon: loaded.anon, service: loaded.service };
 const childEnv: Record<string, string> = {};
 for (const [key, value] of Object.entries(process.env)) {
   if (typeof value === 'string') childEnv[key] = value;

@@ -2,8 +2,9 @@
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { COPY } from '@/lib/generated/error-map';
+import { loadIsolatedGate } from './isolated-env';
 
-const ORIGIN = 'http://127.0.0.1:55321';
+const ORIGIN = loadIsolatedGate().apiUrl;
 const LABEL = '合成结果，只验证接线';
 const PREFIX = 't8202-';
 const MISS = 't8202-nomatch';

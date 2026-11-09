@@ -1,6 +1,7 @@
 /** T81-05：登录后建条目、检索、问答、整理。模型只打本机夹具。不拦截 /api/v1。 */
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { loadIsolatedGate } from './isolated-env';
 
 const LABEL = '合成结果，只验证接线';
 const TITLE = 'T8105-整理接线';
@@ -8,7 +9,7 @@ const NEEDLE = 'T8105KW';
 const QA = ['qa_daily', 'organize_daily', 'jobprep_daily'] as const;
 const REST = ['questions_daily', 'ppt_daily', 'export_daily'] as const;
 const KEYS = [...QA, ...REST] as const;
-const ORIGIN = 'http://127.0.0.1:55321';
+const ORIGIN = loadIsolatedGate().apiUrl;
 type Snap = Record<string, { used: number; reserved: number }>;
 type Log = Record<string, number | string>;
 type Hit = { total?: number; mode_used?: string; items?: { entry?: { id?: string } }[] };

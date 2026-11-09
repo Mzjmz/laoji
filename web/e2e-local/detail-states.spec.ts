@@ -2,8 +2,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { COPY } from '@/lib/generated/error-map';
+import { loadIsolatedGate } from './isolated-env';
 
-const ORIGIN = 'http://127.0.0.1:55321';
+const gate = loadIsolatedGate();
+const ORIGIN = gate.apiUrl;
 const PREFIX = 't8403-';
 const JD =
   '负责数据仓库模型设计、离线任务开发与数据质量治理，熟悉 Hive、Spark、SQL，能和业务对齐指标口径。';
@@ -32,7 +34,7 @@ function guard(page: Page) {
     if (!web) return;
     if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost')
       throw new Error(`off-host ${url.hostname}`);
-    if (url.port !== '38403' && url.port !== '55321')
+    if (url.port !== '38403' && url.port !== String(gate.apiPort))
       throw new Error(`off-port ${url.port || 'empty'}`);
   });
 }
