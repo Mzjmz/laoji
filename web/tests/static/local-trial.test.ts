@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -6,6 +7,7 @@ import {
   classifySupabaseUrl,
   realFetch,
   runTrial,
+  stopTargets,
   // @ts-expect-error trial.mjs has no declaration file
 } from '../../../scripts/local/trial.mjs';
 
@@ -19,24 +21,56 @@ const base = {
   SUPABASE_SERVICE_ROLE_KEY: SERVICE,
 };
 
-type Spec = { port: string; env: NodeJS.ProcessEnv };
+type Spec = {
+  port?: string;
+  env?: NodeJS.ProcessEnv;
+  args?: string[];
+  windowsHide?: boolean;
+  shell?: boolean;
+};
 
-function io(bag: { calls?: string[]; spawned?: Spec[]; kills?: number[]; busy?: boolean } = {}) {
+type Bag = {
+  calls?: string[];
+  spawned?: Spec[];
+  workers?: Spec[];
+  kills?: number[];
+  busy?: boolean;
+  claimStatus?: number;
+  claims?: { url: string; headers: Record<string, string> }[];
+  envPath?: string;
+  randomToken?: () => string;
+  pids?: { owner: number; next: number; worker: number }[];
+};
+
+function io(bag: Bag = {}) {
+  const proc = (pid: number, into?: Spec[]) => (spec: Spec) => {
+    into?.push(spec);
+    return {
+      pid,
+      kill() {
+        bag.kills?.push(pid);
+      },
+    };
+  };
   return {
     fetch: async (url: string) => {
       bag.calls?.push(url);
       return 200;
     },
     portBusy: async () => bag.busy === true,
-    spawn: (spec: Spec) => {
-      bag.spawned?.push(spec);
-      return {
-        pid: 4242,
-        kill() {
-          bag.kills?.push(4242);
-        },
-      };
+    claimTries: 1,
+    pause: async () => {},
+    envPath: bag.envPath,
+    randomToken: bag.randomToken,
+    claim: async (url: string, headers: Record<string, string>) => {
+      bag.claims?.push({ url, headers });
+      return bag.claimStatus ?? 204;
     },
+    writePid: (record: { owner: number; next: number; worker: number }) => {
+      bag.pids?.push(record);
+    },
+    spawn: proc(4242, bag.spawned),
+    spawnWorker: proc(4343, bag.workers),
   };
 }
 
@@ -132,6 +166,116 @@ describe('local trial', () => {
     expect(result.text).toBe('trial: fail\nport: busy\n');
     expect(spawned).toEqual([]);
     expect(kills).toEqual([]);
-    expect(fs.readFileSync(SCRIPT, 'utf8')).not.toMatch(/taskkill|Stop-Process|process\.kill/);
+    expect(fs.readFileSync(SCRIPT, 'utf8')).not.toMatch(/taskkill|Stop-Process/);
+  });
+
+  it('bridge 写入一次令牌，用假 grok 隐藏启动，claim 204 或 200 才成功', async () => {
+    const root = path.join(path.resolve(__dirname, '../..'), 'test-results');
+    fs.mkdirSync(root, { recursive: true });
+    const dir = fs.mkdtempSync(path.join(root, 't81-07-'));
+    const envPath = path.join(dir, 'bridge.env');
+    const stub = path.join(dir, 'grok-stub.mjs');
+    const token = 'bridge-token-secret-value';
+    fs.writeFileSync(stub, 'process.stdout.write("stub-ok\\n");\n');
+    expect(spawnSync(process.execPath, [stub], { encoding: 'utf8' }).stdout).toContain('stub-ok');
+    const workers: Spec[] = [];
+    const claims: { url: string; headers: Record<string, string> }[] = [];
+    const pids: { worker: number }[] = [];
+    let created = 0;
+    const mint = () => {
+      created += 1;
+      return token;
+    };
+    const result = await runTrial(
+      { ...base, GROK_BUILD_BIN: stub, EMBEDDING_PROVIDER: 'xai' },
+      ['--port', '3001', '--bridge'],
+      io({ workers, claims, pids, envPath, randomToken: mint }),
+    );
+    const saved = fs.readFileSync(envPath, 'utf8');
+    const worker = workers[0];
+    const got = [
+      result.code,
+      result.text.includes(token),
+      result.text.includes('embedding: mock'),
+      created,
+      worker?.windowsHide,
+      worker?.shell,
+      worker?.env?.GROK_BUILD_BIN,
+      worker?.env?.LLM_BRIDGE_URL,
+      worker?.env?.BRIDGE_DEV_SLOTS,
+      worker?.env?.LLM_PROVIDER,
+      worker?.env?.EMBEDDING_PROVIDER,
+      claims[0]?.headers.authorization,
+      claims[0]?.headers['x-bridge-worker'],
+      pids[0]?.worker,
+    ].join('|');
+    const want = [
+      0,
+      false,
+      true,
+      1,
+      true,
+      false,
+      stub,
+      'http://127.0.0.1:3001',
+      '6',
+      'bridge',
+      'mock',
+      `Bearer ${token}`,
+      'trial-health',
+      4343,
+    ].join('|');
+    expect(got).toBe(want);
+    expect(String(worker?.args?.[0])).toMatch(/bridge-worker\\worker\.mjs$/);
+    expect(worker?.env?.BRIDGE_WT_DIR).toBe('D:\\codeSpace\\BigModel\\laoji\\wt\\bridge-trial');
+    expect(JSON.stringify(worker?.args)).not.toMatch(/grok\.exe|bridge-token/);
+    expect(saved).toContain(`LLM_BRIDGE_TOKEN=${token}\nBRIDGE_DEV_SLOTS=6\n`);
+    const again = await runTrial(
+      { ...base, GROK_BUILD_BIN: stub },
+      ['--bridge'],
+      io({
+        envPath,
+        claimStatus: 200,
+        randomToken: mint,
+      }),
+    );
+    expect(again.code).toBe(0);
+    expect(created).toBe(1);
+    expect(fs.readFileSync(envPath, 'utf8')).toBe(saved);
+    const kills: number[] = [];
+    const missed = await runTrial(
+      base,
+      ['--bridge'],
+      io({
+        kills,
+        envPath: path.join(dir, 'miss.env'),
+        claimStatus: 500,
+        randomToken: () => token,
+      }),
+    );
+    expect(missed.text).toBe('trial: fail\nbridge: fail\n');
+    expect(kills).toEqual([4343, 4242]);
+    const blocked = await runTrial(base, ['--bridge'], io({ envPath: 'C:\\no\\bridge.env' }));
+    expect(blocked.text).toBe('trial: fail\nenv: fail\n');
+    const slots = path.join(dir, 'slots.env');
+    fs.writeFileSync(slots, `LLM_BRIDGE_TOKEN=${token}\nBRIDGE_DEV_SLOTS=2\n`);
+    const mock = await runTrial(
+      { ...base, LLM_MODE: 'mock' },
+      ['--bridge'],
+      io({ envPath: slots }),
+    );
+    expect(mock.text).toBe('trial: fail\nmodel: fail mock\n');
+    const custom = await runTrial(base, ['--bridge'], io({ envPath: slots }));
+    expect(custom.text).toContain('slots: 2');
+    const kept = stopTargets(
+      { owner: 30012, next: 22, worker: 44 },
+      {
+        30012: 'D:\\a\\scripts\\local\\trial.mjs',
+        22: 'D:\\a\\next\\dist\\bin\\next',
+        44: 'grok.exe',
+      },
+    );
+    expect(kept).toEqual([22]);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
