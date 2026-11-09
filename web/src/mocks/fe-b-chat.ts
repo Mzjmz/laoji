@@ -430,6 +430,11 @@ function scopeMissing(scope: StoredScope) {
 }
 
 export const chatHandlers: HttpHandler[] = [
+  http.get(p('/spaces'), () => {
+    // 确认前客户端用 listSpaces 找系统读书空间。种子列表没有；有未确认的读书整理时补上。
+    if ([...st.tasks.values()].some((task) => !task.confirmed)) readingSpace();
+    return undefined;
+  }),
   http.get(p('/quota'), () => HttpResponse.json(quotaBody())),
   http.get(p('/conversations'), ({ request }) => {
     const u = new URL(request.url);
@@ -788,7 +793,11 @@ export const chatHandlers: HttpHandler[] = [
     const b = (await request.json()) as { items?: EntryInput[] };
     const picked = b.items?.length ? b.items : task.items;
     const space = readingSpace();
-    const cat = bookCategory(space.id!, task.book);
+    const supplied = picked.find((it) => it.category_id)?.category_id;
+    const found = supplied
+      ? mockKnowledge.state.categories.find((c) => c.id === supplied && c.space_id === space.id)
+      : undefined;
+    const cat = found ?? bookCategory(space.id!, task.book);
     const before = notesOf(cat.id!).length;
     const out: Entry[] = picked.map((it) => {
       const e: Entry = {

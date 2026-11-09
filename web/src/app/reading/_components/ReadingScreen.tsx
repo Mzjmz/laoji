@@ -22,6 +22,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Input, Textarea } from '@/components/ui/Input';
 import { QuotaBadge } from '@/components/ui/QuotaBadge';
+import { useToast } from '@/components/ui/Toast';
 import { ConvList } from '@/app/chat/_components/ConvList';
 import {
   Bubbles,
@@ -45,6 +46,7 @@ import {
 } from '@/lib/chat/api';
 import { confirmOrganize, uploadFile, type OrganizeResult } from '@/lib/knowledge/api';
 import { runOrganize } from '@/lib/knowledge/organize';
+import { readingTargetName, resolveReadingTarget } from '@/lib/knowledge/reading-target';
 
 /** 首屏不打进 PPT 包。点「制作 PPT」后才加载，加载中用附录 F common.loading。 */
 function PptPanelLoading() {
@@ -59,6 +61,11 @@ const PptPanel = dynamic<{ conversationId: string; bookTitle?: string }>(
   () => import('@/components/ppt/PptPanel').then((mod) => mod.PptPanel),
   { ssr: false, loading: PptPanelLoading },
 );
+
+function OrganizeFault({ fault }: { fault: ApiError | 'other' | null }) {
+  if (fault === 'other') return <ErrorText copyKey="common.error" />;
+  return <ErrorText error={fault} ctx="organize" />;
+}
 
 export function ReadingScreen() {
   const router = useRouter();
@@ -86,6 +93,9 @@ export function ReadingScreen() {
   const [text, setText] = useState('');
   const [org, setOrg] = useState<OrganizeResult | null>(null);
   const [ppt, setPpt] = useState<Record<string, unknown> | null>(null);
+  const [fault, setFault] = useState<ApiError | 'other' | null>(null);
+  const toast = useToast();
+  const noteFault = (e: unknown) => setFault(e instanceof ApiError ? e : 'other');
   const turn = useTurn((convId) =>
     Promise.all([
       qc.invalidateQueries({ queryKey: ['conversation', convId] }),
@@ -204,9 +214,13 @@ export function ReadingScreen() {
                   variant="secondary"
                   className={touchTarget}
                   disabled={!id}
-                  onClick={() =>
-                    id && void runOrganize({ source: { conversation_id: id } }).then(setOrg)
-                  }
+                  onClick={() => {
+                    if (!id) return;
+                    setFault(null);
+                    void runOrganize({ source: { conversation_id: id } })
+                      .then(setOrg)
+                      .catch(noteFault);
+                  }}
                 >
                   存入知识库
                 </Button>
@@ -229,6 +243,7 @@ export function ReadingScreen() {
                 </Button>
               </div>
             </header>
+            {!org && <OrganizeFault fault={fault} />}
             {ppt && <ScopeCard payload={ppt} />}
             <Bubbles
               messages={messages}
@@ -341,34 +356,65 @@ export function ReadingScreen() {
       </Dialog>
       <Dialog
         open={!!org}
-        onClose={() => setOrg(null)}
+        onClose={() => {
+          setOrg(null);
+          setFault(null);
+        }}
         title="存入知识库"
         footer={
           <>
-            <Button type="button" variant="secondary" onClick={() => setOrg(null)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setOrg(null);
+                setFault(null);
+              }}
+            >
               取消
             </Button>
             <Button
               type="button"
-              onClick={() =>
-                void confirmOrganize(org!.task_id!, { items: org!.items ?? [] }).then(async () => {
-                  // kqk.categories 是 ['spaces', spaceId, 'categories']，确认时还没有 spaceId。
-                  await Promise.all([
-                    qc.invalidateQueries({ queryKey: ['spaces'] }),
-                    qc.invalidateQueries({
-                      predicate: (q) => q.queryKey.includes('categories'),
+              onClick={() => {
+                const bookTitle = detail.data?.book_title;
+                const sessionTitle = detail.data?.title;
+                setFault(null);
+                void resolveReadingTarget(bookTitle, sessionTitle)
+                  .then((target) =>
+                    confirmOrganize(org!.task_id!, {
+                      items: (org!.items ?? []).map((it) => ({
+                        ...it,
+                        space_id: target.space_id,
+                        category_id: target.category_id,
+                      })),
+                    }).then(async (saved) => {
+                      toast(
+                        t('reading.kb_saved', {
+                          书名: readingTargetName(bookTitle, sessionTitle),
+                          n: saved.length,
+                        }),
+                        'reading.kb_saved',
+                      );
+                      // kqk.categories 是 ['spaces', spaceId, 'categories']。按键里的 categories 失效。
+                      await Promise.all([
+                        qc.invalidateQueries({ queryKey: ['spaces'] }),
+                        qc.invalidateQueries({
+                          predicate: (q) => q.queryKey.includes('categories'),
+                        }),
+                        qc.invalidateQueries({ queryKey: ['entries'] }),
+                      ]);
+                      setOrg(null);
                     }),
-                    qc.invalidateQueries({ queryKey: ['entries'] }),
-                  ]);
-                  setOrg(null);
-                })
-              }
+                  )
+                  .catch(noteFault);
+              }}
             >
               确认
             </Button>
           </>
         }
       >
+        <OrganizeFault fault={fault} />
         {dup && (
           <p data-copy-key="reading.kb_dup" className="mb-2 text-xs text-fg-2">
             {t('reading.kb_dup', { n: dup[1]! })}
