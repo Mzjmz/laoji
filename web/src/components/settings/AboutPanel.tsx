@@ -1,7 +1,7 @@
 import { SUPPORT_EMAIL } from '@/lib/support';
 import { APP_VERSION } from '@/lib/track';
 
-export function AboutPanel() {
+export function AboutPanel({ embeddingMock = false }: { embeddingMock?: boolean }) {
   return (
     <section aria-labelledby="settings-about-heading" className="flex flex-col gap-3">
       <h1 id="settings-about-heading" className="text-base text-ink">
@@ -18,6 +18,7 @@ export function AboutPanel() {
         </a>
       </p>
       <p className="text-sm text-fg-2">AI 回答和面试点评仅供参考，请对照引用来源</p>
+      {embeddingMock ? <p className="text-sm text-fg-2">EMBEDDING_PROVIDER=mock</p> : null}
     </section>
   );
 }

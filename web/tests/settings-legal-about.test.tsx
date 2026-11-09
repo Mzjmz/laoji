@@ -3,6 +3,7 @@ import { cleanup, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import AboutPage from '@/app/settings/about/page';
+import { AboutPanel } from '@/components/settings/AboutPanel';
 import SettingsAccountPage from '@/app/settings/page';
 import SettingsLayout from '@/app/settings/layout';
 import LegalPage from '@/app/settings/legal/page';
@@ -45,10 +46,16 @@ describe('P14 协议与隐私、关于老己', () => {
     expect(text).toContain('一期封闭测试');
     expect(text).toContain(`版本 ${APP_VERSION}`);
     expect(text).toContain('AI 回答和面试点评仅供参考，请对照引用来源');
+    expect(text).not.toContain('EMBEDDING_PROVIDER=mock');
     expect(SUPPORT_EMAIL).toBe('mzpppplz@163.com');
     expect(screen.getByRole('link', { name: SUPPORT_EMAIL }).getAttribute('href')).toBe(
       `mailto:${SUPPORT_EMAIL}`,
     );
+  });
+
+  it('桥接试用打开时关于页标明向量是 mock', () => {
+    renderWithProviders(<AboutPanel embeddingMock />);
+    expect(document.body.textContent).toContain('EMBEDDING_PROVIDER=mock');
   });
 
   it('设置子导航包含协议与隐私和关于老己', () => {

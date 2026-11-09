@@ -1,6 +1,6 @@
 # 本地真实试用
 
-在 `web` 目录启动。只读进程环境，不读不写 env 文件，不打印密钥，不杀已有进程。
+在 `web` 目录启动。Supabase 只读进程环境。不打印密钥。端口占用时不杀进程。
 
 ```bash
 rtk node ../scripts/local/trial.mjs --port 3001
@@ -11,4 +11,6 @@ rtk node ../scripts/local/trial.mjs --port 3001
 
 子进程固定 `APP_ENV=dev`、`AUTH_USE_SUPABASE_OTP=true`、`PREP_REPO=supabase`、`PPT_REPO=supabase`，`NEXT_PUBLIC_API_MOCKING` 为空。
 
-默认要显式设置 `LLM_PROVIDER`（xai、openai 或 deepseek）、对应密钥和本机 `*_BASE_URL`。不会静默改用 Mock。`LLM_MODE=mock` 拒绝启动。接线测试加 `--fixture http://127.0.0.1:<端口>/v1`，上游必须是本机 http，输出标明「合成结果，只验证接线」。停掉时只结束脚本打印的 pid 及其子进程。
+默认要显式设置 `LLM_PROVIDER`（xai、openai 或 deepseek）、对应密钥和本机 `*_BASE_URL`。不会静默改用 Mock。`LLM_MODE=mock` 拒绝启动。接线测试加 `--fixture http://127.0.0.1:<端口>/v1`，上游必须是本机 http，输出标明「合成结果，只验证接线」。
+
+`--bridge` 把对话设为 `LLM_PROVIDER=bridge`，向量固定 `EMBEDDING_PROVIDER=mock`（输出写 `embedding: mock`）。令牌只放在 gitignore 的 `web/.env.local`：没有 `LLM_BRIDGE_TOKEN` 时生成一次，已有则沿用，不打印、不放进命令行。`BRIDGE_DEV_SLOTS` 从同一文件读取，缺省 6。然后无窗口启动 `tools/bridge-worker/worker.mjs`。`LLM_BRIDGE_URL` 为本机试用端口，`BRIDGE_WT_DIR` 为 `D:\codeSpace\BigModel\laoji\wt\bridge-trial`。`POST /api/internal/bridge/claim` 返回 204 或 200 才算启动成功。`node ../scripts/local/trial.mjs --stop` 只结束这次记下的试用进程和桥接进程。桌面入口见 `docs/试用说明.md`。
