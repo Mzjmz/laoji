@@ -1,5 +1,5 @@
 // 无窗口领取循环。日志只有 job_id 和 status。不写 payload、result，也不把子进程输出并进本日志。
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { appendFileSync, createWriteStream, mkdirSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -12,6 +12,8 @@ export const BUILD_SPAWN_OPTIONS = { windowsHide: true, detached: false, shell: 
 export const POLL_MIN_SECONDS = 5;
 export const POLL_MAX_SECONDS = 15;
 export const JOB_LIMIT_MS = 15 * 60 * 1000;
+export const COMPLETE_MAX_ATTEMPTS = 5;
+export const COMPLETE_LIMIT_MS = 5 * 60 * 1000;
 export const DEFAULT_DEV_SLOTS = 6;
 
 const PHONE = '(?<![\\dA-Za-z])(?:\\+?86[\\s-]?)?1[3-9]\\d(?:[\\s-]?\\d){8}(?![\\dA-Za-z])';
@@ -32,6 +34,7 @@ const STATUSES = new Set([
   'rejected',
   'conflict',
   'claim_error',
+  'give_up',
   'unknown',
 ]);
 
@@ -81,8 +84,15 @@ export function safeJobId(id) {
   return typeof id === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(id) ? id : null;
 }
 
+export function completeDelayMs(step, rand = Math.random()) {
+  const unit = Number.isFinite(rand) ? Math.min(0.999, Math.max(0, rand)) : 0;
+  return backoffSeconds(step) * 1000 + Math.floor(unit * 1000);
+}
+
 export function formatLogLine(entry) {
-  const status = STATUSES.has(entry?.status) ? entry.status : 'unknown';
+  const raw = entry?.status;
+  const numeric = typeof raw === 'string' && /^[1-5]\d\d$/.test(raw);
+  const status = STATUSES.has(raw) || numeric ? raw : 'unknown';
   return JSON.stringify({ job_id: safeJobId(entry?.job_id), status });
 }
 
@@ -129,15 +139,22 @@ function wtDirOf(options, env) {
   return options.wtDir || env.BRIDGE_WT_DIR || DEFAULT_WT_DIR;
 }
 
+const ownPids = new Set();
+
+/** 只数本进程 spawn 且尚未退出的子进程。机器上其它 grok.exe 不占槽。 */
+export function ownChildCount() {
+  return ownPids.size;
+}
+
+function trackChild(child) {
+  const pid = child?.pid;
+  if (typeof pid !== 'number') return;
+  ownPids.add(pid);
+  child.on?.('exit', () => ownPids.delete(pid));
+}
+
 export function defaultSlotsBusy() {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'tasklist',
-      ['/FI', 'IMAGENAME eq grok.exe', '/FO', 'CSV', '/NH'],
-      { windowsHide: true },
-      (err, stdout) => (err ? reject(err) : resolve(countTasklistImages(stdout))),
-    );
-  });
+  return Promise.resolve(ownChildCount());
 }
 
 function fileLog(env) {
@@ -220,6 +237,7 @@ export function createRunBuild(options = {}) {
       cwd: dir,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    trackChild(child);
     child.stdout?.pipe(buildLog, { end: false });
     child.stderr?.pipe(buildLog, { end: false });
     try {
@@ -275,30 +293,51 @@ function outcomeStatus(outcome) {
   return 'failed';
 }
 
-async function completeJob(fetchImpl, url, headers, outcome, sleep, signal, log, jobId) {
+function terminalStatus(status) {
+  return status === 400 || status === 404 || status === 410 || (status >= 400 && status < 500 && status !== 408 && status !== 429);
+}
+
+/** 400/404/410 与其它非 408/429 的 4xx 记真实状态码后放下。5xx、408、429、网络错误才退避，有次数和时间上限。 */
+export async function completeJob(fetchImpl, url, headers, outcome, sleep, signal, log, jobId, clock = Date.now) {
   const body = outcome.ok
     ? { ok: true, result: outcome.result }
     : { ok: false, error: outcome.error };
+  const started = clock();
   let step = 0;
+  let tries = 0;
+  const giveUp = () => {
+    log({ job_id: jobId, status: 'give_up' });
+    return {};
+  };
   for (;;) {
     if (signal?.aborted) return {};
+    if (tries >= COMPLETE_MAX_ATTEMPTS || clock() - started >= COMPLETE_LIMIT_MS) return giveUp();
+    let status = 0;
     try {
       const res = await fetchImpl(url, {
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
-      if (res.status === 401) return { exit: 401 };
-      if (res.status === 200) return {};
-      if (res.status === 409) {
-        log({ job_id: jobId, status: 'conflict' });
-        return {};
-      }
+      status = res.status;
     } catch {
-      // 网络失败走退避，不把响应正文写进日志。
+      status = 0;
     }
-    log({ job_id: jobId, status: 'network_error' });
-    await sleep(backoffSeconds(step) * 1000);
+    tries += 1;
+    if (status === 401) return { exit: 401 };
+    if (status === 200) return {};
+    if (status === 409) {
+      log({ job_id: jobId, status: 'conflict' });
+      return {};
+    }
+    const code = status >= 100 && status <= 599 ? String(status) : null;
+    if (terminalStatus(status)) {
+      log({ job_id: jobId, status: code });
+      return {};
+    }
+    log({ job_id: jobId, status: status === 0 ? 'network_error' : code });
+    if (tries >= COMPLETE_MAX_ATTEMPTS || clock() - started >= COMPLETE_LIMIT_MS) return giveUp();
+    await sleep(completeDelayMs(step));
     step += 1;
   }
 }
@@ -340,6 +379,7 @@ export async function runWorker(options = {}) {
       await wait('slots_error');
       continue;
     }
+    // 领取前检查。满了就退避，不先 claim。
     if (count >= slots) {
       await wait('slots_full');
       continue;
