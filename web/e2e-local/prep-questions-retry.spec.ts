@@ -71,7 +71,7 @@ test('AC-09-15 AC-09-4 AC-09-17a AC-09-50 AC-16-10 押题生成与失败步重�
   test.setTimeout(300_000);
   test.info().annotations.push({ type: 'model', description: `${LABEL}；browser-MSW=false` });
   const db = admin();
-  const email = `t8201-${crypto.randomUUID().replaceAll('-', '').slice(0, 8)}@example.test`;
+  const email = `t8302-${crypto.randomUUID().replaceAll('-', '').slice(0, 8)}@example.test`;
   const seen = new Set<string>();
   const foreign: string[] = [];
   const steps: Record<string, string> = {};
@@ -87,7 +87,7 @@ test('AC-09-15 AC-09-4 AC-09-17a AC-09-50 AC-16-10 押题生成与失败步重�
     const recent = await db.from('otp_send_log').select('id', { count: 'exact', head: true }).eq('email', email).eq('success', true).gte('created_at', new Date(Date.now() - 3_600_000).toISOString());
     if (recent.error) throw new Error(`otp budget ${recent.error.code ?? 'failed'}`);
     if ((recent.count ?? 0) >= 2) throw new Error('otp budget');
-    const invited = await db.from('invite_whitelist').insert({ email, note: 'T82-01' });
+    const invited = await db.from('invite_whitelist').insert({ email, note: 'T83-02' });
     if (invited.error) throw new Error(`whitelist ${invited.error.code ?? 'failed'}`);
     const current = await db.from('system_config').select('value').eq('key', 'feature_questions_enabled').maybeSingle();
     if (current.error || current.data == null) throw new Error(`flag ${current.error?.code ?? 'missing'}`);
@@ -154,8 +154,6 @@ test('AC-09-15 AC-09-4 AC-09-17a AC-09-50 AC-16-10 押题生成与失败步重�
       expect([mid.used, mid.reserved, midDb.used, midDb.reserved]).toEqual([0, 1, 0, 1]);
     });
 
-    // DEFECT: POST /job-cards/{id}/retry 再插入 reserved 行（idem jobprep_daily:{id}:retry-ledger），撞上 quota_reservation_active_uq（23505），响应 INTERNAL_ERROR。流水线那行仍是 reserved。不改 src。
-    test.fail(true, 'DEFECT: step-2 retry hits quota_reservation_active_uq');
     await phase('retry-ready', async () => {
       const pending = page.waitForResponse((response) => isApi(response, 'POST', `/api/v1/job-cards/${cardId}/retry`));
       await page.getByTestId('retry-step').click();
@@ -163,7 +161,8 @@ test('AC-09-15 AC-09-4 AC-09-17a AC-09-50 AC-16-10 押题生成与失败步重�
       await expect(page.getByTestId('step-plan')).toHaveAttribute('data-status', 'ok', { timeout: 90_000 });
       await expect(page.locator('[data-copy-key="prep.step_failed"]')).toHaveCount(0);
       await expect(page.getByTestId('retry-step')).toHaveCount(0);
-      await expect(page.getByTestId('progress')).toHaveAttribute('data-progress', '100');
+      // 押题开关开着：三步完成是 50，押题 ready 才是 100。
+      await expect(page.getByTestId('progress')).toHaveAttribute('data-progress', '50');
       const card = await db.from('job_card').select('analyze_status').eq('id', cardId).eq('user_id', userId).single();
       if (card.error || !card.data) throw new Error(`job_card ${card.error?.code ?? 'missing'}`);
       expect(card.data.analyze_status).toBe('ready');
@@ -225,10 +224,11 @@ test('AC-09-15 AC-09-4 AC-09-17a AC-09-50 AC-16-10 押题生成与失败步重�
       await page.reload();
       await expect(page.getByTestId('questions-panel')).toBeVisible();
       expect(await questionIds(page)).toEqual(ids);
-      const saved = await db.from('job_card').select('questions_status,questions_json').eq('id', cardId).eq('user_id', userId).single();
+      const saved = await db.from('job_card').select('questions_status,questions_json,progress').eq('id', cardId).eq('user_id', userId).single();
       if (saved.error || !saved.data) throw new Error(`job_card ${saved.error?.code ?? 'missing'}`);
       const list = Array.isArray(saved.data.questions_json) ? (saved.data.questions_json as Question[]) : [];
       expect(saved.data.questions_status).toBe('ready');
+      expect(saved.data.progress).toBe(100);
       expect(list.map((item) => item.id).sort()).toEqual(ids);
       expect([...new Set(list.map((item) => item.category))].sort()).toEqual(CATS);
       const job = await quotaOf(page, 'jobprep_daily');
@@ -277,6 +277,6 @@ test('AC-09-15 AC-09-4 AC-09-17a AC-09-50 AC-16-10 押题生成与失败步重�
         left[table] = rows.count ?? -1;
       }
     }
-    console.log(JSON.stringify({ tag: 'T82-01', steps, counts, left, foreign: foreign.length }));
+    console.log(JSON.stringify({ tag: 'T83-02', steps, counts, left, foreign: foreign.length }));
   }
 });
