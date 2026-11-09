@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
+import { assertApiUrl } from './isolated-env';
 import { APP_ORIGIN, FIXTURE_ORIGIN } from './ports';
 
 const LABEL = '合成结果，只验证接线';
@@ -15,15 +16,12 @@ const EDITED = '改过的接线标题';
 const LOCAL = new Set(['127.0.0.1', 'localhost', '::1']);
 const auth = { persistSession: false, autoRefreshToken: false };
 
-// prettier-ignore
 function dbEnv() {
-  let parsed: URL;
-  try { parsed = new URL(process.env.SUPABASE_URL ?? ''); } catch { throw new Error('SUPABASE_URL missing'); }
   const anon = process.env.SUPABASE_ANON_KEY ?? '';
   const service = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
-  const local = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
-  if (!local || parsed.port !== '55321' || !anon || !service) throw new Error('SUPABASE_URL is not local 55321');
-  return { url: parsed.origin, anon, service };
+  const url = assertApiUrl(process.env.SUPABASE_URL ?? '');
+  if (!anon || !service) throw new Error('local supabase key missing');
+  return { url, anon, service };
 }
 
 function adminOf(env: { url: string; service: string }) {

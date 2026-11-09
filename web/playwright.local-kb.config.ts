@@ -1,62 +1,14 @@
-import { execFileSync } from 'node:child_process';
 import { defineConfig, devices } from '@playwright/test';
+import { applyIsolatedGate } from './e2e-local/isolated-env';
 
-/** T81-02。只 chromium。status 因 [inbucket] 失败时读正在跑的 Kong，不把值写进日志。 */
+/** T81-02。只 chromium。密钥来自隔离门禁环境，不读试用栈。 */
 const PORT = 38102;
-const ORIGIN = 'http://127.0.0.1:55321';
+const loaded = applyIsolatedGate();
+const ORIGIN = loaded.apiUrl;
+const keys = { anon: loaded.anon, service: loaded.service };
 const baseURL = `http://127.0.0.1:${PORT}`;
 
 process.env.PLAYWRIGHT_BROWSERS_PATH = 'D:\\codeSpace\\BigModel\\laoji\\.pw-browsers';
-
-function parseEnv(text: string): Record<string, string> {
-  const map: Record<string, string> = {};
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
-    if (!match) continue;
-    const value = match[2];
-    map[match[1]] = value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1) : value;
-  }
-  return map;
-}
-
-function loadKeys(): { anon: string; service: string } {
-  let anon = '';
-  let service = '';
-  try {
-    const out = execFileSync('npx', ['--no-install', 'supabase', 'status', '-o', 'env'], {
-      cwd: 'D:\\codeSpace\\BigModel\\laoji\\wt\\S-CFG',
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      shell: true,
-    });
-    const map = parseEnv(out);
-    const url = new URL(map.API_URL || map.SUPABASE_URL || '');
-    if (`${url.protocol}//${url.hostname}:${url.port}` !== ORIGIN) {
-      throw new Error(`supabase origin ${url.hostname}:${url.port}`);
-    }
-    anon = map.ANON_KEY || map.SUPABASE_ANON_KEY || '';
-    service = map.SERVICE_ROLE_KEY || map.SUPABASE_SERVICE_ROLE_KEY || '';
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith('supabase origin')) throw error;
-  }
-  if (!anon || !service) {
-    let yml = '';
-    try {
-      yml = execFileSync('docker', ['exec', 'supabase_kong_laoji', 'cat', '/home/kong/kong.yml'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-    } catch {
-      throw new Error('local supabase keys unread');
-    }
-    anon = yml.match(/sb_publishable_[A-Za-z0-9_-]+/)?.[0] ?? '';
-    service = yml.match(/sb_secret_[A-Za-z0-9_-]+/)?.[0] ?? '';
-  }
-  if (!anon || !service) throw new Error('local supabase keys missing');
-  return { anon, service };
-}
-
-const keys = loadKeys();
 process.env.SUPABASE_URL = ORIGIN;
 process.env.SUPABASE_ANON_KEY = keys.anon;
 process.env.SUPABASE_SERVICE_ROLE_KEY = keys.service;

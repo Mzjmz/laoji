@@ -3,7 +3,10 @@ import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import type { Download, Page, Response } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
+import { assertApiUrl, loadIsolatedGate } from './isolated-env';
 import { expect, test } from './account';
+
+const API_PORT = String(loadIsolatedGate().apiPort);
 
 const LABEL = '合成结果，只验证接线';
 // prettier-ignore
@@ -22,7 +25,8 @@ const waitApi = (page: Page, method: string, pathName: string) => page.waitForRe
 // prettier-ignore
 async function templates() {
   const url = process.env.SUPABASE_URL ?? '', key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
-  if (url !== 'http://127.0.0.1:55321' || !key) throw new Error('local supabase env missing');
+  assertApiUrl(url);
+  if (!key) throw new Error('local supabase env missing');
   const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   for (const [id, name] of [['candy_purple', '糖果紫'], ['ink_wash', '水墨雅致'], ['clear_blue', '清爽蓝']] as const) {
     const hit = await db.from('ppt_template').select('id').eq('id', id).maybeSingle();
@@ -98,7 +102,7 @@ test('MVP 步骤 1 到 13', async ({ page, account }) => {
   let sentAt = 0, entryId = '', auth = '';
   page.on('request', (req) => {
     const raw = req.url(); if (raw.startsWith('data:') || raw.startsWith('blob:') || raw.startsWith('about:')) return;
-    try { const url = new URL(raw), host = url.hostname, port = url.port, local = host === '127.0.0.1' || host === 'localhost', header = req.headers().authorization ?? ''; if (header.startsWith('Bearer ') && port === '38108') auth = header; if (!local || (port !== '38108' && port !== '55321' && port !== '')) foreign.push(port ? `${host}:${port}` : host); }
+    try { const url = new URL(raw), host = url.hostname, port = url.port, local = host === '127.0.0.1' || host === 'localhost', header = req.headers().authorization ?? ''; if (header.startsWith('Bearer ') && port === '38108') auth = header; if (!local || (port !== '38108' && port !== API_PORT && port !== '')) foreign.push(port ? `${host}:${port}` : host); }
     catch { foreign.push('unparsed'); }
   });
   const step = async (id: string, fn: () => Promise<void>) => { const t0 = Date.now(); try { await test.step(id, fn); mark[id] = `pass ${Date.now() - t0}`; } catch (error) { mark[id] = `fail ${Date.now() - t0}`; throw error; } };
