@@ -3265,3 +3265,11 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 DEFECT：`web/src/app/api/v1/files/[id]/route.ts` 没有 `import '@/server/kb/deps'`。`getDeps` 的 factory 为空，删除在 `resume_delete` 之前返回 500 `INTERNAL_ERROR`，行不改。其它 v1 路由都有这行。本任务不改 `web/src`。用例在状态不是 204 时 `test.fail`，标题写 DEFECT。
 
 用例：`web/e2e-local/prep-resume-delete.spec.ts`。附录 E 的 AC-09-47 证据行仍指向 `web/tests/prep-mock.test.ts`。附录 E 的 AC-09-39 证据行仍指向 `web/tests/prep-ui.test.tsx`。
+
+## T83-03 j14 up/down 探针改单事务
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/tests/db/j14-free-pending.test.ts` 的「up down up 不重置已有 used」仍在 55322 与 54329 上依次执行 DOWN22、DOWN21、UP21、UP22。四个文件改由 `psql --single-transaction` 放进同一个事务，提交前别的会话看不到 `job_card.j14_free_pending` 被删掉。断言不变：原先 `j14_free_regen_used=true` 的行仍是 true，重新加回的 pending 是默认 false；authenticated 不能 UPDATE `j14_free_regen_used`，可以 UPDATE `title`，`service_role` 仍有表级 UPDATE。`finally` 仍再执行一次 UP21 与 UP22，两库收尾时列在、0021/0022 处于 up。
+
+用例：`web/tests/db/j14-free-pending.test.ts`。附录 E 没有对应的新行。
