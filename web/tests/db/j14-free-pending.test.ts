@@ -142,6 +142,33 @@ function applySqlFile(cid: string, database: string, file: string): void {
   expect(run.status, `${path.basename(file)}\n${run.stderr.slice(0, 800)}`).toBe(0);
 }
 
+/**
+ * 四个迁移文件放进同一个事务。提交前别的会话拿不到 ACCESS EXCLUSIVE，
+ * 看不到 j14_free_pending 被删掉的中间态。失败则整段回滚。
+ */
+function applySqlFilesOneTx(cid: string, database: string, files: readonly string[]): void {
+  const args = [
+    'exec',
+    cid,
+    'psql',
+    '-U',
+    'postgres',
+    '-d',
+    database,
+    '-v',
+    'ON_ERROR_STOP=1',
+    '--single-transaction',
+  ];
+  for (const file of files) {
+    const remote = `/tmp/${path.basename(file)}`;
+    const copied = docker(['cp', file, `${cid}:${remote}`]);
+    expect(copied.status, copied.stderr.slice(0, 400)).toBe(0);
+    args.push('-f', remote);
+  }
+  const run = docker(args);
+  expect(run.status, run.stderr.slice(0, 800)).toBe(0);
+}
+
 /** 0021 与 0022 都在 up。0022 幂等。有迁移历史表时补一行，没有就跳过。 */
 async function ensureConsumeGrants(cid: string, database: string): Promise<void> {
   applySqlFile(cid, database, UP21);
@@ -458,10 +485,7 @@ alter table public.job_card add constraint job_card_j14_consume_probe
           target.database,
           'alter table public.job_card drop constraint if exists job_card_j14_consume_probe',
         );
-        applySqlFile(cid, target.database, DOWN22);
-        applySqlFile(cid, target.database, DOWN21);
-        applySqlFile(cid, target.database, UP21);
-        applySqlFile(cid, target.database, UP22);
+        applySqlFilesOneTx(cid, target.database, [DOWN22, DOWN21, UP21, UP22]);
         expect(
           await psql(
             cid,
