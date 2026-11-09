@@ -354,7 +354,7 @@ describe('0022 迁移文本', () => {
   it('只按列收回客户端写权限，不新增函数或表，不改行', () => {
     const dir = path.join(ROOT, 'supabase/migrations');
     const names = fs.readdirSync(dir).filter((name) => name.endsWith('.sql'));
-    expect([...names].sort().at(-1)).toBe('0022_job_card_j14_free_consume_grant.sql');
+    expect(names).toContain('0022_job_card_j14_free_consume_grant.sql');
     const upPath = path.join(dir, '0022_job_card_j14_free_consume_grant.sql');
     const downPath = path.join(dir, 'down/0022_job_card_j14_free_consume_grant.down.sql');
     const up = sqlCode(upPath);

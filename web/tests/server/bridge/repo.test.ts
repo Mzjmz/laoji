@@ -84,6 +84,11 @@ describe('bridge repo', () => {
         text: 'clean',
       });
     }
+    await expect(put('bad-qa', { text: '13800138000' }, 'qa')).rejects.toMatchObject({
+      hit: 'phone',
+    });
+    expect((await put('qa-ok', { text: 'clean' }, 'qa')).kind).toBe('qa');
+    expect((await put('chat-ok', { text: 'clean' }, 'chat')).kind).toBe('chat');
   });
 
   it('满 24 小时清空正文，非持有者 complete 无效，取消后不能领取', async () => {

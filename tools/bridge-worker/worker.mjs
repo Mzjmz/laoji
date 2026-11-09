@@ -160,6 +160,44 @@ function waitChild(child, signal) {
   });
 }
 
+const TEXT_KINDS = new Set(['qa', 'chat']);
+
+function messageLines(payload) {
+  const messages = Array.isArray(payload?.messages) ? payload.messages : [];
+  return messages.map((item) => ({
+    role: typeof item?.role === 'string' ? item.role : 'user',
+    content: typeof item?.content === 'string' ? item.content : '',
+  }));
+}
+
+/** qa / chat 的 TASK.md 只要纯文本回答，不写 json_schema。其它 kind 仍是 payload JSON。 */
+export function taskFileText(job) {
+  const payload = job?.payload_redacted;
+  if (!TEXT_KINDS.has(job?.kind)) {
+    return typeof payload === 'string' ? payload : JSON.stringify(payload ?? null);
+  }
+  const body =
+    payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+      ? { ...payload }
+      : {};
+  delete body.json_schema;
+  const request = {
+    scene: typeof body.scene === 'string' ? body.scene : job.kind,
+    model: body.model ?? null,
+    reasoning: body.reasoning ?? null,
+    max_tokens: body.max_tokens ?? null,
+    messages: messageLines(body),
+  };
+  return [
+    `# ${job.kind}`,
+    'Answer in plain text. Do not use a JSON schema. Do not call tools.',
+    'Write RESULT.json as {"content":"<the plain text answer>"}.',
+    'content is the answer only.',
+    '',
+    JSON.stringify(request),
+  ].join('\n');
+}
+
 /** 默认适配器。spawn 可注入；测试不启动 grok.exe。只杀掉本次拉起的子进程。 */
 export function createRunBuild(options = {}) {
   const env = options.env ?? process.env;
@@ -171,8 +209,7 @@ export function createRunBuild(options = {}) {
     const dir = path.join(wt, 'bridge-jobs', id);
     await mkdir(dir, { recursive: true });
     const task = path.join(dir, 'TASK.md');
-    const payload = job.payload_redacted;
-    const text = typeof payload === 'string' ? payload : JSON.stringify(payload ?? null);
+    const text = taskFileText(job);
     await writeFile(task, text);
     const prompt = `Read ${task} and follow it exactly, then exit.`;
     const args = resolveBuildArgs(env, prompt, dir);

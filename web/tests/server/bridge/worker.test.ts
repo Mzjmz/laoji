@@ -5,15 +5,18 @@ import { PassThrough } from 'node:stream';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/mocks/node';
+import { MemoryBridgeRepo } from '@/server/bridge/repo';
 import {
   BUILD_SPAWN_OPTIONS,
   DEFAULT_BUILD_ARGS,
   DEFAULT_BUILD_BIN,
   JOB_LIMIT_MS,
   countTasklistImages,
+  createRunBuild,
   formatLogLine,
   resolveBuildArgs,
   runWorker,
+  taskFileText,
   type ClaimJob,
   type SpawnLike,
   type WorkerOptions,
@@ -383,5 +386,59 @@ describe('bridge worker', () => {
     expect(logs.join('\n')).not.toContain('CHILD_OUTPUT_SECRET');
     expect(JSON.stringify(body)).not.toContain('CHILD_OUTPUT_SECRET');
     expect(logs.join('\n')).not.toContain('PAYLOAD_SECRET');
+  });
+
+  it('qa 用假 GROK_BUILD_BIN 入队、领取并完成，TASK 无 json_schema', async () => {
+    const dir = await tempDir();
+    const stub = path.join(dir, 'stub.mjs');
+    await writeFile(
+      stub,
+      "import { writeFileSync } from 'node:fs';\nwriteFileSync('RESULT.json', JSON.stringify({ content: '合成结果，只验证接线' }));\n",
+    );
+    const repo = new MemoryBridgeRepo();
+    const queued = await repo.enqueue({
+      idempotency_key: 't81-06-qa',
+      kind: 'qa',
+      payload_redacted: {
+        scene: 'qa',
+        model: 'grok-4.3',
+        reasoning: 'low',
+        messages: [{ role: 'user', content: 'hello' }],
+        max_tokens: 32,
+        json_schema: { name: 'MustNotStore' },
+      },
+    });
+    const claimed = await repo.claim('t81-06-worker');
+    expect(claimed?.id).toBe(queued.id);
+    const runBuild = createRunBuild({
+      env: { GROK_BUILD_BIN: process.execPath, GROK_BUILD_ARGS: JSON.stringify([stub]) },
+      wtDir: dir,
+    });
+    const result = await runBuild(claimed ?? queued, { signal: new AbortController().signal });
+    const task = await readFile(path.join(dir, 'bridge-jobs', queued.id, 'TASK.md'), 'utf8');
+    expect(task).toContain('Answer in plain text');
+    expect(task).not.toContain('json_schema');
+    expect(task).not.toContain('MustNotStore');
+    expect(result).toEqual({ content: '合成结果，只验证接线' });
+    const done = await repo.complete({
+      id: queued.id,
+      worker: 't81-06-worker',
+      ok: true,
+      result,
+      error: null,
+    });
+    expect(done?.status).toBe('succeeded');
+    expect(done?.result).toEqual({ content: '合成结果，只验证接线' });
+    const chatTask = taskFileText({
+      kind: 'chat',
+      payload_redacted: {
+        scene: 'chat',
+        messages: [{ role: 'user', content: 'hi' }],
+        json_schema: { name: 'MustNotStore' },
+      },
+    });
+    expect(chatTask.startsWith('# chat')).toBe(true);
+    expect(chatTask).not.toContain('json_schema');
+    expect(chatTask).not.toContain('MustNotStore');
   });
 });

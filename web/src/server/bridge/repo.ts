@@ -1,5 +1,5 @@
 import 'server-only';
-// 0019 只在本地库与测试库。生产 purge 直接返回。入队前拦截手机、邮箱、身份证。
+// 0019 只在本地库与测试库。0023 把 kind 扩到 qa 与 chat。生产 purge 直接返回。入队前拦截手机、邮箱、身份证。
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getServiceClient, type Env } from '@/server/db/supabase';
 import { idChecksumOk } from '@/server/resume/redact';
@@ -20,7 +20,7 @@ const EMAIL = '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+';
 const IDCARD =
   '(?<![\\dA-Za-z])[1-9]\\d{5}(?:18|19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])\\d{3}[\\dXx](?![\\dA-Za-z])';
 
-export type BridgeKind = 'jobprep' | 'ppt' | 'organize';
+export type BridgeKind = 'jobprep' | 'ppt' | 'organize' | 'qa' | 'chat';
 export type BridgeStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type BridgePiiHit = 'phone' | 'email' | 'idcard';
 export interface BridgeJob {
@@ -66,7 +66,7 @@ export interface BridgeRepo {
   get(id: string): Promise<BridgeJob | null>;
 }
 
-const KINDS: readonly BridgeKind[] = ['jobprep', 'ppt', 'organize'];
+const KINDS: readonly BridgeKind[] = ['jobprep', 'ppt', 'organize', 'qa', 'chat'];
 function isKind(value: string): value is BridgeKind {
   return KINDS.includes(value as BridgeKind);
 }
