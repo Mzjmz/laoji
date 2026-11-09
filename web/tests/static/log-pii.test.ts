@@ -276,6 +276,14 @@ describe('log pii', () => {
         }),
       ],
     ]);
+    spy.mockClear();
+    errorResponse(Object.assign(new Error('db error 23505'), { code: 'IGNORED' }), 'rid-d');
+    const hit = JSON.parse(String(spy.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(hit.db_code).toBe('23505');
+    expect(JSON.stringify(hit)).not.toMatch(/error_code|IGNORED|db error/);
+    spy.mockClear();
+    errorResponse(Object.assign(new Error('nope'), { code: '23505' }), 'rid-e');
+    expect(JSON.stringify(spy.mock.calls[0]?.[0])).not.toMatch(/db_code|error_code|23505/);
     spy.mockRestore();
   });
 });

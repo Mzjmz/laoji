@@ -125,26 +125,26 @@ describe('errorResponse', () => {
     await wrapped(new Request('http://x/api/v1/files/short-slug', { method: 'DELETE' }), {});
     const registered = JSON.parse(String(spy.mock.calls[0]?.[0])) as { route: string };
     expect(registered.route).toBe('DELETE /api/v1/files/:id');
+    spy.mockClear();
+    await wrapped(new Request('http://x/api/v1/prep/interview-questions'), {});
+    const words = JSON.parse(String(spy.mock.calls[0]?.[0])) as { route: string };
+    expect(words.route).toBe('GET /api/v1/prep/interview-questions');
     spy.mockRestore();
   });
 
-  it('INTERNAL_ERROR log drops the message and keeps a safe err.code', async () => {
+  it('INTERNAL_ERROR logs db_code only for a db error message', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const err = new Error(`${'A'.repeat(240)}\nTAIL`);
-    (err as Error & { code: string }).code = '23505';
-    errorResponse(err, 'rid-3');
-    const logged = JSON.parse(String(spy.mock.calls[0]?.[0])) as { error_code?: string };
-    expect(logged.error_code).toBe('23505');
+    errorResponse(Object.assign(new Error('db error 23505'), { code: 'IGNORED' }), 'rid-3');
+    const logged = JSON.parse(String(spy.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(logged.db_code).toBe('23505');
+    expect(logged.error_code).toBeUndefined();
     expect(logged).not.toHaveProperty('error_message');
-    const dumped = JSON.stringify(spy.mock.calls);
-    expect(dumped).not.toContain('TAIL');
-    expect(dumped).not.toContain('A'.repeat(40));
+    expect(JSON.stringify(logged)).not.toContain('db error');
     spy.mockClear();
-    const bad = Object.assign(new Error('secret'), { code: 'not safe' });
-    errorResponse(bad, 'rid-4');
-    const second = JSON.parse(String(spy.mock.calls[0]?.[0])) as Record<string, unknown>;
-    expect(second.error_code).toBeUndefined();
-    expect(JSON.stringify(second)).not.toContain('secret');
+    errorResponse(Object.assign(new Error(`${'A'.repeat(240)}\nTAIL`), { code: '23505' }), 'rid-4');
+    const dumped = JSON.stringify(spy.mock.calls);
+    expect(dumped).not.toMatch(/db_code|error_code|23505|TAIL/);
+    expect(dumped).not.toContain('A'.repeat(40));
     spy.mockRestore();
   });
 });

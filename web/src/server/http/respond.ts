@@ -67,8 +67,8 @@ export function errorResponse(err: unknown, requestId: string, route?: string): 
     err instanceof HttpError ? err : new HttpError('INTERNAL_ERROR', '服务暂时不可用，请稍后再试');
   if (!(err instanceof HttpError)) {
     // 未处理错误记 request_id、错误码、路由模板和错误名。不记原因正文。
-    // 路由优先用已有路由表；否则把 UUID、纯数字、16 位以上 hex/base64url 段换成 :id。
-    // err.code 仅在匹配 ^[A-Z0-9_]{2,40}$ 时记为 error_code。不记请求体、请求头、cookie 或密钥。
+    // 路由优先用已有路由表；否则纯数字、UUID、全 hex，或不少于 16 位且含数字的 base64url 段换成 :id。
+    // 仅当 message 匹配 ^db error [\w-]+$ 时记 db_code。不记 error_code、请求体、请求头、cookie 或密钥。
     console.error(JSON.stringify(internalErrorLog(err, requestId, route)));
   }
   const body = {
@@ -103,9 +103,13 @@ export async function readJson(req: Request, optional = false): Promise<unknown>
   }
 }
 
-/** 纯数字，或不少于 16 位的 hex/base64url（UUID 含在后者里）。 */
-const ID_SEGMENT = /^(?:\d+|[A-Za-z0-9_-]{16,})$/;
-const SAFE_ERR_CODE = /^[A-Z0-9_]{2,40}$/;
+/** 纯数字；UUID；不少于 16 位的全 hex；或不少于 16 位且含数字的 base64url。 */
+function isIdSegment(seg: string): boolean {
+  if (/^\d+$/.test(seg)) return true;
+  if (/^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(seg)) return true;
+  if (/^[0-9a-fA-F]{16,}$/.test(seg)) return true;
+  return /^(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{16,}$/.test(seg);
+}
 
 /** 方法 + 路径模板，不含查询串。命中路由表时用模板，否则按段换成 :id。 */
 function routeLabel(req: Request): string {
@@ -133,7 +137,7 @@ function routeLabel(req: Request): string {
     bestScore = score;
     best = prefix + parts.map((part) => (part.startsWith('{') ? ':id' : part)).join('/');
   }
-  const segs = pathname.split('/').map((seg) => (ID_SEGMENT.test(seg) ? ':id' : seg));
+  const segs = pathname.split('/').map((seg) => (isIdSegment(seg) ? ':id' : seg));
   return `${req.method} ${best || segs.join('/')}`;
 }
 
@@ -149,8 +153,9 @@ function internalErrorLog(
     if (safeRoute) logged.route = safeRoute;
   }
   logged.error_name = [...redactLogText(name)].slice(0, 80).join('') || 'Unknown';
-  const rawCode = typeof err === 'object' && err ? (err as { code?: unknown }).code : '';
-  if (typeof rawCode === 'string' && SAFE_ERR_CODE.test(rawCode)) logged.error_code = rawCode;
+  const message = err instanceof Error ? err.message : '';
+  const dbCode = /^db error ([\w-]+)$/.exec(message)?.[1];
+  if (dbCode) logged.db_code = dbCode;
   return logged;
 }
 
