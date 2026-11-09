@@ -1,3 +1,4 @@
+import '@/server/kb/deps';
 import { getDeps, requireUser } from '@/server/kb/context';
 import { handle, invalid, json, newRequestId } from '@/server/http/respond';
 import { getResumeDeps, handleUpload } from '@/server/resume';

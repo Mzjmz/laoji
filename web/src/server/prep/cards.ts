@@ -208,7 +208,7 @@ async function loadFile(db: PrepCardDb, userId: string, id: string): Promise<Pre
     redactFailReason: row.redact_fail_reason,
     extractedText: row.extracted_text,
     snapshot: row.resume_text_redacted,
-    deleted: row.resume_deleted_at != null || row.file_deleted_at != null,
+    deleted: row.resume_deleted_at != null || (row.purpose === 'jd' && row.file_deleted_at != null),
   };
 }
 
