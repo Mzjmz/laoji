@@ -264,7 +264,7 @@ describe('F14 导出验收', () => {
     expect(s.storage.objects.size).toBe(5);
   });
 
-  it('AC-G-11 重名标题生成「标题(2).md」', async () => {
+  it('AC-G-11 重名标题生成「标题(2).md」；第 11 个标签、第 11 条要点、第 51 个分类见 web/tests/server/kb/ac-g11-length.test.ts', async () => {
     const s = setup();
     await seedSpace(s.ctx.repo, '笔记', '算法', [
       { title: '标题', content: '第一篇正文' },

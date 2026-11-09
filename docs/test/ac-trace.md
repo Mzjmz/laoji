@@ -164,7 +164,7 @@
 | AC-G-8 | automated | web/tests/components/a11y-dialogs.test.tsx:AC-G-8: delete-category confirm has no cancel button, focus is not on the safe button |
 | AC-G-9 | automated | web/tests/static/wide-1280.test.ts:AC-G-9 禁止 app 与 components 里大于 1280px 的 min-w-[Npx] 与 w-[Npx] |
 | AC-G-10 | automated | web/tests/server/auth/otp.test.ts:AC-G-10 同一 IP 1 小时内第 21 次（不同邮箱）RATE_LIMITED，不发信 |
-| AC-G-11 | automated | web/tests/server/export/ac-f14.test.ts:AC-G-11 重名标题生成「标题(2).md」 |
+| AC-G-11 | automated | web/tests/server/export/ac-f14.test.ts:AC-G-11 重名标题生成「标题(2).md」；第 11 个标签、第 11 条要点、第 51 个分类见 web/tests/server/kb/ac-g11-length.test.ts |
 | AC-G-12 | automated | web/tests/static/s11-copy-source.test.ts:AC-G-12 web/src 的 S11 文案只走 entry.embedding_* |
 | AC-G-13 | automated | web/tests/server/ppt/download.test.ts:AC-G-13 当天第 11 次 429，上海日界重置，不计 ppt_daily |
 | AC-G-14 | manual | 人工；docs/qa/内测验收清单.md |
