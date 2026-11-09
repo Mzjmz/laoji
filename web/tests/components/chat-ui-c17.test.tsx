@@ -5,7 +5,10 @@ import { http, HttpResponse } from 'msw';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { COPY } from '@/lib/generated/error-map';
 import { clearHiddenMemory, createConversation, updateConversation } from '@/lib/chat/api';
+<<<<<<< HEAD
 import { QA_TIMEOUT_HINT } from '@/lib/errors';
+=======
+>>>>>>> aa7607aa (fix(PR-3 r2): AI_TIMEOUT qa copy from error-codes.json (qa.timeout), drop hardcoded hint and fake common.error key)
 import { server } from '@/mocks/node';
 import { mockChat } from '@/mocks/fe-b-chat';
 import { err } from '@/mocks/utils';
@@ -118,8 +121,15 @@ describe('C-17', () => {
     renderChat();
     await screen.findByText('想聊点什么？');
     send('超时');
+<<<<<<< HEAD
     expect((await screen.findByRole('alert')).textContent).toBe(QA_TIMEOUT_HINT);
     once(QA_TIMEOUT_HINT);
+=======
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(COPY['qa.timeout']);
+    expect(alert.getAttribute('data-copy-key')).toBe('qa.timeout');
+    once(COPY['qa.timeout']);
+>>>>>>> aa7607aa (fix(PR-3 r2): AI_TIMEOUT qa copy from error-codes.json (qa.timeout), drop hardcoded hint and fake common.error key)
     for (const status of [502, 503]) {
       fresh();
       server.use(http.post(MSG, () => new HttpResponse('down', { status, headers: { 'Content-Type': 'text/plain' } })));
