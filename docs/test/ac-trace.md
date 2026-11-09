@@ -3170,3 +3170,12 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 |---|---|---|
 | 过期预留只释放一次；getExport 与清扫把超时任务写成 failed；第二次为 0；succeeded 不变 | automated | web/tests/db/export-stale.test.ts:过期预留只减一次 reserved，超时 generating 被 getExport 与清扫写成 failed，再次运行影响 0 行，succeeded 保持不变 |
 
+## T71-03 产品 OTP/verify 经本机捕获信箱闭环
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行不改。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不重复 `auth-otp.test.ts` 的 fakeOtp 限额，也不用 `admin.generateLink` 绕过发信。
+
+`web/tests/db/auth-otp-http.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时跳过。显式 `AUTH_USE_SUPABASE_OTP=true` 后 `setAuthDeps(null)`，不替换 OtpPort / AuthStore / session。只给本次 `t7103-` 合成邮箱写 `invite_whitelist`。调用产品 `POST /auth/otp`（204），在 `127.0.0.1:55324` Mailpit 按该邮箱读 6 位码（临时副本 `wt/tmp-T71-03` 的 `[inbucket]` 与 magic_link 模板，本项不启停栈）。错误验证码不写 cookie、不建 profile。正确码返回非 `alg=none` 的 access token 与 HttpOnly/Secure/SameSite=Lax cookie，GoTrue `getUser` 识别本人，`profile` 与 `otp_send_log`、`login_code_send` 落库。同一码重放 `OTP_EXPIRED`。登出后再发码登录，`is_new_user` 为 false。只删本次邮箱的日志、白名单、信和用户。`supabaseOtp` 每次发码/校验新建客户端，不把 `verifyOtp` 的用户会话写进 store 用的 service_role 单例。
+
+运行：本机 API `127.0.0.1:55321`，Mailpit `127.0.0.1:55324`。在 `wt/tmp-T71-03` 用缓存的 Supabase CLI 2.122.0 执行 `status -o env`，只把 `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 放进测试进程。在 `web` 目录：`pnpm exec vitest run tests/db/auth-otp-http.test.ts tests/db/auth-session.test.ts --maxWorkers=1 --no-file-parallelism`。
+
+用例：`web/tests/db/auth-otp-http.test.ts`。附录 E 的 AC-01 证据行仍指向原来的 mock 用例。
