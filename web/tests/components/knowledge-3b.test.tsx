@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** FE-3b：分类拖拽排序（AC-04-5）+ 删除空间（AC-04-4/6），只对 mock。 */
+/** FE-3b：分类拖拽排序（AC-04-5）+ 删除空间（AC-04-4/6）+ S40 分类上限，只对 mock。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
@@ -122,5 +122,45 @@ describe('FE-3b 删除空间', () => {
     expect(body).toEqual({ confirm_name: sp.name });
     expect(push).toHaveBeenCalledWith('/knowledge');
     server.events.removeAllListeners();
+  });
+});
+
+const CATEGORY_LIMIT_TEXT = '每个空间最多 50 个分类，先合并或删除一些再建吧';
+
+/** 把当前空间的分类补到 n 个（种子已有 2 个）。名字短于 20。 */
+function fillCategories(n: number) {
+  const sp = st.spaces[0]!;
+  let i = 0;
+  while (st.categories.filter((c) => c.space_id === sp.id).length < n) {
+    i += 1;
+    st.categories.push({
+      id: `00000000-0000-4000-8000-${String(1000 + i).padStart(12, '0')}`,
+      space_id: sp.id,
+      parent_id: null,
+      name: `类${i}`,
+      sort: 100 + i,
+      entry_count: 0,
+    });
+  }
+}
+
+describe('FE-3b S40 分类上限', () => {
+  it('S40 已有 50 个分类：新建分类置灰，且 data-cell=S40 红字 category.limit', async () => {
+    fillCategories(50);
+    renderP04();
+    await waitFor(() => expect(screen.getAllByTestId('category-item')).toHaveLength(50));
+    expect((screen.getByTestId('new-category') as HTMLButtonElement).disabled).toBe(true);
+    const cell = document.querySelector('[data-cell="S40"]');
+    expect(cell?.getAttribute('data-copy-key')).toBe('category.limit');
+    expect(cell?.textContent).toBe(CATEGORY_LIMIT_TEXT);
+    expect(cell?.className).toContain('text-pink-deep');
+  });
+
+  it('已有 49 个分类：新建分类可用，没有 S40', async () => {
+    fillCategories(49);
+    renderP04();
+    await waitFor(() => expect(screen.getAllByTestId('category-item')).toHaveLength(49));
+    expect((screen.getByTestId('new-category') as HTMLButtonElement).disabled).toBe(false);
+    expect(document.querySelector('[data-cell="S40"]')).toBeNull();
   });
 });

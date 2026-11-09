@@ -14,7 +14,7 @@ import { CategoryContextMenu } from './CategoryContextMenu';
 import { useComposer } from './composer';
 import { iconTarget, touchTarget } from '@/lib/responsive';
 import { DeleteSpace, RenameSpace, useCategoryDrag } from './SpaceActions';
-import { SPACE_LIMIT } from './limits';
+import { CATEGORY_LIMIT, SPACE_LIMIT } from './limits';
 import { kbHref, useKbSelection } from './use-kb-selection';
 
 const TYPE_LABEL = { role: '岗位空间', reading: '系统空间', custom: '自定义空间' } as const;
@@ -29,6 +29,7 @@ export function SpaceNav() {
   const drag = useCategoryDrag(spaceId ?? '', cats.data ?? []);
   const current = spaces.data?.find((s) => s.id === spaceId);
   const full = (spaces.data?.length ?? 0) >= SPACE_LIMIT;
+  const catFull = (cats.data?.length ?? 0) >= CATEGORY_LIMIT;
   return (
     <div
       className="flex w-full min-w-0 flex-col gap-4 overflow-x-hidden p-4"
@@ -156,7 +157,7 @@ export function SpaceNav() {
           {drag.err}
           {del.err}
           {del.dialog}
-          <NewCategory spaceId={spaceId} />
+          <NewCategory spaceId={spaceId} full={catFull} />
         </div>
       )}
       {/* P04 左下。P05 / P06 / P08 与 P04 共用这个外壳，页面上只保留一张知识园丁。 */}
