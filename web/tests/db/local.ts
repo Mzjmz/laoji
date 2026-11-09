@@ -76,14 +76,14 @@ export function dbContainer(apiUrl: string): string {
 export type LocalDb = { url: string; anon: string; service: string };
 export type Gate = { db: LocalDb; skip?: undefined } | { db?: undefined; skip: string };
 
-/** 只认本机门禁 URL。试用端口和外网地址直接拒绝，不发起连接。缺变量时跳过。 */
+/** 只认本机门禁 URL。试用端口和外网地址直接拒绝，不发起连接。缺 SUPABASE_URL/.env.gate 时硬失败，禁止空跑通过。 */
 export function gate(): Gate {
   const url = process.env.SUPABASE_URL?.trim() ?? '';
   const anon = process.env.SUPABASE_ANON_KEY?.trim() ?? '';
   const service = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? '';
   if (!url || !anon || !service) {
     if (url) assertApi(url);
-    return { skip: '跳过：没有本地 Supabase（缺少 SUPABASE_URL 或密钥）' };
+    throw new Error('refuse env: missing SUPABASE_URL or keys (load .env.gate)');
   }
   assertApi(url);
   return { db: { url, anon, service } };
