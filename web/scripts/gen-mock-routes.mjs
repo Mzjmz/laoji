@@ -2,6 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
+
+const check = process.argv.includes('--check');
+const dest = path.resolve(import.meta.dirname, '../src/mocks/generated/routes.ts');
 const spec = YAML.parse(
   fs.readFileSync(path.resolve(import.meta.dirname, '../../api/openapi.yaml'), 'utf8'),
 );
@@ -27,6 +30,35 @@ export const OPENAPI_VERSION = ${JSON.stringify(spec.info.version)};
 export const ERROR_STATUS: Record<string, number> = ${JSON.stringify(errorStatus, null, 2)};
 export const ROUTES = ${JSON.stringify(routes, null, 2)} as const;
 `;
-fs.mkdirSync(path.resolve(import.meta.dirname, '../src/mocks/generated'), { recursive: true });
-fs.writeFileSync(path.resolve(import.meta.dirname, '../src/mocks/generated/routes.ts'), out);
-console.log(`生成 ${routes.length} 个 mock 路由`);
+
+function firstDiff(disk, generated) {
+  const n = Math.min(disk.length, generated.length);
+  let i = 0;
+  while (i < n && disk[i] === generated[i]) i++;
+  if (i === n && disk.length === generated.length) return null;
+  const ctx = 40;
+  const slice = (buf) =>
+    JSON.stringify(
+      buf.subarray(Math.max(0, i - 8), Math.min(buf.length, i + ctx)).toString('utf8'),
+    );
+  return `offset ${i}: disk ${slice(disk)} vs generated ${slice(generated)} (len ${disk.length}/${generated.length})`;
+}
+
+if (check) {
+  if (!fs.existsSync(dest)) {
+    console.error('src/mocks/generated/routes.ts 不存在');
+    process.exit(1);
+  }
+  const disk = fs.readFileSync(dest);
+  const generated = Buffer.from(out, 'utf8');
+  const diff = firstDiff(disk, generated);
+  if (diff) {
+    console.error(`src/mocks/generated/routes.ts 与来源不一致，第一处差异 ${diff}`);
+    process.exit(1);
+  }
+  console.log(`mock 路由与来源一致（${routes.length} 个）`);
+} else {
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, out);
+  console.log(`生成 ${routes.length} 个 mock 路由`);
+}

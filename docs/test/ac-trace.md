@@ -3123,3 +3123,12 @@ GET /quota 的 items 里没有传入的 key 时不渲染。`remaining=0` 使用�
 | check | result | evidence |
 |---|---|---|
 | ALLOW entries match a finding | automated | web/tests/static/copy-literal-scan.test.ts:每条白名单至少命中一条发现 |
+## T80-02 生成文件防漂移
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。`package.json` 的 lint 只追加 `gen-mock-routes.mjs --check`，不改依赖。
+
+`gen-mock-routes.mjs --check` 把生成结果和 `src/mocks/generated/routes.ts` 逐字节比较，不一致退出 1 并打印第一处差异，不写文件。漂移测试再把已安装的 openapi-typescript 生成到临时目录，和 `src/api/generated/schema.d.ts` 比较。
+
+| check | result | evidence |
+|---|---|---|
+| mock routes and schema.d.ts match generators | automated | web/tests/static/generated-drift.test.ts:T80-02 gen-mock-routes --check 与仓库 routes.ts 一致 |
