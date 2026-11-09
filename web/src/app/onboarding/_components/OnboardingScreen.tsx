@@ -5,11 +5,13 @@
  */
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
 import { RoleArt } from '@/components/ui/Xiaoji';
+import { qk } from '@/lib/api/hooks';
 import { ApiError, fillCopy, handleApiError } from '@/lib/errors';
-import { completeOnboarding, type RoleKey } from '@/lib/auth/api';
+import { completeOnboarding, type Profile, type RoleKey } from '@/lib/auth/api';
 import {
   canConfirm,
   categoryCount,
@@ -44,6 +46,7 @@ function isSubmitLoadFailure(e: unknown): boolean {
 
 export function OnboardingScreen() {
   const router = useRouter();
+  const qc = useQueryClient();
   const toast = useToast();
   const [sel, setSel] = useState<RoleKey[]>([]);
   const [phase, setPhase] = useState<'idle' | 'loading' | 'failed'>('idle');
@@ -52,15 +55,23 @@ export function OnboardingScreen() {
   const submit = async (roles: RoleKey[]) => {
     attemptRef.current = roles;
     setPhase('loading');
+    // qk.me 缓存 30s。先到过 /knowledge 时里面仍是 onboarded:false，不改的话守卫会送回本页。
+    const rememberOnboarded = () => {
+      qc.setQueryData<Profile>(qk.me, (prev) =>
+        prev ? { ...prev, onboarded: true, target_roles: [...roles] } : prev,
+      );
+    };
     try {
       await completeOnboarding(roles);
       track('onboarding_complete', { roles, skipped: roles.length === 0 });
       setPhase('idle');
+      rememberOnboarded();
       router.replace(ROUTES.knowledge);
     } catch (e) {
       // 409 STATE_CONFLICT = 已完成引导（如重复提交 / 另一端已完成）→ 直接进知识库
       if (e instanceof ApiError && e.code === 'STATE_CONFLICT') {
         setPhase('idle');
+        rememberOnboarded();
         router.replace(ROUTES.knowledge);
         return;
       }
