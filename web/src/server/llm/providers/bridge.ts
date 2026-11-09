@@ -27,7 +27,6 @@ export interface BridgeProviderOptions {
   repo: BridgeChatRepo;
   now?: () => number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
-  timeoutMs?: number;
   deadlineAt?: number;
 }
 const ZERO: Usage = { tokens_in: 0, tokens_cached: 0, tokens_out: 0 };
@@ -120,9 +119,8 @@ export class BridgeProvider implements LLMProvider {
     const payload = payloadOf(req);
     if (findBridgePii(payload)) throw new UpstreamError('4xx', 'bridge_payload_rejected');
     const start = this.now();
+    // 场景 timeout_ms 不缩短这次等待。Grok Build 常要数分钟，截止只用总时限。
     let end = start + BRIDGE_TOTAL_LIMIT_MS;
-    const timeout = num(rec(req)?.['timeout_ms']) ?? num(this.opts.timeoutMs);
-    if (timeout != null) end = Math.min(end, start + Math.max(0, timeout));
     const deadline = num(rec(req)?.['deadlineAt']) ?? num(this.opts.deadlineAt);
     if (deadline != null) end = Math.min(end, deadline);
     if (!(end > start) || req.signal.aborted)

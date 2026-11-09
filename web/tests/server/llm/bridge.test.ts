@@ -5,8 +5,11 @@ import {
   type BridgeJob,
   type BridgeStatus,
 } from '@/server/bridge/repo';
+import { ConfigProvider, StaticConfigSource } from '@/server/llm/config';
+import { LLMGateway } from '@/server/llm/gateway';
+import { InMemoryLogWriter } from '@/server/llm/log';
 import { BridgeProvider, bridgeKind, type BridgeChatRepo } from '@/server/llm/providers/bridge';
-import type { ChatScene, ProviderRequest, StreamChunk, Usage } from '@/server/llm/types';
+import type { ChatScene, LLMProvider, ProviderRequest, StreamChunk, Usage } from '@/server/llm/types';
 
 const USAGE: Usage = { tokens_in: 3, tokens_cached: 1, tokens_out: 2 };
 const INITIAL = {
@@ -76,6 +79,30 @@ function miss(p: Promise<unknown>) {
     () => null,
     (error: unknown) => error,
   );
+}
+function gw(provider: LLMProvider, raw: Record<string, unknown> = {}) {
+  return new LLMGateway({
+    provider,
+    config: new ConfigProvider(new StaticConfigSource(raw), 0),
+    log: new InMemoryLogWriter(),
+    env: {},
+  });
+}
+/** 累计等待达到 afterMs 后把仍开放的行改成成功。 */
+function succeedAfter(afterMs: number) {
+  const waits: number[] = [];
+  const box = mem('stay');
+  const enqueue = box.repo.enqueue.bind(box.repo);
+  box.repo.enqueue = async (input) => {
+    const job = await enqueue(input);
+    const waited = waits.reduce((sum, ms) => sum + ms, 0);
+    if (waited >= afterMs && (job.status === 'queued' || job.status === 'running')) {
+      job.status = 'succeeded';
+      job.result = { content: 'pong', usage: USAGE };
+    }
+    return job;
+  };
+  return { waits, box, provider: new BridgeProvider({ repo: box.repo, sleep: clock(waits) }) };
 }
 function kinds(scenes: ChatScene[]) {
   return scenes.map(bridgeKind);
@@ -159,22 +186,74 @@ describe('BridgeProvider', () => {
     expect(waits.slice(capAt, -1).every((ms) => ms === 15_000)).toBe(true);
     expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(BRIDGE_TOTAL_LIMIT_MS);
   });
-  it('timeout_ms 与 deadlineAt 早于 15 分钟就取消', async () => {
+  it('deadlineAt 早于 15 分钟就取消', async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(1_000_000);
+    vi.setSystemTime(2_000_000);
     const box = mem('stay');
     const provider = new BridgeProvider({ repo: box.repo, sleep: clock() });
     expect(
-      await miss(provider.chat(call({ timeout_ms: 20_000, idempotency_key: 't' }))),
-    ).toMatchObject({ kind: 'timeout' });
-    vi.setSystemTime(2_000_000);
-    expect(
       await miss(provider.chat(call({ deadlineAt: 2_010_000, idempotency_key: 'd' }))),
     ).toMatchObject({ kind: 'timeout' });
-    expect([box.rows.get('t')?.job.status, box.rows.get('d')?.job.status]).toEqual([
-      'cancelled',
-      'cancelled',
-    ]);
+    expect(box.rows.get('d')?.job.status).toBe('cancelled');
+  });
+  it('请求 timeout_ms 为 60 秒也不在总时限前取消', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const waits: number[] = [];
+    const box = mem('stay');
+    const error = await miss(
+      new BridgeProvider({ repo: box.repo, sleep: clock(waits) }).chat(
+        call({ timeout_ms: 60_000, idempotency_key: 'scene' }),
+      ),
+    );
+    expect(error).toMatchObject({ kind: 'timeout', message: 'upstream timeout' });
+    expect(box.rows.get('scene')?.job.status).toBe('cancelled');
+    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(BRIDGE_TOTAL_LIMIT_MS);
+  });
+  it('网关桥接跨过场景 60 秒仍成功，其它提供方仍按场景超时', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const qa = { scene: 'qa' as const, messages: [{ role: 'user' as const, content: 'hello' }] };
+    for (const mode of ['chat', 'stream'] as const) {
+      const late = succeedAfter(60_000);
+      const gateway = gw(late.provider, { llm_max_retries: 0 });
+      if (mode === 'chat') {
+        await expect(gateway.chat(qa)).resolves.toMatchObject({ content: 'pong' });
+      } else {
+        const chunks: StreamChunk[] = [];
+        for await (const chunk of gateway.stream(qa)) chunks.push(chunk);
+        expect(chunks[0]).toEqual({ type: 'delta', text: 'pong' });
+      }
+      const waited = late.waits.reduce((sum, ms) => sum + ms, 0);
+      expect(late.box.cancelled).toEqual([]);
+      expect(waited).toBeGreaterThan(60_000);
+      expect(waited).toBeLessThan(BRIDGE_TOTAL_LIMIT_MS);
+    }
+    let attempts = 0;
+    const slow: LLMProvider = {
+      name: 'slow',
+      async chat(req) {
+        attempts += 1;
+        await new Promise<never>((_, reject) => {
+          const onAbort = () => reject(new Error('aborted'));
+          if (req.signal.aborted) onAbort();
+          else req.signal.addEventListener('abort', onAbort, { once: true });
+        });
+        throw new Error('unreachable');
+      },
+      async embed() {
+        throw new Error('unused');
+      },
+      async *stream() {
+        throw new Error('unused');
+      },
+    };
+    const pending = gw(slow, { llm_max_retries: 0 })
+      .chat(qa)
+      .catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await pending).toMatchObject({ code: 'AI_TIMEOUT' });
+    expect(attempts).toBe(1);
   });
   it('重复幂等键复用已有任务，不插入第二行', async () => {
     const box = mem('succeed');
