@@ -111,10 +111,11 @@ function Write-GateConfig([int[]]$Ports) {
   if ($section -eq 'analytics' -and -not $sawVector) { $lines.Add('vector_port = ' + $Ports[6]) }
   if ($section -eq 'edge_runtime' -and -not $sawInspector) { $lines.Add('inspector_port = ' + $Ports[7]) }
   $lines.Add('[local_smtp]')
-  $lines.Add('enabled = false')
+  $lines.Add('enabled = true')
   $lines.Add('port = ' + $Ports[8])
   $lines.Add('smtp_port = ' + $Ports[9])
   $lines.Add('pop3_port = ' + $Ports[10])
+  $lines.Add('[auth.email.template.magic_link]'); $lines.Add('subject = "' + [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('55m75b2V6aqM6K+B56CB')) + '"'); $lines.Add('content_path = "./supabase/templates/magic_link.html"')
   $utf8 = New-Object System.Text.UTF8Encoding $false
   [IO.File]::WriteAllText($path, (($lines.ToArray()) -join "`n").TrimEnd() + "`n", $utf8)
   $written = [IO.File]::ReadAllText($path)
@@ -167,6 +168,7 @@ $cfgText = [IO.File]::ReadAllText((Join-Path $Work 'supabase\config.toml'))
 if ($cfgText -notlike ('*project_id = "' + $projectId + '"*')) { Fail 'config' }
 $utf8 = New-Object System.Text.UTF8Encoding $false
 [IO.File]::WriteAllText((Join-Path $Work '.gitignore'), ".env*`n", $utf8)
+New-Item -ItemType Directory -Path (Join-Path $Work 'supabase\templates') -Force | Out-Null; [IO.File]::WriteAllText((Join-Path $Work 'supabase\templates\magic_link.html'), ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('PGgyPueZu+W9lemqjOivgeeggTwvaDI+PHA+5L2g55qE6aqM6K+B56CB77yaPHN0cm9uZz57eyAuVG9rZW4gfX08L3N0cm9uZz48L3A+PHA+MTAg5YiG6ZKf5YaF5pyJ5pWI44CCPC9wPg=='))), $utf8)
 
 $started = Invoke-GateCli $Work @('start', '--yes', '--workdir', $Work)
 if ($started.Code -ne 0) { [void](Stop-GateProject); Fail 'start failed' }
@@ -189,12 +191,19 @@ try {
   $health = Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri ($api.TrimEnd('/') + '/auth/v1/health')
   if ([int]$health.StatusCode -ne 200) { throw 'bad' }
 } catch { [void](Stop-GateProject); Fail 'start failed' }
+$dbContainer = 'supabase_db_' + $projectId; $dbUrl = $map['DB_URL']; $mailUrl = $map['MAILPIT_URL']; if (-not $mailUrl) { $mailUrl = $map['INBUCKET_URL'] }; if (-not $mailUrl) { $mailUrl = 'http://127.0.0.1:' + $ports[8] }
+$mailUri = $null; try { $mailUri = [Uri]$mailUrl } catch { $mailUri = $null }; $dbListen = 0; if ($dbUrl -match '^[a-z][a-z0-9+.-]*://[^@\r\n]*@(127\.0\.0\.1|localhost|\[::1\]):(\d+)/') { $dbListen = [int]$Matches[2] }
+$mailHostOk = $mailUri -and ($mailUri.Host -eq '127.0.0.1' -or $mailUri.Host -eq 'localhost' -or $mailUri.Host -eq '::1')
+if (-not $mailHostOk -or $mailUri.Port -ne [int]$ports[8] -or $dbListen -ne [int]$ports[1] -or $mailUrl -match '[\r\n]' -or $dbUrl -match '[\r\n]') { [void](Stop-GateProject); Fail 'env incomplete' }
+$inboxOk = $false; foreach ($attempt in 1..10) { try { $inbox = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri ($mailUrl.TrimEnd('/') + '/api/v1/info'); if ([int]$inbox.StatusCode -eq 200) { $inboxOk = $true; break } } catch { Start-Sleep -Seconds 1 } }
+if (-not $inboxOk) { [void](Stop-GateProject); Fail 'mailpit' }
 $expected = @(Get-ChildItem -LiteralPath (Join-Path $Work 'supabase\migrations') -Filter '*.sql' -File).Count
 if ($expected -lt 1 -or (Get-MigrationCount) -ne $expected) { [void](Stop-GateProject); Fail 'migrations' }
-$body = "API_URL=$api`nANON_KEY=$anon`nSERVICE_ROLE_KEY=$service`n"
+$body = "API_URL=$api`nANON_KEY=$anon`nSERVICE_ROLE_KEY=$service`nMAILPIT_URL=$mailUrl`nGATE_DB_CONTAINER=$dbContainer`nDB_URL=$dbUrl`nDB_PORT=$dbListen`n"
 [IO.File]::WriteAllText((Join-Path $Work '.env.gate'), $body, $utf8)
 Write-Output 'API_URL'
 Write-Output 'ANON_KEY'
 Write-Output 'SERVICE_ROLE_KEY'
 Write-Output $uri.Port
+Write-Output "MAILPIT_URL`n$($mailUri.Port)`nGATE_DB_CONTAINER`n$dbContainer`nDB_PORT`n$dbListen"
 exit 0

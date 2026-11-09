@@ -3308,6 +3308,10 @@ T82-01 的缺陷：`POST /job-cards/{id}/retry` 只按 idem `jobprep_daily:{id}:
 
 用例：`web/tests/server/ppt/generate-persist-before-settle.test.ts`。附录 E 的 AC-16-6 证据行仍指向 `web/tests/server/kb/svc-quota-warn80.test.ts`。
 
+## T84 门禁独立空库
+
+`scripts/local/gate-isodb.ps1` 启用 `[local_smtp]`，`-Down` 只按项目 id `stop --no-backup`。`web/tests/db` 读 `SUPABASE_URL`、`GATE_DB_CONTAINER` 或 `DB_URL`、`MAILPIT_URL`。不默认 `supabase_db_laoji` 或 55324。55321–55324 直接拒绝。门禁端口 56100–56999。54329 只在 `ISOLATED_DB=1` 且库名带 `gate_` 或 `gate-` 前缀时作直连 SQL。需要 Supabase API 的用例没有门禁 API 时失败，不回落到 55321。证据：`web/tests/static/gate-isodb.test.ts`「门禁脚本使用独立项目并且只按项目 id 无备份停止」；`web/tests/static/db-stack-env.test.ts`「拒绝 55321-55324 与共享库，只接受门禁端口」。
+
 ## FX-files-delete DELETE /files/{id} 注册 kb deps
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。

@@ -22,4 +22,6 @@ rtk node ../scripts/local/trial.mjs --port 3001
 
 ## 合并门禁空库
 
-每个合并门禁用自己的空库，用完即删。`scripts/local/gate-isodb.ps1 -Up -Name <id>` 在 `%TEMP%\gate-isodb\<id>` 另起一套：复制本分支 `supabase/`，去掉 `[inbucket]`，项目 id 为 `gate-<id>`，端口从 56100–56999 的空闲端口里取。固定 CLI 从 0001 迁到该分支最新。标准输出只有 `API_URL`、`ANON_KEY`、`SERVICE_ROLE_KEY` 和 API 端口。值在同目录 `.env.gate`（gitignore 的 `.env*`，目录内另写 `.gitignore`）。`-Down -Name <id>` 只对这个项目 id 执行 `stop --no-backup`，再删除临时目录。
+每个合并门禁用自己的空库，用完即删。`scripts/local/gate-isodb.ps1 -Up -Name <id>` 在 `%TEMP%\gate-isodb\<id>` 另起一套：复制本分支 `supabase/`，去掉 `[inbucket]`，改成启用的 `[local_smtp]`，项目 id 为 `gate-<id>`，端口从 56100–56999 的空闲端口里取。固定 CLI 从 0001 迁到该分支最新。标准输出是键名、API 端口、邮件端口、`GATE_DB_CONTAINER`、数据库容器名和数据库端口。值在同目录 `.env.gate`（gitignore 的 `.env*`，目录内另写 `.gitignore`），含 `DB_URL` 与 `MAILPIT_URL`。`-Down -Name <id>` 只对这个项目 id 执行 `stop --no-backup`，再删除临时目录。tests/db 不默认连试用库。
+
+`--bridge` 把 `LLM_PROVIDER` 设为 `bridge`。问答和对话各跑一个 Grok Build 任务（`bridge_job` 的 kind 为 `qa` 或 `chat`），可能要几分钟。向量固定 `EMBEDDING_PROVIDER=mock`（输出写 `embedding: mock`）。令牌只放在 gitignore 的 `web/.env.local`：没有 `LLM_BRIDGE_TOKEN` 时生成一次，已有则沿用，不打印、不放进命令行。`BRIDGE_DEV_SLOTS` 从同一文件读取，缺省 6。然后无窗口启动 `tools/bridge-worker/worker.mjs`。`LLM_BRIDGE_URL` 为本机试用端口，`BRIDGE_WT_DIR` 为 `D:\codeSpace\BigModel\laoji\wt\bridge-trial`。`POST /api/internal/bridge/claim` 返回 204 或 200 才算启动成功。`node ../scripts/local/trial.mjs --stop` 只结束这次记下的试用进程和桥接进程。桌面入口见 `docs/试用说明.md`。

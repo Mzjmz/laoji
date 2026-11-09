@@ -1,5 +1,5 @@
 /**
- * L3 配额并发。本机 Supabase 55321。用户邮箱前缀 l3q-。
+ * L3 配额并发。API 只接受门禁端口 56100–56999。用户邮箱前缀 l3q-。
  * export_daily 走已有 quota_reserve / quota_settle / quota_release。
  * organize_daily 走仓库比较更新（qa / organize / ppt 不能调用 quota_reserve）。
  * 20 路并发只剩 K 次时恰好 K 笔成功，used+reserved 不超过上限。
@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { server } from '@/mocks/node';
 import { setDeps } from '@/server/kb/context';
 import { SupabaseCoreRepo } from '@/server/kb/repo/supabase/core';
-import { gate, serviceClient, type LocalDb } from './local';
+import { assertApi, gate, serviceClient, type LocalDb } from './local';
 
 const opened = gate();
 const K = 3;
@@ -45,10 +45,6 @@ function boom(error: { code?: string } | null, op: string): never {
 function shanghaiToday(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date());
 }
-function assertApi(url: string): void {
-  if (new URL(url).port !== '55321') throw new Error('refusing non-55321 api');
-}
-
 async function openUser(db: LocalDb) {
   const admin = serviceClient(db);
   const email = `l3q-${crypto.randomUUID()}@example.com`;
