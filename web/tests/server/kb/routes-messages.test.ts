@@ -11,7 +11,7 @@ import { createEntry } from '@/server/kb/services/entries';
 import { qaRateKey } from '@/server/kb/services/quota-hold';
 import { createCategory, createSpace } from '@/server/kb/services/spaces';
 import { OTHER, UID, memCtx } from './helpers';
-import { call, installMemDeps } from './route-helpers';
+import { TOKEN, call, installMemDeps } from './route-helpers';
 
 const st = installMemDeps();
 const DATE = '2026-10-28';
@@ -116,8 +116,14 @@ describe('POST /conversations/{id}/messages', () => {
     const got = await call(oneR.GET, 'GET', { params: { conversationId: id } });
     expect(got.body).toMatchObject({ title: '检索词' });
     expect(got.body).not.toHaveProperty('user_id');
-    const messages = got.body?.messages as { role: string; content: string; no_kb_hit: boolean }[];
+    const messages = got.body?.messages as {
+      id: string;
+      role: string;
+      content: string;
+      no_kb_hit: boolean;
+    }[];
     expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(st.llm.lastReq?.idempotency_key).toBe(messages[0]?.id);
     expect(messages[1]?.content).toBe('根据你的笔记，可以这样理解[1]。');
     expect(messages[1]?.no_kb_hit).toBe(false);
     expect(quota()).toEqual({ used: 1, reserved: 0 });
@@ -286,13 +292,14 @@ describe('POST /conversations/{id}/messages', () => {
     expect(quota()).toEqual({ used: 5, reserved: 0 });
   });
 
-  it('熔断、超时、上游错误不扣额度，也不写消息', async () => {
+  it('熔断、超时、上游错误不扣额度，保留用户消息', async () => {
     const id = await create({ type: 'qa' });
-    for (const [fault, status, code] of [
+    const faults = [
       ['circuit_open', 503, 'AI_CIRCUIT_OPEN'],
       ['timeout', 504, 'AI_TIMEOUT'],
       ['upstream', 502, 'AI_UPSTREAM_ERROR'],
-    ] as const) {
+    ] as const;
+    for (const [index, [fault, status, code]] of faults.entries()) {
       st.llm.fault = fault;
       st.llm.calls = 0;
       setQa(3, 5);
@@ -302,9 +309,38 @@ describe('POST /conversations/{id}/messages', () => {
       expect(res.text.startsWith('event:')).toBe(false);
       expect(quota()).toEqual({ used: 3, reserved: 0 });
       expect(st.llm.calls).toBe(1);
-      expect(st.repo.messages).toHaveLength(0);
+      const users = st.repo.messages.filter((m) => m.role === 'user');
+      expect(users).toHaveLength(index + 1);
+      expect(users.at(-1)?.content).toBe(fault);
+      expect(st.repo.messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
       expect(st.repo.warns.get(`${UID}:${DATE}`) ?? []).not.toContain('qa_daily');
     }
+  });
+
+  it('调用方已断开仍保存问答并只扣一次', async () => {
+    const id = await create({ type: 'chat' });
+    setQa(0, 50);
+    st.llm.calls = 0;
+    st.llm.deltas = ['晚到的回答'];
+    const ac = new AbortController();
+    ac.abort();
+    const req = new Request('http://x/', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ content: '索引为什么能加快查找' }),
+      signal: ac.signal,
+    });
+    const res = await msgR.POST(req, { params: Promise.resolve({ conversationId: id }) });
+    const text = await res.text();
+    expect(res.status).toBe(200);
+    expect(text).toContain('晚到的回答');
+    const got = await call(oneR.GET, 'GET', { params: { conversationId: id } });
+    const messages = (got.body?.messages ?? []) as { role: string; content: string }[];
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(messages[0]?.content).toBe('索引为什么能加快查找');
+    expect(messages[1]?.content).toBe('晚到的回答');
+    expect(quota()).toEqual({ used: 1, reserved: 0 });
+    expect(st.llm.calls).toBe(1);
   });
 
   it('限流与额度用尽都不调用模型', async () => {
