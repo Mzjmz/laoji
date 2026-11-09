@@ -69,3 +69,44 @@ describe('desktop trial shortcuts', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
+
+const REPO = path.resolve(__dirname, '../../..');
+
+describe('trial guide', () => {
+  it('试用说明写明问答走 Grok Build，停止和快捷方式命令指向 trial 检出', () => {
+    const doc = fs.readFileSync(path.join(REPO, 'docs/试用说明.md'), 'utf8');
+    expect(doc).not.toContain('T81-06');
+    expect(doc).not.toContain('还不能把问答接到 Grok Build');
+    expect(doc).toContain('问答也跑一个 Grok Build 任务，可能要几分钟。');
+    const root = 'D:\\codeSpace\\BigModel\\laoji\\trial\\scripts\\local\\';
+    expect(doc).toContain(`node ${root}trial.mjs --stop`);
+    const install = `${root}install-desktop-shortcuts.ps1`;
+    expect(doc.split(install).length - 1).toBe(2);
+    expect(doc).toContain(`${install} -WhatIf`);
+    expect(doc).toMatch(new RegExp(`${install.replaceAll('\\', '\\\\')}\\r?\\n`));
+    expect(doc).not.toContain('D:\\codeSpace\\BigModel\\laoji\\app\\');
+    expect(doc).toContain('少于 `BRIDGE_DEV_SLOTS`');
+    expect(doc).toContain('grok.exe');
+    expect(doc).toContain('web/.env.local');
+    expect(doc).toContain('缺省 6');
+    expect(doc).toContain('一直排队');
+    expect(doc).not.toMatch(/LLM_BRIDGE_TOKEN\s*=/);
+    const trialJs = path.join(LOCAL, 'trial.mjs');
+    for (const file of [INSTALL, TRIAL, MAIL, trialJs]) {
+      expect(fs.readFileSync(file, 'utf8')).not.toContain('laoji\\trial');
+    }
+    expect(fs.readFileSync(INSTALL, 'utf8')).toContain('$PSScriptRoot');
+    expect(fs.readFileSync(TRIAL, 'utf8')).toContain('$PSScriptRoot');
+    expect(fs.readFileSync(trialJs, 'utf8')).toContain('fileURLToPath(import.meta.url)');
+  });
+
+  it('local-trial 写明问答也走 bridge', () => {
+    const doc = fs.readFileSync(path.join(REPO, 'docs/dev/local-trial.md'), 'utf8');
+    expect(doc).not.toContain('T81-06');
+    expect(doc).not.toContain('还不能把问答接到 Grok Build');
+    expect(doc).not.toContain('把对话设为');
+    expect(doc).toContain('问答和对话各跑一个 Grok Build 任务');
+    expect(doc).toContain('kind 为 `qa` 或 `chat`');
+    expect(doc).toContain('可能要几分钟');
+  });
+});

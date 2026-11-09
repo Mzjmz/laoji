@@ -3232,3 +3232,14 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 `web/src/mocks/fe-b-knowledge.ts` 删掉没有调用方的 `jsonOr`。`fallThrough` 仍在整理、上传和检索处理器里使用，mock 行为不变。`web/tests/static/prod-gate.test.ts` 里「受检目录里的占位域名、alg none 和本机回落都在白名单里」的超时改为 30 秒。白名单条数、排除规则和断言都不改。
 
 用例：`web/tests/static/prod-gate.test.ts`。附录 E 没有对应的新行。
+
+## T83-01 试用说明对齐问答桥接
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改产品代码，不改脚本，不改 openapi，不改基线 PNG。没有新迁移。
+
+`docs/试用说明.md` 去掉「问答要等 T81-06」。问答也跑一个 Grok Build 任务，可能要几分钟。停止和安装桌面图标的命令改为 `D:\codeSpace\BigModel\laoji\trial`。桥接进程只在 grok.exe 少于 `BRIDGE_DEV_SLOTS`（`web/.env.local`，缺省 6）时领取；AI 步骤排队时调大这个数。不写令牌。`docs/dev/local-trial.md` 写明问答和对话的 `bridge_job.kind` 为 `qa` 或 `chat`（迁移 0023）。脚本仍用 `PSScriptRoot`，不写死 trial 路径。
+
+| check | result | evidence |
+|---|---|---|
+| 试用说明不再写 T81-06，路径是 trial，并写明问答与槽位 | automated | web/tests/static/local-desktop.test.ts:试用说明写明问答走 Grok Build，停止和快捷方式命令指向 trial 检出 |
+| local-trial 写明问答也走 bridge | automated | web/tests/static/local-desktop.test.ts:local-trial 写明问答也走 bridge |
