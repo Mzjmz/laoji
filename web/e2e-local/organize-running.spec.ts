@@ -10,7 +10,23 @@ import { COPY } from '@/lib/generated/error-map';
 
 const LABEL = '合成结果，只验证接线';
 const TITLE = 'T8503-整理进行中';
-const ORIGIN = 'http://127.0.0.1:55321';
+/** 不写死试用口；SUPABASE_URL 须为隔离门禁 561xx。5532x 直接拒绝。 */
+function requireOrigin(): string {
+  const url = (process.env.SUPABASE_URL ?? '').trim();
+  if (!url) throw new Error('SUPABASE_URL missing');
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('refuse url');
+  }
+  const host = parsed.hostname;
+  if (host !== '127.0.0.1' && host !== 'localhost') throw new Error('refuse host');
+  const port = Number(parsed.port);
+  if ([55321, 55322, 55323, 55324].includes(port)) throw new Error('refuse trial port');
+  if (!(port >= 56100 && port <= 56999)) throw new Error('refuse port');
+  return url.replace(/\/$/, '');
+}
 
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
 test.skip(
@@ -19,6 +35,7 @@ test.skip(
 );
 
 function svc(): SupabaseClient {
+  const ORIGIN = requireOrigin();
   const url = process.env.SUPABASE_URL ?? '';
   const service = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
   const anon = process.env.SUPABASE_ANON_KEY ?? '';
@@ -79,7 +96,7 @@ test('整理夹具延迟 3 秒时，1 秒内出现 organize.running，完成后�
       agreed_at: new Date().toISOString(),
     });
     if (profile.error) throw new Error(`profile ${profile.error.code}`);
-    const client = createClient(ORIGIN, anon, {
+    const client = createClient(requireOrigin(), anon, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const signed = await client.auth.signInWithPassword({ email, password });
