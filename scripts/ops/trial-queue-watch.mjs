@@ -1,5 +1,14 @@
 #!/usr/bin/env node
-/** 试用 bridge 队列只读监视。只 docker exec supabase_db_laoji。--once：0 无告警，2 有告警，1 库不可达或配置错。 */
+/**
+ * 试用 bridge 队列只读监视。只 docker exec supabase_db_laoji，每轮 READ ONLY。
+ * 主检查是 worker 存活：进程不在，或 bridge-worker.log 超过 2 分钟没有新行，立刻告警（含 PID 与日志路径）。
+ * 另：连续超过 2 分钟只有 slots_full，且 bridge_job 至少 1 条 queued，立刻告警（含 PID 与日志路径）。验收窗口不抑制。
+ * Grok Bot 桌面进程不是 dev slot；本脚本不数它们，也不结束任何进程。
+ * 只读计划任务，每 1 分钟一次（不写库、不杀进程、不起停 Docker）：
+ *   node scripts/ops/trial-queue-watch.mjs --once
+ * 常驻等价：node scripts/ops/trial-queue-watch.mjs （WATCH_INTERVAL_MS 默认 60000）。
+ * --once：0 无告警，2 有告警，1 库不可达或配置错。
+ */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,11 +18,14 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const CONTAINER = 'supabase_db_laoji';
 const DEFAULT_WT = 'D:\\codeSpace\\BigModel\\laoji\\wt\\bridge-trial';
 const DEBOUNCE_MS = 5 * 60 * 1000, SPIN_MS = 3 * 60 * 1000, DAY_MS = 24 * 60 * 60 * 1000;
+const STALE_MS = 2 * 60 * 1000, CHAT_RUN_S = 5 * 60;
+const DENY_PIDS = new Set([30012, 32668]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const WRITE_WORD = /\b(insert|update|delete|drop|alter|truncate|create|grant)\b/i;
 const PSQL = ['psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-X', '-q', '-A', '-t', '--no-password'];
 const INSPECT = ['inspect', '--format', '{{json .NetworkSettings.Ports}}', CONTAINER];
 // 无 updated_at：cancelled/failed 用 created_at > now()-10min 近似。租约不写死，过期只看 claim_expires_at。
+// 无 claimed_at：chat/qa「running > 5min」用 created_at 距今（含排队，偏早）。其它 kind 只在仍 running 且已过 expires_at（默认 created_at+15min）时告警。
 export const WATCH_SQL = [
   'set default_transaction_read_only = on;',
   'begin read only;',
@@ -22,6 +34,7 @@ export const WATCH_SQL = [
   "select 'd|' || id::text || '|' || kind || '|' || status || '|' || attempts::text from public.bridge_job where status = 'queued' order by created_at asc limit 1;",
   "select 'e|' || count(*)::bigint from public.bridge_job where status = 'running' and (claim_expires_at is null or claim_expires_at <= now());",
   "select 't|' || id::text || '|' || kind || '|' || status || '|' || attempts::text from public.bridge_job where status in ('cancelled', 'failed') and created_at > now() - interval '10 minutes' order by created_at asc;",
+  "select 'r|' || id::text || '|' || kind || '|' || status || '|' || attempts::text || '|' || coalesce(extract(epoch from (now() - created_at))::bigint::text, '') || '|' || case when expires_at <= now() then 'yes' else 'no' end from public.bridge_job where status = 'running' order by created_at asc limit 20;",
   'rollback;',
 ].join('\n') + '\n';
 
@@ -48,7 +61,7 @@ function checkDbTarget(raw) {
   return { ok: true };
 }
 function blank() {
-  return { dbAlerted: false, queued: { on: false, last: 0 }, lease: { on: false, last: 0 }, spin: { job: '', since: 0, on: false, last: 0 }, seen: {} };
+  return { dbAlerted: false, queued: { on: false, last: 0 }, lease: { on: false, last: 0 }, spin: { job: '', since: 0, on: false, last: 0 }, seen: {}, live: { key: '', on: false, last: 0 }, long: {}, stuck: { since: null, on: false, last: 0, size: null } };
 }
 function loadState(text) {
   try {
@@ -57,13 +70,22 @@ function loadState(text) {
     return raw;
   } catch { return blank(); }
 }
+function hydrate(text) {
+  const state = loadState(text);
+  if (!state.live || typeof state.live !== 'object') state.live = { key: '', on: false, last: 0 };
+  if (!state.long || typeof state.long !== 'object' || Array.isArray(state.long)) state.long = {};
+  if (!state.stuck || typeof state.stuck !== 'object' || Array.isArray(state.stuck)) state.stuck = { since: null, on: false, last: 0, size: null };
+  if (typeof state.stuck.since !== 'number') state.stuck.since = null;
+  if (typeof state.stuck.size !== 'number') state.stuck.size = null;
+  return state;
+}
 function rowOf(parts) {
   const id = String(parts[1] ?? '').toLowerCase();
   if (!UUID.test(id) || !/^[a-z0-9_]{1,32}$/.test(parts[2]) || !/^(queued|running|succeeded|failed|cancelled)$/.test(parts[3]) || !/^\d+$/.test(parts[4] ?? '')) return null;
   return { id, kind: parts[2], status: parts[3], attempts: Number(parts[4]) };
 }
 function parseWatch(stdout) {
-  const snap = { queued: 0, waitSeconds: null, queuedAlert: false, oldest: null, expired: 0, terminal: [] };
+  const snap = { queued: 0, waitSeconds: null, queuedAlert: false, oldest: null, expired: 0, terminal: [], running: [] };
   let sawQ = false, sawE = false;
   for (const rawLine of String(stdout ?? '').split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -77,6 +99,10 @@ function parseWatch(stdout) {
       const bad = !row || (p[0] === 'd' ? row.status !== 'queued' || snap.oldest : row.status !== 'cancelled' && row.status !== 'failed');
       if (bad) return null;
       if (p[0] === 'd') snap.oldest = row; else snap.terminal.push(row);
+    } else if (p[0] === 'r' && p.length === 7) {
+      const row = rowOf(p);
+      if (!row || row.status !== 'running' || !/^-?\d+$/.test(p[5]) || (p[6] !== 'yes' && p[6] !== 'no')) return null;
+      snap.running.push({ ...row, ageSeconds: Number(p[5]), pastExpires: p[6] === 'yes' });
     } else return null;
   }
   if (!sawQ || !sawE || (snap.queuedAlert && (snap.waitSeconds == null || !snap.oldest))) return null;
@@ -91,6 +117,18 @@ function parseLogTail(text) {
     const jobId = typeof obj.job_id === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(obj.job_id) ? obj.job_id : '';
     return { jobId, status: typeof obj.status === 'string' ? obj.status : '' };
   } catch { return null; }
+}
+function slotsFullOnly(text) {
+  const lines = String(text ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length === 0) return false;
+  return lines.every((line) => {
+    try { return JSON.parse(line).status === 'slots_full'; } catch { return false; }
+  });
+}
+function suffixByBytes(text, bytes) {
+  const buf = Buffer.from(String(text), 'utf8');
+  if (bytes >= buf.length) return buf.toString('utf8');
+  return buf.subarray(buf.length - bytes).toString('utf8');
 }
 function classifyPorts(stdout) {
   let parsed;
@@ -121,6 +159,71 @@ function applyTerminal(state, rows, now, lines) {
   }
   state.seen = seen;
 }
+function applyRunning(state, rows, now, lines) {
+  const keep = {};
+  for (const row of rows) {
+    const chat = row.kind === 'chat' || row.kind === 'qa';
+    if (!(chat ? row.ageSeconds > CHAT_RUN_S : row.pastExpires)) continue;
+    const prev = state.long[row.id];
+    const slot = prev && typeof prev === 'object' ? prev : { on: false, last: 0 };
+    const line = chat
+      ? `[trial-watch] running 过久：id=${row.id.slice(0, 8)} kind=${row.kind} 已 ${row.ageSeconds}s（chat/qa > 5min；无 claimed_at，用 created_at）。`
+      : `[trial-watch] running 过期：id=${row.id.slice(0, 8)} kind=${row.kind} 仍 running 且已过 expires_at（默认 created_at+15min）。`;
+    arm(slot, true, now, line, lines);
+    keep[row.id] = slot;
+  }
+  state.long = keep;
+}
+function pidText(pid) {
+  return Number.isInteger(pid) && pid > 0 ? String(pid) : 'none';
+}
+// 日志无时间戳：整段已是 slots_full，或本次新增字节全是 slots_full，才累计墙钟。历史杂讯不计入。
+function applyStuck(state, now, text, queued, probe, lines) {
+  if (!probe || typeof probe !== 'object') return;
+  const slot = state.stuck;
+  const sized = Number.isInteger(probe.logSize) && probe.logSize >= 0 && text != null;
+  let only = false;
+  if (!sized) only = text != null && slotsFullOnly(text);
+  else if (slotsFullOnly(text)) {
+    if (typeof slot.size === 'number' && probe.logSize < slot.size) slot.since = null;
+    slot.size = probe.logSize;
+    only = true;
+  }
+  else if (typeof slot.size !== 'number' || probe.logSize < slot.size) { slot.size = probe.logSize; only = false; }
+  else {
+    const delta = probe.logSize - slot.size;
+    slot.size = probe.logSize;
+    only = delta > 0 && slotsFullOnly(suffixByBytes(text, delta));
+  }
+  if (!only) { slot.since = null; slot.on = false; slot.last = 0; return; }
+  if (typeof slot.since !== 'number') slot.since = now;
+  if (!(queued >= 1) || now - slot.since <= STALE_MS) { slot.on = false; slot.last = 0; return; }
+  const sec = Math.floor((now - slot.since) / 1000);
+  arm(slot, true, now, `[trial-watch] worker 卡在 slots_full：已连续 ${sec}s 且 queued=${queued}（pid=${pidText(probe.pid)}，log=${String(probe.logPath ?? '')}）。`, lines);
+}
+function applyLiveness(state, now, probe, lines) {
+  if (!probe || typeof probe !== 'object') return;
+  const pid = pidText(probe.pid);
+  const logPath = String(probe.logPath ?? '');
+  let key = '';
+  let line = '';
+  if (!probe.alive) {
+    key = 'down';
+    line = `[trial-watch] worker 失联：进程不在（pid=${pid}，log=${logPath}）。`;
+  } else if (probe.logMtimeMs == null) {
+    key = 'nolog';
+    line = `[trial-watch] worker 日志缺失（pid=${pid}，log=${logPath}）。`;
+  } else if (now - probe.logMtimeMs > STALE_MS) {
+    key = 'stale';
+    line = `[trial-watch] worker 日志停滞：${Math.floor((now - probe.logMtimeMs) / 1000)}s 无新行（pid=${pid}，log=${logPath}）。`;
+  }
+  if (!state.live || state.live.key !== key) state.live = { key, on: false, last: 0 };
+  arm(state.live, key !== '', now, line, lines);
+}
+function readProbe(io) {
+  if (typeof io.probeWorker !== 'function') return null;
+  try { return io.probeWorker() ?? null; } catch { return null; }
+}
 function applyLog(state, now, text, lines) {
   const tail = parseLogTail(text);
   const hot = Boolean(tail?.jobId && (tail.status === 'network_error' || tail.status === '404'));
@@ -133,6 +236,7 @@ function unreachable(io, state, now) {
   const lines = [];
   if (!state.dbAlerted) { lines.push('[trial-watch] db: unreachable'); state.dbAlerted = true; }
   applyLog(state, now, io.readWorkerLog(), lines);
+  applyLiveness(state, now, readProbe(io), lines);
   persist(io, state);
   return { code: 1, lines, down: true };
 }
@@ -144,7 +248,7 @@ export function runOnce(env, io) {
   }
   assertWatchSql(WATCH_SQL);
   const now = io.now();
-  const state = loadState(io.readState());
+  const state = hydrate(io.readState());
   state.leaseSeconds = io.leaseSeconds ?? null;
   const inspected = io.spawn(INSPECT, null);
   if (!inspected || inspected.status !== 0) return unreachable(io, state, now);
@@ -162,7 +266,12 @@ export function runOnce(env, io) {
   arm(state.queued, queued !== '', now, queued, lines);
   arm(state.lease, snap.expired > 0, now, `[trial-watch] 租约过期仍 running：${snap.expired} 条 claim 已过期。`, lines);
   applyTerminal(state, snap.terminal, now, lines);
-  applyLog(state, now, io.readWorkerLog(), lines);
+  const logText = io.readWorkerLog();
+  const probe = readProbe(io);
+  applyLog(state, now, logText, lines);
+  applyRunning(state, snap.running, now, lines);
+  applyLiveness(state, now, probe, lines);
+  applyStuck(state, now, logText, snap.queued, probe, lines);
   state.dbAlerted = false;
   persist(io, state);
   return { code: lines.length > 0 ? 2 : 0, lines, down: false };
@@ -201,6 +310,33 @@ function readTail(file) {
     return buf.toString('utf8');
   } catch { return null; }
 }
+function readLauncherPid(file) {
+  try {
+    const pid = JSON.parse(fs.readFileSync(file, 'utf8'))?.worker;
+    return Number.isInteger(pid) && pid > 0 && !DENY_PIDS.has(pid) ? pid : null;
+  } catch { return null; }
+}
+// 只匹配 node.exe 的 bridge-worker worker.mjs。Grok Bot 桌面进程不是 dev slot，不计数、不结束。
+function cimWorkerPid(prefer) {
+  const preferPid = Number.isInteger(prefer) && prefer > 0 && !DENY_PIDS.has(prefer) ? prefer : 0;
+  const script = [
+    "$ErrorActionPreference='Stop'",
+    '$deny=@(30012,32668)',
+    "$all=@(Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -like '*bridge-worker*worker.mjs*' -and $deny -notcontains [int]$_.ProcessId })",
+    'if ($all.Count -eq 0) { exit 0 }',
+    '$hit=$all | Where-Object { $_.ProcessId -eq ' + preferPid + ' } | Select-Object -First 1',
+    'if (-not $hit) { $hit=$all | Select-Object -First 1 }',
+    '$hit.ProcessId',
+  ].join('; ');
+  try {
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-Command', script], { encoding: 'utf8', windowsHide: true, shell: false, timeout: 8000 });
+    if (!result || result.status !== 0) return undefined;
+    const line = String(result.stdout ?? '').trim().split(/\r?\n/).map((part) => part.trim()).filter(Boolean)[0] ?? '';
+    if (!line) return null;
+    const pid = Number(line);
+    return Number.isInteger(pid) && pid > 0 && !DENY_PIDS.has(pid) ? pid : null;
+  } catch { return undefined; }
+}
 function realIo(env, signal) {
   let leaseSeconds = null;
   try { leaseSeconds = readWorkerLeaseSeconds(fs.readFileSync(path.join(REPO, 'tools/bridge-worker/worker.mjs'), 'utf8')); } catch { leaseSeconds = null; }
@@ -223,6 +359,20 @@ function realIo(env, signal) {
       } catch { return { status: 1, stdout: '' }; }
     },
     readWorkerLog: () => readTail(path.join(dir, 'bridge-worker.log')),
+    probeWorker() {
+      const logPath = path.join(dir, 'bridge-worker.log');
+      const launcherPid = readLauncherPid(path.join(dir, 'launcher.json'));
+      const found = cimWorkerPid(launcherPid);
+      // CIM 失败（found === undefined）不把进程判死，避免误报；日志停滞仍报。
+      let logMtimeMs = null;
+      let logSize = null;
+      try {
+        const st = fs.statSync(logPath);
+        logMtimeMs = st.mtimeMs;
+        logSize = st.size;
+      } catch { logMtimeMs = null; logSize = null; }
+      return { pid: typeof found === 'number' ? found : launcherPid, alive: found === undefined || typeof found === 'number', logPath, logMtimeMs, logSize };
+    },
     readState: () => { try { return fs.readFileSync(stateFile, 'utf8'); } catch { return null; } },
     writeState(text) { fs.mkdirSync(path.dirname(stateFile), { recursive: true }); fs.writeFileSync(stateFile, text); },
     emit(line) {
