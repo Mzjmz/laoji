@@ -7,6 +7,8 @@ import { listSharedResumes } from '@/server/resume/list';
 import type { Purpose } from '@/server/resume/ports';
 
 export const runtime = 'nodejs';
+/** 同步解析 60s，再脱敏 30s。文档未规定更短时长，用平台上限 300s。 */
+export const maxDuration = 300;
 const PURPOSES: readonly Purpose[] = ['entry', 'reading', 'resume', 'jd'];
 
 /** GET /files?purpose=resume。当前用户未删除且脱敏成功的共享简历。不看上传开关。 */
