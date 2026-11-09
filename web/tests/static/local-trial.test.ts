@@ -39,7 +39,7 @@ type Bag = {
   claims?: { url: string; headers: Record<string, string> }[];
   envPath?: string;
   randomToken?: () => string;
-  pids?: { owner: number; next: number; worker: number }[];
+  pids?: { owner?: number; next?: number; worker?: number }[];
 };
 
 function io(bag: Bag = {}) {
