@@ -3253,3 +3253,15 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 回滚文件是 `supabase/migrations/down/0024_config_audit.down.sql`。批准来源：老板 2026-11-07 15:35 经总控PM。迁移只应用到本地 54329 和 55322；staging 和生产的远端执行要等老板审批后再做。
 
 用例：`web/tests/db/config-audit.test.ts`。没有本机 Supabase 时整组跳过。白名单理由在 `web/tests/static/rls-coverage.test.ts`。
+
+## T82-03 简历删除真 Storage 浏览器链
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改 `web/src`，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。
+
+`web/e2e-local/prep-resume-delete.spec.ts` 只连本机 55321。登录用 `signInWithPassword` 做场景准备，用户前缀 `t8203-`。模型上游是 `prep-model-fixture.mjs`，标「合成结果，只验证接线」。浏览器不拦截 `/api/v1`。
+
+上传合成简历并建卡 A，三步到 ready。编辑框确认文案是附录 F `prep.resume_delete_confirm`（J22）。用例接着断言确认后 `DELETE /files/{fileId}` 为 204，`resume_text_redacted` 为空，`file_deleted_at` 与 `resume_deleted_at` 非空，admin 列出 `uploads/{userId}` 时简历对象不在、JD 对象仍在，A 卡快照与分析仍在，新建卡下拉不再列出，再删一次不是 5xx。
+
+DEFECT：`web/src/app/api/v1/files/[id]/route.ts` 没有 `import '@/server/kb/deps'`。`getDeps` 的 factory 为空，删除在 `resume_delete` 之前返回 500 `INTERNAL_ERROR`，行不改。其它 v1 路由都有这行。本任务不改 `web/src`。用例在状态不是 204 时 `test.fail`，标题写 DEFECT。
+
+用例：`web/e2e-local/prep-resume-delete.spec.ts`。附录 E 的 AC-09-47 证据行仍指向 `web/tests/prep-mock.test.ts`。附录 E 的 AC-09-39 证据行仍指向 `web/tests/prep-ui.test.tsx`。
