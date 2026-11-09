@@ -3151,3 +3151,22 @@ GET /quota 的 items 里没有传入的 key 时不渲染。`remaining=0` 使用�
 2026-11-09 在 staging 上只复测了 `t72-exp` 的 1,000 条导出，10 个样本，报告在 `docs/perf/staging-c17b-export-recheck-2026-11-09.md`。p50 10.740 s，p75 13.824 s，p95 20.951 s，10 个样本都在 60 秒以内。测点只有上海这一台电脑。`scripts/perf/cleanup.mjs --target staging` 成功的那次退出码 0，带标签条目、该用户导出任务和 `exports` 对象都是 0。
 
 同一轮用两个 `t7703-*@example.test` 用户核对 download-link。A 请求随机 uuid，以及 A 请求 B 名下 `file_key` 为空的项目，都是 404 `NOT_FOUND`，响应里没有 `url`。没有发 OTP。结束后这类用户是 0。
+
+## T78-03 本地真库验证超时导出与过期预留
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不改源码。
+
+`web/tests/db/export-stale.test.ts` 经 `gate()` 只连本机 Supabase。没有本机 URL 时整组跳过。API 端口不是 55321 时拒绝，不连别的本机库。批准的库是这个 API 背后的 55322。不跑迁移，不睡眠。
+
+admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取一笔 `export_daily`，把 `expires_at` 改到过去后调用 `quota_release_expired()`。该预留变为 `released`，`release_reason=expired`，`settled_at` 为空。`quota_usage.reserved` 从 1 减到 0，`used` 不加。再调用一次，这一行和 reserved 都不变。
+
+`getExport` 用 `EXPORT_STALE_MS` 把一条生成中的任务条件更新成 `failed`（`error=export_failed`）。再读一次，行不变。另一条同样的生成中任务交给 `sweepStaleExports`。截止时刻是 `now - EXPORT_STALE_MS`，上限 500。generating 比 `started_at`，queued 比 `created_at`，早于截止时刻才写成 failed。第一次计数为 1，第二次为 0。更新只带本次插入的 id，不改别人的行。
+
+先把第三条写成 `succeeded`（`started_at` 仍是 25 分钟前），再执行 `getExport` 和清扫，状态仍是 `succeeded`。
+
+结束时按 id 删除本次用户，并查到该用户、`export_job`、`quota_reservation`、`quota_usage` 都已不在。
+
+| check | result | evidence |
+|---|---|---|
+| 过期预留只释放一次；getExport 与清扫把超时任务写成 failed；第二次为 0；succeeded 不变 | automated | web/tests/db/export-stale.test.ts:过期预留只减一次 reserved，超时 generating 被 getExport 与清扫写成 failed，再次运行影响 0 行，succeeded 保持不变 |
+
