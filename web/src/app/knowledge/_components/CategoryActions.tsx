@@ -40,23 +40,27 @@ export function useInvalidateKb() {
   };
 }
 
-export function NewCategory({ spaceId }: { spaceId: string }) {
+export function NewCategory({ spaceId, full = false }: { spaceId: string; full?: boolean }) {
   const refresh = useInvalidateKb();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [err, setErr] = useState<Err | null>(null);
-  if (!open)
+  if (full || !open)
     return (
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        data-testid="new-category"
-        className={touchTarget}
-        onClick={() => setOpen(true)}
-      >
-        + 新建分类
-      </Button>
+      <>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          data-testid="new-category"
+          className={touchTarget}
+          disabled={full}
+          onClick={() => setOpen(true)}
+        >
+          + 新建分类
+        </Button>
+        {full && <ErrorText data-cell="S40" copyKey="category.limit" />}
+      </>
     );
   const tooLong = nameTooLong(name);
   const submit = async () => {

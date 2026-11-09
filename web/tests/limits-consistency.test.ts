@@ -5,7 +5,7 @@
  * 后端计数规则（validate.ts 的 str / strArray）：`[...s].length`，Unicode 码点。
  * 不是 UTF-16 码元（`s.length`），也不是字素簇（Intl.Segmenter grapheme）。
  * 家庭表情 👨‍👩‍👧 = U+1F468 ZWJ U+1F469 ZWJ U+1F467，计 5 个码点、8 个 UTF-16 码元、1 个字素簇。
- * limits.ts 只导出空间个数 SPACE_LIMIT。空间名、分类名、条目标题的长度在组件 maxLength 上。
+ * limits.ts 导出空间个数 SPACE_LIMIT 和分类个数 CATEGORY_LIMIT。空间名、分类名、条目标题的长度在组件 maxLength 上。
  * 昵称不设 maxLength（浏览器按 UTF-16 码元截断），上限是 NICKNAME_MAX。
  */
 import { createElement, useEffect } from 'react';
