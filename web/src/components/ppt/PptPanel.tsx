@@ -52,6 +52,21 @@ function fresh(bookTitle: string): PptStepsState {
 
 const snapKey = (conversationId: string) => ['ppt', 'panel', conversationId] as const;
 
+async function loadOrCreateProject(conversationId: string) {
+  const key = `laoji:ppt-project:${conversationId}`;
+  const saved = sessionStorage.getItem(key);
+  if (saved) {
+    try {
+      return await getProject(saved);
+    } catch {
+      sessionStorage.removeItem(key);
+    }
+  }
+  const project = await createProject(conversationId);
+  if (project.id) sessionStorage.setItem(key, project.id);
+  return project;
+}
+
 function needsConfirm(err: unknown): boolean {
   return (
     err instanceof ApiError &&
@@ -86,7 +101,7 @@ export function PptPanel({
   const pptQuota = quota.item('ppt_daily');
   const created = useQuery({
     queryKey: ['ppt', 'create', conversationId],
-    queryFn: () => createProject(conversationId),
+    queryFn: () => loadOrCreateProject(conversationId),
     staleTime: Infinity,
     retry: false,
   });
@@ -126,13 +141,27 @@ export function PptPanel({
     const project = created.data;
     if (!project || kept.current || seeded.current) return;
     seeded.current = true;
+    const outline = project.outline;
+    const restored = project.status === 'succeeded' && (outline?.length ?? 0) >= 3;
     dispatch({
       type: 'sync',
-      patch: {
-        scope: project.scope,
-        templateId: project.template_id ?? PPT_TEMPLATE_DEFAULT_ID,
-        status: project.status,
-      },
+      patch: restored
+        ? {
+            scope: project.scope,
+            outline,
+            templateId: project.template_id ?? PPT_TEMPLATE_DEFAULT_ID,
+            templateSelected: true,
+            status: 'succeeded',
+            step: 'generate',
+            generated: true,
+            scopeConfirmed: true,
+            stale_flags: project.stale_flags,
+          }
+        : {
+            scope: project.scope,
+            templateId: project.template_id ?? PPT_TEMPLATE_DEFAULT_ID,
+            status: project.status,
+          },
     });
   }, [created.data]);
 
@@ -324,7 +353,10 @@ export function PptPanel({
         <PptDonePage
           projectId={projectId}
           pages={state.outline?.length}
-          downloadUrlExpiresAt={polled.data?.download_url_expires_at}
+          downloadUrlExpiresAt={
+            polled.data?.download_url_expires_at ??
+            (state.generated ? created.data?.download_url_expires_at : undefined)
+          }
           onRegenerate={runGenerate}
         />
       ) : null}

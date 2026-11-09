@@ -23,6 +23,7 @@
     "tests/**/*.ts",
     "tests/**/*.tsx",
     "e2e/**/*.ts",
+    "e2e-local/**/*.ts",
     "scripts/**/*.ts",
     ".next/types/**/*.ts",
     "*.ts"
