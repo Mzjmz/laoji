@@ -1,4 +1,4 @@
-import { idChecksumOk } from '@/server/resume/redact';
+import { idChecksumOk, maskPiiPlaceholders } from '@/server/resume/redact';
 
 // phone / email / resume_text / jd_text / content / prompt 风格的键丢掉。
 // 手机、邮箱、校验通过的身份证，以及长过 64 字的字符串整段丢掉，不截断。其余值原样保留。
@@ -50,4 +50,15 @@ export function scrubLogRecord(
     else if (typeof value === 'boolean' || value === null) out[key] = value;
   }
   return out;
+}
+
+/**
+ * 原因行里的邮箱、手机、证件号换成占位符，Bearer 令牌换成 [token]。
+ * 不按 64 字丢掉整段。折叠后仍像证件号、手机或邮箱的整段换成 [redacted]。
+ */
+export function redactLogText(value: string): string {
+  const withoutToken = value.replace(/\bBearer\s+\S+/gi, '[token]');
+  const masked = maskPiiPlaceholders(withoutToken);
+  if (hasIdCard(masked) || PHONE.test(masked) || EMAIL.test(masked)) return '[redacted]';
+  return masked;
 }

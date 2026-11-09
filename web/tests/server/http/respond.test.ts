@@ -49,14 +49,102 @@ describe('errorResponse', () => {
       request_id: 'rid-1',
     });
   });
-  it('hides unknown errors as INTERNAL_ERROR and logs only id and code', async () => {
+  it('hides unknown errors as INTERNAL_ERROR and logs the redacted cause', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = errorResponse(new Error('secret'), 'rid-2');
     expect(res.status).toBe(500);
     const body = (await res.json()) as { code: string; message: string; error?: unknown };
     expect(body.code).toBe('INTERNAL_ERROR');
+    expect(body.message).not.toContain('secret');
     expect(body.error).toBeUndefined();
-    expect(JSON.stringify(spy.mock.calls)).not.toContain('secret');
+    expect(spy.mock.calls).toEqual([
+      [
+        JSON.stringify({
+          request_id: 'rid-2',
+          code: 'INTERNAL_ERROR',
+          error_name: 'Error',
+        }),
+      ],
+    ]);
+    spy.mockRestore();
+  });
+
+  it('INTERNAL_ERROR log carries route and error name and omits email and bearer token', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const email = 'person@example.com';
+    const token = 'super-secret-token-value';
+    const headerSecret = 'header-secret-value';
+    const cookieSecret = 'cookie-secret-value';
+    const bodySecret = 'body-secret-value';
+    const querySecret = 'query-secret-value';
+    const fileId = '11111111-1111-4111-8111-111111111111';
+    const wrapped = handle(async () => {
+      throw new TypeError(`boom ${email} Bearer ${token}\nsecond-line-secret`);
+    });
+    const res = await wrapped(
+      new Request(`http://x/api/v1/files/${fileId}?q=${querySecret}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${headerSecret}`, cookie: `sid=${cookieSecret}` },
+        body: bodySecret,
+      }),
+      {},
+    );
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { code: string; message: string };
+    expect(body.code).toBe('INTERNAL_ERROR');
+    expect(body.message).not.toContain(email);
+    expect(body.message).not.toContain(token);
+    const line = String(spy.mock.calls[0]?.[0]);
+    const logged = JSON.parse(line) as {
+      code: string;
+      route: string;
+      error_name: string;
+    };
+    expect(logged.code).toBe('INTERNAL_ERROR');
+    expect(logged.route).toBe('DELETE /api/v1/files/:id');
+    expect(logged.error_name).toBe('TypeError');
+    expect(logged).not.toHaveProperty('error_message');
+    expect(line).not.toContain(fileId);
+    expect(line).not.toContain('boom');
+    expect(line).not.toContain(email);
+    expect(line).not.toContain(token);
+    expect(line).not.toContain(headerSecret);
+    expect(line).not.toContain(cookieSecret);
+    expect(line).not.toContain(bodySecret);
+    expect(line).not.toContain(querySecret);
+    expect(line).not.toContain('second-line-secret');
+    spy.mockClear();
+    const uuid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const tokenSeg = 'abcdef0123456789';
+    await wrapped(new Request(`http://x/api/internal/jobs/${uuid}/99/${tokenSeg}`), {});
+    const internal = JSON.parse(String(spy.mock.calls[0]?.[0])) as { route: string };
+    expect(internal.route).toBe('GET /api/internal/jobs/:id/:id/:id');
+    expect(String(spy.mock.calls[0]?.[0])).not.toContain(uuid);
+    expect(String(spy.mock.calls[0]?.[0])).not.toContain(tokenSeg);
+    spy.mockClear();
+    await wrapped(new Request('http://x/api/v1/files/short-slug', { method: 'DELETE' }), {});
+    const registered = JSON.parse(String(spy.mock.calls[0]?.[0])) as { route: string };
+    expect(registered.route).toBe('DELETE /api/v1/files/:id');
+    spy.mockClear();
+    await wrapped(new Request('http://x/api/v1/prep/interview-questions'), {});
+    const words = JSON.parse(String(spy.mock.calls[0]?.[0])) as { route: string };
+    expect(words.route).toBe('GET /api/v1/prep/interview-questions');
+    spy.mockRestore();
+  });
+
+  it('INTERNAL_ERROR logs db_code only for a db error message', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    errorResponse(Object.assign(new Error('db error 23505'), { code: 'IGNORED' }), 'rid-3');
+    const logged = JSON.parse(String(spy.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(logged.db_code).toBe('23505');
+    expect(logged.error_code).toBeUndefined();
+    expect(logged).not.toHaveProperty('error_message');
+    expect(JSON.stringify(logged)).not.toContain('db error');
+    spy.mockClear();
+    errorResponse(Object.assign(new Error(`${'A'.repeat(240)}\nTAIL`), { code: '23505' }), 'rid-4');
+    const dumped = JSON.stringify(spy.mock.calls);
+    expect(dumped).not.toMatch(/db_code|error_code|23505|TAIL/);
+    expect(dumped).not.toContain('A'.repeat(40));
     spy.mockRestore();
   });
 });

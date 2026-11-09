@@ -140,16 +140,30 @@ describe('log redaction samples', () => {
     }
     absent(JSON.stringify(spy.mock.calls));
     expect(spy.mock.calls).toEqual([
-      [JSON.stringify({ code: 'INTERNAL_ERROR' })],
-      [JSON.stringify({ code: 'INTERNAL_ERROR' })],
-      [JSON.stringify({ code: 'INTERNAL_ERROR' })],
-      [JSON.stringify({ code: 'INTERNAL_ERROR' })],
+      [JSON.stringify({ code: 'INTERNAL_ERROR', error_name: 'Error' })],
+      [JSON.stringify({ code: 'INTERNAL_ERROR', error_name: 'Error' })],
+      [JSON.stringify({ code: 'INTERNAL_ERROR', error_name: 'Error' })],
+      [JSON.stringify({ code: 'INTERNAL_ERROR', error_name: 'Error' })],
     ]);
     spy.mockClear();
     errorResponse(new Error('secret stack'), 'rid-2');
     expect(spy.mock.calls).toEqual([
-      [JSON.stringify({ request_id: 'rid-2', code: 'INTERNAL_ERROR' })],
+      [
+        JSON.stringify({
+          request_id: 'rid-2',
+          code: 'INTERNAL_ERROR',
+          error_name: 'Error',
+        }),
+      ],
     ]);
+    spy.mockClear();
+    errorResponse(Object.assign(new Error('db error 23505'), { code: 'IGNORED' }), 'rid-d');
+    const hit = JSON.parse(String(spy.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(hit.db_code).toBe('23505');
+    expect(JSON.stringify(hit)).not.toMatch(/error_code|IGNORED|db error/);
+    spy.mockClear();
+    errorResponse(Object.assign(new Error('nope'), { code: '23505' }), 'rid-e');
+    expect(JSON.stringify(spy.mock.calls[0]?.[0])).not.toMatch(/db_code|error_code|23505/);
     spy.mockRestore();
   });
 });
