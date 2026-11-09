@@ -3188,6 +3188,17 @@ admin 插入 `generating`，`started_at` 为 25 分钟前。`quota_reserve` 取�
 
 用例：`web/tests/static/health-check.test.ts`。附录 E 没有对应的新行。
 
+## T84-04 路由级兜底页
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不新增文案键，不改 openapi，不改基线 PNG。没有新迁移。
+
+未知地址走 `app/not-found.tsx`：EmptyState、`xj-notfound.png`、附录 F `common.not_found`、「回首页」链到 `/`。渲染抛错走 `app/error.tsx`：只显示 `common.error`，重试调用 `reset()`，不渲染 `error.message`，console 只打 digest。`app/global-error.tsx` 自带最小 html 和 body，文案相同。`app/loading.tsx` 用 `xj-think.png` 和 `common.loading`。
+
+| check | result | evidence |
+|---|---|---|
+| 抛错子组件被 error.tsx 接住，显示 common.error，重试调用 reset，页面没有异常原文 | automated | web/tests/components/route-fallback.test.tsx:抛错的子组件被 error.tsx 接住，显示 common.error，点重试调用 reset，页面没有异常原文 |
+| 未知地址 404 显示 common.not_found 和回首页 | automated | web/e2e/route-fallback.spec.ts:未知地址返回 404，显示 common.not_found 和回首页 |
+
 ## T82-02 跳过引导后的空态与常见错误态，真后端
 
 这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改业务 src，不加可见文案，不改 openapi，不改基线 PNG。没有新迁移。不用浏览器 MSW，也不用 page.route 替代 /api/v1。
