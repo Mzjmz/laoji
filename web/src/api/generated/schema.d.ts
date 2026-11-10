@@ -389,9 +389,10 @@ export interface paths {
         };
         /**
          * 列出当前用户尚未确认的整理结果
-         * @description 只读本人 ai_task。type 为 organize、split 或 reading_to_entry，status=succeeded，且 output.confirmed 不为 true。
+         * @description 只读本人 ai_task。type 为 organize、split 或 reading_to_entry，且 output.confirmed 不为 true。
+         *     包含尚未确认的成功结果，以及本人最近一条未放弃的 running 或 failed（原文在 original_text）。
          *     按 created_at 倒序。不接受用户 id 参数。另一位登录用户得到空列表，不会看到别人的任务或原文。
-         *     确认入库后该条不再出现。关页后再打开 /knowledge/new 用这个列表把结果放回抽屉。
+         *     确认入库或放弃失败后该条不再出现。关页后再打开 /knowledge/new 用这个列表把结果放回抽屉。
          */
         get: operations["listUnconfirmedOrganize"];
         put?: never;
@@ -1132,6 +1133,13 @@ export interface components {
             allow_split: boolean;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description 缺省视为 succeeded。running / failed 只会出现本人最近一条未放弃的整理。
+             * @enum {string}
+             */
+            status?: "running" | "succeeded" | "failed";
+            /** @description 失败时的文案 key，例如 ai.failed 或 organize.timeout。进行中和成功不返回。 */
+            error?: string;
         };
         OrganizeResult: {
             /** Format: uuid */
@@ -2351,6 +2359,8 @@ export interface operations {
                      * @description 对已有条目再整理时，用户明确选择覆盖才传
                      */
                     replace_entry_id?: string;
+                    /** @description 为 true 时只把失败的整理标成已处理，不创建条目，也不要求 items。成功的整理仍走确认入库。 */
+                    abandon?: boolean;
                 };
             };
         };

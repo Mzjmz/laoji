@@ -345,8 +345,11 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
     input_ref: Record<string, unknown>;
     output: OrganizeOutput;
     model: string | null;
+    status?: OrganizeTaskRow['status'];
+    error?: string | null;
   }): Promise<OrganizeTaskRow> {
     const now = new Date(this.now()).toISOString();
+    const status = row.status ?? 'succeeded';
     const saved = must(
       await this.db
         .from('ai_task')
@@ -355,17 +358,57 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
           type: row.type,
           input_ref: row.input_ref,
           output: row.output,
-          status: 'succeeded',
-          error: null,
+          status,
+          error: status === 'succeeded' ? null : (row.error ?? null),
           model: row.model,
           tokens_in: 0,
           tokens_out: 0,
-          finished_at: now,
+          finished_at: status === 'running' ? null : now,
         })
         .select('*')
         .single(),
     ) as TaskDb;
     return asTask(saved)!;
+  }
+
+  async updateOrganizeTask(
+    u: string,
+    id: string,
+    patch: {
+      type?: OrganizeTaskType;
+      output?: OrganizeOutput;
+      status?: OrganizeTaskRow['status'];
+      error?: string | null;
+      model?: string | null;
+    },
+  ): Promise<OrganizeTaskRow | null> {
+    const current = await this.getOrganizeTask(u, id);
+    if (!current) return null;
+    const status = patch.status ?? current.status;
+    const error = status === 'succeeded' ? null : patch.error !== undefined ? patch.error : current.error;
+    const finishedAt =
+      patch.status === 'running'
+        ? null
+        : patch.status === 'succeeded' || patch.status === 'failed'
+          ? new Date(this.now()).toISOString()
+          : current.finished_at;
+    const saved = must(
+      await this.db
+        .from('ai_task')
+        .update({
+          ...(patch.type ? { type: patch.type } : {}),
+          ...(patch.output ? { output: patch.output } : {}),
+          ...(patch.model !== undefined ? { model: patch.model } : {}),
+          status,
+          error,
+          finished_at: finishedAt,
+        })
+        .eq('user_id', u)
+        .eq('id', id)
+        .select('*')
+        .single(),
+    ) as TaskDb;
+    return asTask(saved);
   }
 
   async getOrganizeTask(u: string, id: string): Promise<OrganizeTaskRow | null> {
@@ -391,6 +434,24 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
       if (task && task.output.confirmed !== true) out.push(task);
     }
     return out;
+  }
+
+  async latestOpenOrganizeTask(u: string): Promise<OrganizeTaskRow | null> {
+    const rows = (check(
+      await this.db
+        .from('ai_task')
+        .select('*')
+        .eq('user_id', u)
+        .in('status', ['running', 'failed'])
+        .in('type', ['organize', 'split', 'reading_to_entry'])
+        .order('created_at', { ascending: false })
+        .limit(40),
+    ) ?? []) as TaskDb[];
+    for (const row of rows) {
+      const task = asTask(row);
+      if (task && task.output.confirmed !== true) return task;
+    }
+    return null;
   }
 
   async markOrganizeConfirmed(u: string, id: string): Promise<boolean> {
