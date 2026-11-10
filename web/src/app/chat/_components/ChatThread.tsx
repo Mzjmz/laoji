@@ -92,13 +92,16 @@ export function ChatThread() {
       setPending(null);
       return;
     }
-    // 停止后服务端没落下这条（未出 delta）：气泡转失败、给重试，空会话照样清掉。
+    // 没落库则标失败。停止、超时、裸网关、普通 turn.err 都先落到失败态。
     if ((turn.inline || turn.err || turn.stopped) && !pending.failed) {
       setPending({ ...pending, failed: true });
       return;
     }
     const convId = born.current;
-    if (!pending.failed || !(turn.inline || turn.stopped) || !convId) return;
+    // JSON 500 等普通 turn.err 与 inline、stopped 同一条 hide/delete。
+    // 熔断的重试还发往这条会话，不删。非本次新建，或库里已有标题/消息，也不删。
+    const plainErr = !!turn.err && turn.err.code !== 'AI_CIRCUIT_OPEN';
+    if (!pending.failed || !(turn.inline || turn.stopped || plainErr) || !convId) return;
     const stamp = gen.current;
     hideConversation(convId);
     void (async () => {
