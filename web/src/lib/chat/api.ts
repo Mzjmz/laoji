@@ -1,9 +1,10 @@
 /**
- * FE-4 调用层：会话 CRUD + 反馈。流式只走 FE-A streamMessage，不另写 SSE 解析。
+ * FE-4 调用层：会话 CRUD + 反馈。流式仍走 FE-A streamMessage。
  * 引用判定与额度阈值给 mock / 测试共用（PRD §4.4、F08）。
  */
 import { request } from '@/lib/api/client';
 import { streamMessage, type StreamHandlers } from '@/lib/api/stream';
+import type { ApiErrorBody } from '@/lib/errors';
 import type { CopyKey } from '@/lib/i18n';
 import type { components } from '@/api/generated/schema';
 
@@ -137,6 +138,8 @@ export const setFeedback = (messageId: string, feedback: 'up' | 'down' | null) =
     body: { feedback },
   });
 
+export const USER_STOP_REASON = 'userStop';
+
 const HIDDEN_KEY = 'fx-chat-hidden-conv';
 const EMPTY_HIDDEN: ReadonlySet<string> = new Set();
 const hiddenListen = new Set<() => void>();
@@ -184,10 +187,7 @@ export function subscribeHidden(fn: () => void): () => void {
   return () => void hiddenListen.delete(fn);
 }
 
-export function hideConversation(id: string) {
-  if (!id || hiddenConversationIds().has(id)) return;
-  const ids = new Set(hiddenConversationIds());
-  ids.add(id);
+function writeHidden(ids: Set<string>) {
   const raw = JSON.stringify([...ids]);
   try {
     sessionStorage.setItem(HIDDEN_KEY, raw);
@@ -195,15 +195,70 @@ export function hideConversation(id: string) {
     /* 没有 sessionStorage 时只留在这次页面 */
   }
   cachedRaw = raw;
-  cachedIds = ids;
+  cachedIds = ids.size > 0 ? ids : EMPTY_HIDDEN;
   hiddenListen.forEach((fn) => fn());
+}
+
+export function hideConversation(id: string) {
+  if (!id || hiddenConversationIds().has(id)) return;
+  const ids = new Set(hiddenConversationIds());
+  ids.add(id);
+  writeHidden(ids);
+}
+
+export function unhideConversation(id: string) {
+  if (!id || !hiddenConversationIds().has(id)) return;
+  const ids = new Set(hiddenConversationIds());
+  ids.delete(id);
+  writeHidden(ids);
+}
+
+/** 只清内存缓存，不动 sessionStorage。测试重置后刷新仍能从 storage 读回隐藏集。 */
+export function clearHiddenMemory() {
+  cachedRaw = null;
+  cachedIds = EMPTY_HIDDEN;
+  hiddenListen.forEach((fn) => fn());
+}
+
+const bareGatewayBody = (status: number): ApiErrorBody => ({
+  code: 'INTERNAL_ERROR',
+  message: 'gateway',
+  details: { source: 'bare_gateway', status },
+});
+
+async function normalizeGateway(res: Response): Promise<Response> {
+  if (res.status !== 502 && res.status !== 503) return res;
+  try {
+    const parsed = JSON.parse(await res.clone().text()) as ApiErrorBody;
+    if (parsed && typeof parsed.code === 'string') return res;
+  } catch {}
+  return new Response(JSON.stringify(bareGatewayBody(res.status)), {
+    status: res.status,
+    headers: { 'content-type': 'application/json' },
+  });
 }
 
 /** 重试：带 retry_of=被中断的 assistant 消息 id，不自动续传。 */
 export function sendStream(
   convId: string,
   body: { content: string; retry_of?: string; file_ids?: string[] },
-  handlers: StreamHandlers & { signal?: AbortSignal },
+  handlers: StreamHandlers,
 ) {
-  return streamMessage(convId, body, handlers);
+  const ctl = new AbortController();
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const res = await orig(input, init);
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    return method === 'POST' && url.includes('/messages') ? normalizeGateway(res) : res;
+  };
+  const run = streamMessage(convId, body, { ...handlers, signal: ctl.signal });
+  return {
+    abort: () => {
+      if (!ctl.signal.aborted) ctl.abort(USER_STOP_REASON);
+    },
+    done: run.done.finally(() => {
+      globalThis.fetch = orig;
+    }),
+  };
 }
