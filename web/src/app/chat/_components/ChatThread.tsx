@@ -151,7 +151,7 @@ export function ChatThread() {
           born.current = convId;
           router.replace(`/chat?c=${convId}`);
         } catch (e) {
-          setPending((prev) => (prev ? { ...prev, failed: true } : prev));
+          setPending(null);
           setMutError(e);
           return;
         }
