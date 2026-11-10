@@ -1,6 +1,7 @@
 import type {
   ChatBeginInput,
   ChatBeginResult,
+  ChatEnqueueResult,
   ChatFinishResult,
   ChatStopResult,
   ConversationQuery,
@@ -652,6 +653,29 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
       applied: raw.applied === true,
       remaining: typeof raw.remaining === 'number' ? raw.remaining : 0,
       warn80: raw.warn80 === true,
+    };
+  }
+
+  async enqueueChatJob(
+    idempotencyKey: string,
+    kind: 'qa' | 'chat',
+    payload: unknown,
+  ): Promise<ChatEnqueueResult> {
+    const raw = await this.rpc<{
+      created?: boolean;
+      stopped?: boolean;
+      fallback?: boolean;
+      job?: { id?: string } | null;
+    }>('chat_enqueue_job', {
+      p_idempotency_key: idempotencyKey,
+      p_kind: kind,
+      p_payload: payload ?? null,
+    });
+    return {
+      created: raw.created === true,
+      stopped: raw.stopped === true,
+      fallback: raw.fallback === true,
+      job_id: raw.job?.id ?? null,
     };
   }
 

@@ -4,6 +4,7 @@ import {
   BRIDGE_POLL_MIN_SECONDS,
   BRIDGE_TOTAL_LIMIT_MS,
   BridgePayloadError,
+  BridgeStoppedError,
   findBridgePii,
   type BridgeEnqueue,
   type BridgeJob,
@@ -167,6 +168,7 @@ export class BridgeProvider implements LLMProvider {
     try {
       return await this.opts.repo.enqueue(input);
     } catch (error) {
+      if (error instanceof BridgeStoppedError) throw new UpstreamError('timeout', 'user stop');
       if (error instanceof BridgePayloadError) {
         throw new UpstreamError('4xx', 'bridge_payload_rejected');
       }

@@ -235,6 +235,12 @@ export interface ChatFinishResult {
   remaining: number;
   warn80: boolean;
 }
+export interface ChatEnqueueResult {
+  created: boolean;
+  stopped: boolean;
+  fallback: boolean;
+  job_id: string | null;
+}
 /** 内存里的桥接任务。幂等键是用户消息 id。 */
 export interface ChatBridgeJob {
   id: string;
@@ -491,6 +497,12 @@ export interface Repo {
     limit: number,
     commit: boolean,
   ): Promise<ChatFinishResult>;
+  /** 入队前再查意图。命中则不建任务、不再占额度。幂等键仍是消息 id。 */
+  enqueueChatJob(
+    idempotencyKey: string,
+    kind: 'qa' | 'chat',
+    payload: unknown,
+  ): Promise<ChatEnqueueResult>;
 }
 
 /** 名称唯一冲突（对应唯一索引 *_name_uq）。 */
