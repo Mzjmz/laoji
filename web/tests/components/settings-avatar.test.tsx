@@ -188,6 +188,39 @@ describe('AC-15-1 设置页头像', () => {
     }
   });
 
+  it('上传遇到 TypeError 或断网时显示 common.error，旧头像还在', async () => {
+    const cases: Array<{ name: string; respond: () => Response }> = [
+      { name: 'HttpResponse.error', respond: () => HttpResponse.error() },
+      {
+        name: 'TypeError',
+        respond: () => {
+          throw new TypeError('offline');
+        },
+      },
+    ];
+    for (const item of cases) {
+      cleanup();
+      posts = 0;
+      patches = 0;
+      server.use(
+        http.post('*/api/v1/me/avatar', () => {
+          posts += 1;
+          return item.respond();
+        }),
+      );
+      renderPage();
+      const img = await ready();
+      pick(imageFile(1024, 'net.png'));
+      const alert = await screen.findByRole('alert');
+      expect(alert.getAttribute('data-copy-key'), item.name).toBe('common.error');
+      expect(alert.textContent, item.name).toBe(t('common.error'));
+      expect(posts, item.name).toBe(1);
+      expect(patches, item.name).toBe(0);
+      expect(img.getAttribute('src'), item.name).toBe(OLD);
+      expect(document.querySelector(`[data-copy-key="${KEY}"]`), item.name).toBeNull();
+    }
+  });
+
   it('AC-15-1 超过 10MB 的头像仍应提示 profile.avatar_too_large', async () => {
     renderPage();
     const img = await ready();
