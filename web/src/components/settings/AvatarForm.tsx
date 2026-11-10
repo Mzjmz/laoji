@@ -36,6 +36,7 @@ export function AvatarForm({ avatarUrl, fallbackText, onUploaded }: AvatarFormPr
   const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
   const [localKey, setLocalKey] = useState<'profile.avatar_too_large' | null>(null);
   const [apiError, setApiError] = useState<ApiError | null>(null);
+  const [otherErr, setOtherErr] = useState(false);
   const [pending, setPending] = useState(false);
 
   const shown = uploadedUrl ?? avatarUrl ?? me.data?.avatar_url ?? null;
@@ -64,6 +65,11 @@ export function AvatarForm({ avatarUrl, fallbackText, onUploaded }: AvatarFormPr
       // 本接口的 413 只有「超过 2MB」。对照表 details 不全时也不要落到 upload.too_large。
       if (e instanceof ApiError && e.status === 413) setLocalKey('profile.avatar_too_large');
       else if (e instanceof ApiError) setApiError(e);
+      else {
+        setLocalKey(null);
+        setApiError(null);
+        setOtherErr(true);
+      }
     } finally {
       setPending(false);
     }
@@ -74,10 +80,12 @@ export function AvatarForm({ avatarUrl, fallbackText, onUploaded }: AvatarFormPr
     if (file.size > AVATAR_MAX_BYTES) {
       setLocalKey('profile.avatar_too_large');
       setApiError(null);
+      setOtherErr(false);
       return;
     }
     setLocalKey(null);
     setApiError(null);
+    setOtherErr(false);
     void send(file);
   };
 
@@ -110,6 +118,7 @@ export function AvatarForm({ avatarUrl, fallbackText, onUploaded }: AvatarFormPr
       />
       {localKey ? <ErrorText copyKey={localKey} /> : null}
       {apiError ? <ErrorText error={apiError} /> : null}
+      {otherErr ? <ErrorText copyKey="common.error" /> : null}
     </section>
   );
 }

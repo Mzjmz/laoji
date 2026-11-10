@@ -90,6 +90,7 @@ export function ReadingScreen() {
   const [authorErr, setAuthorErr] = useState('');
   const [authorCopyKey, setAuthorCopyKey] = useState('');
   const [apiErr, setApiErr] = useState<ApiError | null>(null);
+  const [createOther, setCreateOther] = useState(false);
   const [text, setText] = useState('');
   const [org, setOrg] = useState<OrganizeResult | null>(null);
   const [ppt, setPpt] = useState<Record<string, unknown> | null>(null);
@@ -110,6 +111,7 @@ export function ReadingScreen() {
     setAuthorErr('');
     setAuthorCopyKey('');
     setApiErr(null);
+    setCreateOther(false);
     if (!title) return setBookErr('书名不能为空');
     if (Array.from(title).length > BOOK_MAX) {
       setBookCopyKey('conversation.book_title_too_long');
@@ -142,7 +144,9 @@ export function ReadingScreen() {
       router.replace(`/reading?c=${c.id}`);
       if (content) turn.send(c.id!, content, undefined, fileIds);
     } catch (e) {
+      // 断网和 TypeError 不是 ApiError。对话框留着，书名、笔记、附件只在成功后清。
       if (e instanceof ApiError) setApiErr(e);
+      else setCreateOther(true);
     }
   };
 
@@ -352,6 +356,7 @@ export function ReadingScreen() {
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
           {apiErr && <ErrorText error={apiErr} />}
+          {createOther && <ErrorText copyKey="common.error" />}
         </div>
       </Dialog>
       <Dialog
