@@ -13,6 +13,21 @@ import { t } from '@/lib/i18n';
 import { useToast } from '@/components/ui/Toast';
 
 const BREAK = new Set(['INTERRUPTED', 'AI_TIMEOUT', 'AI_UPSTREAM_ERROR']);
+/** toApiError 在响应不是 JSON 时只留下 HTTP statusText。那不是对照表里的 JSON 错误体。 */
+const GATEWAY_STATUS_TEXT = new Set([
+  'Internal Server Error',
+  'Bad Gateway',
+  'Service Unavailable',
+  'Gateway Timeout',
+]);
+
+function jsonInternalError(e: { code: string; message?: string }): boolean {
+  if (e.code !== 'INTERNAL_ERROR') return false;
+  const body = e as { details?: unknown; request_id?: string; message?: string };
+  if (body.details !== undefined || typeof body.request_id === 'string') return true;
+  const message = body.message ?? '';
+  return message.length > 0 && !GATEWAY_STATUS_TEXT.has(message);
+}
 
 /** 气泡文案。上游错误落成 status=failed；断流是 interrupted。熔断没有消息状态。 */
 function breakCopyKey(status: Message['status']): 'ai.failed' | 'qa.interrupted' {
@@ -55,7 +70,9 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
         onError: (e) => {
           if (BREAK.has(e.code)) return;
           const api = new ApiError(e.code === 'QUOTA_EXCEEDED' ? 429 : 400, e as ApiErrorBody);
-          handleApiError(api, 'qa', { 功能: QUOTA_LABEL.qa_daily });
+          // 这两类已经由 TurnFailure 画气泡红字。再 toast 会变成同一句出现两次。
+          const inBubbleOnly = e.code === 'QUOTA_EXCEEDED' || jsonInternalError(e);
+          if (!inBubbleOnly) handleApiError(api, 'qa', { 功能: QUOTA_LABEL.qa_daily });
           setErr(api);
           // 点击后才被拒时，缓存仍是发送前的剩余。再拉 GET /quota，remaining=0 才禁用输入框。
           if (e.code === 'QUOTA_EXCEEDED') void quota.refresh();

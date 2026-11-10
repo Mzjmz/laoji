@@ -259,7 +259,7 @@ export function ReadingScreen() {
                 );
               }}
             />
-            {turn.exhausted && (
+            {turn.exhausted && turn.err?.code !== 'QUOTA_EXCEEDED' && (
               <ErrorText copyKey="quota.exhausted" vars={{ 功能: QUOTA_LABEL.qa_daily }} />
             )}
             <TurnFailure

@@ -1,6 +1,6 @@
 'use client';
 /** 会话栏：搜索、今天 / 更早、重命名、删除。对话和读书共用。S29 加载中骨架 / 加载失败重试。 */
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { LoadFailed } from '@/app/knowledge/_components/LoadFailed';
@@ -12,8 +12,11 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import {
   deleteConversation,
   groupByDay,
+  hiddenConversationIds,
   listConversations,
   RENAME_TITLE_MAX,
+  serverHiddenConversationIds,
+  subscribeHidden,
   updateConversation,
   type Conversation,
   type ConvType,
@@ -23,6 +26,15 @@ import { t } from '@/lib/i18n';
 import { touchTarget } from '@/lib/responsive';
 
 const rootOf = (type: ConvType) => (type === 'reading' ? '/reading' : '/chat');
+
+/** 列表行自己的标题优先。详情缓存里已有标题时，不要先落到「未命名」。 */
+function shownTitle(c: Conversation, cached?: Conversation): string {
+  if (c.title) return c.title;
+  if (c.book_title) return c.book_title;
+  if (cached?.title) return cached.title;
+  if (cached?.book_title) return cached.book_title;
+  return '未命名';
+}
 
 function ConvMutationError({ error }: { error: unknown }) {
   if (error instanceof ApiError) {
@@ -62,7 +74,13 @@ export function ConvList({
     queryKey: ['conversations', type, q],
     queryFn: () => listConversations(type, q),
   });
-  const items = list.data?.items ?? [];
+  // 隐藏集在渲染时读取。空 Set 再等 effect 补上的话，刷新会先闪一帧「未命名」。
+  const hidden = useSyncExternalStore(
+    subscribeHidden,
+    hiddenConversationIds,
+    serverHiddenConversationIds,
+  );
+  const items = (list.data?.items ?? []).filter((c) => !c.id || !hidden.has(c.id));
   const groups = groupByDay(items);
   const refresh = () => qc.invalidateQueries({ queryKey: ['conversations', type] });
   const open = (id: string) => router.push(`${rootOf(type)}?c=${id}`);
@@ -119,7 +137,7 @@ export function ConvList({
               : 'min-h-11 min-w-0 flex-1 truncate rounded px-2 py-1 text-left text-sm text-ink'
           }
         >
-          {c.title || c.book_title || '未命名'}
+          {shownTitle(c, c.id ? qc.getQueryData<Conversation>(['conversation', c.id]) : undefined)}
         </button>
         <Button
           type="button"
