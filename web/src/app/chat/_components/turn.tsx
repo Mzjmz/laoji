@@ -40,12 +40,16 @@ export function failedTurnId(messages: Message[]): string | undefined {
   return last?.role === 'assistant' ? last.id : undefined;
 }
 
+const bareGateway = (e: object) =>
+  'details' in e && !!e.details && typeof e.details === 'object' && (e.details as { source?: unknown }).source === 'bare_gateway';
+
 export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknown) {
   const quota = useQuota();
   const toast = useToast();
   const [live, setLive] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<ApiError | null>(null);
+  const [inline, setInline] = useState<ApiError | null>(null);
   const abortRef = useRef<(() => void) | null>(null);
   const lastRef = useRef<{ convId: string; content: string; fileIds?: string[] } | null>(null);
   const send = (convId: string, content: string, retryOf?: string, fileIds?: string[]) => {
@@ -53,6 +57,7 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
     setBusy(true);
     setLive('');
     setErr(null);
+    setInline(null);
     const run = sendStream(
       convId,
       {
@@ -68,6 +73,14 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
             toast(t('quota.warn80', { 功能: QUOTA_LABEL.qa_daily, n }), 'quota.warn80');
         },
         onError: (e) => {
+          if (e.code === 'AI_TIMEOUT') {
+            setInline(new ApiError(504, { code: 'AI_TIMEOUT', message: e.message ?? '' }));
+            return;
+          }
+          if (bareGateway(e)) {
+            setInline(new ApiError(502, { code: 'INTERNAL_ERROR', message: 'gateway', details: 'details' in e ? e.details : undefined }));
+            return;
+          }
           if (BREAK.has(e.code)) return;
           const api = new ApiError(e.code === 'QUOTA_EXCEEDED' ? 429 : 400, e as ApiErrorBody);
           // 这两类已经由 TurnFailure 画气泡红字。再 toast 会变成同一句出现两次。
@@ -92,7 +105,7 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
     send(prev.convId, prev.content, retryOf, prev.fileIds);
   };
   const exhausted = quota.item('qa_daily')?.remaining === 0;
-  return { live, busy, err, send, retry, stop: () => abortRef.current?.(), exhausted };
+  return { live, busy, err, inline, send, retry, stop: () => abortRef.current?.(), exhausted };
 }
 
 /** 熔断走错误态（ai.circuit_open）并给重试；其余错误只出红字。 */

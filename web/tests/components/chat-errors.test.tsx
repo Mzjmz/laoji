@@ -215,8 +215,17 @@ describe('P12 / P13 对话错误态', () => {
       expect(document.querySelector('[data-copy-key="ai.failed"]')).toBeNull();
       expect(document.querySelector('[data-copy-key="qa.interrupted"]')).toBeNull();
       expect(document.querySelector('[data-copy-key="prep.failed"]')).toBeNull();
-      expect(document.querySelector('[data-copy-key="common.error"]')).toBeNull();
-      expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+      if (item.code === 'AI_TIMEOUT') {
+        const hint = '答案可能还在生成，稍后刷新看看';
+        expect(document.body.textContent?.split(hint).length).toBe(2);
+        expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(1);
+        expect(
+          [...document.querySelectorAll('[role="status"]')].some((n) => n.textContent?.includes(hint)),
+        ).toBe(false);
+      } else {
+        expect(document.querySelector('[data-copy-key="common.error"]')).toBeNull();
+        expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+      }
       expect(mockChat.state.qaUsed).toBe(0);
       expect(mockChat.state.messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
       expect(mockChat.state.lastSend).toBeNull();

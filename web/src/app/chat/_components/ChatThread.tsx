@@ -14,14 +14,17 @@ import {
   CHAT_MAX,
   EXAMPLES,
   createConversation,
+  deleteConversation,
   getConversation,
+  hideConversation,
   listConversations,
   setFeedback,
+  unhideConversation,
   updateConversation,
   type Message,
   type Scope,
 } from '@/lib/chat/api';
-import { ApiError } from '@/lib/errors';
+import { ApiError, resolveError } from '@/lib/errors';
 import { t } from '@/lib/i18n';
 import { useSpaces } from '@/lib/knowledge/queries';
 import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
@@ -54,13 +57,15 @@ export function ChatThread() {
   textRef.current = text;
   // 非重试发送先记下原文。这一轮没有 err 才清空；失败写回。retryOf 不碰输入框。
   const pendingDraft = useRef<string | null>(null);
+  const [pending, setPending] = useState<{ content: string; failed: boolean } | null>(null);
+  const born = useRef<string | null>(null);
+  const gen = useRef(0);
+  const flying = useRef(false);
+  const idRef = useRef(id);
+  idRef.current = id;
   const [useKb, setUseKb] = useState(false);
   const [spaceId, setSpaceId] = useState('');
   const [mutError, setMutError] = useState<unknown>(null);
-  const [pending, setPending] = useState<string | null>(null);
-  useEffect(() => {
-    if (id) setPending(null);
-  }, [id]);
   useEffect(() => {
     if (detail.data) setUseKb(!!detail.data.use_kb);
   }, [detail.data]);
@@ -76,32 +81,88 @@ export function ChatThread() {
     pendingDraft.current = null;
     setText(turn.err ? draft : '');
   }, [turn.busy, turn.err]);
+  const persisted =
+    !!pending && !!detail.data?.messages?.some((m) => m.role === 'user' && m.content === pending.content);
+  useEffect(() => {
+    if (flying.current || !pending || turn.busy) return;
+    if (persisted) {
+      if (born.current) unhideConversation(born.current);
+      born.current = null;
+      setPending(null);
+      return;
+    }
+    if ((turn.inline || turn.err) && !pending.failed) {
+      setPending({ ...pending, failed: true });
+      return;
+    }
+    const convId = born.current;
+    if (!pending.failed || !turn.inline || !convId) return;
+    const stamp = gen.current;
+    hideConversation(convId);
+    void (async () => {
+      let drop = true;
+      try {
+        const row = await getConversation(convId);
+        drop = !row.title && (row.messages?.length ?? 0) === 0;
+      } catch {
+        drop = true;
+      }
+      if (stamp !== gen.current) return;
+      if (!drop) {
+        unhideConversation(convId);
+        return;
+      }
+      await deleteConversation(convId).catch(() => undefined);
+      await qc.invalidateQueries({ queryKey: ['conversations', 'chat'] });
+      if (idRef.current === convId) router.replace('/chat');
+    })();
+  }, [turn.busy, turn.inline, turn.err, pending, persisted, qc, router]);
   const kbOn = useKb;
   const scopeId = spaceId || detail.data?.space_scope?.space_id || spaces.data?.[0]?.id || '';
   // Request still omits unused Scope keys. Schema requires all three; fill is a follow-up.
   const scope = (): Scope => ({ mode: 'space', space_id: scopeId || undefined }) as Scope;
 
-  const submit = async (content: string, retryOf?: string) => {
+  const submit = async (content: string, retryOf?: string, reuse?: boolean) => {
     setMutError(null);
-    let convId = id;
-    if (!convId) {
-      setPending(content);
-      try {
-        const c = await createConversation({
-          type: 'chat',
-          use_kb: kbOn,
-          space_scope: kbOn ? scope() : undefined,
-        });
-        convId = c.id!;
-        router.replace(`/chat?c=${convId}`);
-      } catch (e) {
-        setPending(null);
-        setMutError(e);
-        return;
-      }
+    gen.current += 1;
+    flying.current = true;
+    if (!retryOf) {
+      setPending((prev) =>
+        reuse && prev?.content === content ? { ...prev, failed: false } : { content, failed: false },
+      );
     }
-    if (!retryOf) pendingDraft.current = textRef.current;
-    turn.send(convId, content, retryOf);
+    let convId = id;
+    try {
+      if (reuse && convId) {
+        try {
+          await getConversation(convId);
+        } catch {
+          convId = '';
+        }
+      }
+      if (!convId) {
+        try {
+          const c = await createConversation({
+            type: 'chat',
+            use_kb: kbOn,
+            space_scope: kbOn ? scope() : undefined,
+          });
+          convId = c.id!;
+          born.current = convId;
+          router.replace(`/chat?c=${convId}`);
+        } catch (e) {
+          setPending(null);
+          setMutError(e);
+          return;
+        }
+      }
+      if (!retryOf) pendingDraft.current = textRef.current;
+      turn.send(convId, content, retryOf);
+    } catch {
+      setPending((prev) => (prev ? { ...prev, failed: true } : prev));
+    } finally {
+      flying.current = false;
+    }
   };
 
   const toggle = async (next: boolean) => {
@@ -135,6 +196,7 @@ export function ChatThread() {
   const empty = list.isSuccess && (list.data.items?.length ?? 0) === 0 && !id && !pending;
   const messages = detail.data?.messages ?? [];
   const phase = detailPhase(id, detail);
+  const showPending = !!pending && !persisted;
 
   return (
     <div data-page="P12" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
@@ -164,9 +226,7 @@ export function ChatThread() {
         </select>
       )}
       <ChatMutationError error={mutError} />
-      {pending && !id ? (
-        <div data-pending="user">{pending}</div>
-      ) : empty ? (
+      {empty ? (
         <div data-cell="S20">
           <EmptyState
             pose="wave"
@@ -206,7 +266,7 @@ export function ChatThread() {
             })}
           </div>
         </div>
-      ) : phase !== 'ready' ? (
+      ) : phase !== 'ready' && !showPending ? (
         <DetailGate
           phase={phase}
           onRetry={() => void detail.refetch()}
@@ -240,6 +300,26 @@ export function ChatThread() {
             );
           }}
         />
+      )}
+      {showPending && pending && (
+        <article
+          data-role="user"
+          data-pending="user"
+          data-status={pending.failed ? 'failed' : 'pending'}
+          className="ml-auto max-w-full break-words rounded bg-primary-soft px-4 py-2"
+        >
+          <p data-pending="user" className="break-words text-sm text-ink">{pending.content}</p>
+          {pending.failed && !turn.err && (
+            <div className="mt-2 flex flex-col items-start gap-2">
+              {turn.inline && (
+                <p role="alert" className="text-xs text-pink-deep">{resolveError(turn.inline, 'qa').text}</p>
+              )}
+              <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={() => void submit(pending.content, undefined, true)}>
+                重试
+              </Button>
+            </div>
+          )}
+        </article>
       )}
       {turn.exhausted && turn.err?.code !== 'QUOTA_EXCEEDED' && (
         <ErrorText copyKey="quota.exhausted" vars={{ 功能: QUOTA_LABEL.qa_daily }} />
