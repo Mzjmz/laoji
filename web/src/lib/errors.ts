@@ -201,7 +201,7 @@ function chooseKey(
         (
           {
             prep: 'prep.failed',
-            qa: 'qa.interrupted',
+            qa: 'qa.timeout',
             ppt: 'ppt.failed',
             organize: 'organize.timeout',
           } as Record<string, string>
@@ -233,8 +233,6 @@ function chooseKey(
   }
 }
 
-export const QA_TIMEOUT_HINT = '答案可能还在生成，稍后刷新看看';
-
 export function fillCopy(key: CopyKey, vars: Record<string, string | number> = {}): string {
   return (COPY[key] as string).replace(/\{(\w+|[^}]+)\}/g, (m, v) =>
     v in vars ? String(vars[v]) : m,
@@ -263,8 +261,6 @@ export function resolveError(
     'common.error') as CopyKey;
   const auto: Record<string, string | number> = {};
   if (typeof d.remaining_attempts === 'number') auto.n = d.remaining_attempts;
-  if (body.code === 'AI_TIMEOUT' && ctx === 'qa')
-    return { key: 'common.error', text: QA_TIMEOUT_HINT, display: 'inline', cell: row?.cell ?? 'J5、S1（整理超时）' };
   return {
     key,
     text: fillCopy(key in COPY ? key : 'common.error', { ...auto, ...vars }),

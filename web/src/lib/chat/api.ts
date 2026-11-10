@@ -2,9 +2,8 @@
  * FE-4 调用层：会话 CRUD + 反馈。流式仍走 FE-A streamMessage。
  * 引用判定与额度阈值给 mock / 测试共用（PRD §4.4、F08）。
  */
-import { request } from '@/lib/api/client';
+import { request, USER_STOP_REASON } from '@/lib/api/client';
 import { streamMessage, type StreamHandlers } from '@/lib/api/stream';
-import type { ApiErrorBody } from '@/lib/errors';
 import type { CopyKey } from '@/lib/i18n';
 import type { components } from '@/api/generated/schema';
 
@@ -138,7 +137,7 @@ export const setFeedback = (messageId: string, feedback: 'up' | 'down' | null) =
     body: { feedback },
   });
 
-export const USER_STOP_REASON = 'userStop';
+export { USER_STOP_REASON };
 
 const HIDDEN_KEY = 'fx-chat-hidden-conv';
 const EMPTY_HIDDEN: ReadonlySet<string> = new Set();
@@ -220,45 +219,22 @@ export function clearHiddenMemory() {
   hiddenListen.forEach((fn) => fn());
 }
 
-const bareGatewayBody = (status: number): ApiErrorBody => ({
-  code: 'INTERNAL_ERROR',
-  message: 'gateway',
-  details: { source: 'bare_gateway', status },
-});
-
-async function normalizeGateway(res: Response): Promise<Response> {
-  if (res.status !== 502 && res.status !== 503) return res;
-  try {
-    const parsed = JSON.parse(await res.clone().text()) as ApiErrorBody;
-    if (parsed && typeof parsed.code === 'string') return res;
-  } catch {}
-  return new Response(JSON.stringify(bareGatewayBody(res.status)), {
-    status: res.status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
-/** 重试：带 retry_of=被中断的 assistant 消息 id，不自动续传。 */
+/**
+ * abort() 才是用户停止（reason=userStop，一路传到 fetch 的 signal）。卸页面不调用它。
+ * 不碰 globalThis.fetch：非 JSON 的 502/503 在 toApiError 里补成 bare_gateway 兜底体。
+ * 重试：带 retry_of=被中断的 assistant 消息 id，不自动续传。
+ */
 export function sendStream(
   convId: string,
   body: { content: string; retry_of?: string; file_ids?: string[] },
   handlers: StreamHandlers,
 ) {
   const ctl = new AbortController();
-  const orig = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
-    const res = await orig(input, init);
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
-    return method === 'POST' && url.includes('/messages') ? normalizeGateway(res) : res;
-  };
   const run = streamMessage(convId, body, { ...handlers, signal: ctl.signal });
   return {
     abort: () => {
       if (!ctl.signal.aborted) ctl.abort(USER_STOP_REASON);
     },
-    done: run.done.finally(() => {
-      globalThis.fetch = orig;
-    }),
+    done: run.done,
   };
 }

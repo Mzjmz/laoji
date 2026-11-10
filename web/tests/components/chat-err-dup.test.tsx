@@ -161,6 +161,26 @@ describe('发送失败只留气泡红字', () => {
     expect(document.querySelector('[role="status"][data-copy-key="common.error"]')).toBeNull();
   });
 
+  it.each([
+    ['缺 message', '{"code":"INTERNAL_ERROR"}'],
+    ['JSON 被截断', '{"code":"INTERNAL_ERROR"'],
+  ])('SSE 中途 %s 的 INTERNAL_ERROR 只出一处红字', async (_label, data) => {
+    server.use(
+      http.post(
+        '*/api/v1/conversations/:conversationId/messages',
+        () =>
+          new HttpResponse(`event: delta\ndata: {"text":"半"}\n\nevent: error\ndata: ${data}\n\n`, {
+            headers: { 'Content-Type': 'text/event-stream' },
+          }),
+      ),
+    );
+    await send('字段不全');
+    const alert = await screen.findByRole('alert');
+    expect(alert.getAttribute('data-copy-key')).toBe('common.error');
+    expect(document.querySelectorAll('[data-copy-key="common.error"]')).toHaveLength(1);
+    expect(document.querySelector('[role="status"][data-copy-key="common.error"]')).toBeNull();
+  });
+
   it('非 JSON 的 500 仍 toast，气泡红字也在', async () => {
     server.use(
       http.post(
@@ -217,6 +237,18 @@ describe('会话列表刷新不闪未命名', () => {
     });
     watch.stop();
     expect(watch.flashes).toEqual([]);
+  });
+
+  it('有标题的隐藏会话取消隐藏并出现', async () => {
+    hideConversation(TITLED);
+    const client = makeClient();
+    client.setQueryData(['conversations', 'chat', ''], {
+      items: [row(TITLED, '已有标题')],
+      next_cursor: null,
+    });
+    renderList(client);
+    expect(screen.getByRole('button', { name: '已有标题' })).toBeTruthy();
+    await waitFor(() => expect(sessionStorage.getItem(HIDDEN_KEY)).not.toContain(TITLED));
   });
 
   it('不在隐藏集里的空标题仍然显示未命名', () => {

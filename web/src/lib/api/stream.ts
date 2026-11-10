@@ -46,13 +46,28 @@ export function parseSseChunk(buf: string): {
   return { events, rest };
 }
 
+/** 完整 JSON 原样返回。error 事件被截断时只留下能认出的 code，交给 jsonInternalError。 */
+function parseEventData(event: string, data: string): Record<string, unknown> {
+  if (!data) return {};
+  try {
+    const parsed = JSON.parse(data) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    if (event === 'error') return { code: 'INTERNAL_ERROR' };
+    throw new Error('bad sse');
+  }
+}
+
 export function streamMessage(
   convId: string,
   body: StreamBody,
   opts: StreamHandlers & { signal?: AbortSignal } = {},
-): { abort: () => void; done: Promise<void> } {
+): { abort: (reason?: unknown) => void; done: Promise<void> } {
   const ctl = new AbortController();
-  opts.signal?.addEventListener('abort', () => ctl.abort());
+  // 外部 signal 的 reason（如 USER_STOP_REASON）原样传给 fetch，不丢。
+  const outer = opts.signal;
+  if (outer?.aborted) ctl.abort(outer.reason);
+  else outer?.addEventListener('abort', () => ctl.abort(outer.reason), { once: true });
   let finished = false;
   const done = (async () => {
     try {
@@ -77,16 +92,16 @@ export function streamMessage(
         const { events, rest } = parseSseChunk(buf);
         buf = rest;
         for (const e of events) {
-          const d = e.data ? JSON.parse(e.data) : {};
-          if (e.event === 'delta') opts.onDelta?.(d.text ?? '');
-          else if (e.event === 'citations') opts.onCitations?.(d.citations ?? []);
-          else if (e.event === 'card') opts.onCard?.(d);
+          const d = parseEventData(e.event, e.data);
+          if (e.event === 'delta') opts.onDelta?.(typeof d.text === 'string' ? d.text : '');
+          else if (e.event === 'citations') opts.onCitations?.(Array.isArray(d.citations) ? d.citations : []);
+          else if (e.event === 'card') opts.onCard?.(d as { card_type: string; card_payload: unknown });
           else if (e.event === 'done') {
             finished = true;
-            opts.onDone?.(d);
+            opts.onDone?.(d as unknown as StreamDone);
           } else if (e.event === 'error') {
             finished = true;
-            opts.onError?.(d);
+            opts.onError?.(d as ApiErrorBody);
           }
         }
       }
@@ -95,5 +110,5 @@ export function streamMessage(
       if (!finished) opts.onError?.({ code: 'INTERRUPTED', message: 'aborted' });
     }
   })();
-  return { abort: () => ctl.abort(), done };
+  return { abort: (reason?: unknown) => ctl.abort(reason), done };
 }

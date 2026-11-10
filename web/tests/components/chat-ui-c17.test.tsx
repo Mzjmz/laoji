@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { COPY } from '@/lib/generated/error-map';
+import { USER_STOP_REASON } from '@/lib/api/client';
 import { clearHiddenMemory, createConversation, updateConversation } from '@/lib/chat/api';
-import { QA_TIMEOUT_HINT } from '@/lib/errors';
 import { server } from '@/mocks/node';
 import { mockChat } from '@/mocks/fe-b-chat';
 import { err } from '@/mocks/utils';
@@ -113,8 +113,10 @@ describe('C-17', () => {
     renderChat();
     await screen.findByText('想聊点什么？');
     send('超时');
-    expect((await screen.findByRole('alert')).textContent).toBe(QA_TIMEOUT_HINT);
-    once(QA_TIMEOUT_HINT);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(COPY['qa.timeout']);
+    expect(alert.getAttribute('data-copy-key')).toBe('qa.timeout');
+    once(COPY['qa.timeout']);
     for (const status of [502, 503]) {
       fresh();
       server.use(http.post(MSG, () => new HttpResponse('down', { status, headers: { 'Content-Type': 'text/plain' } })));
@@ -125,20 +127,58 @@ describe('C-17', () => {
       once(COPY['common.error']);
     }
   });
-  it('停止会 abort 进行中的请求', async () => {
-    let signal: AbortSignal | undefined;
-    server.use(http.post(MSG, async ({ request }) => {
-      signal = request.signal;
-      await new Promise<void>((resolve) => {
-        if (request.signal.aborted) resolve();
-        else request.signal.addEventListener('abort', () => resolve(), { once: true });
+  function holdStop(delta: boolean) {
+    const seen: { signal?: AbortSignal } = {};
+    server.use(http.post(MSG, ({ params, request }) => {
+      seen.signal = request.signal;
+      const convId = String(params.conversationId);
+      const body = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          if (delta) ctrl.enqueue(new TextEncoder().encode('event: delta\ndata: {"text":"半句"}\n\n'));
+          request.signal.addEventListener('abort', () => {
+            if (delta) {
+              const at = new Date().toISOString();
+              const row = mockChat.state.messages;
+              row.push(
+                { id: crypto.randomUUID(), conversation_id: convId, role: 'user', content: '停一下', status: 'ok', created_at: at } as (typeof row)[number],
+                { id: crypto.randomUUID(), conversation_id: convId, role: 'assistant', content: '半句', status: 'interrupted', created_at: at } as (typeof row)[number],
+              );
+            }
+            ctrl.error(request.signal.reason);
+          }, { once: true });
+        },
       });
-      return new HttpResponse(null, { status: 499 });
+      return new HttpResponse(body, { headers: { 'Content-Type': 'text/event-stream' } });
     }));
+    return seen;
+  }
+
+  it('出过 delta 后停止：reason=userStop，中断气泡可重试，不计次', async () => {
+    const seen = holdStop(true);
     renderChat();
     await screen.findByText('想聊点什么？');
     send('停一下');
     fireEvent.click(await screen.findByRole('button', { name: '停止' }));
-    await waitFor(() => expect(signal?.aborted).toBe(true));
+    await waitFor(() => expect(seen.signal?.reason).toBe(USER_STOP_REASON));
+    await waitFor(() => expect(document.querySelector('[data-role="assistant"][data-status="interrupted"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-pending]')).toBeNull());
+    expect(users()).toHaveLength(1);
+    expect(document.querySelectorAll('[data-copy-key="qa.interrupted"]')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(1);
+    expect(mockChat.state.qaUsed).toBe(0);
+  });
+
+  it('未出 delta 就停止：气泡转失败可重试，不留空未命名', async () => {
+    const seen = holdStop(false);
+    renderChat();
+    await screen.findByText('想聊点什么？');
+    send('停一下');
+    fireEvent.click(await screen.findByRole('button', { name: '停止' }));
+    await waitFor(() => expect(seen.signal?.reason).toBe(USER_STOP_REASON));
+    await waitFor(() => expect(users()[0]?.getAttribute('data-status')).toBe('failed'));
+    expect(users()).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(mockChat.state.convs.filter((row) => !row.deleted && !row.title)).toHaveLength(0));
   });
 });
