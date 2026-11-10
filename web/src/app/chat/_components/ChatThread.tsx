@@ -308,7 +308,7 @@ export function ChatThread() {
           data-status={pending.failed ? 'failed' : 'pending'}
           className="ml-auto max-w-full break-words rounded bg-primary-soft px-4 py-2"
         >
-          <p className="break-words text-sm text-ink">{pending.content}</p>
+          <p data-pending="user" className="break-words text-sm text-ink">{pending.content}</p>
           {pending.failed && !turn.err && (
             <div className="mt-2 flex flex-col items-start gap-2">
               {turn.inline && (
