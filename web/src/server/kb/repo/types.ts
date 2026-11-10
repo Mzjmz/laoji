@@ -115,6 +115,8 @@ export type OrganizeTaskType = 'organize' | 'split' | 'reading_to_entry';
 export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed';
 export type MsgRole = 'user' | 'assistant' | 'system';
 export type MsgStatus = 'ok' | 'interrupted' | 'failed';
+/** 问答预扣只记在 message 上。none 未占；held 占着；released 已释放；settled 已结算。 */
+export type QaHold = 'none' | 'held' | 'released' | 'settled';
 
 /** 会话引用范围（openapi Scope）。 */
 export interface ScopeRow {
@@ -194,6 +196,54 @@ export interface MessageRow {
   tokens_out: number;
   status: MsgStatus;
   created_at: string;
+  /** 前端 UUID v4。助手行和旧行为 null。不是消息 id，也不是 bridge 幂等键。 */
+  client_key: string | null;
+  qa_hold: QaHold;
+  qa_hold_date: string | null;
+}
+/** 旧插入不传这三列。内存补默认；Supabase 省略则走库默认。 */
+export type MessageInsert = Omit<
+  MessageRow,
+  'id' | 'created_at' | 'client_key' | 'qa_hold' | 'qa_hold_date'
+> & {
+  client_key?: string | null;
+  qa_hold?: QaHold;
+  qa_hold_date?: string | null;
+};
+export interface ChatBeginInput {
+  conversation_id: string;
+  user_id: string;
+  content: string;
+  client_key: string;
+  title: string;
+  quota_date: string;
+  quota_limit: number;
+}
+export interface ChatBeginResult {
+  created: boolean;
+  stopped: boolean;
+  quota_exceeded: boolean;
+  used: number;
+  message: MessageRow | null;
+}
+export interface ChatStopResult {
+  status: string;
+  message_id: string | null;
+}
+export interface ChatFinishResult {
+  applied: boolean;
+  remaining: number;
+  warn80: boolean;
+}
+/** 内存里的桥接任务。幂等键是用户消息 id。 */
+export interface ChatBridgeJob {
+  id: string;
+  idempotency_key: string;
+  kind: 'qa' | 'chat';
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  result: unknown;
+  claimed_by: string | null;
+  claim_expires_at: string | null;
 }
 export interface QuotaSettle {
   remaining: number;
@@ -426,10 +476,21 @@ export interface Repo {
   ): Promise<ConversationRow | null>;
   softDeleteConversation(userId: string, id: string): Promise<boolean>;
 
-  insertMessage(row: Omit<MessageRow, 'id' | 'created_at'>): Promise<MessageRow>;
+  insertMessage(row: MessageInsert): Promise<MessageRow>;
   listMessages(userId: string, conversationId: string): Promise<MessageRow[]>;
   getMessage(userId: string, id: string): Promise<MessageRow | null>;
   setMessageFeedback(userId: string, id: string, feedback: 'up' | 'down' | null): Promise<boolean>;
+  /** 同一事务：意图则失败且不占额度；否则占 qa_daily 并插入。重复 client_key 返回原消息。 */
+  beginUserMessage(input: ChatBeginInput): Promise<ChatBeginResult>;
+  /** 同一事务：取消 queued/running 并释放一次；无消息则记意图；无任务则记意图。 */
+  chatStop(userId: string, clientKey: string): Promise<ChatStopResult>;
+  /** held 才结算或释放。第二次 applied=false。 */
+  finishMessageQuota(
+    userId: string,
+    messageId: string,
+    limit: number,
+    commit: boolean,
+  ): Promise<ChatFinishResult>;
 }
 
 /** 名称唯一冲突（对应唯一索引 *_name_uq）。 */
