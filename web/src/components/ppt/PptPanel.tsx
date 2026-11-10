@@ -13,19 +13,21 @@ import { PPT_TEMPLATE_DEFAULT_ID, TemplateStep } from '@/components/ppt/Template
 import { ENTRY_TITLE_MAX } from '@/lib/code-point-length';
 import { ApiError } from '@/lib/errors';
 import { t, type CopyKey } from '@/lib/i18n';
-import { POLL_MS, QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
+import { POLL_MS, QUOTA_LABEL, qk, useQuota } from '@/lib/api/hooks';
+import { getMe } from '@/lib/auth/api';
 import { createEntry } from '@/lib/knowledge/api';
 import { kqk } from '@/lib/knowledge/queries';
 import { readingTargetName, resolveReadingTarget } from '@/lib/knowledge/reading-target';
 import { track } from '@/lib/track';
 import {
-  createProject,
   generate,
   generateOutline,
   getProject,
   listTemplates,
   saveOutline as savePptOutline,
+  type PptUpdate,
 } from '@/lib/ppt/api';
+import { loadOrCreatePptProject, pptPanelFromProject } from '@/lib/ppt/restore';
 import {
   pptStepMarks,
   pptStepsReducer,
@@ -82,19 +84,18 @@ function outlineContent(pages: OutlinePage[]): string {
     .join('\n\n');
 }
 
-async function loadOrCreateProject(conversationId: string) {
-  const key = `laoji:ppt-project:${conversationId}`;
-  const saved = sessionStorage.getItem(key);
-  if (saved) {
-    try {
-      return await getProject(saved);
-    } catch {
-      sessionStorage.removeItem(key);
-    }
-  }
-  const project = await createProject(conversationId);
-  if (project.id) sessionStorage.setItem(key, project.id);
-  return project;
+function outlineSavable(outline: OutlinePage[]): boolean {
+  return (
+    outline.length >= 3 &&
+    outline.length <= 30 &&
+    outline.every(
+      (page) =>
+        page.title.trim().length > 0 &&
+        page.points.length >= 2 &&
+        page.points.length <= 5 &&
+        page.points.every((point) => point.trim().length > 0),
+    )
+  );
 }
 
 function needsConfirm(err: unknown): boolean {
@@ -133,14 +134,20 @@ export function PptPanel({
   const toast = useToast();
   const kept = useRef(cached != null);
   const seeded = useRef(false);
+  /** 用户已改范围/大纲/模板时，不要用随后到达的项目把这次操作盖掉。 */
+  const touched = useRef(false);
+  const pendingSave = useRef<PptUpdate | null>(null);
   const lock = useRef(false);
   /** 已为当前步上报过。同一步再渲染不改 step；严格模式重放同一 effect 时不再发。 */
   const entered = useRef<PptStep | null>(null);
   const quota = useQuota();
   const pptQuota = quota.item('ppt_daily');
+  const me = useQuery({ queryKey: qk.me, queryFn: getMe, retry: false });
+  const userId = me.data?.id ?? '';
   const created = useQuery({
-    queryKey: ['ppt', 'create', conversationId],
-    queryFn: () => loadOrCreateProject(conversationId),
+    queryKey: ['ppt', 'create', conversationId, userId],
+    queryFn: () => loadOrCreatePptProject(userId, conversationId),
+    enabled: me.isFetched,
     staleTime: Infinity,
     retry: false,
   });
@@ -178,30 +185,9 @@ export function PptPanel({
 
   useEffect(() => {
     const project = created.data;
-    if (!project || kept.current || seeded.current) return;
+    if (!project || kept.current || seeded.current || touched.current) return;
     seeded.current = true;
-    const outline = project.outline;
-    const restored = project.status === 'succeeded' && (outline?.length ?? 0) >= 3;
-    dispatch({
-      type: 'sync',
-      patch: restored
-        ? {
-            scope: project.scope,
-            outline,
-            templateId: project.template_id ?? PPT_TEMPLATE_DEFAULT_ID,
-            templateSelected: true,
-            status: 'succeeded',
-            step: 'generate',
-            generated: true,
-            scopeConfirmed: true,
-            stale_flags: project.stale_flags,
-          }
-        : {
-            scope: project.scope,
-            templateId: project.template_id ?? PPT_TEMPLATE_DEFAULT_ID,
-            status: project.status,
-          },
-    });
+    dispatch({ type: 'sync', patch: pptPanelFromProject(project) });
   }, [created.data]);
 
   useEffect(() => {
@@ -218,6 +204,23 @@ export function PptPanel({
     }, 180_000);
     return () => window.clearTimeout(timer);
   }, [state.status]);
+
+  useEffect(() => {
+    const body = pendingSave.current;
+    if (!projectId || !body) return;
+    pendingSave.current = null;
+    void savePptOutline(projectId, body).catch(() => undefined);
+  }, [projectId]);
+
+  const saveQuiet = (body: PptUpdate) => {
+    touched.current = true;
+    if (!projectId) {
+      pendingSave.current = body;
+      return;
+    }
+    pendingSave.current = null;
+    void savePptOutline(projectId, body).catch(() => undefined);
+  };
 
   const showCommonError = () => {
     setFault('common.error');
@@ -414,10 +417,17 @@ export function PptPanel({
       {fault ? <ErrorText copyKey={fault} /> : null}
       {state.step === 'scope' ? (
         <ScopeFields
+          key={state.scopeConfirmed ? 'set' : 'open'}
           scope={state.scope}
           locked={state.scopeConfirmed}
-          onEdit={(next) => dispatch({ type: 'editScope', scope: next })}
-          onConfirm={(next) => dispatch({ type: 'confirmScope', scope: next })}
+          onEdit={(next) => {
+            dispatch({ type: 'editScope', scope: next });
+            saveQuiet({ scope: next, step: 'scope' });
+          }}
+          onConfirm={(next) => {
+            dispatch({ type: 'confirmScope', scope: next });
+            saveQuiet({ scope: next, step: 'scope' });
+          }}
           onNext={makeOutline}
           outlining={outlining}
         />
@@ -425,7 +435,10 @@ export function PptPanel({
       {state.step === 'outline' && state.outline ? (
         <OutlineStep
           outline={state.outline}
-          onChange={(outline) => dispatch({ type: 'sync', patch: { outline } })}
+          onChange={(outline) => {
+            dispatch({ type: 'sync', patch: { outline } });
+            if (outlineSavable(outline)) saveQuiet({ outline, step: 'outline' });
+          }}
           onNext={() => {
             const outline = state.outline;
             if (!outline) return;
@@ -443,9 +456,10 @@ export function PptPanel({
           loadState={templateLoadState}
           onRetry={() => void templates.refetch()}
           value={state.templateSelected ? state.templateId : null}
-          onSelect={(templateId) =>
-            dispatch({ type: 'sync', patch: { templateId, templateSelected: true } })
-          }
+          onSelect={(templateId) => {
+            dispatch({ type: 'sync', patch: { templateId, templateSelected: true } });
+            saveQuiet({ template_id: templateId, step: 'template' });
+          }}
           onNext={enterGenerate}
         />
       ) : null}
