@@ -200,8 +200,28 @@ describe('面试准备页面', () => {
     expect(screen.queryByTestId('match-score')).toBeNull();
     expect(screen.getByRole('button', { name: '上传简历' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '写自述' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: '去记录' }).getAttribute('href')).toBe('/knowledge/new');
+    const record = screen.getByRole('link', { name: '去记录' });
+    const recordHref = record.getAttribute('href') ?? '';
+    const recordQuery = new URLSearchParams(recordHref.split('?')[1] ?? '');
+    expect(recordQuery.get('job_card_id')).toBe(card.id);
+    expect(recordQuery.has('checklist_item_id')).toBe(false);
+    expect(recordQuery.has('space_id')).toBe(false);
+    expect(recordQuery.has('category_id')).toBe(false);
     expect(screen.getByTestId('prep-stage').querySelector('img')).toBeNull();
+    nav.search = recordHref.split('?')[1] ?? '';
+    renderApp(
+      <KnowledgeShell>
+        <KnowledgeNewPage />
+      </KnowledgeShell>,
+    );
+    const back = await screen.findByTestId('prep-return');
+    expect(back.textContent).toBe('面试准备');
+    expect(back.getAttribute('href')).toBe(`/prep/match?job_card_id=${card.id}`);
+    expect(
+      new URLSearchParams((back.getAttribute('href') ?? '').split('?')[1] ?? '').has(
+        'checklist_item_id',
+      ),
+    ).toBe(false);
   });
 
   it('AC-09-8 勾选刷新后仍在，去补笔记预填空间和分类', async () => {
@@ -244,6 +264,12 @@ describe('面试准备页面', () => {
     const drawerText = (screen.getByTestId('drawer-text') as HTMLTextAreaElement).value;
     expect(drawerText).not.toContain(String(card.id));
     expect(drawerText).not.toContain(itemId);
+    const back = screen.getByTestId('prep-return');
+    expect(back.textContent).toBe('面试准备');
+    const backQuery = new URLSearchParams((back.getAttribute('href') ?? '').split('?')[1] ?? '');
+    expect(back.getAttribute('href')?.startsWith('/prep/match?')).toBe(true);
+    expect(backQuery.get('job_card_id')).toBe(card.id);
+    expect(backQuery.get('checklist_item_id')).toBe(itemId);
   });
 
   it('AC-09-9 步骤 1 失败提示失败且不扣次，可以重新生成', async () => {

@@ -95,6 +95,9 @@ export function MatchView({
       (card.match?.skills?.length ?? 0) > 0);
   const checklist = card.plan?.checklist ?? [];
   const done = checklist.filter((item) => item.done).length;
+  const recordHref = card.id
+    ? `/knowledge/new?${new URLSearchParams({ job_card_id: card.id }).toString()}`
+    : '/knowledge/new';
   return (
     <div data-testid="match-panel" className="rounded bg-card p-4 shadow-card">
       <h2 className="text-base text-ink">简历匹配度</h2>
@@ -111,7 +114,7 @@ export function MatchView({
             <Button type="button" variant="secondary" onClick={() => onUpload()}>
               写自述
             </Button>
-            <Link href="/knowledge/new">去记录</Link>
+            <Link href={recordHref}>去记录</Link>
           </div>
         </div>
       )}
