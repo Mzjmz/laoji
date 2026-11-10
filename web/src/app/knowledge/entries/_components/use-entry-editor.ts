@@ -48,7 +48,7 @@ export function useEntryEditor(entryId: string) {
   const [restore, setRestore] = useState<Draft | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
+  const [error, setError] = useState<ApiError | 'other' | null>(null);
   const [saving, setSaving] = useState(false);
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
 
@@ -116,7 +116,7 @@ export function useEntryEditor(entryId: string) {
       if (isVersionConflict(e)) {
         if (key) setSavedAt(saveDraft(key, fields, base.version).savedAt);
         setConflict(true);
-      } else setError(e instanceof ApiError ? e : null);
+      } else setError(e instanceof ApiError ? e : 'other');
     } finally {
       setSaving(false);
     }

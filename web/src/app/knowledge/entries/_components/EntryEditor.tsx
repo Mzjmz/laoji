@@ -94,7 +94,11 @@ export function EntryEditor({ entryId }: { entryId: string }) {
           </Button>
         </div>
       </header>
-      {ed.error && <ErrorText error={ed.error} />}
+      {ed.error === 'other' ? (
+        <ErrorText copyKey="common.error" />
+      ) : (
+        ed.error && <ErrorText error={ed.error} />
+      )}
       <label className="flex flex-col gap-1 text-xs text-fg-2">
         标题
         <Input
