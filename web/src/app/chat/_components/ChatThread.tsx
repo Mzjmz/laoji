@@ -57,6 +57,10 @@ export function ChatThread() {
   const [useKb, setUseKb] = useState(false);
   const [spaceId, setSpaceId] = useState('');
   const [mutError, setMutError] = useState<unknown>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  useEffect(() => {
+    if (id) setPending(null);
+  }, [id]);
   useEffect(() => {
     if (detail.data) setUseKb(!!detail.data.use_kb);
   }, [detail.data]);
@@ -81,6 +85,7 @@ export function ChatThread() {
     setMutError(null);
     let convId = id;
     if (!convId) {
+      setPending(content);
       try {
         const c = await createConversation({
           type: 'chat',
@@ -90,6 +95,7 @@ export function ChatThread() {
         convId = c.id!;
         router.replace(`/chat?c=${convId}`);
       } catch (e) {
+        setPending(null);
         setMutError(e);
         return;
       }
@@ -126,7 +132,7 @@ export function ChatThread() {
     }
   };
 
-  const empty = list.isSuccess && (list.data.items?.length ?? 0) === 0 && !id;
+  const empty = list.isSuccess && (list.data.items?.length ?? 0) === 0 && !id && !pending;
   const messages = detail.data?.messages ?? [];
   const phase = detailPhase(id, detail);
 
@@ -158,7 +164,9 @@ export function ChatThread() {
         </select>
       )}
       <ChatMutationError error={mutError} />
-      {empty ? (
+      {pending && !id ? (
+        <div data-pending="user">{pending}</div>
+      ) : empty ? (
         <div data-cell="S20">
           <EmptyState
             pose="wave"
