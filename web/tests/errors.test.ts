@@ -527,7 +527,13 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(t('organize.running')).toBe(COPY['organize.running']);
     expect(COPY['ppt.outline_generating']).toBe('正在生成大纲，完成后自动进入下一步…');
     expect(COPY['reading.kb_saved']).toBe('已存入知识库「{书名}」，共 {n} 条');
-    expect(Object.keys(COPY)).toHaveLength(105);
+    expect(COPY['trial.bridge_notice']).toBe(
+      '试用模式：每一步 AI 由本机 Grok Build 处理，可能要几分钟。请等它完成，不要重复提交。',
+    );
+    expect(COPY['about.embedding_mock']).toBe(
+      '试用模式：检索使用模拟向量，只能按关键词找到条目，不是真实语义检索。',
+    );
+    expect(Object.keys(COPY)).toHaveLength(107);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(

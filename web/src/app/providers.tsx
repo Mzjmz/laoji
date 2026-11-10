@@ -9,6 +9,7 @@ import { registerErrorSink } from '@/lib/errors';
 import { t } from '@/lib/i18n';
 import { API_MOCKING } from '@/lib/env';
 import { track } from '@/lib/track';
+import { TrialBridgeProvider } from '@/components/shell/trial-bridge';
 import { ToastProvider, useToast } from '@/components/ui/Toast';
 
 /** 把 toast / 跳登录接到 handleApiError 与 client 的 401 刷新失败。 */
@@ -31,7 +32,13 @@ function GlobalSinks() {
   return null;
 }
 
-export function Providers({ children }: { children: ReactNode }) {
+export function Providers({
+  children,
+  trialBridge = false,
+}: {
+  children: ReactNode;
+  trialBridge?: boolean;
+}) {
   const [qc] = useState(makeQueryClient);
   const [ready, setReady] = useState(!API_MOCKING);
   useEffect(() => {
@@ -45,11 +52,13 @@ export function Providers({ children }: { children: ReactNode }) {
   }, [ready]);
   if (!ready) return null;
   return (
-    <QueryClientProvider client={qc}>
-      <ToastProvider>
-        <GlobalSinks />
-        {children}
-      </ToastProvider>
-    </QueryClientProvider>
+    <TrialBridgeProvider value={trialBridge}>
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <GlobalSinks />
+          {children}
+        </ToastProvider>
+      </QueryClientProvider>
+    </TrialBridgeProvider>
   );
 }

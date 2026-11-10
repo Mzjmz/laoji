@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、104 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、107 条文案。
 
 ## 文案
 
@@ -111,6 +111,8 @@
 | chat.example_3 | Flink 反压是怎么回事？ |
 | auth.local_mailbox_hint | 本机试用：验证码发到本机收件箱 http://127.0.0.1:55324（桌面「老己-收验证码」），不会发到你的真实邮箱 |
 | ppt.outline_generating | 正在生成大纲，完成后自动进入下一步… |
+| trial.bridge_notice | 试用模式：每一步 AI 由本机 Grok Build 处理，可能要几分钟。请等它完成，不要重复提交。 |
+| about.embedding_mock | 试用模式：检索使用模拟向量，只能按关键词找到条目，不是真实语义检索。 |
 
 ## 错误码
 
