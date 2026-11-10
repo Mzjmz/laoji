@@ -44,10 +44,21 @@ export function canRetryJobCard(c?: { phase?: JobCardPhase | null } | null): boo
   return c?.phase === 'awaiting_retry';
 }
 
-/** 岗位卡还在推进中（phase=running，服务端自动 1→2→3），前端继续轮询。刷新页面后重新挂载即继续轮询。 */
-export function isJobCardInFlight(c?: Pick<JobCard, 'analyze_status' | 'step_status' | 'phase'>) {
+/**
+ * 岗位卡还在推进中就继续轮询：phase=running、analyze_status=generating、
+ * 任一步 step_status=running，或押题 questions_status=generating。
+ * 刷新后重新挂载也继续，生成中的押题不会被当成已完成。
+ */
+export function isJobCardInFlight(
+  c?: Pick<JobCard, 'analyze_status' | 'step_status' | 'phase' | 'questions_status'>,
+) {
   if (!c) return false;
-  if (c.phase === 'running' || c.analyze_status === 'generating') return true;
+  if (
+    c.phase === 'running' ||
+    c.analyze_status === 'generating' ||
+    c.questions_status === 'generating'
+  )
+    return true;
   const s = c.step_status;
   return !!s && Object.values(s).some((v) => v === 'running');
 }

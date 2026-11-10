@@ -533,7 +533,8 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(COPY['about.embedding_mock']).toBe(
       '试用模式：检索使用模拟向量，只能按关键词找到条目，不是真实语义检索。',
     );
-    expect(Object.keys(COPY)).toHaveLength(107);
+    expect(COPY['prep.questions_generating']).toBe('正在生成押题，完成后自动显示…');
+    expect(Object.keys(COPY)).toHaveLength(108);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(

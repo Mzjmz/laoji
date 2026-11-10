@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、107 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、108 条文案。
 
 ## 文案
 
@@ -48,6 +48,7 @@
 | prep.jd_too_long | JD 内容过长，请缩短后再试 |
 | prep.title_too_long | 岗位名称过长，请缩短后再试 |
 | prep.generating | 正在分析岗位，大约需要 1 分钟… |
+| prep.questions_generating | 正在生成押题，完成后自动显示… |
 | prep.failed | 生成失败，可以重试，本次不扣次数 |
 | prep.circuit_open | AI 服务暂时维护中，请稍后再试，本次不扣次数。 |
 | prep.too_fast | 操作太频繁，请 1 分钟后再试 |

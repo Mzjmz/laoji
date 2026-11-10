@@ -2,10 +2,12 @@
 import { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
 import { qk, QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
 import { generateQuestions, patchQuestion, type QuestionStatus } from '@/lib/api/prep';
-import { t } from '@/lib/i18n';
+import { handleApiError } from '@/lib/errors';
+import { t, type CopyKey } from '@/lib/i18n';
 import {
   groupQuestions,
   isPracticeStatus,
@@ -84,14 +86,32 @@ export function QuestionsView({ card }: { card: PrepCard }) {
   );
 }
 
-/** questions_daily 用尽时再生成置灰（S36）。仍有次数才 POST。 */
+/** questions_daily 用尽时再生成置灰（S36）。仍有次数才 POST。失败行内红字并刷新额度。 */
 function Regenerate({ card }: { card: PrepCard }) {
   const quota = useQuota();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [errorKey, setErrorKey] = useState<CopyKey | null>(null);
   const left = quota.item('questions_daily');
   const exhausted = !!left && (left.remaining ?? 0) <= 0;
+  const generating = busy || card.questions_status === 'generating';
   const again = (card.questions?.length ?? 0) > 0 || card.questions_status === 'ready';
+  async function run() {
+    const id = card.id;
+    if (!id) return;
+    setBusy(true);
+    setErrorKey(null);
+    try {
+      await generateQuestions(id);
+      await qc.invalidateQueries({ queryKey: qk.jobCard(id) });
+    } catch (e) {
+      const r = handleApiError(e, 'prep', { 功能: QUOTA_LABEL.questions_daily });
+      setErrorKey(r.key);
+      await Promise.resolve(quota.refresh()).catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div className="flex flex-col items-start gap-2">
       {exhausted && (
@@ -99,24 +119,41 @@ function Regenerate({ card }: { card: PrepCard }) {
           {t('quota.exhausted', { 功能: QUOTA_LABEL.questions_daily })}
         </p>
       )}
-      <QuotaBlockedClick blocked={exhausted} quotaKey="questions_daily">
-        <Button
-          type="button"
-          data-testid="questions-generate"
-          data-cell={exhausted ? 'S36' : undefined}
-          className={exhausted ? 'pointer-events-none' : undefined}
-          disabled={exhausted || busy || card.questions_status === 'generating'}
-          onClick={() => {
-            if (exhausted || busy || !card.id) return;
-            setBusy(true);
-            void generateQuestions(card.id)
-              .then(() => qc.invalidateQueries({ queryKey: qk.jobCard(card.id!) }))
-              .finally(() => setBusy(false));
-          }}
-        >
-          {again ? '重新生成' : '生成'}
-        </Button>
-      </QuotaBlockedClick>
+      <div className="flex flex-wrap items-center gap-2">
+        <QuotaBlockedClick blocked={exhausted} quotaKey="questions_daily">
+          <Button
+            type="button"
+            data-testid="questions-generate"
+            data-cell={exhausted ? 'S36' : undefined}
+            className={exhausted ? 'pointer-events-none' : undefined}
+            disabled={exhausted || generating}
+            onClick={() => {
+              if (exhausted || generating || !card.id) return;
+              void run();
+            }}
+          >
+            {again ? '重新生成' : '生成'}
+          </Button>
+        </QuotaBlockedClick>
+        {generating && (
+          <p
+            data-testid="questions-generating"
+            data-copy-key="prep.questions_generating"
+            aria-live="polite"
+            aria-busy="true"
+            className="text-sm text-fg-2"
+          >
+            {t('prep.questions_generating')}
+          </p>
+        )}
+      </div>
+      {errorKey && (
+        <ErrorText
+          copyKey={errorKey}
+          vars={{ 功能: QUOTA_LABEL.questions_daily }}
+          data-testid="questions-error"
+        />
+      )}
     </div>
   );
 }
