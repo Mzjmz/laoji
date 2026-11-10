@@ -79,7 +79,9 @@ describe('chat llm_call_log.counted', () => {
     expect(qaCell(bad.repo)).toEqual({ used: 0, reserved: 0 });
     expect(bad.log.rows.length).toBeGreaterThan(0);
     expect(bad.log.rows.every((row) => row.ok === false && row.counted === false)).toBe(true);
-    expect(bad.repo.messages).toHaveLength(0);
+    // PR-2: 用户消息在模型调用前入库；失败仍不结算、不写 counted。
+    expect(bad.repo.messages).toMatchObject([{ role: 'user', status: 'ok', content: '今天怎么安排' }]);
+    expect(bad.repo.messages.some((row) => row.role === 'assistant')).toBe(false);
     const reread = await bad.ctx.repo.getQuotaUsage(UID, DAY);
     expect(reread.find((row) => row.key === 'qa_daily')).toMatchObject({ used: 0, reserved: 0 });
   });
