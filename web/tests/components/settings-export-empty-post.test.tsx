@@ -86,12 +86,14 @@ describe('列表非空时 POST EXPORT_EMPTY', () => {
   beforeEach(() => {
     posts.length = 0;
     polls.length = 0;
+    localStorage.clear();
     resetExportMock();
     mockKnowledge.reset();
   });
 
   afterEach(() => {
     cleanup();
+    localStorage.clear();
   });
 
   it('AC-14-3 列表非空且 POST 返回 EXPORT_EMPTY 时显示 export.empty，按钮置灰，不轮询', async () => {

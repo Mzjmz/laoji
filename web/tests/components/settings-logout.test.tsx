@@ -133,14 +133,16 @@ describe('AC-15-2 F15 设置页退出登录', () => {
     expect(calls.some((line) => /\/account\b|\/users\b|deactivate/i.test(line))).toBe(false);
   });
 
-  it('AC-15-2 退出登录只清除 laoji:draft 前缀，其他本地数据保留', async () => {
+  it('AC-15-2 退出登录清掉草稿和导出任务，其他本地数据保留', async () => {
     seedLocal();
+    localStorage.setItem('laoji:export-job:u1', 'job-1');
     renderPage();
     await confirmLogout();
     await waitFor(() => {
       expect(localStorage.getItem('laoji:draft:u1:entry:e1')).toBeNull();
     });
     expect(localStorage.getItem('laoji:draft-owner')).toBeNull();
+    expect(localStorage.getItem('laoji:export-job:u1')).toBeNull();
     expect(localStorage.getItem('laoji:pref:theme')).toBe('keep');
     expect(getAccessToken()).toBeNull();
     expect(replace).toHaveBeenCalledWith('/login');

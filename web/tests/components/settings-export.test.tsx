@@ -88,11 +88,13 @@ beforeEach(() => {
   posts.length = 0;
   nextGetExpires = false;
   nav.path = '/settings/export';
+  localStorage.clear();
   vi.spyOn(window, 'open').mockImplementation(() => null);
 });
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
 });
 

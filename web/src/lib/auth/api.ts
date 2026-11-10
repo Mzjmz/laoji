@@ -53,8 +53,11 @@ export async function refreshSession(): Promise<Session | null> {
   }
 }
 
-/** 本地按前缀清理的数据（草稿等，laoji:draft:<userId>:...）；退出登录时清掉，避免下一个账号看到 */
-export const LOGOUT_CLEAR_PREFIXES = ['laoji:draft'];
+/**
+ * 本地按前缀清理的数据。草稿是 laoji:draft:<userId>:...，
+ * 导出任务是 laoji:export-job:<userId>。退出登录时清掉，避免下一个账号看到。
+ */
+export const LOGOUT_CLEAR_PREFIXES = ['laoji:draft', 'laoji:export-job'];
 export function clearLocalOnLogout() {
   if (typeof window === 'undefined') return;
   const s = window.localStorage;
