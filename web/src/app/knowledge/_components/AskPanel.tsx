@@ -18,8 +18,10 @@ import {
   type Message,
   type Scope,
 } from '@/lib/chat/api';
+import { ApiError } from '@/lib/errors';
 import { confirmOrganize, type EntryInput, type OrganizeResult } from '@/lib/knowledge/api';
 import { runOrganize } from '@/lib/knowledge/organize';
+import { organizeErrorKey } from '@/lib/knowledge/organize-errors';
 import { useCategories, useSpaces } from '@/lib/knowledge/queries';
 import { narrowPage, narrowSelect } from '@/lib/responsive';
 import { useKbSelection } from './use-kb-selection';
@@ -33,6 +35,13 @@ import {
 } from '@/app/chat/_components/turn';
 
 const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-ink ${narrowSelect}`;
+
+/** 创建/更新会话失败：ApiError 走对照表，断网等其余错误用 common.error。 */
+function AskMutationError({ error }: { error: unknown }) {
+  if (error instanceof ApiError) return <ErrorText error={error} />;
+  if (error) return <ErrorText copyKey="common.error" />;
+  return null;
+}
 
 export function AskPanel() {
   const qc = useQueryClient();
@@ -58,7 +67,9 @@ export function AskPanel() {
     enabled: !!id,
   });
   const [text, setText] = useState('');
+  const [sendErr, setSendErr] = useState<unknown>(null);
   const [org, setOrg] = useState<OrganizeResult | null>(null);
+  const [orgErr, setOrgErr] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   // 首问的详情 GET 可能还没有 data。refetchQueries 的 cancelRefetch 这时不会取消它，
   // 空列表会被 staleTime 留住。先取消，再强制取回这次流落下的消息。
@@ -79,27 +90,40 @@ export function AskPanel() {
         : { mode: 'space', space_id: current }) as Scope;
 
   const submit = async (content: string, retryOf?: string) => {
+    setSendErr(null);
     let convId = id;
-    if (!convId) {
-      const c = await createConversation({ type: 'qa', use_kb: true, space_scope: scope() });
-      convId = c.id!;
-      // 观察者挂上时数据仍新鲜，不会再发一次和流重叠的 GET。
-      qc.setQueryData(['conversation', convId], { ...c, messages: [] });
-      setPicked(convId);
-    } else {
-      await updateConversation(convId, { use_kb: true, space_scope: scope() });
+    try {
+      if (!convId) {
+        const c = await createConversation({ type: 'qa', use_kb: true, space_scope: scope() });
+        convId = c.id!;
+        // 观察者挂上时数据仍新鲜，不会再发一次和流重叠的 GET。
+        qc.setQueryData(['conversation', convId], { ...c, messages: [] });
+        setPicked(convId);
+      } else {
+        await updateConversation(convId, { use_kb: true, space_scope: scope() });
+      }
+    } catch (e) {
+      setSendErr(e);
+      return;
     }
+    // 失败留在输入框。只有即将发出才清空。
     if (!retryOf) setText('');
     turn.send(convId, content, retryOf);
   };
 
   const save = async (m: Message) => {
-    const r = await runOrganize({ source: { text: m.content || '问答' } });
-    const spaceId = defaultSpaceId;
-    setSaveSpaceId(spaceId);
-    setSaveCategoryId(mode === 'categories' && cat ? cat : (saveCats.data?.[0]?.id ?? ''));
-    setSaveErr(false);
-    setOrg(r);
+    setOrgErr(null);
+    try {
+      const r = await runOrganize({ source: { text: m.content || '问答' } });
+      const spaceId = defaultSpaceId;
+      setSaveSpaceId(spaceId);
+      setSaveCategoryId(mode === 'categories' && cat ? cat : (saveCats.data?.[0]?.id ?? ''));
+      setSaveErr(false);
+      setOrg(r);
+    } catch (e) {
+      // 整理失败不打开空确认框，回答气泡留着。
+      setOrgErr(e);
+    }
   };
   useEffect(() => {
     const list = saveCats.data;
@@ -136,6 +160,7 @@ export function AskPanel() {
   };
 
   const messages = detail.data?.messages ?? [];
+  const orgFault = orgErr ? organizeErrorKey(orgErr) : null;
   return (
     <div data-page="P08" className={`flex h-full flex-col gap-3 p-4 ${narrowPage}`}>
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -194,6 +219,8 @@ export function AskPanel() {
         <ErrorText copyKey="quota.exhausted" vars={{ 功能: QUOTA_LABEL.qa_daily }} />
       )}
       <TurnFailure err={turn.err} messages={messages} onRetry={(retryOf) => turn.retry(retryOf)} />
+      <AskMutationError error={sendErr} />
+      {orgFault && <ErrorText copyKey={orgFault.key} vars={orgFault.vars} />}
       <Disclaimer />
       <Composer
         value={text}
