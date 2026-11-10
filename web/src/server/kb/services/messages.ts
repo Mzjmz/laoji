@@ -255,12 +255,14 @@ export async function sendMessage(
     })),
     { role: 'user', content: wrapUser(maskPiiPlaceholders(promptContent, maskTally)) },
   ];
+  // 成功才结算 qa_daily。网关只在 ok 时写下 counted；失败或中断仍是 false，与 release 一致。
   const req: GatewayRequest = {
     scene: conv.type,
     user_id: ctx.userId,
     messages,
     signal,
     redacted_count: maskTally.count,
+    counted: true,
   };
   let userSaved = false;
   async function saveUser() {
