@@ -2,6 +2,7 @@
 /** T86-03b：关掉 /knowledge/new 后，未确认的整理结果从 GET /organize 回到抽屉。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { elapsedParts } from '@/app/knowledge/_components/OrganizeActivity';
 import { KnowledgeShell } from '@/app/knowledge/_components/KnowledgeShell';
 import KnowledgeNewPage from '@/app/knowledge/new/page';
 import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/mocks/prep/ids';
@@ -23,13 +24,15 @@ function task(
   partial: Pick<MockOrganizeTask, 'status' | 'confirmed' | 'createdAt'> & {
     text: string;
     title: string;
+    error?: string;
+    items?: MockOrganizeTask['result']['items'];
   },
 ): MockOrganizeTask {
   return {
     result: {
       task_id: OPEN,
       original_text: partial.text,
-      items: [{ title: partial.title, content_md: '正文' }],
+      items: partial.items ?? [{ title: partial.title, content_md: '正文' }],
       duplicates: [],
     },
     status: partial.status,
@@ -40,7 +43,18 @@ function task(
     source: { text: partial.text },
     allowSplit: true,
     createdAt: partial.createdAt,
+    ...(partial.error ? { error: partial.error } : {}),
   };
+}
+
+async function pasteAndOrganize(text: string) {
+  renderNew();
+  const area = (await screen.findByTestId('drawer-text')) as HTMLTextAreaElement;
+  fireEvent.change(area, { target: { value: text } });
+  await waitFor(() =>
+    expect((screen.getByTestId('organize') as HTMLButtonElement).disabled).toBe(false),
+  );
+  fireEvent.click(screen.getByTestId('organize'));
 }
 
 beforeEach(() => {
@@ -110,5 +124,107 @@ describe('T86-03b /knowledge/new 恢复未确认整理', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '整理结果' })).toBeNull());
     expect(screen.getByRole('dialog', { name: '录入' })).toBeTruthy();
     expect(mockKnowledge.state.tasks.get(OPEN)?.confirmed).toBe(false);
+  });
+});
+
+describe('FX91-01 整理进行中和失败恢复', () => {
+  it('elapsedParts 把等待折成分和秒，不足一分钟也是 0 分', () => {
+    const start = '2026-10-28T02:00:00.000Z';
+    const at = Date.parse(start);
+    expect(elapsedParts(start, at + 130000)).toEqual({ m: 2, s: 10 });
+    expect(elapsedParts(start, at)).toEqual({ m: 0, s: 0 });
+    expect(elapsedParts(start, at - 5000)).toEqual({ m: 0, s: 0 });
+    expect(elapsedParts('nope', at)).toEqual({ m: 0, s: 0 });
+  });
+
+  it('进行中恢复原文、已进行和停止，点击停止不会变成失败', async () => {
+    mockKnowledge.state.tasks.set(
+      OPEN,
+      task({
+        text: '还在整理的原文',
+        title: '不会出现',
+        status: 'running',
+        confirmed: false,
+        createdAt: new Date(Date.now() - 130000).toISOString(),
+        items: [],
+      }),
+    );
+    renderNew();
+    const dialog = await screen.findByRole('dialog', { name: '录入' });
+    await waitFor(() => {
+      expect((screen.getByTestId('drawer-text') as HTMLTextAreaElement).value).toBe(
+        '还在整理的原文',
+      );
+      expect((screen.getByTestId('drawer-space') as HTMLSelectElement).value).not.toBe('');
+    });
+    expect(document.querySelector('[data-copy-key="organize.running"]')).toBeTruthy();
+    expect(document.querySelector('[data-copy-key="common.elapsed"]')?.textContent ?? '').toMatch(
+      /已进行 \d+ 分 \d+ 秒/,
+    );
+    const stop = screen.getByTestId('organize-stop');
+    expect(stop.getAttribute('data-copy-key')).toBe('common.stop');
+    expect((stop as HTMLButtonElement).disabled).toBe(true);
+    expect(dialog.textContent ?? '').not.toContain('60 秒');
+    expect(dialog.textContent ?? '').not.toContain('1 分钟');
+    expect(screen.queryByTestId('organize-item')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '整理结果' })).toBeNull();
+    fireEvent.click(stop);
+    expect(screen.queryByTestId('organize-error')).toBeNull();
+    expect(document.querySelector('[data-copy-key="organize.running"]')).toBeTruthy();
+    expect((screen.getByTestId('organize') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('build_failed 关掉再开仍是原文和一条失败，重试同一原文，放弃后不再出现，不扣次', async () => {
+    const text = '桥接失败的原文 [mock:build_failed]';
+    const before = mockKnowledge.state.entries.filter((row) => !row.deleted).length;
+    await pasteAndOrganize(text);
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-copy-key="ai.failed"]')).toHaveLength(1),
+    );
+    expect(mockKnowledge.state.organizeUsed).toBe(0);
+    expect(screen.getByTestId('organize-retry')).toBeTruthy();
+    expect(screen.getByTestId('organize-abandon')).toBeTruthy();
+    expect(document.querySelector('[data-copy-key="common.no_charge"]')).toBeTruthy();
+    expect(screen.queryByTestId('organize-item')).toBeNull();
+    expect(screen.getByRole('dialog', { name: '录入' }).textContent ?? '').not.toContain('60 秒');
+
+    cleanup();
+    renderNew();
+    expect(await screen.findByRole('dialog', { name: '录入' })).toBeTruthy();
+    await waitFor(() =>
+      expect((screen.getByTestId('drawer-text') as HTMLTextAreaElement).value).toBe(text),
+    );
+    expect(document.querySelectorAll('[data-copy-key="ai.failed"]')).toHaveLength(1);
+    expect(screen.queryByTestId('organize-item')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '整理结果' })).toBeNull();
+    const retry = screen.getByTestId('organize-retry') as HTMLButtonElement;
+    const abandon = screen.getByTestId('organize-abandon') as HTMLButtonElement;
+    await waitFor(() => expect(retry.disabled).toBe(false));
+    expect(abandon.disabled).toBe(false);
+    expect(mockKnowledge.state.organizeUsed).toBe(0);
+
+    const tasksBefore = mockKnowledge.state.tasks.size;
+    fireEvent.click(retry);
+    await waitFor(() => {
+      expect(mockKnowledge.state.tasks.size).toBe(tasksBefore + 1);
+      expect((screen.getByTestId('organize') as HTMLButtonElement).disabled).toBe(false);
+    });
+    expect(document.querySelectorAll('[data-copy-key="ai.failed"]')).toHaveLength(1);
+    expect((screen.getByTestId('drawer-text') as HTMLTextAreaElement).value).toBe(text);
+    expect(mockKnowledge.state.organizeUsed).toBe(0);
+    expect(mockKnowledge.state.entries.filter((row) => !row.deleted)).toHaveLength(before);
+
+    fireEvent.click(screen.getByTestId('organize-abandon'));
+    await waitFor(() => expect(document.querySelector('[data-copy-key="ai.failed"]')).toBeNull());
+    expect((screen.getByTestId('drawer-text') as HTMLTextAreaElement).value).toBe(text);
+    expect(mockKnowledge.state.entries.filter((row) => !row.deleted)).toHaveLength(before);
+    expect([...mockKnowledge.state.tasks.values()].every((row) => row.confirmed)).toBe(true);
+
+    cleanup();
+    renderNew();
+    expect(await screen.findByRole('dialog', { name: '录入' })).toBeTruthy();
+    expect(document.querySelector('[data-copy-key="ai.failed"]')).toBeNull();
+    expect((screen.getByTestId('drawer-text') as HTMLTextAreaElement).value).toBe('');
+    expect(screen.queryByRole('dialog', { name: '整理结果' })).toBeNull();
   });
 });
