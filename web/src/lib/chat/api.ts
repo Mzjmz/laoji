@@ -137,6 +137,68 @@ export const setFeedback = (messageId: string, feedback: 'up' | 'down' | null) =
     body: { feedback },
   });
 
+const HIDDEN_KEY = 'fx-chat-hidden-conv';
+const EMPTY_HIDDEN: ReadonlySet<string> = new Set();
+const hiddenListen = new Set<() => void>();
+let cachedRaw: string | null = null;
+let cachedIds: ReadonlySet<string> = EMPTY_HIDDEN;
+
+function readHiddenRaw(): string {
+  try {
+    if (typeof sessionStorage === 'undefined') return '';
+    return sessionStorage.getItem(HIDDEN_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function parseHidden(raw: string): ReadonlySet<string> {
+  if (!raw) return EMPTY_HIDDEN;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return EMPTY_HIDDEN;
+    const ids = new Set<string>();
+    for (const id of parsed) if (typeof id === 'string' && id) ids.add(id);
+    return ids.size > 0 ? ids : EMPTY_HIDDEN;
+  } catch {
+    return EMPTY_HIDDEN;
+  }
+}
+
+/** 空标题且应从列表拿掉的会话。每次读取都对上 sessionStorage，刷新的首帧就能滤掉。 */
+export function hiddenConversationIds(): ReadonlySet<string> {
+  const raw = readHiddenRaw();
+  if (raw === cachedRaw) return cachedIds;
+  cachedRaw = raw;
+  cachedIds = parseHidden(raw);
+  return cachedIds;
+}
+
+/** SSR 没有 sessionStorage。快照必须是稳定引用，避免服务端渲染反复拿到新 Set。 */
+export function serverHiddenConversationIds(): ReadonlySet<string> {
+  return EMPTY_HIDDEN;
+}
+
+export function subscribeHidden(fn: () => void): () => void {
+  hiddenListen.add(fn);
+  return () => void hiddenListen.delete(fn);
+}
+
+export function hideConversation(id: string) {
+  if (!id || hiddenConversationIds().has(id)) return;
+  const ids = new Set(hiddenConversationIds());
+  ids.add(id);
+  const raw = JSON.stringify([...ids]);
+  try {
+    sessionStorage.setItem(HIDDEN_KEY, raw);
+  } catch {
+    /* 没有 sessionStorage 时只留在这次页面 */
+  }
+  cachedRaw = raw;
+  cachedIds = ids;
+  hiddenListen.forEach((fn) => fn());
+}
+
 /** 重试：带 retry_of=被中断的 assistant 消息 id，不自动续传。 */
 export function sendStream(
   convId: string,
