@@ -337,7 +337,7 @@ describe('local trial', () => {
   it('启动器映射 API_URL，且 Stop 下不直接跑 npx supabase', () => {
     const text = fs.readFileSync(path.join(path.dirname(SCRIPT), 'laoji-trial.ps1'), 'utf8');
     const contAt = text.indexOf("ErrorActionPreference = 'Continue'");
-    const callAt = text.indexOf('npx supabase');
+    const callAt = text.indexOf('"$sb start"');
     expect(text).toMatch(/API_URL = 'SUPABASE_URL'/);
     expect(text).toMatch(/ANON_KEY = 'SUPABASE_ANON_KEY'/);
     expect(text).toMatch(/SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY'/);
@@ -346,7 +346,8 @@ describe('local trial', () => {
     expect(text).not.toContain('2>$null');
     expect(contAt).toBeGreaterThan(text.indexOf("ErrorActionPreference = 'Stop'"));
     expect(text.slice(contAt, callAt)).toContain('cmd.exe');
-    expect(text.slice(callAt)).toContain('npx supabase status -o env');
+    expect(text.slice(callAt)).toContain('"$sb status -o env"');
+    expect(text).not.toContain('npx supabase');
   });
 
   it('邀请写入只在本机校验通过后发生，已有行不进入 POST', async () => {
