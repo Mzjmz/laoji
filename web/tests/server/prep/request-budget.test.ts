@@ -197,7 +197,8 @@ describe('岗位解析请求时限', () => {
     });
     expect(usage(repo)).toEqual({ used: 0, reserved: 1 });
     expect(retryReservation(row.id)).toMatchObject({ status: 'reserved', phase: 'awaiting_retry' });
-    expect(provider.calls).toBe(1);
+    // 路由截止已是 15 分钟，场景 60s 超时后的重试不再被截止掐掉，仍是 3 次后失败。
+    expect(provider.calls).toBe(3);
     expect(log.rows.every((row) => row.error === 'timeout' && row.scene === 'job_match')).toBe(
       true,
     );

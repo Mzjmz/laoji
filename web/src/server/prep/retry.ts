@@ -312,7 +312,13 @@ async function assertRate(ctx: Ctx): Promise<void> {
   );
 }
 
-async function runStep2(ctx: Ctx, db: PrepCardDb, id: string, rec: Reservation) {
+async function runStep2(
+  ctx: Ctx,
+  db: PrepCardDb,
+  id: string,
+  rec: Reservation,
+  onAccepted?: (card: Awaited<ReturnType<typeof generateMatch>>) => void,
+) {
   const token = rec.leaseToken;
   let matched: JobCardRow | null;
   try {
@@ -322,6 +328,7 @@ async function runStep2(ctx: Ctx, db: PrepCardDb, id: string, rec: Reservation) 
       leaseToken: token,
       repo: db.repo,
       settleHold: () => applyQuota(ctx, rec, true),
+      onAccepted,
     });
     if (takePrepDiscarded(id)) return getJobCard(ctx, db, id);
     matched = await db.repo.get(ctx.userId, id);
@@ -392,11 +399,18 @@ function prepCards(routeRepo?: JobCardRepo): PrepCardDb {
   return db.bind(routeRepo);
 }
 
+/** 步骤 2 写成 running 时交给路由的那张公开卡。和最终 GET 卡的空值写法不完全相同。 */
+export type RetryRunningCard = Awaited<ReturnType<typeof generateMatch>>;
+
 /** 只重跑失败步。步骤 2 成功后自动跑步骤 3 并只结算一次；步骤 3 不改配额。不过 jobprep 上限。 */
 export async function retryJobCard(
   ctx: Ctx,
   jobCardId: string,
-  opts?: { deadlineAt?: number; repo?: JobCardRepo },
+  opts?: {
+    deadlineAt?: number;
+    repo?: JobCardRepo;
+    onAccepted?: (card: RetryRunningCard) => void;
+  },
 ) {
   await assertCircuitClosed();
   const db = prepCards(opts?.repo);
@@ -453,7 +467,7 @@ export async function retryJobCard(
     }
     const runCtx = withDeadline(ctx, opts?.deadlineAt);
     const out = hold
-      ? await runStep2(runCtx, db, row.id, hold)
+      ? await runStep2(runCtx, db, row.id, hold, opts?.onAccepted)
       : await generateChecklist(runCtx, db, row.id);
     // duration_ms 从本次重试受理 nowMs 起算，与上面 jd_analyze_step_retry 的 created_at 同一时刻。
     await recordAnalyzeDone(runCtx, db.repo, row.id, nowMs);

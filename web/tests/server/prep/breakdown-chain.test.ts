@@ -122,8 +122,8 @@ describe('breakdown 串起 analyze → match → plan', () => {
     setDeps(null);
   });
 
-  it('路由 maxDuration 为 180', () => {
-    expect(maxDuration).toBe(180);
+  it('路由 maxDuration 为 900', () => {
+    expect(maxDuration).toBe(900);
   });
 
   it('AC-09-2 AC-09-50 跨路由三步成功进度 100，jobprep 只结算 1 次', async () => {

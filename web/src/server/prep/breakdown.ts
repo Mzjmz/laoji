@@ -286,7 +286,14 @@ async function assertJobprepQuota(ctx: Ctx): Promise<void> {
 export async function generateBreakdown(
   ctx: Ctx,
   jobCardId: string,
-  opts?: { deadlineAt?: number; repo?: JobCardRepo; skipGates?: boolean; skipHold?: boolean },
+  opts?: {
+    deadlineAt?: number;
+    repo?: JobCardRepo;
+    skipGates?: boolean;
+    skipHold?: boolean;
+    /** 步骤已写成 running 后调用，供路由先返回这张卡。 */
+    onAccepted?: (card: JobCard) => void;
+  },
 ): Promise<JobCard> {
   // 熔断先于频控和预留。打开时 503，不写快照、不调模型、不占 jobprep_daily。
   // 流水线已经查过熔断和频控时 skipGates，避免每分钟名额算两次。
@@ -314,6 +321,7 @@ export async function generateBreakdown(
       last_error: null,
     });
     if (!acceptedRow) throw notFound();
+    opts?.onAccepted?.(toJobCard(acceptedRow));
     // 步骤 1 的请求只读刚落库的快照，不读受理之后的实时开关。
     const flags = prepFeaturesFromSnapshot(acceptedRow.config_snapshot);
     // 手机、邮箱、身份证按 redact.ts 换成占位符后再进 prompt。库里的 jd_text 仍是原文。

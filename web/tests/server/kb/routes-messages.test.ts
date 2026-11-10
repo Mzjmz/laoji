@@ -74,8 +74,8 @@ function addFile(p: Partial<UploadTextRow> & Pick<UploadTextRow, 'id'>) {
 }
 
 describe('POST /conversations/{id}/messages', () => {
-  it('导出 maxDuration 300；只认 Bearer', async () => {
-    expect(msgR.maxDuration).toBe(300);
+  it('导出 maxDuration 900；只认 Bearer', async () => {
+    expect(msgR.maxDuration).toBe(900);
     const id = await create({ type: 'qa' });
     expect((await send(id, { content: '问' }, { token: null })).status).toBe(401);
     const sneak = await send(
