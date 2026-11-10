@@ -35,6 +35,10 @@ const SERVER_ONLY: readonly ServerOnlyTable[] = [
     reason: '桥接任务仅 service_role，0019 写明不建策略并 revoke anon/authenticated',
   },
   { table: 'config_audit_log', reason: '配置审计，0024 不建策略，仅 service_role，只追加' },
+  {
+    table: 'chat_stop_intent',
+    reason: '停止意图仅 service_role，0025 不建策略并 revoke anon/authenticated',
+  },
 ];
 
 const CREATE_TABLE =
