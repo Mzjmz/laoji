@@ -398,9 +398,31 @@ export interface paths {
         put?: never;
         /**
          * AI 整理 / 拆分（F06，F13 读书沉淀也走这里）
-         * @description 计入 organize_daily；同步等待最长 60s，成功才扣次数。结果不自动入库。可选 space_id、category_id 只记在任务上，便于关页后恢复。
+         * @description 计入 organize_daily；同步等待最长 15 分钟，成功才扣次数。用户停止或失败释放预留。结果不自动入库。可选 space_id、category_id 只记在任务上，便于关页后恢复。
          */
         post: operations["createOrganizeTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organize/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 停止当前用户仍在跑的整理
+         * @description 只取消幂等键属于当前用户、场景为 organize、且状态为 queued 或 running 的 bridge 任务。
+         *     没有进行中的任务，或任务已经取消，返回 409 STATE_CONFLICT（reason=cancelled）。
+         *     用户停止不扣 organize_daily。
+         */
+        post: operations["cancelOrganize"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2363,6 +2385,30 @@ export interface operations {
             429: components["responses"]["Error"];
             502: components["responses"]["Error"];
             504: components["responses"]["Error"];
+        };
+    };
+    cancelOrganize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已停止 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        stopped: true;
+                    };
+                };
+            };
+            409: components["responses"]["Error"];
         };
     };
     confirmOrganize: {
