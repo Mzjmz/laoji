@@ -84,6 +84,8 @@ export function completeJob(
   jobId: string,
   clock?: () => number,
 ): Promise<{ exit?: number }>;
+export function schemaOf(job: ClaimJob): unknown;
+export function lastTopLevelJson(text: string): unknown;
 export function taskFileText(job: ClaimJob): string;
 export function createRunBuild(
   options?: WorkerOptions,

@@ -16,7 +16,7 @@
 | `GROK_BUILD_BIN` | 缺省 `C:\Users\pc\.grok\bin\grok.exe` |
 | `GROK_BUILD_ARGS` | JSON 字符串数组。占位符 `{prompt}`、`{cwd}`。缺省 `["-p","{prompt}","--always-approve","--cwd","{cwd}"]` |
 
-`prompt` 为 `Read <任务文件> and follow it exactly, then exit.`。任务文件是工作目录里的 `TASK.md`。`qa` 与 `chat` 的 TASK.md 要求纯文本回答，不写 `json_schema`，`RESULT.json` 只有 `content` 文本。其它 kind 的 TASK.md 仍是 `payload_redacted`。Build 把结果写到同一目录的 `RESULT.json`。子进程的 stdout/stderr 只进该目录的 `build.log`。worker 自己的 `bridge-worker.log` 每行只有 `job_id` 和 `status`。入队前和回传前都查手机号、邮箱、身份证。
+`prompt` 为 `Read <任务文件> and follow it exactly, then exit.`。任务文件是工作目录里的 `TASK.md`。`qa` 与 `chat` 的 TASK.md 要求纯文本回答，不写 `json_schema`，`RESULT.json` 只有 `content` 文本。其它 kind（`organize`、`ppt`、`jobprep`）的 TASK.md 先要求只输出 JSON、写入同目录 `RESULT.json`、不要打印到 stdout；有 `json_schema` 时跟 schema，没有时写明期望形状（整理是 `items`，PPT 是 `[{title,points}]`），后面仍是 `payload_redacted`。退出码 0 且没有 `RESULT.json` 时，只从 stdout（不读 stderr）取最后一个完整顶层 JSON。有 schema 就校验，通过后查手机号、邮箱、身份证再回传；没有字符串 `content` 时包成 `{content: JSON.stringify(...)}`。校验失败记 `schema_failed`。stdout 也没有可用 JSON 时记 `no_result`，与 `build_failed` 分开。这两种确定性失败最多再领 1 次（第 2 次领取仍失败就结束），其它失败仍到 3 次。`0019` 的函数不会因错误码提前结束，所以第 2 次由 worker 的完成请求直接把行写成 `failed`，不新增迁移。子进程的 stdout/stderr 只进该目录的 `build.log`。worker 自己的 `bridge-worker.log` 每行只有 `job_id` 和 `status`。
 
 空闲或网络错误时退避 5 秒，之后每次加 1 秒，15 秒封顶。处理完一个任务后回到 5 秒。单任务超过 15 分钟就放弃，回传 `{ ok: false, error: "timeout" }`（调用方映射 `AI_TIMEOUT`）。回传前再查手机号、邮箱、身份证，命中则回传 failed，不附正文。401 退出。
 

@@ -14,6 +14,8 @@ export const BRIDGE_LEASE_MARGIN_MS = 3 * 60 * 1000;
 /** 租约 1080 秒（18 分钟），上限 3。轮询退避 5–15 秒。总时限 15 分钟，超时 error=timeout，调用方映射 AI_TIMEOUT。 */
 export const BRIDGE_LEASE_SECONDS = (BRIDGE_WORKER_JOB_LIMIT_MS + BRIDGE_LEASE_MARGIN_MS) / 1000;
 export const BRIDGE_MAX_ATTEMPTS = 3;
+/** 含首次。no_result / schema_failed 再领 1 次后结束，不再走到 3 次。 */
+export const BRIDGE_DETERMINISTIC_MAX_ATTEMPTS = 2;
 export const BRIDGE_POLL_MIN_SECONDS = 5;
 export const BRIDGE_POLL_MAX_SECONDS = 15;
 export const BRIDGE_TOTAL_LIMIT_MS = 15 * 60 * 1000;
@@ -103,6 +105,14 @@ function copy(row: BridgeJob): BridgeJob {
 }
 function at(iso: string | null): number {
   return iso ? Date.parse(iso) : Number.NaN;
+}
+function deterministicError(error: string | null): boolean {
+  return error === 'no_result' || error === 'schema_failed';
+}
+/** 确定性失败在第 2 次领取后终止。其它失败仍用 BRIDGE_MAX_ATTEMPTS。 */
+export function bridgeFailureTerminal(error: string | null, attempts: number): boolean {
+  const cap = deterministicError(error) ? BRIDGE_DETERMINISTIC_MAX_ATTEMPTS : BRIDGE_MAX_ATTEMPTS;
+  return attempts >= cap;
 }
 
 /** 与 0019 的 bridge_claim / bridge_complete / bridge_purge 对齐。测试只用这份。 */
@@ -215,7 +225,7 @@ export class MemoryBridgeRepo implements BridgeRepo {
       row.error = null;
       return copy(row);
     }
-    if (row.attempts >= BRIDGE_MAX_ATTEMPTS) {
+    if (bridgeFailureTerminal(input.error, row.attempts)) {
       row.status = 'failed';
       row.error = input.error ?? 'max_attempts';
       return copy(row);
@@ -296,6 +306,29 @@ export class SupabaseBridgeRepo implements BridgeRepo {
     );
   }
   async complete(input: BridgeComplete): Promise<BridgeJob | null> {
+    // 0019 在 attempts>=3 前会把失败重新排队。确定性失败第 2 次直接写 failed，不新增迁移。
+    const current = !input.ok && deterministicError(input.error) ? await this.get(input.id) : null;
+    const now = Date.now();
+    if (
+      current &&
+      bridgeFailureTerminal(input.error, current.attempts) &&
+      current.status === 'running' &&
+      current.claimed_by === input.worker &&
+      at(current.claim_expires_at) > now &&
+      at(current.expires_at) > now
+    ) {
+      const updated = await this.db
+        .from('bridge_job')
+        .update({ status: 'failed', error: input.error })
+        .eq('id', input.id)
+        .eq('status', 'running')
+        .eq('claimed_by', input.worker)
+        .select(BRIDGE_COLS)
+        .maybeSingle();
+      if (updated.error) throw dbError(updated.error);
+      const row = asJob(updated.data);
+      if (row) return row;
+    }
     return asJob(
       await this.rpc('bridge_complete', {
         p_id: input.id,
