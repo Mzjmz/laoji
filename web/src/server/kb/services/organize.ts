@@ -139,6 +139,54 @@ async function placement(ctx: Ctx, spaceId: string | undefined, categoryId: stri
   return { space_id: c.space_id, category_id: c.id };
 }
 
+/** 可选的空间和分类只记在任务上。分类必须属于当前用户；同时给了空间时还得对得上。 */
+async function readPlacement(
+  ctx: Ctx,
+  body: Obj,
+): Promise<{ space_id?: string; category_id?: string }> {
+  if (body.space_id === undefined && body.category_id === undefined) return {};
+  const spaceId = body.space_id === undefined ? undefined : uuid(body.space_id, 'space_id');
+  const categoryId =
+    body.category_id === undefined ? undefined : uuid(body.category_id, 'category_id');
+  if (categoryId) return placement(ctx, spaceId, categoryId);
+  const space = await ctx.repo.getSpace(ctx.userId, spaceId!);
+  if (!space) throw invalid('space_id', 'not_found');
+  return { space_id: space.id };
+}
+
+function refString(ref: Record<string, unknown>, key: string): string | undefined {
+  const value = ref[key];
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** GET /organize。只列本人尚未确认、已经成功的整理任务。 */
+export async function listUnconfirmedOrganize(ctx: Ctx) {
+  const rows = await ctx.repo.listUnconfirmedOrganizeTasks(ctx.userId);
+  return {
+    items: rows.map((task) => {
+      const ref = task.input_ref ?? {};
+      const source =
+        ref.source && typeof ref.source === 'object' && !Array.isArray(ref.source)
+          ? (ref.source as Record<string, unknown>)
+          : {};
+      const spaceId = refString(ref, 'space_id');
+      const categoryId = refString(ref, 'category_id');
+      return {
+        task_id: task.id,
+        original_text: task.output.original_text,
+        items: task.output.items,
+        duplicates: task.output.duplicates ?? [],
+        source,
+        allow_split: ref.allow_split !== false,
+        created_at: task.created_at,
+        ...(task.output.hint ? { hint: task.output.hint } : {}),
+        ...(spaceId ? { space_id: spaceId } : {}),
+        ...(categoryId ? { category_id: categoryId } : {}),
+      };
+    }),
+  };
+}
+
 /** POST /organize。成功才扣 organize_daily。duplicates 只提示，不合并、不拦截。 */
 export async function createOrganize(ctx: Ctx, body: unknown) {
   return runTracked(ctx, 'entry_ai_organize', (props) => createOrganizeBody(ctx, body, props));
@@ -157,6 +205,7 @@ async function createOrganizeBody(ctx: Ctx, body: unknown, props: Record<string,
   const allow = b.allow_split === undefined ? true : bool(b.allow_split, 'allow_split');
   const { text, reading } = await sourceText(ctx, src, key);
   if (reading) props.source_type = 'reading';
+  const place = await readPlacement(ctx, b);
   const limits = await ctx.repo.getQuotaLimits(ctx.userId);
   const maxChars = limits.max_input_chars ?? 20000;
   if (chars(text) > maxChars) {
@@ -223,7 +272,7 @@ async function createOrganizeBody(ctx: Ctx, body: unknown, props: Record<string,
     const task = await ctx.repo.insertOrganizeTask({
       user_id: ctx.userId,
       type,
-      input_ref: { source: src, allow_split: allow },
+      input_ref: { source: src, allow_split: allow, ...place },
       output: {
         original_text: text,
         items,

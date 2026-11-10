@@ -387,11 +387,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * 列出当前用户尚未确认的整理结果
+         * @description 只读本人 ai_task。type 为 organize、split 或 reading_to_entry，status=succeeded，且 output.confirmed 不为 true。
+         *     按 created_at 倒序。不接受用户 id 参数。另一位登录用户得到空列表，不会看到别人的任务或原文。
+         *     确认入库后该条不再出现。关页后再打开 /knowledge/new 用这个列表把结果放回抽屉。
+         */
+        get: operations["listUnconfirmedOrganize"];
         put?: never;
         /**
          * AI 整理 / 拆分（F06，F13 读书沉淀也走这里）
-         * @description 计入 organize_daily；同步等待最长 60s，成功才扣次数。结果不自动入库。
+         * @description 计入 organize_daily；同步等待最长 60s，成功才扣次数。结果不自动入库。可选 space_id、category_id 只记在任务上，便于关页后恢复。
          */
         post: operations["createOrganizeTask"];
         delete?: never;
@@ -1099,6 +1105,31 @@ export interface components {
             /** Format: uuid */
             id: string;
             filename: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description 一条尚未确认的整理任务。只返回给任务所有者。 */
+        UnconfirmedOrganize: {
+            /** Format: uuid */
+            task_id: string;
+            original_text: string;
+            items: components["schemas"]["EntryInput"][];
+            duplicates: {
+                item_index?: number;
+                /** Format: uuid */
+                entry_id?: string;
+                title?: string;
+            }[];
+            hint?: string;
+            /** Format: uuid */
+            space_id?: string;
+            /** Format: uuid */
+            category_id?: string;
+            /** @description 当初提交的 source。只含来源引用，供恢复后重新整理。 */
+            source: {
+                [key: string]: unknown;
+            };
+            allow_split: boolean;
             /** Format: date-time */
             created_at: string;
         };
@@ -2227,6 +2258,29 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    listUnconfirmedOrganize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 未确认的整理结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["UnconfirmedOrganize"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
     createOrganizeTask: {
         parameters: {
             query?: never;
@@ -2250,6 +2304,16 @@ export interface operations {
                     };
                     /** @default true */
                     allow_split?: boolean;
+                    /**
+                     * Format: uuid
+                     * @description 可选。整理时所在空间，须属于当前用户。只写入任务，确认前不入库
+                     */
+                    space_id?: string;
+                    /**
+                     * Format: uuid
+                     * @description 可选。整理时所选分类，须属于当前用户；同时传 space_id 时还须属于该空间
+                     */
+                    category_id?: string;
                 };
             };
         };

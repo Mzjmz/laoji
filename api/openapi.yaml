@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 老己 API
-  version: 2.3.12
+  version: 2.3.13
   description: |
     「老己」一期（封闭测试）后端接口。实现：Next.js Route Handlers（Vercel），数据层 Supabase。
     鉴权：除 /auth/*、/config/public、/events、/api/health（允许匿名，不校验 Bearer）外，均需 `Authorization: Bearer <Supabase access_token>`。
@@ -20,6 +20,7 @@ info:
     2.3.10 2026-10-28: 新增 GET /api/health（本文件 path /health，server 为 /api，不在 /api/v1 下）。匿名，不鉴权。200 只返回 status=ok 与 version（NEXT_PUBLIC_APP_VERSION）。?deep=1 时对 public_config 做一次轻量查询，失败 503，响应只有 status=unavailable。不返回配置、环境变量或密钥。
     2.3.11 2026-10-28: 新增 GET /files?purpose=resume（listSharedResumes）。当前用户 purpose=resume、resume_deleted_at 为空、redact_status=ok 的 upload_file，字段只有 id、filename、created_at，按 created_at 倒序。不返回正文或快照，不看 resume_upload_enabled。purpose 不是 resume 时 400 VALIDATION_ERROR。
     2.3.12 2026-11-07: JobCard 增只读 j14_free_pending（boolean，default false）。曾经 redact_status=failed，其后换成带非空快照的 ok，且 j14_free_regen_used 仍为 false 时为 true。不在 JobCardInput，客户端不能设置。
+    2.3.13 2026-11-10: 新增 GET /organize（listUnconfirmedOrganize）。只返回当前用户 status=succeeded 且尚未确认的 organize、split、reading_to_entry，按 created_at 倒序。他人得不到这些任务。POST /organize 可选 space_id、category_id，写入该任务，确认前不入库。
     一期口径：仅邮箱验证码登录（微信按钮为前端占位，无接口）；面试板块一期为「面试前准备」（/job-cards）；模拟面试、面试辅助、复盘为二期，原接口见 x-phase2。
     时间均为 ISO 8601（UTC 存储），日限额按 Asia/Shanghai 0 点重置。
   x-error-codes:
@@ -696,7 +697,10 @@ paths:
                   properties:
                     {
                       items:
-                        { type: array, items: { $ref: "#/components/schemas/SharedResume" } },
+                        {
+                          type: array,
+                          items: { $ref: "#/components/schemas/SharedResume" },
+                        },
                     },
                 }
         "400": { $ref: "#/components/responses/Error" }
@@ -764,10 +768,32 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
 
   /organize:
+    get:
+      tags: [organize]
+      summary: 列出当前用户尚未确认的整理结果
+      description: |
+        只读本人 ai_task。type 为 organize、split 或 reading_to_entry，status=succeeded，且 output.confirmed 不为 true。
+        按 created_at 倒序。不接受用户 id 参数。另一位登录用户得到空列表，不会看到别人的任务或原文。
+        确认入库后该条不再出现。关页后再打开 /knowledge/new 用这个列表把结果放回抽屉。
+      operationId: listUnconfirmedOrganize
+      responses:
+        "200":
+          description: 未确认的整理结果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/UnconfirmedOrganize" }
+        "401": { $ref: "#/components/responses/Error" }
     post:
       tags: [organize]
       summary: AI 整理 / 拆分（F06，F13 读书沉淀也走这里）
-      description: 计入 organize_daily；同步等待最长 60s，成功才扣次数。结果不自动入库。
+      description: 计入 organize_daily；同步等待最长 60s，成功才扣次数。结果不自动入库。可选 space_id、category_id 只记在任务上，便于关页后恢复。
       operationId: createOrganizeTask
       requestBody:
         required: true
@@ -802,6 +828,18 @@ paths:
                       properties:
                         conversation_id: { type: string, format: uuid }
                 allow_split: { type: boolean, default: true }
+                space_id:
+                  {
+                    type: string,
+                    format: uuid,
+                    description: 可选。整理时所在空间，须属于当前用户。只写入任务，确认前不入库,
+                  }
+                category_id:
+                  {
+                    type: string,
+                    format: uuid,
+                    description: 可选。整理时所选分类，须属于当前用户；同时传 space_id 时还须属于该空间,
+                  }
       responses:
         "200":
           description: 整理结果
@@ -1933,6 +1971,46 @@ components:
       properties:
         id: { type: string, format: uuid }
         filename: { type: string }
+        created_at: { type: string, format: date-time }
+    UnconfirmedOrganize:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          task_id,
+          original_text,
+          items,
+          duplicates,
+          source,
+          allow_split,
+          created_at,
+        ]
+      description: 一条尚未确认的整理任务。只返回给任务所有者。
+      properties:
+        task_id: { type: string, format: uuid }
+        original_text: { type: string }
+        items:
+          {
+            type: array,
+            maxItems: 20,
+            items: { $ref: "#/components/schemas/EntryInput" },
+          }
+        duplicates:
+          type: array
+          items:
+            type: object
+            properties:
+              item_index: { type: integer }
+              entry_id: { type: string, format: uuid }
+              title: { type: string }
+        hint: { type: string }
+        space_id: { type: string, format: uuid }
+        category_id: { type: string, format: uuid }
+        source:
+          type: object
+          description: 当初提交的 source。只含来源引用，供恢复后重新整理。
+          additionalProperties: true
+        allow_split: { type: boolean }
         created_at: { type: string, format: date-time }
     OrganizeResult:
       type: object

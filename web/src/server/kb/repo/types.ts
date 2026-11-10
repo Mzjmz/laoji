@@ -387,6 +387,11 @@ export interface Repo {
     model: string | null;
   }): Promise<OrganizeTaskRow>;
   getOrganizeTask(userId: string, id: string): Promise<OrganizeTaskRow | null>;
+  /**
+   * 本人尚未确认的整理任务。status=succeeded，confirmed 不为 true，
+   * type 为 organize / split / reading_to_entry。按 created_at 倒序。不含他人的行。
+   */
+  listUnconfirmedOrganizeTasks(userId: string): Promise<OrganizeTaskRow[]>;
   /** 尚未确认则标记并返回 true；已确认或不存在返回 false。 */
   markOrganizeConfirmed(userId: string, id: string): Promise<boolean>;
 

@@ -532,6 +532,19 @@ export class MemoryRepo implements Repo {
     return this.tasks.find((t) => t.user_id === u && t.id === id) ?? null;
   }
 
+  async listUnconfirmedOrganizeTasks(u: string) {
+    return this.tasks
+      .filter(
+        (t) =>
+          t.user_id === u &&
+          t.status === 'succeeded' &&
+          t.output.confirmed !== true &&
+          (t.type === 'organize' || t.type === 'split' || t.type === 'reading_to_entry'),
+      )
+      .slice()
+      .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  }
+
   async markOrganizeConfirmed(u: string, id: string) {
     const t = await this.getOrganizeTask(u, id);
     if (!t || t.output.confirmed) return false;
