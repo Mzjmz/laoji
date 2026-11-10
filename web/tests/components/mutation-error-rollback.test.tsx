@@ -198,3 +198,39 @@ describe.each(['500', 'network'] as const)('T88-02 变更失败 %s', (kind) => {
     expect(fresh.plan?.checklist?.[0]?.done).not.toBe(true);
   });
 });
+
+describe('createConversation 失败时撤掉乐观气泡', () => {
+  it('首句创建会话过程中先出现乐观气泡，失败后撤掉且原文仍在输入框', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post('*/api/v1/conversations', async () => {
+        await gate;
+        return HttpResponse.json(
+          { code: 'INTERNAL_ERROR', message: 'boom', details: {} },
+          { status: 500 },
+        );
+      }),
+    );
+    renderWithProviders(<ChatThread />);
+    await screen.findByText('想聊点什么？');
+    fireEvent.change(screen.getByTestId('composer'), { target: { value: '第一句' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    const bubble = await screen.findByText(
+      (content, el) => el?.getAttribute('data-pending') === 'user' && content === '第一句',
+    );
+    expect(bubble).toBeTruthy();
+    expect(screen.queryByText('想聊点什么？')).toBeNull();
+    await act(async () => {
+      release();
+    });
+    await expectCommonError();
+    expect(document.querySelector('[data-pending="user"]')).toBeNull();
+    expect((screen.getByTestId('composer') as HTMLTextAreaElement).value).toBe('第一句');
+    expect(mockChat.state.convs).toHaveLength(0);
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(screen.getByText('想聊点什么？')).toBeTruthy();
+  });
+});
