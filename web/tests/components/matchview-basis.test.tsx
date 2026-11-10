@@ -169,6 +169,9 @@ describe('MatchView 依据三态', () => {
         ).toBe(false);
         if (visible.includes('prep.match_guide')) {
           expect(screen.queryByTestId('match-score')).toBeNull();
+          expect(screen.getByRole('link', { name: '去记录' }).getAttribute('href')).toBe(
+            '/knowledge/new',
+          );
         }
         if (row.basis !== 'resume') {
           expect(copyNode('prep.match_low_conf')).toBeNull();
