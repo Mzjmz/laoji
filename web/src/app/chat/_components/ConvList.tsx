@@ -1,6 +1,6 @@
 'use client';
 /** 会话栏：搜索、今天 / 更早、重命名、删除。对话和读书共用。S29 加载中骨架 / 加载失败重试。 */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { LoadFailed } from '@/app/knowledge/_components/LoadFailed';
@@ -12,8 +12,10 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import {
   deleteConversation,
   groupByDay,
+  hiddenConversationIds,
   listConversations,
   RENAME_TITLE_MAX,
+  subscribeHidden,
   updateConversation,
   type Conversation,
   type ConvType,
@@ -62,7 +64,11 @@ export function ConvList({
     queryKey: ['conversations', type, q],
     queryFn: () => listConversations(type, q),
   });
-  const items = list.data?.items ?? [];
+  const [hiddenTick, setHiddenTick] = useState(0);
+  useEffect(() => subscribeHidden(() => setHiddenTick((n) => n + 1)), []);
+  const items = (list.data?.items ?? []).filter(
+    (c) => hiddenTick >= 0 && (!c.id || !hiddenConversationIds().has(c.id)),
+  );
   const groups = groupByDay(items);
   const refresh = () => qc.invalidateQueries({ queryKey: ['conversations', type] });
   const open = (id: string) => router.push(`${rootOf(type)}?c=${id}`);
