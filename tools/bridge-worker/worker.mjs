@@ -178,6 +178,8 @@ function waitChild(child, signal) {
 }
 
 const TEXT_KINDS = new Set(['qa', 'chat']);
+const ORGANIZE_SHAPE = '{"items":[{"title":"","content_md":"","question":"","key_points":[],"tags":[]}]}';
+const PPT_SHAPE = '[{"title":"","points":[]}]';
 
 function messageLines(payload) {
   const messages = Array.isArray(payload?.messages) ? payload.messages : [];
@@ -187,16 +189,145 @@ function messageLines(payload) {
   }));
 }
 
-/** qa / chat 的 TASK.md 只要纯文本回答，不写 json_schema。其它 kind 仍是 payload JSON。 */
+function payloadObject(payload) {
+  return payload !== null && typeof payload === 'object' && !Array.isArray(payload) ? payload : null;
+}
+
+/** 取 OpenAI 风格 { schema } 或本身带 type 的 JSON Schema。null 不算。 */
+export function schemaOf(job) {
+  const raw = payloadObject(job?.payload_redacted)?.json_schema;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const inner = raw.schema;
+  if (inner && typeof inner === 'object' && !Array.isArray(inner)) return inner;
+  return raw.type ? raw : null;
+}
+
+function fail(code) {
+  return Object.assign(new Error(code), { code });
+}
+
+/** 混在说明文字里的多个顶层对象或数组里，取最后一个能被 JSON.parse 的。不扫裸字符串。 */
+export function lastTopLevelJson(text) {
+  const src = String(text ?? '');
+  let last;
+  let found = false;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    if (ch !== '{' && ch !== '[') continue;
+    const end = jsonEnd(src, i);
+    if (end < 0) continue;
+    try {
+      last = JSON.parse(src.slice(i, end + 1));
+      found = true;
+      i = end;
+    } catch {
+      // 花括号不成对时继续往后找。
+    }
+  }
+  return found ? last : undefined;
+}
+
+function jsonEnd(text, start) {
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let j = start; j < text.length; j += 1) {
+    const ch = text[j];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      continue;
+    }
+    if (ch === '{' || ch === '[') depth += 1;
+    else if (ch === '}' || ch === ']') {
+      depth -= 1;
+      if (depth === 0) return j;
+    }
+  }
+  return -1;
+}
+
+function matchesSchema(value, schema) {
+  if (!schema || typeof schema !== 'object') return false;
+  if (Array.isArray(schema.enum) && !schema.enum.some((item) => item === value)) return false;
+  const type = schema.type;
+  if (type === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const props = schema.properties && typeof schema.properties === 'object' ? schema.properties : {};
+    const required = Array.isArray(schema.required) ? schema.required : [];
+    if (required.some((key) => !Object.hasOwn(value, key))) return false;
+    for (const key of Object.keys(value)) {
+      if (Object.hasOwn(props, key)) {
+        if (!matchesSchema(value[key], props[key])) return false;
+      } else if (schema.additionalProperties === false) return false;
+      else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
+        if (!matchesSchema(value[key], schema.additionalProperties)) return false;
+      }
+    }
+    return true;
+  }
+  if (type === 'array') {
+    if (!Array.isArray(value)) return false;
+    if (Number.isFinite(schema.minItems) && value.length < schema.minItems) return false;
+    if (Number.isFinite(schema.maxItems) && value.length > schema.maxItems) return false;
+    return !schema.items || value.every((item) => matchesSchema(item, schema.items));
+  }
+  if (type === 'string') {
+    if (typeof value !== 'string') return false;
+    if (Number.isFinite(schema.minLength) && [...value].length < schema.minLength) return false;
+    if (Number.isFinite(schema.maxLength) && [...value].length > schema.maxLength) return false;
+    return true;
+  }
+  if (type === 'integer' || type === 'number') {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+    if (type === 'integer' && !Number.isInteger(value)) return false;
+    if (Number.isFinite(schema.minimum) && value < schema.minimum) return false;
+    if (Number.isFinite(schema.maximum) && value > schema.maximum) return false;
+    return true;
+  }
+  if (type === 'boolean') return typeof value === 'boolean';
+  if (type === 'null') return value === null;
+  return true;
+}
+
+/** 已有字符串 content 的原样回传。schema 对象或数组包成 { content }，供桥接提供方读取。 */
+function providerResult(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value) && typeof value.content === 'string') {
+    return value;
+  }
+  return { content: JSON.stringify(value) };
+}
+
+function shapeLine(job, payload) {
+  if (schemaOf(job)) return 'The JSON must match json_schema in the payload.';
+  const scene = typeof payload?.scene === 'string' ? payload.scene : job?.kind;
+  if (scene === 'organize' || job?.kind === 'organize') return `Expected shape: ${ORGANIZE_SHAPE}`;
+  if (job?.kind === 'ppt' || scene === 'ppt_outline' || scene === 'ppt_content') {
+    return `Expected shape: ${PPT_SHAPE}`;
+  }
+  return 'Expected shape: one JSON object or array.';
+}
+
+/** qa / chat 只要纯文本。其它 kind 把符合 schema 的 JSON 写入 RESULT.json，不打印到 stdout。 */
 export function taskFileText(job) {
   const payload = job?.payload_redacted;
   if (!TEXT_KINDS.has(job?.kind)) {
-    return typeof payload === 'string' ? payload : JSON.stringify(payload ?? null);
+    const body = payloadObject(payload);
+    const raw = typeof payload === 'string' ? payload : JSON.stringify(payload ?? null);
+    return [
+      `# ${job?.kind ?? 'task'}`,
+      'Output only JSON. Write it to RESULT.json in this directory. Do not print the JSON to stdout. Do not call tools.',
+      shapeLine(job, body),
+      '',
+      raw,
+    ].join('\n');
   }
-  const body =
-    payload !== null && typeof payload === 'object' && !Array.isArray(payload)
-      ? { ...payload }
-      : {};
+  const body = payloadObject(payload) ? { ...payload } : {};
   delete body.json_schema;
   const request = {
     scene: typeof body.scene === 'string' ? body.scene : job.kind,
@@ -238,23 +369,42 @@ export function createRunBuild(options = {}) {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     trackChild(child);
-    child.stdout?.pipe(buildLog, { end: false });
-    child.stderr?.pipe(buildLog, { end: false });
+    const stdoutChunks = [];
+    const keep = (stream, intoStdout) => {
+      stream?.on('data', (chunk) => {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+        if (intoStdout) stdoutChunks.push(buf);
+        buildLog.write(buf);
+      });
+    };
+    keep(child.stdout, true);
+    keep(child.stderr, false);
     try {
       const code = await waitChild(child, ctx?.signal);
       if (ctx?.signal?.aborted) throw Object.assign(new Error('timeout'), { code: 'timeout' });
-      if (code !== 0) throw Object.assign(new Error('build_failed'), { code: 'build_failed' });
-      let raw;
+      if (code !== 0) throw fail('build_failed');
+      const schema = schemaOf(job);
+      let raw = null;
       try {
         raw = await readFile(path.join(dir, 'RESULT.json'), 'utf8');
       } catch {
-        throw Object.assign(new Error('no_result'), { code: 'build_failed' });
+        raw = null;
       }
+      if (raw == null) {
+        const parsed = lastTopLevelJson(Buffer.concat(stdoutChunks).toString('utf8'));
+        if (parsed === undefined) throw fail('no_result');
+        if (schema && !matchesSchema(parsed, schema)) throw fail('schema_failed');
+        return providerResult(parsed);
+      }
+      let parsed;
       try {
-        return JSON.parse(raw);
+        parsed = JSON.parse(raw);
       } catch {
+        if (schema) throw fail('schema_failed');
         return raw;
       }
+      if (schema && !matchesSchema(parsed, schema)) throw fail('schema_failed');
+      return providerResult(parsed);
     } finally {
       await new Promise((resolve) => buildLog.end(resolve));
     }
@@ -281,7 +431,11 @@ async function runWithLimit(runBuild, job, signal, limitMs) {
   clearTimeout(timer);
   signal?.removeEventListener('abort', stopOuter);
   if (winner.timeout || winner.error?.code === 'timeout') return { ok: false, error: 'timeout' };
-  if (winner.error) return { ok: false, error: 'build_failed' };
+  if (winner.error) {
+    const code = winner.error.code;
+    const error = code === 'no_result' || code === 'schema_failed' ? code : 'build_failed';
+    return { ok: false, error };
+  }
   if (findBridgePii(winner.result)) return { ok: false, error: 'bridge_payload_rejected' };
   return { ok: true, result: winner.result };
 }

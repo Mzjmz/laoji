@@ -507,6 +507,153 @@ describe('bridge worker', () => {
     });
     expect(claims).toBe(1);
   });
+
+  it('非文本 kind 的 TASK 要求把 JSON 写入 RESULT.json，不要打到 stdout', () => {
+    const organize = taskFileText(claimed());
+    expect(organize.startsWith('# organize')).toBe(true);
+    expect(organize).toContain('Write it to RESULT.json');
+    expect(organize).toContain('Do not print the JSON to stdout');
+    expect(organize).toContain('{"items":[');
+    expect(organize).toContain('PAYLOAD_SECRET');
+    const match = taskFileText(
+      claimed({
+        kind: 'jobprep',
+        payload_redacted: {
+          scene: 'job_match',
+          json_schema: { name: 'job_match', strict: true, schema: { type: 'object' } },
+        },
+      }),
+    );
+    expect(match.startsWith('# jobprep')).toBe(true);
+    expect(match).toContain('json_schema');
+    expect(match).toContain('Do not print the JSON to stdout');
+    const ppt = taskFileText(
+      claimed({ kind: 'ppt', payload_redacted: { scene: 'ppt_outline', json_schema: null } }),
+    );
+    expect(ppt).toContain('[{"title":"","points":[]}]');
+    expect(ppt).toContain('Do not print the JSON to stdout');
+    expect(match).toContain('match json_schema');
+  });
+});
+
+const MATCH_SCHEMA = {
+  name: 'job_match',
+  schema: {
+    type: 'object',
+    required: ['skills'],
+    properties: {
+      skills: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['level'],
+          properties: { level: { enum: ['gap', 'partial', 'mastered'] } },
+        },
+      },
+    },
+  },
+};
+
+describe('stdout JSON without RESULT.json', () => {
+  async function stubBuild(stdout: string, stderr = '') {
+    const dir = await tempDir();
+    const stub = path.join(dir, 'stub-stdout.mjs');
+    await writeFile(
+      stub,
+      `process.stdout.write(${JSON.stringify(stdout)});\nprocess.stderr.write(${JSON.stringify(stderr)});\n`,
+    );
+    const runBuild = createRunBuild({
+      env: { GROK_BUILD_BIN: process.execPath, GROK_BUILD_ARGS: JSON.stringify([stub]) },
+      wtDir: dir,
+    });
+    return { dir, runBuild };
+  }
+
+  it('假 Build 只把最后一个顶层 JSON 打到 stdout 时仍回传', async () => {
+    const organizeLog = await readFile(
+      path.join(__dirname, 'fixtures/stdout-organize.log'),
+      'utf8',
+    );
+    const { runBuild } = await stubBuild(organizeLog);
+    const result = await runBuild(
+      claimed({
+        id: 'org-stdout',
+        payload_redacted: { scene: 'organize', json_schema: null, note: 'x' },
+      }),
+      { signal: new AbortController().signal },
+    );
+    expect(JSON.parse((result as { content: string }).content).items[0].title).toBe('kept');
+    const matchLog = await readFile(path.join(__dirname, 'fixtures/stdout-job-match.log'), 'utf8');
+    const matched = await stubBuild(matchLog);
+    const skills = await matched.runBuild(
+      claimed({
+        id: 'match-stdout',
+        kind: 'jobprep',
+        payload_redacted: { scene: 'job_match', json_schema: MATCH_SCHEMA },
+      }),
+      { signal: new AbortController().signal },
+    );
+    expect(JSON.parse((skills as { content: string }).content).skills[0].level).toBe('gap');
+  });
+
+  it('stderr 里的 JSON 不算结果，schema 不符记 schema_failed，无 JSON 记 no_result', async () => {
+    const onlyErr = await stubBuild('', '{"items":[{"title":"kept"}]}');
+    await expect(
+      onlyErr.runBuild(claimed({ id: 'err-only' }), { signal: new AbortController().signal }),
+    ).rejects.toMatchObject({ code: 'no_result' });
+    const bad = await stubBuild('{"skills":[{"name":"Hive","level":"nope","evidence":[]}]}');
+    await expect(
+      bad.runBuild(
+        claimed({
+          id: 'bad-schema',
+          kind: 'jobprep',
+          payload_redacted: { scene: 'job_match', json_schema: MATCH_SCHEMA },
+        }),
+        { signal: new AbortController().signal },
+      ),
+    ).rejects.toMatchObject({ code: 'schema_failed' });
+  });
+
+  it('RESULT.json 优先于 stdout，stdout 里的手机号不回传', async () => {
+    const dir = await tempDir();
+    const stub = path.join(dir, 'stub-both.mjs');
+    await writeFile(
+      stub,
+      "import { writeFileSync } from 'node:fs';\nwriteFileSync('RESULT.json', JSON.stringify({ content: 'from-file' }));\nprocess.stdout.write('{\"items\":[{\"title\":\"stdout\"}]}');\n",
+    );
+    const runBuild = createRunBuild({
+      env: { GROK_BUILD_BIN: process.execPath, GROK_BUILD_ARGS: JSON.stringify([stub]) },
+      wtDir: dir,
+    });
+    await expect(
+      runBuild(claimed({ id: 'file-wins' }), { signal: new AbortController().signal }),
+    ).resolves.toEqual({ content: 'from-file' });
+    const phone = await stubBuild('{"items":[{"title":"13800138000"}]}');
+    const ac = new AbortController();
+    let body: unknown = null;
+    server.use(
+      http.post(CLAIM, () => HttpResponse.json(claimed({ id: 'pii-stdout' }))),
+      http.post(COMPLETE, async ({ request }) => {
+        body = await request.json();
+        ac.abort();
+        return HttpResponse.json({ id: 'pii-stdout', status: 'failed' });
+      }),
+    );
+    await runWorker({
+      env: {
+        ...ENV,
+        GROK_BUILD_BIN: process.execPath,
+        GROK_BUILD_ARGS: JSON.stringify([path.join(phone.dir, 'stub-stdout.mjs')]),
+      },
+      signal: ac.signal,
+      slotsBusy: async () => 0,
+      log: logsOf().log,
+      wtDir: phone.dir,
+      sleep: async () => ac.abort(),
+    });
+    expect(body).toEqual({ ok: false, error: 'bridge_payload_rejected' });
+    expect(JSON.stringify(body)).not.toContain('13800138000');
+  });
 });
 
 const DONE = { ok: true as const, result: { content: 'pong' } };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BRIDGE_DETERMINISTIC_MAX_ATTEMPTS,
   BRIDGE_MAX_ATTEMPTS,
   BRIDGE_POLL_MAX_SECONDS,
   BRIDGE_POLL_MIN_SECONDS,
@@ -125,12 +126,31 @@ describe('bridge repo', () => {
     expect(old.result).toBeNull();
     expect(old.status).toBe('succeeded');
     expect(old.attempts).toBe(1);
+    const det = harness();
+    const detId = (await det.put('det')).id;
+    const stop = (error: string) =>
+      det.repo.complete({ id: detId, worker: 'w', ok: false, result: null, error });
+    expect((await det.repo.claim('w'))?.attempts).toBe(1);
+    expect((await stop('no_result'))?.status).toBe('queued');
+    expect((await det.repo.claim('w'))?.attempts).toBe(2);
+    expect((await stop('schema_failed'))?.status).toBe('failed');
+    const retry = harness();
+    const retryId = (await retry.put('retry3')).id;
+    const again = (error: string) =>
+      retry.repo.complete({ id: retryId, worker: 'w', ok: false, result: null, error });
+    for (let n = 1; n <= 2; n += 1) {
+      expect((await retry.repo.claim('w'))?.attempts).toBe(n);
+      expect((await again('build_failed'))?.status).toBe('queued');
+    }
+    expect((await retry.repo.claim('w'))?.attempts).toBe(3);
+    expect((await again('build_failed'))?.status).toBe('failed');
     expect(old.created_at).toBe(row.created_at);
     const cancelled = await put('c');
     expect((await repo.cancel(cancelled.id))?.status).toBe('cancelled');
     expect(await repo.claim('w')).toBeNull();
     expect(BRIDGE_POLL_MIN_SECONDS).toBe(5);
     expect(BRIDGE_POLL_MAX_SECONDS).toBe(15);
+    expect(BRIDGE_DETERMINISTIC_MAX_ATTEMPTS).toBe(2);
     expect(await purgeBridgeJobs({ APP_ENV: 'dev' })).toBe(0);
     expect(
       await purgeBridgeJobs({

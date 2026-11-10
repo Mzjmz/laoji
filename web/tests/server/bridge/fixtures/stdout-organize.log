@@ -1,0 +1,4 @@
+note
+{"items":[{"title":"draft","content_md":"old","question":"q","key_points":["k"],"tags":["t"]}]}
+{"items":[{"title":"middle","content_md":"mid","question":"q","key_points":["k"],"tags":["t"]}]}
+final {"items":[{"title":"kept","content_md":"new","question":"q","key_points":["k"],"tags":["t"]}]}
