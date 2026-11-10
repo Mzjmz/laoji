@@ -24,7 +24,9 @@ function parseOk(file: string) {
 describe('desktop trial shortcuts', () => {
   it('只在工作区临时目录创建两个 D: 脚本的隐藏快捷方式', () => {
     const launcher = fs.readFileSync(TRIAL, 'utf8');
-    expect(launcher).toContain('npx supabase start');
+    expect(launcher).toContain('"$sb start"');
+    expect(launcher).not.toContain('npx supabase');
+    expect(launcher).toContain("$SupabaseCliVersion = '3.0.0'");
     expect(launcher).toContain('D:\\codeSpace\\BigModel\\laoji\\wt\\S-CFG');
     expect(launcher).toContain('--bridge');
     expect(launcher).toContain('http://127.0.0.1:3001/login');

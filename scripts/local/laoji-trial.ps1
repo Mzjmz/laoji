@@ -39,9 +39,27 @@ function Invoke-At([string]$Dir, [string]$Line) {
   finally { Pop-Location }
 }
 
+# Pin the supabase CLI to the cached 3.0.0. Bare npx would offer to install the newest release and wait on a prompt the hidden window never shows.
+$SupabaseCliVersion = '3.0.0'
+function Find-SupabaseCli {
+  $cache = @(cmd.exe /d /s /c "npm config get cache 2>nul") | Select-Object -First 1
+  if (-not $cache) { return $null }
+  $npx = Join-Path $cache.Trim() '_npx'
+  if (-not (Test-Path -LiteralPath $npx)) { return $null }
+  foreach ($dir in Get-ChildItem -LiteralPath $npx -Directory) {
+    $pkg = Join-Path $dir.FullName 'node_modules\supabase\package.json'
+    $bin = Join-Path $dir.FullName 'node_modules\.bin\supabase.cmd'
+    if (-not ((Test-Path -LiteralPath $pkg) -and (Test-Path -LiteralPath $bin))) { continue }
+    try { $v = (Get-Content -LiteralPath $pkg -Raw | ConvertFrom-Json).version } catch { continue }
+    if ($v -eq $SupabaseCliVersion -and $bin -notmatch '\s') { return $bin }
+  }
+  return $null
+}
+$sb = Find-SupabaseCli
+if (-not $sb) { Write-Output "supabase-cli: missing $SupabaseCliVersion"; exit 1 }
 $cli = New-CliRoot
 if (-not (Test-SupabaseUp)) {
-  Invoke-At $cli 'npx supabase start' | Out-Null
+  Invoke-At $cli "$sb start" | Out-Null
   if ($LASTEXITCODE -ne 0 -or -not (Test-SupabaseUp)) { Write-Output 'supabase: fail'; exit 1 }
 }
 
@@ -53,7 +71,7 @@ $map = @{
   SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY'
   SUPABASE_SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY'
 }
-$status = @(Invoke-At $cli 'npx supabase status -o env')
+$status = @(Invoke-At $cli "$sb status -o env")
 if ($LASTEXITCODE -ne 0) { Write-Output 'supabase: fail'; exit 1 }
 foreach ($line in $status) {
   if ($line -match '^(?:export\s+)?(API_URL|SUPABASE_URL|ANON_KEY|SUPABASE_ANON_KEY|SERVICE_ROLE_KEY|SUPABASE_SERVICE_ROLE_KEY)=(.*)$') {
