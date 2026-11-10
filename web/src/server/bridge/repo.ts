@@ -72,6 +72,8 @@ export interface BridgeRepo {
   purge(): Promise<number>;
   /** 只读。不新增表、列或 RPC。 */
   get(id: string): Promise<BridgeJob | null>;
+  /** 幂等键前缀。只读已有列，用来取消当前用户自己的任务。 */
+  listByPrefix(prefix: string): Promise<BridgeJob[]>;
 }
 
 const KINDS: readonly BridgeKind[] = ['jobprep', 'ppt', 'organize', 'qa', 'chat'];
@@ -144,6 +146,11 @@ export class MemoryBridgeRepo implements BridgeRepo {
       const row = this.rows.find((item) => item.id === id);
       return row ? copy(row) : null;
     });
+  }
+  listByPrefix(prefix: string): Promise<BridgeJob[]> {
+    return this.lock(() =>
+      this.rows.filter((row) => row.idempotency_key.startsWith(prefix)).map((row) => copy(row)),
+    );
   }
   private lock<T>(fn: () => T): Promise<T> {
     const run = this.gate.then(() => fn());
@@ -359,6 +366,16 @@ export class SupabaseBridgeRepo implements BridgeRepo {
   }
   get(id: string): Promise<BridgeJob | null> {
     return this.one('id', id);
+  }
+  async listByPrefix(prefix: string): Promise<BridgeJob[]> {
+    const res = await this.db
+      .from('bridge_job')
+      .select(BRIDGE_COLS)
+      .like('idempotency_key', `${prefix}%`);
+    if (res.error) throw dbError(res.error);
+    return (Array.isArray(res.data) ? res.data : []).filter(
+      (row): row is BridgeJob => Boolean((row as BridgeJob | null)?.id),
+    );
   }
   private byKey(key: string): Promise<BridgeJob | null> {
     return this.one('idempotency_key', key);

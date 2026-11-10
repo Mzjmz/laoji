@@ -496,13 +496,14 @@ export async function generateMatch(
   } catch (e) {
     if (hold) await hold.release();
     if (e instanceof HttpError) throw e;
+    const stopped = e instanceof LLMError && e.message === 'user stop';
     const failPatch = {
       step_status: failed,
       match_json: null,
       match_score: null,
       match_basis: null,
       confidence: null,
-      last_error: 'prep.failed',
+      last_error: stopped ? 'common.stopped' : 'prep.failed',
     };
     const saved = opts.leaseToken
       ? await commitPrepStep({

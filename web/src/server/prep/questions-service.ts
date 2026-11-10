@@ -235,6 +235,8 @@ export async function generateJobQuestions(
     return json(toCard(saved), 202);
   } catch (e) {
     await hold.release();
+    const stopped = e instanceof LLMError && e.message === 'user stop';
+    const lastError = stopped ? 'common.stopped' : 'prep.failed';
     const keep = Array.isArray(prev.questions_json) && prev.questions_json.length > 0;
     await repo.applyQuestions(
       ctx.userId,
@@ -245,14 +247,14 @@ export async function generateJobQuestions(
             questions_json: prev.questions_json,
             generic_questions: prev.generic_questions,
             progress: prev.progress,
-            last_error: 'prep.failed',
+            last_error: lastError,
           }
         : {
             questions_status: 'failed',
             questions_json: null,
             generic_questions: false,
             progress: progressFor(row, 'failed'),
-            last_error: 'prep.failed',
+            last_error: lastError,
           },
     );
     if (e instanceof LLMError && e.code === 'AI_CIRCUIT_OPEN') throw toLlmHttpError(e);

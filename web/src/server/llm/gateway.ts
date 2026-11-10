@@ -315,10 +315,19 @@ export class LLMGateway {
     return new UpstreamError('network', 'provider error');
   }
 
+  /** 没有用户键时给 bridge 补一条只属于这次调用的幂等键，取消接口靠它认领。 */
+  private bridgeKey(r: GatewayRequest): void {
+    if (r.idempotency_key?.trim() || !r.user_id) return;
+    const scope = r.job_card_id ? `c:${r.job_card_id}:s:${r.step ?? 0}` : `k:${r.scene}`;
+    r.idempotency_key = `u:${r.user_id}:${scope}:${crypto.randomUUID()}`;
+  }
+
   private toFinal(err: unknown): LLMError {
     if (err instanceof LLMError) return err;
-    if (err instanceof UpstreamError && err.kind === 'timeout')
-      return new LLMError('AI_TIMEOUT', 504, 'model timeout');
+    if (err instanceof UpstreamError && err.kind === 'timeout') {
+      const message = err.message === 'user stop' ? 'user stop' : 'model timeout';
+      return new LLMError('AI_TIMEOUT', 504, message);
+    }
     return new LLMError('AI_UPSTREAM_ERROR', 502, 'model upstream error');
   }
 
@@ -385,6 +394,7 @@ export class LLMGateway {
     const route = cfg.routes[r.scene];
     const provider = this.provider(r.scene);
     const bridge = this.isBridge(provider);
+    if (bridge) this.bridgeKey(r);
     const plan = planAttempts(route.model, route.fallback, bridge ? 0 : cfg.max_retries);
     const routeTimeoutMs = this.providerWaitMs(route.timeout_ms);
     let lastErr: unknown;
@@ -453,6 +463,7 @@ export class LLMGateway {
     const route = cfg.routes[r.scene];
     const provider = this.provider(r.scene);
     const bridge = this.isBridge(provider);
+    if (bridge) this.bridgeKey(r);
     const plan = planAttempts(route.model, route.fallback, bridge ? 0 : cfg.max_retries);
     const routeTimeoutMs = this.providerWaitMs(route.timeout_ms);
     let lastErr: unknown;

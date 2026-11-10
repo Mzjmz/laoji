@@ -9,7 +9,14 @@ import { ConfigProvider, StaticConfigSource } from '@/server/llm/config';
 import { LLMGateway } from '@/server/llm/gateway';
 import { InMemoryLogWriter } from '@/server/llm/log';
 import { BridgeProvider, bridgeKind, type BridgeChatRepo } from '@/server/llm/providers/bridge';
-import type { ChatScene, LLMProvider, ProviderRequest, StreamChunk, Usage } from '@/server/llm/types';
+import {
+  UpstreamError,
+  type ChatScene,
+  type LLMProvider,
+  type ProviderRequest,
+  type StreamChunk,
+  type Usage,
+} from '@/server/llm/types';
 
 const USAGE: Usage = { tokens_in: 3, tokens_cached: 1, tokens_out: 2 };
 const INITIAL = {
@@ -17,6 +24,7 @@ const INITIAL = {
   running: 'running',
   fail: 'failed',
   stay: 'queued',
+  cancelled: 'cancelled',
 } as const;
 function call(over: Partial<ProviderRequest> & Record<string, unknown> = {}): ProviderRequest {
   return {
@@ -374,5 +382,68 @@ describe('BridgeProvider', () => {
     });
     expect(jobs[1]?.payload_redacted).not.toHaveProperty('json_schema');
     expect(jobs[2]?.payload_redacted).toMatchObject({ json_schema: schema });
+  });
+  it('别人取消后的行按用户停止，不按总时限超时', async () => {
+    const box = mem('cancelled');
+    const error = await miss(new BridgeProvider({ repo: box.repo }).chat(call({ scene: 'chat' })));
+    expect(error).toMatchObject({ kind: 'timeout', message: 'user stop' });
+    expect(box.cancelled).toEqual([]);
+  });
+});
+
+describe('取消键', () => {
+  const hello = { messages: [{ role: 'user' as const, content: 'hello' }] };
+  function named(name: string, chat: LLMProvider['chat']): LLMProvider {
+    return {
+      name,
+      chat,
+      async embed() {
+        throw new Error('unused');
+      },
+      async *stream() {
+        throw new Error('unused');
+      },
+    };
+  }
+
+  it('bridge 补用户前缀，已有键和不属于 bridge 的调用不改', async () => {
+    const seen: string[] = [];
+    const gateway = gw(
+      named('bridge', async (req) => {
+        seen.push(req.idempotency_key ?? '');
+        return { content: 'ok', usage: USAGE };
+      }),
+    );
+    await gateway.chat({ scene: 'job_match', user_id: 'u1', job_card_id: 'c1', step: 2, ...hello });
+    await gateway.chat({ scene: 'chat', user_id: 'u1', idempotency_key: 'msg-1', ...hello });
+    await gateway.chat({ scene: 'organize', user_id: 'u1', ...hello });
+    expect(seen[0]).toMatch(/^u:u1:c:c1:s:2:/);
+    expect(seen[1]).toBe('msg-1');
+    expect(seen[2]).toMatch(/^u:u1:k:organize:/);
+    const plain: string[] = [];
+    await gw(
+      named('other', async (req) => {
+        plain.push(req.idempotency_key ?? '');
+        return { content: 'ok', usage: USAGE };
+      }),
+    ).chat({ scene: 'job_match', user_id: 'u1', job_card_id: 'c1', ...hello });
+    expect(plain).toEqual(['']);
+  });
+
+  it('用户停止保留原文，普通超时仍是 model timeout', async () => {
+    const stop = named('bridge', async () => {
+      throw new UpstreamError('timeout', 'user stop');
+    });
+    const slow = named('bridge', async () => {
+      throw new UpstreamError('timeout', 'upstream timeout');
+    });
+    expect(await miss(gw(stop).chat({ scene: 'chat', ...hello }))).toMatchObject({
+      code: 'AI_TIMEOUT',
+      message: 'user stop',
+    });
+    expect(await miss(gw(slow).chat({ scene: 'chat', ...hello }))).toMatchObject({
+      code: 'AI_TIMEOUT',
+      message: 'model timeout',
+    });
   });
 });

@@ -151,6 +151,7 @@ export class BridgeProvider implements LLMProvider {
     }
     if (row.status === 'succeeded') return resultOf(row.result);
     if (row.status === 'failed') throw new UpstreamError('5xx', 'bridge failed');
+    if (row.status === 'cancelled') throw new UpstreamError('timeout', 'user stop');
     throw new UpstreamError('timeout', 'upstream timeout');
   }
   async *stream(req: ProviderRequest): AsyncIterable<StreamChunk> {

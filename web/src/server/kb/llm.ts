@@ -35,7 +35,10 @@ const LLM_TEXT = {
 /** 把 LLMError 映射成 HttpError；已经是 HttpError 的原样返回。 */
 export function toLlmHttpError(e: unknown): HttpError {
   if (e instanceof HttpError) return e;
-  if (e instanceof LLMError) return new HttpError(e.code, LLM_TEXT[e.code]);
+  if (e instanceof LLMError) {
+    if (e.message === 'user stop') return new HttpError(e.code, 'user stop');
+    return new HttpError(e.code, LLM_TEXT[e.code]);
+  }
   return new HttpError('AI_UPSTREAM_ERROR', LLM_TEXT.AI_UPSTREAM_ERROR);
 }
 
