@@ -12,12 +12,19 @@ import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { useToast } from '@/components/ui/Toast';
 import { UploadZone } from '@/components/ui/UploadZone';
 import { ApiError, resolveError } from '@/lib/errors';
-import { createEntry, limitOf, uploadFile, type UploadFile } from '@/lib/knowledge/api';
+import {
+  createEntry,
+  limitOf,
+  uploadFile,
+  type OrganizeBody,
+  type UploadFile,
+} from '@/lib/knowledge/api';
 import { uploadErrorKey } from '@/lib/knowledge/organize-errors';
 import { useCategories, useSpaces } from '@/lib/knowledge/queries';
 import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
 import { cn } from '@/lib/utils';
 import { useComposer } from './composer';
+import { OrganizeCompare } from './OrganizeCompare';
 import { useKbSelection } from './use-kb-selection';
 import { useOrganize } from './use-organize';
 
@@ -96,9 +103,7 @@ export function EntryDrawer() {
     if (nextSpace && (rawCategory || rawTarget) && cats.isPending) return;
     setAppliedEpoch(c.drawerEpoch);
     setSpaceId(nextSpace);
-    setCategoryId(
-      nextSpace ? resolveDrawerCategory(cats.data, rawCategory, rawTarget) : undefined,
-    );
+    setCategoryId(nextSpace ? resolveDrawerCategory(cats.data, rawCategory, rawTarget) : undefined);
     setText(c.drawerText);
     setFile(null);
     setUploadErr(null);
@@ -157,7 +162,11 @@ export function EntryDrawer() {
 
   const organize = async () => {
     if (!canOrganize || !spaceId) return;
-    const body = tab === 'text' ? { source: { text } } : { source: { file_ids: [file!.id!] } };
+    const body: OrganizeBody = {
+      ...(tab === 'text' ? { source: { text } } : { source: { file_ids: [file!.id!] } }),
+      ...(spaceId ? { space_id: spaceId } : {}),
+      ...(categoryId ? { category_id: categoryId } : {}),
+    };
     const r = await org.run(body);
     if (!r) return; // 超时 / 失败：原文保留在抽屉里，可重试
     c.setSession({ result: r, body, spaceId, categoryId, text: tab === 'text' ? text : undefined });
@@ -176,6 +185,28 @@ export function EntryDrawer() {
       setBusy(false);
     }
   };
+
+  if (c.drawerOpen && c.resultInDrawer && c.session) {
+    return (
+      <Drawer open={c.drawerOpen} onClose={c.closeDrawer} title="整理结果">
+        <OrganizeCompare />
+        <div className="mt-2 flex justify-end">
+          <Button
+            type="button"
+            variant="ghost"
+            data-testid="discard-organize"
+            className={touchTarget}
+            onClick={() => {
+              c.setResultInDrawer(false);
+              c.setSession(null);
+            }}
+          >
+            丢弃
+          </Button>
+        </div>
+      </Drawer>
+    );
+  }
 
   return (
     <Drawer open={c.drawerOpen} onClose={c.closeDrawer} title="录入">

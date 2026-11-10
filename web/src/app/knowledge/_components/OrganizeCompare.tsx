@@ -45,7 +45,11 @@ export function OrganizeCompare() {
     try {
       const picked = items
         .filter((_, i) => checked[i])
-        .map((it) => ({ ...it, space_id: s.spaceId, category_id: s.categoryId ?? it.category_id }));
+        .map((it) => ({
+          ...it,
+          ...(s.spaceId ? { space_id: s.spaceId } : {}),
+          category_id: s.categoryId ?? it.category_id,
+        }));
       const saved = await confirmOrganize(s.result.task_id!, { items: picked });
       toast(`已入库 ${saved.length} 条`);
       void qc.invalidateQueries({ queryKey: ['entries'] });

@@ -32,6 +32,8 @@ export type SearchResult = JsonOf<'search', 200>;
 export type SearchHit = SearchResult['items'][number];
 export type OrganizeBody = BodyOf<'createOrganizeTask'>;
 export type ConfirmBody = BodyOf<'confirmOrganize'>;
+export type UnconfirmedOrganizeList = JsonOf<'listUnconfirmedOrganize', 200>;
+export type UnconfirmedOrganize = UnconfirmedOrganizeList['items'][number];
 export type DeleteCategoryBody = NonNullable<BodyOf<'deleteCategory'>>;
 
 // ---- spaces ----
@@ -141,6 +143,8 @@ export const deleteFile = (fileId: string) =>
 // ---- organize（同步；轮询切换见 organize.ts） ----
 export const postOrganize = (body: OrganizeBody, signal?: AbortSignal) =>
   request<OrganizeResult>('post', '/organize', { body, signal });
+/** 本人尚未确认的整理结果。关页后 /knowledge/new 用它恢复抽屉。 */
+export const listUnconfirmedOrganize = () => request<UnconfirmedOrganizeList>('get', '/organize');
 export const confirmOrganize = (taskId: string, body: ConfirmBody) =>
   request<Entry[]>('post', '/organize/{taskId}/confirm', { params: { taskId }, body });
 
