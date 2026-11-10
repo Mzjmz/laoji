@@ -375,6 +375,24 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
     return row ? asTask(row) : null;
   }
 
+  async listUnconfirmedOrganizeTasks(u: string): Promise<OrganizeTaskRow[]> {
+    const rows = (check(
+      await this.db
+        .from('ai_task')
+        .select('*')
+        .eq('user_id', u)
+        .eq('status', 'succeeded')
+        .in('type', ['organize', 'split', 'reading_to_entry'])
+        .order('created_at', { ascending: false }),
+    ) ?? []) as TaskDb[];
+    const out: OrganizeTaskRow[] = [];
+    for (const row of rows) {
+      const task = asTask(row);
+      if (task && task.output.confirmed !== true) out.push(task);
+    }
+    return out;
+  }
+
   async markOrganizeConfirmed(u: string, id: string): Promise<boolean> {
     const t = await this.getOrganizeTask(u, id);
     if (!t || t.output.confirmed) return false;

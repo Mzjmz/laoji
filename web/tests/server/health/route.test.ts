@@ -109,7 +109,7 @@ describe('GET /api/health', () => {
 
   it('openapi 2.3.9 把 /health 标成匿名且响应封闭', () => {
     const spec = fs.readFileSync(path.resolve(__dirname, '../../../../api/openapi.yaml'), 'utf8');
-    expect(spec).toMatch(/version: 2\.3\.12/);
+    expect(spec).toMatch(/version: 2\.3\.13/);
     expect(spec).toContain('operationId: getHealth');
     expect(spec).toMatch(/\/health:[\s\S]*?security: \[\]/);
     expect(spec).toContain('additionalProperties: false');

@@ -256,7 +256,7 @@ describe('AC-16-6 AC-08-5 AC-G-15 warn80 v2.7.7', () => {
   it('AC-16-6 openapi getQuota.warn80 不写预留时 (settled+reserved) 触发', () => {
     const spec = fs.readFileSync(OPENAPI, 'utf8');
     expect(spec.includes('预留时 (settled+reserved)/limit ≥80% 触发')).toBe(false);
-    expect(spec).toMatch(/version: 2\.3\.12/);
+    expect(spec).toMatch(/version: 2\.3\.13/);
     expect(spec).toMatch(/2\.3\.8 2026-10-28: getQuota\.warn80/);
   });
 });
