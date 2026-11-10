@@ -38,6 +38,8 @@ export interface ProviderRequest {
   json_schema?: unknown;
   signal: AbortSignal;
   scene: ChatScene;
+  /** 对话路径传入的稳定幂等键。bridge 用它保证一问只入队一次。 */
+  idempotency_key?: string;
 }
 export interface ProviderResult {
   content: string;

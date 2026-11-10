@@ -31,9 +31,14 @@ export interface GatewayRequest extends CallContext {
   /** 结构化输出时校验内容是否合法 JSON，不合法按 malformed 处理（可重试/降级） */
   expect_json?: boolean;
   signal?: AbortSignal;
+  /** bridge 只在这个信号上取消。页面断开用 signal，不会取消已入队的任务。 */
+  userStop?: AbortSignal;
+  /** 一问一任务。对话路径传入用户消息 id，bridge 轮询复用同一行。 */
+  idempotency_key?: string;
   /**
    * 绝对截止（epoch ms）。单次尝试超时见 attemptTimeoutMs。
    * 余量不够则抛 AI_TIMEOUT，不发上游，llm_call_log.error 记 timeout。
+   * bridge 路由不使用这份截止。
    */
   deadlineAt?: number;
 }
@@ -175,6 +180,7 @@ export class LLMGateway {
       json_schema: r.json_schema,
       signal,
       scene: r.scene,
+      ...(r.idempotency_key ? { idempotency_key: r.idempotency_key } : {}),
     };
   }
 
@@ -274,6 +280,30 @@ export class LLMGateway {
     };
   }
 
+  private isBridge(provider: LLMProvider): boolean {
+    return provider.name === 'bridge' || provider.name.startsWith('bridge+');
+  }
+
+  /** 不跟场景超时，也不跟页面断开。只有 userStop 会中止传给 bridge 的信号。 */
+  private bridgeCtl(stop?: AbortSignal) {
+    const ctl = new AbortController();
+    const onStop = () => ctl.abort();
+    if (stop?.aborted) ctl.abort();
+    else stop?.addEventListener('abort', onStop, { once: true });
+    return {
+      signal: ctl.signal,
+      timedOut: () => false,
+      clearTimer: () => {},
+      done: () => stop?.removeEventListener('abort', onStop),
+    };
+  }
+
+  /** 调用方断开记 client_abort。场景计时器触发仍用上游分类。 */
+  private loggedKind(err: UpstreamError, timedOut: boolean, callerAborted: boolean): string {
+    if (callerAborted && !timedOut) return 'client_abort';
+    return err.kind;
+  }
+
   /** 场景超时 → timeout；调用方中止或其它失败 → 保持上游分类，未分类的按 network。 */
   private asUpstream(e: unknown, timedOut: boolean, callerAborted: boolean): UpstreamError {
     if (e instanceof UpstreamError) {
@@ -353,8 +383,9 @@ export class LLMGateway {
   async chat(r: GatewayRequest): Promise<GatewayResult> {
     const cfg = await this.preflight();
     const route = cfg.routes[r.scene];
-    const plan = planAttempts(route.model, route.fallback, cfg.max_retries);
     const provider = this.provider(r.scene);
+    const bridge = this.isBridge(provider);
+    const plan = planAttempts(route.model, route.fallback, bridge ? 0 : cfg.max_retries);
     const routeTimeoutMs = this.providerWaitMs(route.timeout_ms);
     let lastErr: unknown;
     for (let i = 0; i < plan.length; i++) {
@@ -363,9 +394,11 @@ export class LLMGateway {
         i > 0 && lastErr instanceof UpstreamError
           ? this.backoff(i, lastErr, plan[i - 1]!.model, model)
           : null;
-      const timeoutMs = await this.prepareAttempt(r, cfg, model, n, routeTimeoutMs, waitMs);
+      const timeoutMs = bridge
+        ? 0
+        : await this.prepareAttempt(r, cfg, model, n, routeTimeoutMs, waitMs);
       const t0 = this.now();
-      const tc = this.timeoutCtl(timeoutMs, r.signal);
+      const tc = bridge ? this.bridgeCtl(r.userStop) : this.timeoutCtl(timeoutMs, r.signal);
       try {
         const res = await provider.chat(this.baseReq(r, model, cfg, tc.signal));
         if (r.expect_json) {
@@ -384,13 +417,23 @@ export class LLMGateway {
           cost_usd: calcCost(model, res.usage, cfg.prices, this.d.events),
         };
       } catch (e) {
-        const err = this.asUpstream(e, tc.timedOut(), r.signal?.aborted ?? false);
+        const callerAborted = r.signal?.aborted ?? false;
+        const err = this.asUpstream(e, tc.timedOut(), callerAborted);
         const usage: Usage = (e as { usage?: Usage }).usage ?? {
           tokens_in: 0,
           tokens_cached: 0,
           tokens_out: 0,
         };
-        await this.log(r, cfg, model, n, usage, this.now() - t0, false, err.kind);
+        await this.log(
+          r,
+          cfg,
+          model,
+          n,
+          usage,
+          this.now() - t0,
+          false,
+          this.loggedKind(err, tc.timedOut(), callerAborted),
+        );
         lastErr = err;
         if (!err.retryable || r.signal?.aborted) break;
       } finally {
@@ -408,8 +451,9 @@ export class LLMGateway {
   async *stream(r: GatewayRequest): AsyncIterable<StreamChunk & { model?: ModelId }> {
     const cfg = await this.preflight();
     const route = cfg.routes[r.scene];
-    const plan = planAttempts(route.model, route.fallback, cfg.max_retries);
     const provider = this.provider(r.scene);
+    const bridge = this.isBridge(provider);
+    const plan = planAttempts(route.model, route.fallback, bridge ? 0 : cfg.max_retries);
     const routeTimeoutMs = this.providerWaitMs(route.timeout_ms);
     let lastErr: unknown;
     for (let i = 0; i < plan.length; i++) {
@@ -418,9 +462,11 @@ export class LLMGateway {
         i > 0 && lastErr instanceof UpstreamError
           ? this.backoff(i, lastErr, plan[i - 1]!.model, model)
           : null;
-      const timeoutMs = await this.prepareAttempt(r, cfg, model, n, routeTimeoutMs, waitMs);
+      const timeoutMs = bridge
+        ? 0
+        : await this.prepareAttempt(r, cfg, model, n, routeTimeoutMs, waitMs);
       const t0 = this.now();
-      const tc = this.timeoutCtl(timeoutMs, r.signal);
+      const tc = bridge ? this.bridgeCtl(r.userStop) : this.timeoutCtl(timeoutMs, r.signal);
       let started = false;
       try {
         for await (const c of provider.stream(this.baseReq(r, model, cfg, tc.signal))) {
@@ -438,7 +484,9 @@ export class LLMGateway {
         }
         throw new UpstreamError('malformed', 'stream ended without done');
       } catch (e) {
-        const err = this.asUpstream(e, tc.timedOut(), r.signal?.aborted ?? false);
+        const callerAborted = r.signal?.aborted ?? false;
+        const err = this.asUpstream(e, tc.timedOut(), callerAborted);
+        const kind = this.loggedKind(err, tc.timedOut(), callerAborted);
         await this.log(
           r,
           cfg,
@@ -447,7 +495,7 @@ export class LLMGateway {
           { tokens_in: 0, tokens_cached: 0, tokens_out: 0 },
           this.now() - t0,
           false,
-          started ? `interrupted:${err.kind}` : err.kind,
+          started ? `interrupted:${kind}` : kind,
         );
         lastErr = err;
         if (started || !err.retryable || r.signal?.aborted) break;

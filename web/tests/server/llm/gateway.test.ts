@@ -568,3 +568,112 @@ describe('请求截止', () => {
     expect(log.rows[1]).toMatchObject({ error: 'timeout', ok: false, scene: 'qa' });
   });
 });
+
+const ZERO = { tokens_in: 0, tokens_cached: 0, tokens_out: 0 };
+
+describe('bridge 路由', () => {
+  it('调用方断开记 client_abort，不记 network', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    const provider: LLMProvider = {
+      name: 'mock',
+      async chat(req) {
+        if (req.signal.aborted) throw new UpstreamError('timeout', 'upstream timeout');
+        return { content: 'no', usage: ZERO };
+      },
+      async *stream() {
+        throw new Error('unused');
+      },
+      async embed() {
+        throw new Error('unused');
+      },
+    };
+    const log = new InMemoryLogWriter();
+    const gw = new LLMGateway({
+      provider,
+      config: new ConfigProvider(new StaticConfigSource({}), 0),
+      log,
+      env: {},
+      sleep: async () => {},
+    });
+    const error = await gw.chat({ scene: 'qa', messages: msgs, signal: ac.signal }).catch((e) => e);
+    expect(error).toBeInstanceOf(LLMError);
+    expect(log.rows.map((row) => row.error)).toEqual(['client_abort']);
+  });
+
+  it('C-06 bridge 忽略 29 秒超时和页面断开，失败不重试', async () => {
+    const ac = new AbortController();
+    let calls = 0;
+    let seenKey = '';
+    let providerSawAbort = true;
+    const provider: LLMProvider = {
+      name: 'bridge',
+      async chat(req) {
+        calls += 1;
+        seenKey = req.idempotency_key ?? '';
+        ac.abort();
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        providerSawAbort = req.signal.aborted;
+        if (calls === 1) return { content: 'late-answer', usage: ZERO };
+        throw new UpstreamError('5xx', 'again');
+      },
+      async *stream(req) {
+        const res = await this.chat(req);
+        yield { type: 'delta', text: res.content };
+        yield { type: 'done', usage: res.usage };
+      },
+      async embed() {
+        throw new Error('unused');
+      },
+    };
+    const log = new InMemoryLogWriter();
+    const gw = new LLMGateway({
+      provider,
+      config: new ConfigProvider(new StaticConfigSource({ llm_max_retries: 2 }), 0),
+      log,
+      env: {},
+      sleep: async () => {},
+      timeoutMsOverride: 29_000,
+    });
+    const chunks = [];
+    for await (const chunk of gw.stream({
+      scene: 'chat',
+      messages: msgs,
+      signal: ac.signal,
+      idempotency_key: 'msg-1',
+    })) {
+      chunks.push(chunk);
+    }
+    expect(calls).toBe(1);
+    expect(seenKey).toBe('msg-1');
+    expect(providerSawAbort).toBe(false);
+    expect(chunks[0]).toMatchObject({ type: 'delta', text: 'late-answer' });
+    expect(log.rows.some((row) => row.error === 'network')).toBe(false);
+    expect(log.rows.at(-1)).toMatchObject({ ok: true, error: null });
+    const failing: LLMProvider = {
+      name: 'bridge',
+      async chat() {
+        calls += 1;
+        throw new UpstreamError('5xx', 'bridge failed');
+      },
+      async *stream() {
+        throw new Error('unused');
+      },
+      async embed() {
+        throw new Error('unused');
+      },
+    };
+    const again = new LLMGateway({
+      provider: failing,
+      config: new ConfigProvider(new StaticConfigSource({ llm_max_retries: 2 }), 0),
+      log: new InMemoryLogWriter(),
+      env: {},
+      sleep: async () => {},
+    });
+    const before = calls;
+    await expect(again.chat({ scene: 'chat', messages: msgs })).rejects.toMatchObject({
+      code: 'AI_UPSTREAM_ERROR',
+    });
+    expect(calls - before).toBe(1);
+  });
+});
