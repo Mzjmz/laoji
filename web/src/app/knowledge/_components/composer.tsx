@@ -24,6 +24,13 @@ interface DrawerTarget {
   categoryId?: string;
   targetCategoryId?: string;
 }
+/** 关页后再开时，进行中或失败的整理。成功对比仍走 session。 */
+export interface OrganizeRestore {
+  phase: 'running' | 'failed';
+  taskId: string;
+  startedAt: string;
+  errorKey?: string;
+}
 interface Composer {
   drawerOpen: boolean;
   drawerText: string;
@@ -38,6 +45,8 @@ interface Composer {
   /** 为真时录入抽屉展示整理结果，而不是空白表单。打开表单会清掉。 */
   resultInDrawer: boolean;
   setResultInDrawer: (v: boolean) => void;
+  organizeRestore: OrganizeRestore | null;
+  setOrganizeRestore: (v: OrganizeRestore | null) => void;
   createSpaceOpen: boolean;
   setCreateSpaceOpen: (v: boolean) => void;
 }
@@ -55,6 +64,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const [drawerEpoch, setDrawerEpoch] = useState(0);
   const [session, setSession] = useState<OrganizeSession | null>(null);
   const [resultInDrawer, setResultInDrawer] = useState(false);
+  const [organizeRestore, setOrganizeRestore] = useState<OrganizeRestore | null>(null);
   const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
   const v = useMemo<Composer>(
     () => ({
@@ -74,6 +84,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
             : null,
         );
         setDrawerEpoch((n) => n + 1);
+        setOrganizeRestore(null);
         setResultInDrawer(false);
         setDrawerOpen(true);
       },
@@ -82,10 +93,21 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       setSession,
       resultInDrawer,
       setResultInDrawer,
+      organizeRestore,
+      setOrganizeRestore,
       createSpaceOpen,
       setCreateSpaceOpen,
     }),
-    [drawerOpen, drawerText, drawerPrefill, drawerEpoch, session, resultInDrawer, createSpaceOpen],
+    [
+      drawerOpen,
+      drawerText,
+      drawerPrefill,
+      drawerEpoch,
+      session,
+      resultInDrawer,
+      organizeRestore,
+      createSpaceOpen,
+    ],
   );
   return <Ctx.Provider value={v}>{children}</Ctx.Provider>;
 }

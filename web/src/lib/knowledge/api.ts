@@ -147,6 +147,12 @@ export const postOrganize = (body: OrganizeBody, signal?: AbortSignal) =>
 export const listUnconfirmedOrganize = () => request<UnconfirmedOrganizeList>('get', '/organize');
 export const confirmOrganize = (taskId: string, body: ConfirmBody) =>
   request<Entry[]>('post', '/organize/{taskId}/confirm', { params: { taskId }, body });
+/** 失败整理标成已处理。不创建条目。 */
+export const abandonOrganize = (taskId: string) =>
+  request<Entry[]>('post', '/organize/{taskId}/confirm', {
+    params: { taskId },
+    body: { abandon: true },
+  });
 
 // ---- search（不计限额） ----
 export const search = (body: SearchBody, signal?: AbortSignal) =>

@@ -24,3 +24,22 @@ export function pendingToSession(row: UnconfirmedOrganize): OrganizeSession {
     text,
   };
 }
+
+/**
+ * 最近一条若仍在 running，先恢复进行中。
+ * 否则有未确认成功就走对比（T86-03b，失败不能盖住它）。
+ * 都没有才恢复失败。
+ */
+export function pickRecoverable(items: UnconfirmedOrganize[]): UnconfirmedOrganize | null {
+  const ordered = [...items].sort((a, b) =>
+    a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
+  );
+  const newest = ordered[0];
+  if (!newest) return null;
+  if (newest.status === 'running') return newest;
+  return (
+    ordered.find((item) => !item.status || item.status === 'succeeded') ??
+    ordered.find((item) => item.status === 'failed') ??
+    null
+  );
+}

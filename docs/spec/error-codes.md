@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、109 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、112 条文案。
 
 ## 文案
 
@@ -92,6 +92,9 @@
 | common.expired | 已失效，请重新获取 |
 | common.loading | 正在加载… |
 | common.load_failed | 没加载出来，点一下重试 |
+| common.elapsed | 已进行 {m} 分 {s} 秒 |
+| common.stop | 停止 |
+| common.no_charge | 本次不扣次数 |
 | config.load_failed | 登录配置加载失败，请重试 |
 | prep.task_in_progress | 这张卡正在生成中，请等这次完成后再操作，本次不扣次数。 |
 | ppt.link_expired | 下载入口已关闭（生成超过 7 天），请重新生成 |

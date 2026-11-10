@@ -3,11 +3,12 @@ import { Suspense, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { remember } from '@/components/prep/model';
+import { POLL_MS } from '@/lib/api/hooks';
 import { t } from '@/lib/i18n';
 import { listUnconfirmedOrganize, type UnconfirmedOrganize } from '@/lib/knowledge/api';
 import { prepMatchReturnHref } from '@/lib/prep/links';
 import { useComposer } from '../_components/composer';
-import { pendingToSession } from '../_components/pending-organize';
+import { pendingToSession, pickRecoverable } from '../_components/pending-organize';
 
 function OpenEntry() {
   const q = useSearchParams();
@@ -25,34 +26,78 @@ function OpenEntry() {
     if (jobCardId) remember(jobCardId);
   }, [jobCardId]);
 
-  // 先问服务端有没有未确认的整理。有就把结果放进抽屉；没有再开空白录入。
+  // 先问服务端。成功走对比；running / failed 把原文放回录入。
   // c 每次状态变化都会换身份，不能放进依赖，否则 setSession 会取消这次请求。
   useEffect(() => {
     let cancel = false;
-    void (async () => {
-      let pending: UnconfirmedOrganize | null = null;
-      try {
-        const list = await listUnconfirmedOrganize();
-        pending = list.items[0] ?? null;
-      } catch {
-        pending = null;
-      }
-      if (cancel) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let keepRunning = false;
+    let seen = '';
+
+    const apply = (pending: UnconfirmedOrganize | null) => {
       const api = composerRef.current;
-      if (pending?.task_id) {
-        const session = pendingToSession(pending);
-        api.setSession(session);
-        api.openDrawer(session.text ?? '');
-        api.setResultInDrawer(true);
+      if (!pending?.task_id) {
+        api.setOrganizeRestore(null);
+        api.setSession(null);
+        api.setResultInDrawer(false);
+        if (spaceId || categoryId || targetCategoryId) {
+          api.openDrawer({ spaceId, categoryId, targetCategoryId });
+        } else api.openDrawer();
         return;
       }
-      api.setResultInDrawer(false);
-      if (spaceId || categoryId || targetCategoryId) {
-        api.openDrawer({ spaceId, categoryId, targetCategoryId });
-      } else api.openDrawer();
-    })();
+      const session = pendingToSession(pending);
+      const status = pending.status ?? 'succeeded';
+      const prefill = {
+        text: session.text ?? '',
+        spaceId: session.spaceId || undefined,
+        categoryId: session.categoryId,
+      };
+      if (status === 'running' || status === 'failed') {
+        api.openDrawer(prefill);
+        api.setSession(null);
+        api.setResultInDrawer(false);
+        api.setOrganizeRestore({
+          phase: status,
+          taskId: pending.task_id,
+          startedAt: pending.created_at,
+          ...(status === 'failed' ? { errorKey: pending.error } : {}),
+        });
+        return;
+      }
+      api.setOrganizeRestore(null);
+      api.openDrawer(prefill);
+      api.setSession(session);
+      api.setResultInDrawer(true);
+    };
+
+    const tick = async () => {
+      let pending: UnconfirmedOrganize | null = null;
+      let failed = false;
+      try {
+        const list = await listUnconfirmedOrganize();
+        pending = pickRecoverable(list.items);
+      } catch {
+        failed = true;
+      }
+      if (cancel) return;
+      if (failed) {
+        if (!keepRunning) apply(null);
+      } else {
+        const key = pending?.task_id
+          ? `${pending.task_id}:${pending.status ?? 'succeeded'}`
+          : 'empty';
+        if (key !== seen) {
+          seen = key;
+          apply(pending);
+        }
+        keepRunning = pending?.status === 'running';
+      }
+      if (!cancel && keepRunning) timer = setTimeout(() => void tick(), POLL_MS);
+    };
+    void tick();
     return () => {
       cancel = true;
+      if (timer) clearTimeout(timer);
     };
   }, [spaceId, categoryId, targetCategoryId]);
 
