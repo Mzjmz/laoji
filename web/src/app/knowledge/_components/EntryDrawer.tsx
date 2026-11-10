@@ -70,6 +70,7 @@ export function EntryDrawer() {
   const [text, setText] = useState('');
   const [file, setFile] = useState<UploadFile | null>(null);
   const [uploadErr, setUploadErr] = useState<ReturnType<typeof uploadErrorKey> | null>(null);
+  const [saveErr, setSaveErr] = useState<ApiError | 'other' | null>(null);
   const [busy, setBusy] = useState(false);
   const org = useOrganize();
   const [appliedEpoch, setAppliedEpoch] = useState<number | null>(null);
@@ -101,6 +102,7 @@ export function EntryDrawer() {
     setText(c.drawerText);
     setFile(null);
     setUploadErr(null);
+    setSaveErr(null);
     setTab('text');
   }, [
     appliedEpoch,
@@ -123,6 +125,7 @@ export function EntryDrawer() {
   const directSave = async () => {
     if (!canSave || !spaceId) return;
     setBusy(true);
+    setSaveErr(null);
     try {
       await createEntry({
         space_id: spaceId,
@@ -145,7 +148,8 @@ export function EntryDrawer() {
         toast(r.text, r.key);
         return;
       }
-      throw e;
+      // 其它失败留在抽屉里。再 throw 会被 void directSave() 变成未处理拒绝。
+      setSaveErr(e instanceof ApiError ? e : 'other');
     } finally {
       setBusy(false);
     }
@@ -272,6 +276,11 @@ export function EntryDrawer() {
         )}
         {org.error && (
           <ErrorText data-testid="organize-error" copyKey={org.error.key} vars={org.error.vars} />
+        )}
+        {saveErr === 'other' ? (
+          <ErrorText copyKey="common.error" data-testid="direct-save-error" />
+        ) : (
+          saveErr && <ErrorText error={saveErr} data-testid="direct-save-error" />
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <QuotaBadge quotaKey="organize_daily" className="max-w-full" />
