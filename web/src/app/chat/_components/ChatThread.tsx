@@ -91,12 +91,13 @@ export function ChatThread() {
       setPending(null);
       return;
     }
-    if ((turn.inline || turn.err) && !pending.failed) {
+    // 停止后服务端没落下这条（未出 delta）：气泡转失败、给重试，空会话照样清掉。
+    if ((turn.inline || turn.err || turn.stopped) && !pending.failed) {
       setPending({ ...pending, failed: true });
       return;
     }
     const convId = born.current;
-    if (!pending.failed || !turn.inline || !convId) return;
+    if (!pending.failed || !(turn.inline || turn.stopped) || !convId) return;
     const stamp = gen.current;
     hideConversation(convId);
     void (async () => {
@@ -116,7 +117,7 @@ export function ChatThread() {
       await qc.invalidateQueries({ queryKey: ['conversations', 'chat'] });
       if (idRef.current === convId) router.replace('/chat');
     })();
-  }, [turn.busy, turn.inline, turn.err, pending, persisted, qc, router]);
+  }, [turn.busy, turn.inline, turn.err, turn.stopped, pending, persisted, qc, router]);
   const kbOn = useKb;
   const scopeId = spaceId || detail.data?.space_scope?.space_id || spaces.data?.[0]?.id || '';
   // Request still omits unused Scope keys. Schema requires all three; fill is a follow-up.
@@ -197,6 +198,8 @@ export function ChatThread() {
   const messages = detail.data?.messages ?? [];
   const phase = detailPhase(id, detail);
   const showPending = !!pending && !persisted;
+  // 超时和裸网关只在这一处出红字，不再 toast。文案走生成映射。
+  const inlineErr = turn.inline ? resolveError(turn.inline, 'qa') : null;
 
   return (
     <div data-page="P12" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
@@ -311,8 +314,10 @@ export function ChatThread() {
           <p className="break-words text-sm text-ink">{pending.content}</p>
           {pending.failed && !turn.err && (
             <div className="mt-2 flex flex-col items-start gap-2">
-              {turn.inline && (
-                <p role="alert" className="text-xs text-pink-deep">{resolveError(turn.inline, 'qa').text}</p>
+              {inlineErr && (
+                <p role="alert" data-copy-key={inlineErr.key} className="text-xs text-pink-deep">
+                  {inlineErr.text}
+                </p>
               )}
               <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={() => void submit(pending.content, undefined, true)}>
                 重试
