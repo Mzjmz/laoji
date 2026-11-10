@@ -6,7 +6,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
 import { qk, QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
 import { generateQuestions, patchQuestion, type QuestionStatus } from '@/lib/api/prep';
-import { handleApiError } from '@/lib/errors';
+import { ApiError, handleApiError } from '@/lib/errors';
 import { t, type CopyKey } from '@/lib/i18n';
 import {
   groupQuestions,
@@ -23,10 +23,12 @@ type Item = NonNullable<PrepCard['questions']>[number];
 export function QuestionsView({ card }: { card: PrepCard }) {
   const qc = useQueryClient();
   const groups = groupQuestions(card.questions);
+  const [markError, setMarkError] = useState<unknown>(null);
   async function mark(questionId: string, status: QuestionStatus) {
     if (!card.id) return;
     const key = qk.jobCard(card.id);
     const prev = qc.getQueryData<PrepCard>(key);
+    setMarkError(null);
     qc.setQueryData<PrepCard>(key, (old) =>
       old
         ? {
@@ -42,8 +44,9 @@ export function QuestionsView({ card }: { card: PrepCard }) {
       const category = card.questions?.find((item) => item.id === questionId)?.category;
       // 附录 D 要 category 和 status。缺的一侧省略，不补默认值，题干不进 props。
       track('question_mark', category ? { category, status } : { status });
-    } catch {
+    } catch (e) {
       if (prev) qc.setQueryData(key, prev);
+      setMarkError(e);
       return;
     }
     await qc.invalidateQueries({ queryKey: key });
@@ -81,6 +84,11 @@ export function QuestionsView({ card }: { card: PrepCard }) {
           )}
         </section>
       ))}
+      {markError instanceof ApiError ? (
+        <ErrorText error={markError} ctx="prep" data-testid="question-mark-error" />
+      ) : markError ? (
+        <ErrorText copyKey="common.error" data-testid="question-mark-error" />
+      ) : null}
       <Regenerate card={card} />
     </div>
   );
