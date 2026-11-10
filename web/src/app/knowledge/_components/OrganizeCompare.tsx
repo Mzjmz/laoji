@@ -25,7 +25,7 @@ export function OrganizeCompare() {
   const [items, setItems] = useState<EntryInput[]>(() => s.result.items ?? []);
   const [checked, setChecked] = useState<boolean[]>(() => (s.result.items ?? []).map(() => true));
   const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<ApiError | null>(null);
+  const [err, setErr] = useState<ApiError | 'other' | null>(null);
   const dups = useMemo(() => duplicatesByIndex(s.result), [s.result]);
   const n = checked.filter(Boolean).length;
   const missingCategory = items.some((it, i) => checked[i] && !(s.categoryId ?? it.category_id));
@@ -56,7 +56,8 @@ export function OrganizeCompare() {
       void qc.invalidateQueries({ queryKey: ['spaces'] });
       c.setSession(null);
     } catch (e) {
-      setErr(e instanceof ApiError ? e : null);
+      // 断网 / TypeError 不是 ApiError。对比页、勾选和标题留着，红字用 common.error。
+      setErr(e instanceof ApiError ? e : 'other');
     } finally {
       setSaving(false);
     }
@@ -121,7 +122,8 @@ export function OrganizeCompare() {
         </ul>
       </div>
       {org.error && <ErrorText copyKey={org.error.key} vars={org.error.vars} />}
-      {err && <ErrorText error={err} ctx="organize" />}
+      {err === 'other' ? <ErrorText copyKey="common.error" /> : null}
+      {err instanceof ApiError ? <ErrorText error={err} ctx="organize" /> : null}
       <footer className="flex flex-wrap items-center justify-end gap-2">
         <span data-testid="picked" className="mr-auto text-xs text-fg-2">
           已选 {n}/{items.length}
