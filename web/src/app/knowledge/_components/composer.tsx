@@ -35,6 +35,9 @@ interface Composer {
   closeDrawer: () => void;
   session: OrganizeSession | null;
   setSession: (s: OrganizeSession | null) => void;
+  /** 为真时录入抽屉展示整理结果，而不是空白表单。打开表单会清掉。 */
+  resultInDrawer: boolean;
+  setResultInDrawer: (v: boolean) => void;
   createSpaceOpen: boolean;
   setCreateSpaceOpen: (v: boolean) => void;
 }
@@ -51,6 +54,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const [drawerPrefill, setDrawerPrefill] = useState<DrawerTarget | null>(null);
   const [drawerEpoch, setDrawerEpoch] = useState(0);
   const [session, setSession] = useState<OrganizeSession | null>(null);
+  const [resultInDrawer, setResultInDrawer] = useState(false);
   const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
   const v = useMemo<Composer>(
     () => ({
@@ -70,15 +74,18 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
             : null,
         );
         setDrawerEpoch((n) => n + 1);
+        setResultInDrawer(false);
         setDrawerOpen(true);
       },
       closeDrawer: () => setDrawerOpen(false),
       session,
       setSession,
+      resultInDrawer,
+      setResultInDrawer,
       createSpaceOpen,
       setCreateSpaceOpen,
     }),
-    [drawerOpen, drawerText, drawerPrefill, drawerEpoch, session, createSpaceOpen],
+    [drawerOpen, drawerText, drawerPrefill, drawerEpoch, session, resultInDrawer, createSpaceOpen],
   );
   return <Ctx.Provider value={v}>{children}</Ctx.Provider>;
 }

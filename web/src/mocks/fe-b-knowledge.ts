@@ -66,6 +66,11 @@ export interface MockOrganizeTask {
   status: 'succeeded' | 'running' | 'failed';
   confirmed: boolean;
   type: 'organize' | 'split' | 'reading_to_entry';
+  spaceId?: string;
+  categoryId?: string;
+  source?: Record<string, unknown>;
+  allowSplit?: boolean;
+  createdAt?: string;
 }
 interface State {
   spaces: Space[];
@@ -769,6 +774,53 @@ function applyReplace(
   return cur;
 }
 
+function readOrganizePlacement(
+  body: Record<string, unknown>,
+): { spaceId?: string; categoryId?: string } | { error: FieldError } {
+  if (body.space_id === undefined && body.category_id === undefined) return {};
+  let spaceId: string | undefined;
+  let categoryId: string | undefined;
+  if (body.space_id !== undefined) {
+    const id = readUuid(body.space_id, 'space_id');
+    if ('error' in id) return id;
+    spaceId = id.id;
+  }
+  if (body.category_id !== undefined) {
+    const id = readUuid(body.category_id, 'category_id');
+    if ('error' in id) return id;
+    categoryId = id.id;
+  }
+  if (categoryId) {
+    const located = placeCategory(spaceId, categoryId);
+    if ('error' in located) return located;
+    return { spaceId: located.space_id, categoryId: located.category_id };
+  }
+  if (spaceId && !st.spaces.some((space) => space.id === spaceId)) {
+    return { error: validationError('space_id', 'not_found') };
+  }
+  return { spaceId };
+}
+
+/** 与 GET /organize 相同：只要本人尚未确认且已成功的整理。已确认和失败的不出现。 */
+function listUnconfirmedOrganize() {
+  const items = [...st.tasks.entries()]
+    .filter(([, task]) => task.status === 'succeeded' && !task.confirmed)
+    .map(([id, task]) => ({
+      task_id: id,
+      original_text: task.result.original_text ?? '',
+      items: task.result.items ?? [],
+      duplicates: task.result.duplicates ?? [],
+      ...(task.result.hint ? { hint: task.result.hint } : {}),
+      ...(task.spaceId ? { space_id: task.spaceId } : {}),
+      ...(task.categoryId ? { category_id: task.categoryId } : {}),
+      source: task.source ?? { text: task.result.original_text ?? '' },
+      allow_split: task.allowSplit !== false,
+      created_at: task.createdAt ?? '1970-01-01T00:00:00.000Z',
+    }))
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  return HttpResponse.json({ items });
+}
+
 async function organizeCreate(request: Request) {
   const loaded = await readRequestJson(request);
   if (!loaded) return;
@@ -785,6 +837,8 @@ async function organizeCreate(request: Request) {
   const allow =
     b.allow_split === undefined ? true : typeof b.allow_split === 'boolean' ? b.allow_split : null;
   if (allow === null) return validationError('allow_split', 'must_be_boolean');
+  const placed = readOrganizePlacement(b);
+  if ('error' in placed) return placed.error;
   let text: string;
   let reading: { book_title: string | null } | null = null;
   if (key === 'text') {
@@ -862,6 +916,11 @@ async function organizeCreate(request: Request) {
     status: 'succeeded',
     confirmed: false,
     type: reading ? 'reading_to_entry' : items.length > 1 ? 'split' : 'organize',
+    spaceId: placed.spaceId,
+    categoryId: placed.categoryId,
+    source: src.body,
+    allowSplit: allow,
+    createdAt: iso(),
   });
   persist();
   return HttpResponse.json(r);
@@ -1403,6 +1462,10 @@ export const knowledgeHandlers: HttpHandler[] = [
   }),
   http.delete(p('/files/:fileId'), () => new HttpResponse(null, { status: 204 })),
   // ---- organize（同步）。校验与冲突码对齐服务端 organize.ts。 ----
+  http.get(p('/organize'), ({ request }) => {
+    if (fallThrough(request)) return;
+    return listUnconfirmedOrganize();
+  }),
   http.post(p('/organize'), ({ request }) => organizeCreate(request)),
   http.post(p('/organize/:taskId/confirm'), ({ params, request }) =>
     organizeConfirm(String(params.taskId), request),
