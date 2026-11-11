@@ -550,7 +550,10 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(COPY['prep.steps_locked']).toBe('更多功能即将开放');
     expect(COPY['prep.progress_rule']).toBe('拆解、匹配和清单都完成后，进度才到 100%。');
     expect(COPY['prep.generating_update']).toBe('正在分析岗位，完成后会自动更新。');
-    expect(Object.keys(COPY)).toHaveLength(118);
+    expect(COPY['qa.feedback_up']).toBe('有帮助');
+    expect(COPY['qa.feedback_down']).toBe('没有帮助');
+    expect(COPY['common.stopped']).toBe('已停止生成。');
+    expect(Object.keys(COPY)).toHaveLength(121);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(
