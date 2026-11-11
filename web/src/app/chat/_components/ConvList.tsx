@@ -1,6 +1,6 @@
 'use client';
 /** 会话栏：搜索、今天 / 更早、重命名、删除。对话和读书共用。S29 加载中骨架 / 加载失败重试。 */
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { LoadFailed } from '@/app/knowledge/_components/LoadFailed';
@@ -17,6 +17,7 @@ import {
   RENAME_TITLE_MAX,
   serverHiddenConversationIds,
   subscribeHidden,
+  unhideConversation,
   updateConversation,
   type Conversation,
   type ConvType,
@@ -26,6 +27,10 @@ import { t } from '@/lib/i18n';
 import { touchTarget } from '@/lib/responsive';
 
 const rootOf = (type: ConvType) => (type === 'reading' ? '/reading' : '/chat');
+
+function hasTitle(c: Conversation, cached?: Conversation) {
+  return !!(c.title || c.book_title || cached?.title || cached?.book_title);
+}
 
 /** 列表行自己的标题优先。详情缓存里已有标题时，不要先落到「未命名」。 */
 function shownTitle(c: Conversation, cached?: Conversation): string {
@@ -75,12 +80,23 @@ export function ConvList({
     queryFn: () => listConversations(type, q),
   });
   // 隐藏集在渲染时读取。空 Set 再等 effect 补上的话，刷新会先闪一帧「未命名」。
+  // 快照保持 useSyncExternalStore。有标题后取消隐藏，不退回 useState。
   const hidden = useSyncExternalStore(
     subscribeHidden,
     hiddenConversationIds,
     serverHiddenConversationIds,
   );
-  const items = (list.data?.items ?? []).filter((c) => !c.id || !hidden.has(c.id));
+  const rows = list.data?.items;
+  const cachedOf = (c: Conversation) =>
+    c.id ? qc.getQueryData<Conversation>(['conversation', c.id]) : undefined;
+  const items = (rows ?? []).filter((c) => !c.id || !hidden.has(c.id) || hasTitle(c, cachedOf(c)));
+  useEffect(() => {
+    if (!rows) return;
+    for (const c of rows) {
+      if (!c.id || !hidden.has(c.id)) continue;
+      if (hasTitle(c, qc.getQueryData<Conversation>(['conversation', c.id]))) unhideConversation(c.id);
+    }
+  }, [rows, hidden, qc]);
   const groups = groupByDay(items);
   const refresh = () => qc.invalidateQueries({ queryKey: ['conversations', type] });
   const open = (id: string) => router.push(`${rootOf(type)}?c=${id}`);

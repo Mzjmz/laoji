@@ -129,6 +129,8 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     ['AI_UPSTREAM_ERROR', {}, 'organize', 'ai.failed'],
     ['AI_TIMEOUT', {}, 'organize', 'organize.timeout'],
     ['AI_TIMEOUT', {}, 'prep', 'prep.failed'],
+    // 问答超时走生成映射里的 qa.timeout，不再是写死的句子加假的 common.error。
+    ['AI_TIMEOUT', {}, 'qa', 'qa.timeout'],
     ['SCANNED_PDF', {}, 'resume', 'prep.resume_parse_failed'],
     ['LIMIT_EXCEEDED', {}, 'job_cards', 'prep.job_cards_full'],
     ['LIMIT_EXCEEDED', {}, 'prep', 'prep.job_cards_full'],
@@ -429,6 +431,9 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(resolveError({ code: 'AI_TIMEOUT', message: '' }, 'organize').key).toBe(
       'organize.timeout',
     );
+    const qaTimeout = resolveError({ code: 'AI_TIMEOUT', message: '' }, 'qa');
+    expect(qaTimeout.key).toBe('qa.timeout');
+    expect(qaTimeout.text).toBe(COPY['qa.timeout']);
     expect(resolveError({ code: 'AI_UPSTREAM_ERROR', message: '' }, 'qa').key).toBe(
       'qa.interrupted',
     );
@@ -534,7 +539,8 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
       '试用模式：检索使用模拟向量，只能按关键词找到条目，不是真实语义检索。',
     );
     expect(COPY['prep.questions_generating']).toBe('正在生成押题，完成后自动显示…');
-    expect(Object.keys(COPY)).toHaveLength(108);
+    expect(COPY['qa.timeout']).toBe('答案可能还在生成，稍后刷新看看');
+    expect(Object.keys(COPY)).toHaveLength(109);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(

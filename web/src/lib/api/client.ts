@@ -4,6 +4,9 @@ import { clearAccessToken, getAccessToken, notifySessionExpired, setAccessToken 
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '/api/v1';
 
+/** 用户点停止时的 AbortSignal reason。卸页面不会使用。 */
+export const USER_STOP_REASON = 'userStop';
+
 let tokenGetter: () => string | null | undefined = getAccessToken;
 /** @deprecated 兼容 FE-2 旧 session.ts；新代码用 setAccessToken（lib/api/session）。 */
 export const setTokenGetter = (fn: typeof tokenGetter) => {
@@ -95,15 +98,24 @@ export function refreshOnce(): Promise<boolean> {
   return refreshing;
 }
 
+/** 网关自己吐的非 JSON 502/503：兜底体带 source=bare_gateway，页面据此只出一处红字。 */
+function fallbackBody(res: Response): ApiErrorBody {
+  const bare = res.status === 502 || res.status === 503;
+  return {
+    code: 'INTERNAL_ERROR',
+    message: res.statusText,
+    ...(bare ? { details: { source: 'bare_gateway', status: res.status } } : {}),
+  };
+}
+
 /** 解析错误体：扁平 { code, message, details? }（openapi Error / 开发规范 §7）。 */
 export async function toApiError(res: Response): Promise<ApiError> {
   let body: ApiErrorBody;
   try {
     body = (await res.json()) as ApiErrorBody;
-    if (!body || typeof body.code !== 'string')
-      body = { code: 'INTERNAL_ERROR', message: res.statusText };
+    if (!body || typeof body.code !== 'string') body = fallbackBody(res);
   } catch {
-    body = { code: 'INTERNAL_ERROR', message: res.statusText };
+    body = fallbackBody(res);
   }
   const ra = res.headers.get('Retry-After');
   return new ApiError(res.status, body, ra ? Number(ra) : undefined);
