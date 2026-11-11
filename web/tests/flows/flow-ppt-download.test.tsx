@@ -58,7 +58,7 @@ beforeEach(() => {
   nav.reset();
   mockPpt.reset();
   server.use(...pptHandlers);
-  setViewport(1280);
+  setViewport(1600);
   server.events.on('request:start', ({ request }) => track(request));
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function mockClick(
     this: HTMLAnchorElement,

@@ -68,7 +68,7 @@ const DEFAULT_WIDTH = window.innerWidth;
 beforeEach(() => {
   nav.pathname = '/reading';
   nav.reset();
-  setViewport(1280);
+  setViewport(1600);
 });
 
 afterEach(() => {
@@ -90,7 +90,9 @@ describe('读书首屏懒加载 PPT', () => {
 
     const loading = call?.options?.loading?.({ isLoading: true });
     const shown = render(<>{loading}</>);
-    expect(shown.getByText(t('common.loading')).getAttribute('data-copy-key')).toBe('common.loading');
+    expect(shown.getByText(t('common.loading')).getAttribute('data-copy-key')).toBe(
+      'common.loading',
+    );
     shown.unmount();
 
     const loaded = await call?.loader();
