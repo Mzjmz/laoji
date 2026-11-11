@@ -118,6 +118,7 @@ describe('trial guide', () => {
     expect(doc).toContain('管理应用');
     expect(doc).toContain('不会启动服务');
     expect(doc).toContain('每次要用，先双击「老己.lnk」');
+    expect(doc).toContain('Edge 安装应用时，不要勾选「创建桌面快捷方式」，桌面入口只用 老己.lnk。');
     expect(doc).not.toMatch(/开机自启|shell:startup|任务计划|注册表/);
   });
 
