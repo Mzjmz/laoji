@@ -536,35 +536,20 @@ test('AC-09-25 当卡第 4 次重试提示 RETRY_LIMIT', async ({ page }) => {
   await expect(page.locator('[data-quota="jobprep_daily"]')).toHaveText('岗位解析 今日剩余 9/10');
 });
 
-test('AC-09-51 同卡进行中再发显示 J24 prep.task_in_progress', async ({ page }) => {
-  world.holdBreakdown = true;
+test('AC-09-51 同卡进行中只显示一个进度块，不能再点生成', async ({ page }) => {
   await createCard(page);
   await page.getByRole('button', { name: '生成', exact: true }).click();
-  await expect.poll(() => world.releaseHold !== null).toBe(true);
-  // 第一发还停在 202 上。成功回写会清掉红字，所以先等 409 再放行。
-  const second = page.waitForResponse(
-    (response) =>
-      response.url().includes('/breakdown') &&
-      response.request().method() === 'POST' &&
-      response.status() === 409,
-  );
-  await page.getByRole('button', { name: '生成', exact: true }).click();
-  const again = await second;
-  const body = (await again.json()) as { code?: string; details?: { phase?: string } };
-  expect(body.code).toBe('TASK_IN_PROGRESS');
-  expect(body.details?.phase).toBe('running');
-  const j24 = page.locator('[data-cell="J24"][data-copy-key="prep.task_in_progress"]');
-  await expect(j24).toHaveText(COPY['prep.task_in_progress']);
-  await expect(page.getByTestId('inline-error')).toHaveAttribute(
-    'data-copy-key',
-    'prep.task_in_progress',
-  );
+  // UX90-04b：进行中「生成 / 重新生成」整行隐藏，只剩停止，所以不再点第二次拿 409。
+  const running = page.getByTestId('prep-running');
+  await expect(running).toBeVisible();
+  await expect(running).toContainText(/已进行 \d+ 分 \d+ 秒/);
+  await expect(page.locator('[data-copy-key="prep.generating_update"]')).toHaveCount(1);
+  await expect(page.getByTestId('stop-generate')).toHaveText(COPY['common.stop']);
+  await expect(page.getByTestId('generate')).toHaveCount(0);
   await expect(
-    page.getByRole('status').filter({ hasText: COPY['prep.task_in_progress'] }),
-  ).toBeVisible();
-  await expect(page.getByTestId('generate')).toBeDisabled();
-  world.releaseHold?.();
-  world.releaseHold = null;
+    page.locator('[data-cell="J24"][data-copy-key="prep.task_in_progress"]'),
+  ).toHaveCount(0);
+  await expect(page.getByTestId('inline-error')).toHaveCount(0);
 });
 
 test('AC-09-52 过受理日 24 点重试显示 J23 prep.retry_expired', async ({ page }) => {

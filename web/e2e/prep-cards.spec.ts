@@ -142,9 +142,14 @@ test('详情显示进行中、步骤失败和已完成，切换后各卡状态�
   await expect(page.getByText('已完成', { exact: true })).toHaveCount(0);
 
   await page.getByRole('button', { name: '生成', exact: true }).click();
-  await expect(page.getByText(COPY['prep.generating'])).toBeVisible();
-  await expect(page.getByText(COPY['prep.task_in_progress'])).toBeVisible();
-  await expect(page.getByRole('button', { name: '重新生成', exact: true })).toBeDisabled();
+  // UX90-04b：生成中只有一个进度块（已进行 m 分 s 秒 + 停止），不再显示 J24 与置灰的「重新生成」。
+  const running = page.getByTestId('prep-running');
+  await expect(running).toBeVisible();
+  await expect(running).toContainText(/已进行 \d+ 分 \d+ 秒/);
+  await expect(running.getByText(COPY['prep.generating_update'])).toBeVisible();
+  await expect(page.getByTestId('stop-generate')).toHaveText(COPY['common.stop']);
+  await expect(page.getByText(COPY['prep.task_in_progress'])).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '重新生成', exact: true })).toHaveCount(0);
 
   await expect(page.getByText('已完成', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('100%', { exact: true })).toBeVisible();
