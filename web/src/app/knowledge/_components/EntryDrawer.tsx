@@ -214,6 +214,7 @@ export function EntryDrawer() {
     try {
       await abandonOrganize(abandonId);
     } catch {
+      toast(t('common.error'), 'common.error');
       return;
     } finally {
       setBusy(false);

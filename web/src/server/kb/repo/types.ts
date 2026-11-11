@@ -403,12 +403,14 @@ export interface Repo {
   ): Promise<OrganizeTaskRow | null>;
   getOrganizeTask(userId: string, id: string): Promise<OrganizeTaskRow | null>;
   /**
-   * 本人尚未确认的整理任务。status=succeeded，confirmed 不为 true，
-   * type 为 organize / split / reading_to_entry。按 created_at 倒序。不含他人的行。
+   * 本人 status=succeeded 且 output.confirmed 不为 true 的整理。
+   * type 为 organize / split / reading_to_entry。按 created_at 倒序。不含他人，不含 running / failed。
    */
   listUnconfirmedOrganizeTasks(userId: string): Promise<OrganizeTaskRow[]>;
   /**
-   * 本人最近一条未放弃的 running / failed 整理。confirmed 为 true 的跳过。没有则 null。
+   * 本人 output.confirmed 不为 true 的 running 或 failed 里，按 created_at 倒序的第一条。
+   * type 为 organize / split / reading_to_entry。没有则 null。
+   * memory 扫全部；supabase 只在最新 40 条 running / failed 里找。
    */
   latestOpenOrganizeTask(userId: string): Promise<OrganizeTaskRow | null>;
   /** 尚未确认则标记并返回 true；已确认或不存在返回 false。 */
