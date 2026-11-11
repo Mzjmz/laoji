@@ -110,7 +110,7 @@ export function QuotaCard({ items }: QuotaCardProps) {
   const rows = loading || failed ? [] : rowsOf(source);
 
   return (
-    <section aria-label="今日剩余额度" className="mt-6 rounded bg-card p-6 shadow-card">
+    <section aria-label="今日剩余额度" className="mt-6">
       <div className="flex items-baseline justify-between gap-4">
         <h2 className="text-base text-ink">今日剩余额度</h2>
         <div className="flex items-baseline gap-4">
