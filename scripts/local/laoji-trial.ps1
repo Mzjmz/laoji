@@ -294,7 +294,11 @@ function Invoke-Bounded([string]$Exe, [string]$ArgLine, [int]$TimeoutSec = 60, [
   $outTask = $proc.StandardOutput.ReadToEndAsync(); $errTask = $proc.StandardError.ReadToEndAsync()
   if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
     $id = [int]$proc.Id; $killed = $false
-    if ($id -gt 0 -and $DenyPids -notcontains $id) { try { $proc.Kill(); $killed = $true } catch { } }
+    if ($id -gt 0 -and $DenyPids -notcontains $id) {
+      # Only the child this function just started, and its own tree (npx -> node -> docker CLI).
+      try { & taskkill.exe /T /F /PID $id 2>&1 | Out-Null; $killed = ($LASTEXITCODE -eq 0) } catch { }
+      if (-not $killed) { try { $proc.Kill(); $killed = $true } catch { } }
+    }
     try { [void]$proc.WaitForExit(3000) } catch { }
     return @{ Code = 124; Pid = $id; TimedOut = $true; Killed = $killed; Out = @() }
   }
@@ -345,7 +349,7 @@ try {
   if (-not $sb) { Exit-TrialFail "supabase-cli: missing $SupabaseCliVersion" }
   $cli = New-CliRoot
   if (-not (Test-SupabaseUp)) {
-    $started = Invoke-NpxOrFail -Exe $sb -ArgLine 'start' -Dir $cli
+    $started = Invoke-NpxOrFail -Exe $sb -ArgLine 'start' -TimeoutSec 180 -Dir $cli
     if ($started.Code -ne 0 -or -not (Test-SupabaseUp)) { Exit-TrialFail 'supabase: fail' }
   }
   $map = @{
