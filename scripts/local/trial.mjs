@@ -38,16 +38,16 @@ export function classifyUrl(raw) {
   return { ok: true, origin: url.origin, port: url.port, protocol: url.protocol, pathname: url.pathname, search: url.search, hash: url.hash };
 }
 
-export function classifySupabaseUrl(raw) {
+export function classifySupabaseUrl(raw, port = '55321') {
   const got = classifyUrl(raw);
   if (!got.ok) return got;
   if (got.protocol !== 'http:') return { ok: false, reason: 'scheme' };
   if ((got.pathname !== '/' && got.pathname !== '') || got.search || got.hash) return { ok: false, reason: 'path' };
-  if ((got.port || '80') !== '55321') return { ok: false, reason: 'port' };
+  if ((got.port || '80') !== port) return { ok: false, reason: 'port' };
   return { ok: true, origin: got.origin };
 }
 
-export function classifyDbUrl(raw) {
+export function classifyDbUrl(raw, supabasePort = '55321') {
   if (blank(raw)) return { ok: true };
   if (/production|\/\/prod[.-]/i.test(raw)) return { ok: false, reason: 'production' };
   if (/staging|supabase\.co|vercel\.app/i.test(raw)) return { ok: false, reason: /staging/i.test(raw) ? 'staging' : 'cloud' };
@@ -55,8 +55,36 @@ export function classifyDbUrl(raw) {
   if (!match) return { ok: false, reason: 'parse' };
   const host = match[1].startsWith('[') ? match[1].slice(1, -1) : match[1];
   if (!LOCAL.has(host)) return { ok: false, reason: 'cloud' };
-  if ((match[2] || '5432') !== '55322') return { ok: false, reason: 'port' };
+  const api = canonicalSupabasePort(String(supabasePort ?? '')) || '55321';
+  const dbPort = match[2] || '5432';
+  const expected = api === '55321' ? '55322' : String(Number(api) + 1);
+  if (api !== '55321' && dbPort === '55322') return { ok: false, reason: 'port' };
+  if (dbPort !== expected) return { ok: false, reason: 'port' };
   return { ok: true };
+}
+
+function canonicalSupabasePort(raw) {
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return '';
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n >= 1 && n <= 65535 ? String(n) : '';
+}
+
+/** `--supabase-port` wins over `LAOJI_SUPABASE_PORT`. Missing both means 55321. */
+export function resolveSupabasePort(argv, env = {}) {
+  let cli = '';
+  let saw = false;
+  const args = Array.isArray(argv) ? argv : [];
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] !== '--supabase-port') continue;
+    saw = true;
+    cli = canonicalSupabasePort(args[i + 1]);
+    if (!cli) return { error: 'supabase-port' };
+    i += 1;
+  }
+  if (saw) return { port: cli };
+  if (env?.LAOJI_SUPABASE_PORT === undefined) return { port: '55321' };
+  const envPort = canonicalSupabasePort(env.LAOJI_SUPABASE_PORT);
+  return envPort ? { port: envPort } : { error: 'supabase-port' };
 }
 
 export function parseArgs(argv) {
@@ -64,6 +92,7 @@ export function parseArgs(argv) {
   let fixture;
   let bridge = false;
   let stop = false;
+  let supabasePortBad = false;
   let invite;
   let inviteList = false;
   for (let i = 0; i < argv.length; i += 1) {
@@ -80,9 +109,11 @@ export function parseArgs(argv) {
     }
     if (arg === '--port') { port = argv[(i += 1)] ?? ''; continue; }
     if (arg === '--fixture') { fixture = argv[(i += 1)] ?? ''; continue; }
+    if (arg === '--supabase-port') { if (!canonicalSupabasePort(argv[++i])) supabasePortBad = true; continue; }
     return { error: 'args' };
   }
   if (stop) return { stop: true };
+  if (supabasePortBad) return { error: 'supabase-port' };
   if (invite !== undefined || inviteList) {
     if (bridge || fixture !== undefined || (invite !== undefined && inviteList)) return { error: 'args' };
     if (inviteList) return { inviteList: true };
@@ -339,10 +370,10 @@ function localStatus(url, headers, method) {
   });
 }
 
-function isLocalWhitelistUrl(raw) {
+function isLocalWhitelistUrl(raw, port = '55321') {
   let url;
   try { url = new URL(raw); } catch { return false; }
-  return url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port === '55321' && url.pathname === '/rest/v1/invite_whitelist';
+  return url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port === port && url.pathname === '/rest/v1/invite_whitelist';
 }
 
 function serviceHeaders(env, extra) {
@@ -350,8 +381,8 @@ function serviceHeaders(env, extra) {
   return { apikey: key, authorization: `Bearer ${key}`, accept: 'application/json', ...extra };
 }
 
-function realRest(url, init) {
-  if (!isLocalWhitelistUrl(url)) return Promise.resolve({ status: 0, text: '' });
+function realRest(url, init, port = '55321') {
+  if (!isLocalWhitelistUrl(url, port)) return Promise.resolve({ status: 0, text: '' });
   return new Promise((resolve) => {
     const req = http.request(url, { method: init.method, headers: init.headers, timeout: 5000 }, (res) => {
       const chunks = [];
@@ -369,8 +400,8 @@ function realRest(url, init) {
   });
 }
 
-async function callWhitelist(fetchImpl, url, init) {
-  if (!isLocalWhitelistUrl(url)) return { status: 0, text: '' };
+async function callWhitelist(fetchImpl, url, init, port = '55321') {
+  if (!isLocalWhitelistUrl(url, port)) return { status: 0, text: '' };
   try {
     const result = await fetchImpl(url, init.headers, init);
     if (typeof result === 'number') return { status: result, text: '' };
@@ -380,11 +411,11 @@ async function callWhitelist(fetchImpl, url, init) {
 }
 
 /** Insert missing rows only. An existing email is left as it is, including its note. */
-async function writeWhitelist(env, origin, emails, note, fetchImpl) {
+async function writeWhitelist(env, origin, emails, note, fetchImpl, port = '55321') {
   if (emails.length === 0) return { ok: true };
   const listed = await callWhitelist(fetchImpl, `${origin}/rest/v1/invite_whitelist?select=email`, {
     method: 'GET', headers: serviceHeaders(env),
-  });
+  }, port);
   if (listed.status !== 200) return { ok: false };
   let rows;
   try { rows = JSON.parse(listed.text || '[]'); } catch { return { ok: false }; }
@@ -396,7 +427,7 @@ async function writeWhitelist(env, origin, emails, note, fetchImpl) {
     method: 'POST',
     headers: serviceHeaders(env, { 'content-type': 'application/json', prefer: 'resolution=ignore-duplicates,return=minimal' }),
     body: JSON.stringify(missing.map((email) => ({ email, note }))),
-  });
+  }, port);
   return { ok: inserted.status === 200 || inserted.status === 201 || inserted.status === 204 || inserted.status === 409 };
 }
 
@@ -410,12 +441,12 @@ function ownersFrom(io) {
   return { code: 0, emails: parseOwnerEmails(parseEnvFile(text).TRIAL_OWNER_EMAILS) };
 }
 
-function gateLocal(env) {
+function gateLocal(env, port = '55321') {
   const missing = REQUIRED.filter((name) => blank(env[name]));
   if (missing.length > 0) return fail(`trial: fail\nmissing: ${missing.join(', ')}`);
-  const supabase = classifySupabaseUrl(env.SUPABASE_URL);
+  const supabase = classifySupabaseUrl(env.SUPABASE_URL, port);
   if (!supabase.ok) return fail(`trial: fail\nurl: fail ${supabase.reason}`);
-  const db = classifyDbUrl(env.SUPABASE_DB_URL);
+  const db = classifyDbUrl(env.SUPABASE_DB_URL, port);
   if (!db.ok) return fail(`trial: fail\nurl: fail ${db.reason}`);
   if (env.VERCEL_ENV === 'production' || env.APP_ENV === 'production' || env.APP_ENV === 'prod') {
     return fail('trial: fail\nurl: fail production');
@@ -423,18 +454,18 @@ function gateLocal(env) {
   return { code: 0, origin: supabase.origin };
 }
 
-async function inviteCommand(env, origin, raw, fetchImpl) {
+async function inviteCommand(env, origin, raw, fetchImpl, port = '55321') {
   const email = normalizeTrialEmail(raw);
   if (!email) return fail('trial: fail\ninvite: fail');
-  const wrote = await writeWhitelist(env, origin, [email], 'trial-invite', fetchImpl);
+  const wrote = await writeWhitelist(env, origin, [email], 'trial-invite', fetchImpl, port);
   if (!wrote.ok) return fail('trial: fail\nwhitelist: fail');
   return done(0, ['trial: pass', ...whitelistLines([email])].join('\n'));
 }
 
-async function listCommand(env, origin, fetchImpl) {
+async function listCommand(env, origin, fetchImpl, port = '55321') {
   const result = await callWhitelist(fetchImpl, `${origin}/rest/v1/invite_whitelist?select=email&order=email.asc`, {
     method: 'GET', headers: serviceHeaders(env),
-  });
+  }, port);
   if (result.status !== 200) return fail('trial: fail\nwhitelist: fail');
   let rows;
   try { rows = JSON.parse(result.text || '[]'); } catch { return fail('trial: fail\nwhitelist: fail'); }
@@ -448,8 +479,8 @@ async function listCommand(env, origin, fetchImpl) {
   return done(0, ['trial: pass', ...whitelistLines(emails)].join('\n'));
 }
 
-export function realFetch(url, headers = {}, init) {
-  if (init && typeof init.method === 'string') return realRest(url, init);
+export function realFetch(url, headers = {}, init, port = '55321') {
+  if (init && typeof init.method === 'string') return realRest(url, init, port);
   return localStatus(url, headers, 'GET');
 }
 
@@ -488,17 +519,19 @@ export async function runStop(io) {
 
 export async function runTrial(env, argv, io) {
   const args = parseArgs(argv);
-  if (args.help) return done(0, 'usage: node ../scripts/local/trial.mjs --port 3001 [--fixture <local-url> | --bridge | --stop | --invite <email> | --invite-list]');
+  if (args.help) return done(0, 'usage: node ../scripts/local/trial.mjs --port 3001 [--supabase-port <n>] [--fixture <local-url> | --bridge | --stop | --invite <email> | --invite-list]');
   if (args.stop) return runStop(io);
+  const supabasePort = resolveSupabasePort(argv, env);
+  if (supabasePort.error) return fail('trial: fail\nsupabase-port: fail');
   if (args.error) return fail(`trial: fail\n${args.error}: fail`);
-  const gate = gateLocal(env);
+  const gate = gateLocal(env, supabasePort.port);
   if (gate.code) return gate;
   const redactResult = (result) => ({ code: result.code, text: redact(result.text, env) });
-  if (args.inviteList) return redactResult(await listCommand(env, gate.origin, io.fetch));
-  if (args.invite !== undefined) return redactResult(await inviteCommand(env, gate.origin, args.invite, io.fetch));
+  if (args.inviteList) return redactResult(await listCommand(env, gate.origin, io.fetch, supabasePort.port));
+  if (args.invite !== undefined) return redactResult(await inviteCommand(env, gate.origin, args.invite, io.fetch, supabasePort.port));
   const owners = ownersFrom(io);
   if (owners.code) return redactResult(owners);
-  const wrote = await writeWhitelist(env, gate.origin, owners.emails, 'trial-owner', io.fetch);
+  const wrote = await writeWhitelist(env, gate.origin, owners.emails, 'trial-owner', io.fetch, supabasePort.port);
   if (!wrote.ok) return fail('trial: fail\nwhitelist: fail');
   const model = modelDecision(env, args.fixture, args.bridge === true);
   if (model.code !== 0) return { code: 1, text: redact(model.text, env) };
@@ -542,11 +575,12 @@ export async function runTrial(env, argv, io) {
     }
     io.writePid?.({ owner: process.pid, next: proc.pid, worker: worker.pid });
   }
-  const command = `node ../scripts/local/trial.mjs --port ${args.port}${
+  const supabaseArg = supabasePort.port === '55321' ? '' : ` --supabase-port ${supabasePort.port}`;
+  const command = `node ../scripts/local/trial.mjs --port ${args.port}${supabaseArg}${
     decision.mode === 'fixture' ? ` --fixture ${decision.upstream}` : decision.mode === 'bridge' ? ' --bridge' : ''
   }`;
   const lines = [
-    'trial: pass', 'supabase: 127.0.0.1:55321', ...whitelistLines(owners.emails), ...probed.lines, 'msw: off', 'otp: supabase',
+    'trial: pass', `supabase: 127.0.0.1:${supabasePort.port}`, ...whitelistLines(owners.emails), ...probed.lines, 'msw: off', 'otp: supabase',
     'prep_repo: supabase', 'ppt_repo: supabase', 'app_env: dev', `port: ${args.port}`,
     `url: http://127.0.0.1:${args.port}/login`,
     decision.mode === 'fixture' ? 'model: fixture' : decision.mode === 'bridge' ? 'model: bridge' : 'model: local',
@@ -611,7 +645,11 @@ function ranAsCli() {
 
 if (ranAsCli()) {
   const argv = process.argv.slice(2);
-  const opening = parseArgs(argv).stop
+  const parsed = parseArgs(argv);
+  const supabaseForCli = resolveSupabasePort(argv, process.env);
+  if (!parsed.stop && !parsed.help && supabaseForCli.error) { process.stdout.write('trial: fail\nsupabase-port: fail\n'); process.exit(1); }
+  const fetchPort = supabaseForCli.port ?? '55321';
+  const opening = parsed.stop
     ? runStop({
       readPid,
       clearPid,
@@ -621,7 +659,8 @@ if (ranAsCli()) {
       )),
     })
     : runTrial(process.env, argv, {
-      fetch: realFetch, portBusy: realPortBusy, spawn: realSpawn, spawnWorker: realSpawnWorker, claim: realClaim,
+      fetch: (url, headers, init) => realFetch(url, headers, init, fetchPort),
+      portBusy: realPortBusy, spawn: realSpawn, spawnWorker: realSpawnWorker, claim: realClaim,
       envPath: path.join(WEB, '.env.local'), writePid,
     });
   opening.then((result) => { process.stdout.write(result.text); if (result.code !== 0) process.exit(result.code); })

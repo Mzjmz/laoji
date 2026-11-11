@@ -342,4 +342,36 @@ describe('老己单图标启动', () => {
     expect(`${got.stdout}\n${got.stderr}`).not.toContain('docker: fail');
     fs.rmSync(work, { recursive: true, force: true });
   }, 30000);
+
+  it('不传 EdgeUserDataDir 时计划与今天一致，夹具才带 user-data-dir', () => {
+    const root = 'D:\\codeSpace\\BigModel\\laoji\\tmp\\DESK-02b-r2';
+    const exe = path.join(root, 'edge-stub.exe');
+    const bare = path.join(root, 'edge-bare');
+    const installed = path.join(root, 'edge-pwa');
+    const localApp = path.join(root, 'localapp');
+    const missing = path.join(root, 'edge-missing');
+    const id = chromiumAppId('http://127.0.0.1:3001/');
+    fs.mkdirSync(path.join(bare, 'Default'), { recursive: true });
+    fs.mkdirSync(path.join(installed, 'Default', 'Web Applications', 'Manifest Resources', id), { recursive: true });
+    fs.mkdirSync(path.join(localApp, 'Microsoft', 'Edge', 'User Data', 'Default', 'Web Applications', 'Manifest Resources', id), { recursive: true });
+    fs.writeFileSync(exe, '');
+    fs.rmSync(missing, { recursive: true, force: true });
+    const run = (dir: string, extra: Record<string, string> = {}) => ps(['-File', TRIAL, '-PrintPlan', ...(dir ? ['-EdgeUserDataDir', dir] : [])], { LAOJI_LAUNCH_EDGE: exe, ...extra });
+    const plain = run('', { LOCALAPPDATA: localApp });
+    expect(plain.status).toBe(0);
+    expect(field(plain.stdout, 'branch')).toBe('pwa');
+    expect(field(plain.stdout, 'window')).toBe('"' + exe + '" --profile-directory=Default --app-id=' + id);
+    expect(plain.stdout).not.toContain('user-data-dir');
+    expect(field(plain.stdout, 'trial-argv')).toBe('--port 3001 --bridge');
+    const pwa = run(installed);
+    expect(field(pwa.stdout, 'branch')).toBe('pwa');
+    expect(field(pwa.stdout, 'window')).toBe('"' + exe + '" --user-data-dir="' + installed + '" --profile-directory=Default --app-id=' + id);
+    expect(field(pwa.stdout, 'edge-user-data')).toBe(installed);
+    const browser = run(bare);
+    expect(field(browser.stdout, 'branch')).toBe('app');
+    expect(field(browser.stdout, 'window')).toBe('"' + exe + '" --user-data-dir="' + bare + '" --app=http://127.0.0.1:3001/');
+    expect(run(missing).status).toBe(0);
+    expect(fs.existsSync(missing)).toBe(false);
+    expect(fs.readFileSync(TRIAL, 'utf8')).not.toMatch(/\$profile\b/);
+  }, 30000);
 });

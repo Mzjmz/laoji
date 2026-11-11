@@ -1,10 +1,11 @@
 ﻿param(
   [int[]]$DenyPids = @(), [int]$Port = 0, [string]$Stack = '', [string]$HealthUrl = '',
-  [int]$HealthPort = 0, [string]$BridgeDir = '', [string]$Worker = '', [switch]$DryRun, [switch]$PrintPlan
+  [int]$HealthPort = 0, [string]$BridgeDir = '', [string]$Worker = '', [string]$EdgeUserDataDir = '', [switch]$DryRun, [switch]$PrintPlan
 )
 $ErrorActionPreference = 'Stop'
 $LaunchPort = $Port; $LaunchStack = $Stack; $LaunchHealthUrl = $HealthUrl; $LaunchHealthPort = $HealthPort; $LaunchBridge = $BridgeDir; $LaunchWorker = $Worker
 $script:DryRun = [bool]$DryRun -or ($env:LAOJI_LAUNCH_DRYRUN -eq '1'); $script:PrintPlan = [bool]$PrintPlan -or ($env:LAOJI_LAUNCH_PRINT_PLAN -eq '1')
+$script:EdgeUserData = $(if ($EdgeUserDataDir) { $EdgeUserDataDir.Trim() } else { '' })
 $Root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $Scfg = 'D:\codeSpace\BigModel\laoji\wt\S-CFG'
 $Trial = Join-Path $PSScriptRoot 'trial.mjs'
@@ -29,6 +30,12 @@ $script:StackLabel = $Scfg; $stackIn = ''; if ($PSBoundParameters.ContainsKey('S
 if ($stackIn -and $stackIn -ne 'trial' -and $stackIn -ne $Scfg) { $script:StackLabel = $stackIn }
 $script:StackRoot = $script:StackLabel; $script:LoginUrl = 'http://127.0.0.1:3001/login'; $script:OpenUrl = "http://127.0.0.1:$($script:AppPort)/"
 if ($script:AppPort -ne 3001) { $script:LoginUrl = "http://127.0.0.1:$($script:AppPort)/login"; $TrialArgv[1] = [string]$script:AppPort }
+$script:SupabasePort = 55321
+try {
+  $healthParsed = [Uri]$script:HealthUri
+  $healthHost = $healthParsed.Host; if (($healthHost -eq '127.0.0.1' -or $healthHost -eq 'localhost') -and $healthParsed.Port -ge 1 -and $healthParsed.Port -le 65535) { $script:SupabasePort = [int]$healthParsed.Port }
+} catch { }
+if ($script:SupabasePort -ne 55321) { $TrialArgv += @('--supabase-port', [string]$script:SupabasePort) }
 $script:IsDefault = ($script:AppPort -eq 3001) -and ($script:HealthUri -eq 'http://127.0.0.1:55321/auth/v1/health') -and ($BridgeDir -eq $DefaultBridge) -and ($MainWorker -eq $DefaultWorker) -and ($script:StackRoot -eq $Scfg)
 if (-not $PSBoundParameters.ContainsKey('DenyPids') -and $env:LAOJI_TRIAL_DENY_PIDS) {
   $DenyPids = @($env:LAOJI_TRIAL_DENY_PIDS -split '[,\s]+' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ })
@@ -383,8 +390,8 @@ function Get-EdgeExe {
   return $null
 }
 function Find-LaojiProfile([string]$AppId) {
-  if (-not $AppId -or -not $env:LOCALAPPDATA) { return $null }
-  $userData = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data'
+  if (-not $AppId) { return $null }
+  $userData = $script:EdgeUserData; if (-not $userData) { if (-not $env:LOCALAPPDATA) { return $null }; $userData = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data' }
   if (-not (Test-Path -LiteralPath $userData)) { return $null }
   foreach ($dir in @(Get-ChildItem -LiteralPath $userData -Directory -ErrorAction SilentlyContinue)) {
     $apps = Join-Path $dir.FullName 'Web Applications'
@@ -396,18 +403,20 @@ function Get-LaojiWindowPlan([string]$Url) {
   $manifest = $Url; if ($manifest -notmatch '/$') { $manifest += '/' }
   $appId = ''; try { $appId = Get-LaojiAppId $manifest } catch { $appId = '' }
   $exe = $null; try { $exe = Get-EdgeExe } catch { $exe = $null }
-  $profile = $null; if ($exe -and $appId) { try { $profile = Find-LaojiProfile $appId } catch { $profile = $null } }
+  $edgeProfile = $null; if ($exe -and $appId) { try { $edgeProfile = Find-LaojiProfile $appId } catch { $edgeProfile = $null } }
   $plan = @{ Branch = 'tab'; Exe = ''; Args = @(); AppId = $appId; Profile = ''; Window = "Start-Process $Url" }
-  if ($exe -and $profile) {
-    $shown = $profile; if ($profile -match '\s') { $shown = '"' + $profile + '"' }
-    $plan.Branch = 'pwa'; $plan.Exe = $exe; $plan.Profile = $profile; $plan.Args = @("--profile-directory=$profile", "--app-id=$appId"); $plan.Window = '"' + $exe + '" --profile-directory=' + $shown + ' --app-id=' + $appId
+  if ($exe -and $edgeProfile) {
+    $shown = $edgeProfile; if ($edgeProfile -match '\s') { $shown = '"' + $edgeProfile + '"' }
+    $plan.Branch = 'pwa'; $plan.Exe = $exe; $plan.Profile = $edgeProfile; $plan.Args = @("--profile-directory=$edgeProfile", "--app-id=$appId"); $plan.Window = '"' + $exe + '" --profile-directory=' + $shown + ' --app-id=' + $appId
   } elseif ($exe) { $plan.Branch = 'app'; $plan.Exe = $exe; $plan.Args = @("--app=$Url"); $plan.Window = '"' + $exe + '" --app=' + $Url }
+  if ($script:EdgeUserData -and $plan.Exe) { $flag = '--user-data-dir="' + $script:EdgeUserData + '"'; $plan.Args = @($flag) + @($plan.Args); $plan.Window = $plan.Window.Replace('"' + $exe + '" ', '"' + $exe + '" ' + $flag + ' ') }
   return $plan
 }
 function Write-LaunchPlan {
   $plan = Get-LaojiWindowPlan $script:OpenUrl; $action = $(if ($script:IsDefault) { 'start' } else { 'probe' })
-  foreach ($row in @("port: $($script:AppPort)", "health: $($script:HealthUri)", "bridge: $BridgeDir", "worker: $MainWorker", "stack: $($script:StackLabel)", "supabase: $action", "branch: $($plan.Branch)", "window: $($plan.Window)", "app-id: $($plan.AppId)")) { Write-Output $row }
+  foreach ($row in @("port: $($script:AppPort)", "health: $($script:HealthUri)", "bridge: $BridgeDir", "worker: $MainWorker", "stack: $($script:StackLabel)", "supabase: $action", "branch: $($plan.Branch)", "window: $($plan.Window)", "app-id: $($plan.AppId)", "trial-argv: $($TrialArgv -join ' ')")) { Write-Output $row }
   if ($plan.Profile) { Write-Output ("profile: " + $plan.Profile) }
+  if ($script:EdgeUserData) { Write-Output ("edge-user-data: " + $script:EdgeUserData) }
 }
 function Open-LaojiWindow([string]$Url) {
   $plan = Get-LaojiWindowPlan $Url
