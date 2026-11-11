@@ -150,9 +150,7 @@ describe('AC-09-9 步骤 1 失败不扣次并可重新生成', () => {
     expect((failedMark()?.textContent ?? '').trim().length).toBeGreaterThan(0);
     expect(failedMark()?.closest('[data-testid="prep-stage"]')).toBeTruthy();
     expect(document.querySelector('[data-copy-key="prep.step_failed"]')).toBeNull();
-    expect(screen.getByTestId('quota-left').textContent).toContain(
-      `${afterFail.remaining}/${afterFail.limit}`,
-    );
+    expect(screen.queryByTestId('quota-left')).toBeNull();
     expect(document.querySelector('[data-quota="jobprep_daily"]')?.textContent).toContain(
       `${afterFail.remaining}/${afterFail.limit}`,
     );

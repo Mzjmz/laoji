@@ -547,7 +547,10 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(COPY['export.go_new']).toBe('去知识库新建');
     expect(COPY['category.empty_all']).toBe('当前分类还没有条目');
     expect(COPY['common.load_more']).toBe('加载更多');
-    expect(Object.keys(COPY)).toHaveLength(116);
+    expect(COPY['prep.steps_locked']).toBe('更多功能即将开放');
+    expect(COPY['prep.progress_rule']).toBe('拆解、匹配和清单都完成后，进度才到 100%。');
+    expect(COPY['prep.generating_update']).toBe('正在分析岗位，完成后会自动更新。');
+    expect(Object.keys(COPY)).toHaveLength(118);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(

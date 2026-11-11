@@ -195,6 +195,9 @@ describe('同卡预留互斥跨页', () => {
       expect(within(analysis.container).getByTestId('prep-running').textContent).toMatch(
         /已进行 \d+ 分 \d+ 秒/,
       );
+      expect(
+        analysis.container.querySelector('[data-copy-key="prep.generating_update"]')?.textContent,
+      ).toBe(t('prep.generating_update'));
     });
     expect(analysis.container.querySelector('[data-copy-key="prep.task_in_progress"]')).toBeNull();
     expect(analysis.container.textContent).not.toContain('大约需要 1 分钟');
@@ -221,14 +224,12 @@ describe('同卡预留互斥跨页', () => {
       details: { phase: 'running' },
     });
     await waitFor(() => {
-      const inline = match.container.querySelector('[data-testid="inline-error"]');
-      expect(inline?.getAttribute('data-copy-key')).toBe('prep.task_in_progress');
-      expect(inline?.textContent).toBe(t('prep.task_in_progress'));
+      expect(
+        match.container.querySelector('[role="status"][data-copy-key="prep.task_in_progress"]')
+          ?.textContent,
+      ).toBe(t('prep.task_in_progress'));
     });
-    expect(
-      match.container.querySelector('[role="status"][data-copy-key="prep.task_in_progress"]')
-        ?.textContent,
-    ).toBe(t('prep.task_in_progress'));
+    expect(match.container.querySelector('[data-testid="inline-error"]')).toBeNull();
     assertAppendixF(analysis.container);
     assertAppendixF(match.container);
     expect(mockPrep.reservation(cardId)?.taskId).toBe(held?.taskId);

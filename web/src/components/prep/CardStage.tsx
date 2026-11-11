@@ -6,9 +6,9 @@ import { useElapsed } from '@/app/knowledge/_components/OrganizeActivity';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { XiaojiPose } from '@/components/ui/Xiaoji';
 import { DetailGate, isDetailMissing, type DetailPhase } from '@/components/ui/DetailStatus';
 import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
-import { XiaojiPose } from '@/components/ui/Xiaoji';
 import {
   canRetryJobCard,
   POLL_MS,
@@ -45,44 +45,6 @@ const NOTICES: Partial<Record<NonNullable<PrepCard['notice']>, { cell: string; k
 
 function isRedacting(e: unknown) {
   return e instanceof ApiError && e.code === 'STATE_CONFLICT' && e.details.reason === 'redacting';
-}
-
-/**
- * 解析步骤 3（备战清单）。skipped 画成灰态且不可点，不标「即将开放」。
- * ok 时是链接，点进去看匹配页上的清单。
- */
-function PlanStep({
-  status,
-}: {
-  status: NonNullable<PrepCard['step_status']>['plan'] | undefined;
-}) {
-  if (status === 'skipped') {
-    return (
-      <span
-        data-step="plan"
-        data-testid="step-plan"
-        data-status="skipped"
-        aria-disabled="true"
-        className="cursor-not-allowed text-fg-3 line-through"
-      >
-        备战清单
-      </span>
-    );
-  }
-  if (status === 'ok') {
-    return (
-      <Link
-        href="/prep/match"
-        data-step="plan"
-        data-testid="step-plan"
-        data-status="ok"
-        className="text-primary-deep"
-      >
-        备战清单
-      </Link>
-    );
-  }
-  return null;
 }
 
 export type GenerateClock = { id: string; sawIdle: boolean; origin: string | null };
@@ -124,12 +86,14 @@ export function CardStage({
   view,
   pollMs,
   onProgress,
+  onRunning,
   onBack,
 }: {
   id: string;
   view: View;
   pollMs?: number;
   onProgress?: (n: number) => void;
+  onRunning?: (running: boolean) => void;
   onBack?: () => void;
 }) {
   const q = useJobCard(id, { pollMs });
@@ -155,11 +119,17 @@ export function CardStage({
       return;
     }
     const r = handleApiError(e, 'prep', { 功能: '岗位解析' });
+    // 409 只走 toast。粉红 inline 会和第 4 格状态卡再写一遍同一句。
+    if (e instanceof ApiError && e.code === 'TASK_IN_PROGRESS') return;
     setInline({ key: r.key, text: r.text });
   };
   useEffect(() => {
     if (card) onProgress?.(card.progress ?? 0);
   }, [card, onProgress]);
+  useEffect(() => {
+    onRunning?.(!!card && (card.phase === 'running' || card.analyze_status === 'generating'));
+    return () => onRunning?.(false);
+  }, [card, onRunning]);
   // 脱敏未完成时继续拉卡片。状态变成 ok 后按钮恢复，不在这里自动发起解析。
   useEffect(() => {
     if (card?.redact_status !== 'pending') return;
@@ -245,16 +215,9 @@ export function CardStage({
     <div data-testid="card-stage">
       <header className="mb-3">
         <p className="text-xs text-fg-3">面试准备 · {card.title}</p>
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-base text-ink">
-            {view === 'match' ? '简历匹配度' : view === 'questions' ? '面试押题' : '岗位解析'}
-          </h1>
-          {job && (
-            <span className="text-xs text-fg-3" data-testid="quota-left">
-              岗位解析今日剩 {job.remaining}/{job.limit}
-            </span>
-          )}
-        </div>
+        <h1 className="mt-1 text-base text-ink">
+          {view === 'match' ? '简历匹配度' : view === 'questions' ? '面试押题' : '岗位解析'}
+        </h1>
         <p className="mt-1 text-xs text-fg-3">
           {view === 'questions' ? '六类考察点' : '由 JD 生成 · 可重新生成（计次）'}
         </p>
@@ -263,18 +226,25 @@ export function CardStage({
         <Link
           href="/prep"
           data-testid="tab-analysis"
-          className={view === 'analysis' ? 'text-primary-deep' : 'text-fg-2'}
+          className={
+            view === 'analysis'
+              ? 'rounded-pill bg-primary px-4 py-2 text-primary-fg'
+              : 'rounded-pill bg-muted px-4 py-2 text-ink'
+          }
         >
-          1a 岗位拆解
+          岗位拆解
         </Link>
         <Link
           href="/prep/match"
           data-testid="tab-match"
-          className={view === 'match' ? 'text-primary-deep' : 'text-fg-2'}
+          className={
+            view === 'match'
+              ? 'rounded-pill bg-primary px-4 py-2 text-primary-fg'
+              : 'rounded-pill bg-muted px-4 py-2 text-ink'
+          }
         >
-          1c 简历匹配度
+          简历匹配度
         </Link>
-        <PlanStep status={card.step_status?.plan} />
       </div>
       {redactPending && (
         <div className="mb-3">
