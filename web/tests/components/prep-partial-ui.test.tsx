@@ -258,7 +258,7 @@ describe('AC-09-17a 重试此步只打失败步，配额已满也不拦', () => 
     fireEvent.click(retry);
     await waitFor(
       () => {
-        expect(screen.queryByText(t('prep.generating'))).toBeNull();
+        expect(screen.getByTestId('generate')).toBeTruthy();
         expect(screen.queryByText(t('prep.step_failed'))).toBeNull();
         expect(screen.queryByTestId('inline-error')).toBeNull();
       },

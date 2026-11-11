@@ -24,6 +24,7 @@ const APPENDIX_F_PREP = [
   'prep.no_card',
   'prep.jd_too_short',
   'prep.generating',
+  'prep.generating_update',
   'prep.failed',
   'prep.circuit_open',
   'prep.too_fast',
@@ -57,8 +58,8 @@ const APPENDIX_F_PREP = [
 ] as const;
 
 const APPENDIX_F_PREP_SET = new Set<string>(APPENDIX_F_PREP);
-/** 附录 F ai.disclaimer。报告页固定显示，不属于 prep.*。 */
-const APPENDIX_F_ALSO = new Set(['ai.disclaimer']);
+/** 附录 F 里不是 prep.* 的 key：报告页的 ai.disclaimer，生成中的 common.elapsed / common.stop。 */
+const APPENDIX_F_ALSO = new Set(['ai.disclaimer', 'common.elapsed', 'common.stop']);
 const BANNED = new Set(['category.name_exists', 'entry.limit']);
 
 vi.mock('next/navigation', () => ({
@@ -128,8 +129,19 @@ function assertPrepKeys(state: string, keys: string[]) {
   for (const key of unique) {
     const nodes = document.querySelectorAll(`[data-copy-key="${key}"]`);
     expect(nodes.length, `${state} + ${key}`).toBeGreaterThan(0);
-    for (const node of nodes) expect(node.textContent).toBe(t(key as CopyKey));
+    for (const node of nodes) expectCopyText(key, node.textContent);
   }
+}
+
+/** 无插值的 key 必须逐字相等。common.elapsed 这类带 {m}{s} 的，对上填好的句子。 */
+function expectCopyText(key: string, text: string | null) {
+  const template = t(key as CopyKey);
+  if (!template.includes('{')) {
+    expect(text).toBe(template);
+    return;
+  }
+  const pattern = template.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{[^}]+\\\}/g, '.+');
+  expect(text ?? '').toMatch(new RegExp(`^${pattern}$`));
 }
 
 function pin(id: string | undefined) {
@@ -285,13 +297,14 @@ describe('附录 F prep.*：PrepApp 六态的 data-copy-key', () => {
     pin(card.id);
     renderApp(<PrepApp pollMs={60_000} />);
     await waitFor(() =>
-      expect(document.querySelector('[data-copy-key="prep.task_in_progress"]')).toBeTruthy(),
+      expect(document.querySelector('[data-copy-key="common.elapsed"]')).toBeTruthy(),
     );
-    expect(
-      document.querySelector('[data-copy-key="prep.task_in_progress"]')?.getAttribute('data-cell'),
-    ).toBe('J24');
-    expect(document.querySelector('[data-copy-key="prep.generating"]')).toBeTruthy();
+    expect(document.querySelector('[data-copy-key="prep.generating_update"]')).toBeTruthy();
+    expect(document.querySelector('[data-copy-key="common.stop"]')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('大约需要 1 分钟');
     absent([
+      'prep.generating',
+      'prep.task_in_progress',
       'prep.failed',
       'prep.step_failed',
       'prep.no_card',
