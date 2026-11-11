@@ -71,6 +71,8 @@ export interface MockOrganizeTask {
   source?: Record<string, unknown>;
   allowSplit?: boolean;
   createdAt?: string;
+  /** 失败时的文案 key。进行中和成功不写。 */
+  error?: string;
 }
 interface State {
   spaces: Space[];
@@ -801,24 +803,74 @@ function readOrganizePlacement(
   return { spaceId };
 }
 
-/** 与 GET /organize 相同：只要本人尚未确认且已成功的整理。已确认和失败的不出现。 */
+function organizeListItem(id: string, task: MockOrganizeTask) {
+  return {
+    task_id: id,
+    original_text: task.result.original_text ?? '',
+    items: task.result.items ?? [],
+    duplicates: task.result.duplicates ?? [],
+    ...(task.result.hint ? { hint: task.result.hint } : {}),
+    ...(task.spaceId ? { space_id: task.spaceId } : {}),
+    ...(task.categoryId ? { category_id: task.categoryId } : {}),
+    source: task.source ?? { text: task.result.original_text ?? '' },
+    allow_split: task.allowSplit !== false,
+    created_at: task.createdAt ?? '1970-01-01T00:00:00.000Z',
+    status: task.status,
+    ...(task.error ? { error: task.error } : {}),
+  };
+}
+
+/** 未确认的成功，外加最近一条未放弃的 running 或 failed。已确认的不出现。 */
 function listUnconfirmedOrganize() {
-  const items = [...st.tasks.entries()]
-    .filter(([, task]) => task.status === 'succeeded' && !task.confirmed)
-    .map(([id, task]) => ({
-      task_id: id,
-      original_text: task.result.original_text ?? '',
-      items: task.result.items ?? [],
-      duplicates: task.result.duplicates ?? [],
-      ...(task.result.hint ? { hint: task.result.hint } : {}),
-      ...(task.spaceId ? { space_id: task.spaceId } : {}),
-      ...(task.categoryId ? { category_id: task.categoryId } : {}),
-      source: task.source ?? { text: task.result.original_text ?? '' },
-      allow_split: task.allowSplit !== false,
-      created_at: task.createdAt ?? '1970-01-01T00:00:00.000Z',
-    }))
+  const rows = new Map<string, MockOrganizeTask>();
+  for (const [id, task] of st.tasks) {
+    if (task.status === 'succeeded' && !task.confirmed) rows.set(id, task);
+  }
+  const open = [...st.tasks.entries()]
+    .filter(
+      ([, task]) =>
+        (task.status === 'running' || task.status === 'failed') && !task.confirmed,
+    )
+    .sort((a, b) => {
+      const left = a[1].createdAt ?? '';
+      const right = b[1].createdAt ?? '';
+      if (left === right) return 0;
+      return left < right ? 1 : -1;
+    });
+  const latest = open[0];
+  if (latest) rows.set(latest[0], latest[1]);
+  const items = [...rows.entries()]
+    .map(([id, task]) => organizeListItem(id, task))
     .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   return HttpResponse.json({ items });
+}
+
+/** 额度检查之后才落失败任务。不调用 settleOrganize，所以不扣次。 */
+function storeFailedOrganize(
+  text: string,
+  placed: { spaceId?: string; categoryId?: string },
+  source: Record<string, unknown>,
+  allow: boolean,
+  reading: { book_title: string | null } | null,
+  status: 502 | 504,
+  code: 'AI_UPSTREAM_ERROR' | 'AI_TIMEOUT',
+  errorKey: string,
+) {
+  const taskId = uuid();
+  st.tasks.set(taskId, {
+    result: { task_id: taskId, original_text: text, items: [], duplicates: [] },
+    status: 'failed',
+    confirmed: false,
+    type: reading ? 'reading_to_entry' : 'organize',
+    spaceId: placed.spaceId,
+    categoryId: placed.categoryId,
+    source,
+    allowSplit: allow,
+    createdAt: iso(),
+    error: errorKey,
+  });
+  persist();
+  return err(status, code, { task_id: taskId });
 }
 
 async function organizeCreate(request: Request) {
@@ -865,7 +917,30 @@ async function organizeCreate(request: Request) {
   bindOrganizeDay();
   if (st.organizeUsed >= ORGANIZE_DAILY)
     return err(429, 'QUOTA_EXCEEDED', { key: 'organize_daily' });
-  if (text.includes('[mock:timeout]')) return err(504, 'AI_TIMEOUT');
+  if (text.includes('[mock:timeout]')) {
+    return storeFailedOrganize(
+      text,
+      placed,
+      src.body,
+      allow,
+      reading,
+      504,
+      'AI_TIMEOUT',
+      'organize.timeout',
+    );
+  }
+  if (text.includes('[mock:build_failed]')) {
+    return storeFailedOrganize(
+      text,
+      placed,
+      src.body,
+      allow,
+      reading,
+      502,
+      'AI_UPSTREAM_ERROR',
+      'ai.failed',
+    );
+  }
   const parts = (allow ? text.split(/\n{2,}/) : [text])
     .map((part) => part.trim())
     .filter(Boolean)
@@ -933,11 +1008,18 @@ async function organizeConfirm(taskId: string, request: Request) {
   if (!UUID_RE.test(taskId)) return validationError('taskId', 'must_be_uuid');
   const task = st.tasks.get(taskId);
   if (!task) return err(404, 'NOT_FOUND');
-  if (task.status !== 'succeeded') return err(409, 'STATE_CONFLICT', { reason: 'task_not_ready' });
-  if (task.confirmed) return err(409, 'STATE_CONFLICT', { reason: 'already_confirmed' });
   const parsed = objectBody(loaded.raw, 'body');
   if ('error' in parsed) return parsed.error;
   const b = parsed.body;
+  if (b.abandon === true) {
+    if (task.status !== 'failed') return err(409, 'STATE_CONFLICT', { reason: 'task_not_ready' });
+    if (task.confirmed) return err(409, 'STATE_CONFLICT', { reason: 'already_confirmed' });
+    task.confirmed = true;
+    persist();
+    return HttpResponse.json([], { status: 201 });
+  }
+  if (task.status !== 'succeeded') return err(409, 'STATE_CONFLICT', { reason: 'task_not_ready' });
+  if (task.confirmed) return err(409, 'STATE_CONFLICT', { reason: 'already_confirmed' });
   if (!Array.isArray(b.items)) return validationError('items', 'must_be_array');
   if (b.items.length < 1) return validationError('items', 'min_items_1');
   if (b.items.length > 20) return validationError('items', 'max_items_20');
