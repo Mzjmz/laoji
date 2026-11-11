@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * P14 数据导出。文案走附录 F：export.empty、export.link_expired、quota.exhausted、auth.rate_limited。
+ * P14 数据导出。文案走附录 F：export.empty、export.go_new、export.link_expired、quota.exhausted、auth.rate_limited。
  * zip 路径与文件名里的「/」→「_」仍由 web/tests/server/export/ac-f14.test.ts 断言。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -150,6 +150,7 @@ describe('数据导出面板', () => {
     );
     renderWithProviders(<ExportPage />);
     await exportReady();
+    expect(screen.queryByRole('link', { name: t('export.go_new') })).toBeNull();
     expect(screen.getByRole('radio', { name: '全部' })).toBeTruthy();
     fireEvent.click(button());
     await waitFor(() => expect(posts).toEqual([{ scope: 'all' }]));
@@ -184,6 +185,9 @@ describe('数据导出面板', () => {
       );
     });
     expect(button().disabled).toBe(true);
+    const goNew = screen.getByRole('link', { name: t('export.go_new') });
+    expect(goNew.getAttribute('href')).toBe('/knowledge/new');
+    expect(goNew.getAttribute('data-copy-key')).toBe('export.go_new');
     expect(screen.getByRole('status').textContent).toBe('');
     fireEvent.click(button());
     expect(posts).toEqual([]);

@@ -94,6 +94,7 @@
     "ppt.link_expired": "下载入口已关闭（生成超过 7 天），请重新生成",
     "ppt.file_deleted": "文件已被清理，请重新生成",
     "export.empty": "还没有可导出的条目",
+    "export.go_new": "去知识库新建",
     "export.link_expired": "导出链接已过期",
     "profile.avatar_too_large": "头像不能超过 2MB",
     "profile.nickname_too_long": "昵称最多 20 个字",
