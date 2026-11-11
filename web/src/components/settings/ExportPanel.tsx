@@ -295,7 +295,16 @@ export function ExportPanel() {
       ) : networkFault || status === 'failed' ? (
         <ErrorText copyKey="common.error" />
       ) : empty ? (
-        <ErrorText copyKey="export.empty" />
+        <div className="flex flex-wrap items-baseline gap-2">
+          <ErrorText copyKey="export.empty" />
+          <a
+            href="/knowledge/new"
+            className="text-sm text-primary-deep"
+            data-copy-key="export.go_new"
+          >
+            {t('export.go_new')}
+          </a>
+        </div>
       ) : null}
       {downloadUrl ? (
         <a
