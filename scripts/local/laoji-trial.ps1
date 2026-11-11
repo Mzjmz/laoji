@@ -29,6 +29,12 @@ $script:StackLabel = $Scfg; $stackIn = ''; if ($PSBoundParameters.ContainsKey('S
 if ($stackIn -and $stackIn -ne 'trial' -and $stackIn -ne $Scfg) { $script:StackLabel = $stackIn }
 $script:StackRoot = $script:StackLabel; $script:LoginUrl = 'http://127.0.0.1:3001/login'; $script:OpenUrl = "http://127.0.0.1:$($script:AppPort)/"
 if ($script:AppPort -ne 3001) { $script:LoginUrl = "http://127.0.0.1:$($script:AppPort)/login"; $TrialArgv[1] = [string]$script:AppPort }
+$script:SupabasePort = 55321
+try {
+  $healthParsed = [Uri]$script:HealthUri
+  if ($healthParsed.Host -eq '127.0.0.1' -and $healthParsed.Port -ge 1 -and $healthParsed.Port -le 65535) { $script:SupabasePort = [int]$healthParsed.Port }
+} catch { }
+if ($script:SupabasePort -ne 55321) { $TrialArgv += @('--supabase-port', [string]$script:SupabasePort) }
 $script:IsDefault = ($script:AppPort -eq 3001) -and ($script:HealthUri -eq 'http://127.0.0.1:55321/auth/v1/health') -and ($BridgeDir -eq $DefaultBridge) -and ($MainWorker -eq $DefaultWorker) -and ($script:StackRoot -eq $Scfg)
 if (-not $PSBoundParameters.ContainsKey('DenyPids') -and $env:LAOJI_TRIAL_DENY_PIDS) {
   $DenyPids = @($env:LAOJI_TRIAL_DENY_PIDS -split '[,\s]+' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ })
@@ -406,7 +412,7 @@ function Get-LaojiWindowPlan([string]$Url) {
 }
 function Write-LaunchPlan {
   $plan = Get-LaojiWindowPlan $script:OpenUrl; $action = $(if ($script:IsDefault) { 'start' } else { 'probe' })
-  foreach ($row in @("port: $($script:AppPort)", "health: $($script:HealthUri)", "bridge: $BridgeDir", "worker: $MainWorker", "stack: $($script:StackLabel)", "supabase: $action", "branch: $($plan.Branch)", "window: $($plan.Window)", "app-id: $($plan.AppId)")) { Write-Output $row }
+  foreach ($row in @("port: $($script:AppPort)", "health: $($script:HealthUri)", "bridge: $BridgeDir", "worker: $MainWorker", "stack: $($script:StackLabel)", "supabase: $action", "branch: $($plan.Branch)", "window: $($plan.Window)", "app-id: $($plan.AppId)", "trial-argv: $($TrialArgv -join ' ')")) { Write-Output $row }
   if ($plan.Profile) { Write-Output ("profile: " + $plan.Profile) }
 }
 function Open-LaojiWindow([string]$Url) {
