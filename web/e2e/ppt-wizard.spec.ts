@@ -5,13 +5,14 @@
  * 页序用已有的「上移」「下移」。整页刷新会重载页面里的 mock，顺序保持走客户端路由。
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { QUOTA_LABEL } from '@/lib/api/hooks';
 import { COPY } from '@/lib/generated/error-map';
 import { loginOnboarded } from './helpers/login';
 import { pptDailyBadge } from './helpers/shell';
 
 const PAGES_RANGE = COPY['ppt.pages_range'];
 const STALE = COPY['ppt.stale'];
-const EXHAUSTED = COPY['quota.exhausted'].replace('{功能}', 'PPT 生成');
+const EXHAUSTED = COPY['quota.exhausted'].replace('{功能}', QUOTA_LABEL.ppt_daily);
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
@@ -209,7 +210,7 @@ test('AC-12-7 当天已生成 3 次时生成按钮置灰并提示 quota.exhauste
   await page.setExtraHTTPHeaders({ 'x-ppt-e2e': 'quota' });
   await loginOnboarded(page);
   const root = await openReading(page);
-  await expect(pptDailyBadge(page)).toHaveText('PPT 生成 今日剩余 0/3');
+  await expect(pptDailyBadge(page)).toHaveText(`${QUOTA_LABEL.ppt_daily} 今日剩余 0/3`);
   await root.getByRole('button', { name: '第1章' }).click();
   await confirmScope(root);
   await toOutline(root);

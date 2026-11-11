@@ -6,7 +6,7 @@ export async function openSettings(page: Page) {
   await page.getByTestId('user-menu-settings').click();
 }
 
-/** 读书页打开 PPT 后，ppt_daily 在顶栏 shell-quota。文案是 QuotaBadge：PPT 生成 今日剩余 n/m。 */
+/** 读书页打开 PPT 后，ppt_daily 在顶栏 shell-quota。文案是 QuotaBadge：`${QUOTA_LABEL.ppt_daily} 今日剩余 n/m`。 */
 export function pptDailyBadge(page: Page): Locator {
   return page.getByTestId('shell-quota').locator('[data-quota="ppt_daily"]');
 }

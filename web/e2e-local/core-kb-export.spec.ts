@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test } from './account';
 import { loadIsolatedGate } from './isolated-env';
-import { openSettings } from './open-settings';
+import { openSettings } from '../e2e/helpers/shell';
 
 const PORT = 38102;
 const API_PORT = loadIsolatedGate().apiPort;

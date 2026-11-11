@@ -4,6 +4,7 @@
  * 选择器用 getByRole / getByLabel。不点「退出登录」（T41-04 已覆盖）。
  */
 import { expect, test, type Page, type Response } from '@playwright/test';
+import { QUOTA_LABEL } from '@/lib/api/hooks';
 import { t } from '@/lib/i18n';
 import { loginOnboarded } from './helpers/login';
 import { openSettings as openSettingsMenu } from './helpers/shell';
@@ -26,7 +27,7 @@ const REMAINING = [
   ['AI 整理', '26 / 30 剩余', '已用 4', '预留 0'],
   ['岗位解析', '8 / 10 剩余', '已用 2', '预留 0'],
   ['押题', '5 / 5 剩余', '已用 0', '预留 0'],
-  ['PPT 生成', '2 / 3 剩余', '已用 1', '预留 0'],
+  [QUOTA_LABEL.ppt_daily, '2 / 3 剩余', '已用 1', '预留 0'],
   ['导出', '4 / 5 剩余', '已用 1', '预留 0'],
 ] as const;
 
