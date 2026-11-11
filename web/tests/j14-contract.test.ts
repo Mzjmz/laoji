@@ -20,7 +20,7 @@ describe('J14 公开契约', () => {
     expect(spec).toContain(
       '2.3.2 2026-10-24: frozen change approved by architect - J14 redaction failure no longer 422 RESUME_REDACT_FAILED; success + redact_status=failed; pre-model guard drops resume (PRD F09, AC-09-27/32, AC-G-16/17)',
     );
-    expect(spec).toMatch(/version: 2\.3\.14/);
+    expect(spec).toMatch(/version: 2\.3\.15/);
 
     expect(spec).toContain(
       '2.3.3 2026-10-24: JobCard 增 redact_fail_reason（string，enum timeout|strong_rule_hit|model_error，可空，紧挨 redact_status，仅 failed 时有值）；POST /job-cards 达到 job_cards_max（默认 50）返回 409 LIMIT_EXCEEDED（details.key=job_cards，details.limit=job_cards_max），响应仍用 components.responses.Error。',

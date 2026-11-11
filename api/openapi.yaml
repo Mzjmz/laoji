@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 老己 API
-  version: 2.3.14
+  version: 2.3.15
   description: |
     「老己」一期（封闭测试）后端接口。实现：Next.js Route Handlers（Vercel），数据层 Supabase。
     鉴权：除 /auth/*、/config/public、/events、/api/health（允许匿名，不校验 Bearer）外，均需 `Authorization: Bearer <Supabase access_token>`。
@@ -22,6 +22,7 @@ info:
     2.3.12 2026-11-07: JobCard 增只读 j14_free_pending（boolean，default false）。曾经 redact_status=failed，其后换成带非空快照的 ok，且 j14_free_regen_used 仍为 false 时为 true。不在 JobCardInput，客户端不能设置。
     2.3.13 2026-11-10: 新增 GET /organize（listUnconfirmedOrganize）。只返回当前用户 status=succeeded 且尚未确认的 organize、split、reading_to_entry，按 created_at 倒序。他人得不到这些任务。POST /organize 可选 space_id、category_id，写入该任务，确认前不入库。
     2.3.14 2026-11-10: 新增 POST /job-cards/{jobCardId}/cancel（cancelJobCard）。只取消当前用户这张卡上 queued 或 running 的 bridge 任务。没有可取消的任务，或已经取消，返回 409 STATE_CONFLICT。
+    2.3.15 2026-11-10: 新增 POST /organize/cancel（cancelOrganize）。只取消当前用户 queued 或 running 的整理任务。没有可取消的任务，或已经取消，返回 409 STATE_CONFLICT。POST /organize 的等待上限改为 15 分钟，成功才扣次数。
     一期口径：仅邮箱验证码登录（微信按钮为前端占位，无接口）；面试板块一期为「面试前准备」（/job-cards）；模拟面试、面试辅助、复盘为二期，原接口见 x-phase2。
     时间均为 ISO 8601（UTC 存储），日限额按 Asia/Shanghai 0 点重置。
   x-error-codes:
@@ -795,7 +796,7 @@ paths:
     post:
       tags: [organize]
       summary: AI 整理 / 拆分（F06，F13 读书沉淀也走这里）
-      description: 计入 organize_daily；同步等待最长 60s，成功才扣次数。结果不自动入库。可选 space_id、category_id 只记在任务上，便于关页后恢复。
+      description: 计入 organize_daily；同步等待最长 15 分钟，成功才扣次数。用户停止或失败释放预留。结果不自动入库。可选 space_id、category_id 只记在任务上，便于关页后恢复。
       operationId: createOrganizeTask
       requestBody:
         required: true
@@ -852,6 +853,28 @@ paths:
         "429": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "504": { $ref: "#/components/responses/Error" }
+
+  /organize/cancel:
+    post:
+      tags: [organize]
+      summary: 停止当前用户仍在跑的整理
+      description: |
+        只取消幂等键属于当前用户、场景为 organize、且状态为 queued 或 running 的 bridge 任务。
+        没有进行中的任务，或任务已经取消，返回 409 STATE_CONFLICT（reason=cancelled）。
+        用户停止不扣 organize_daily。
+      operationId: cancelOrganize
+      responses:
+        "202":
+          description: 已停止
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [stopped]
+                properties:
+                  stopped: { type: boolean, const: true }
+        "409": { $ref: "#/components/responses/Error" }
 
   /organize/{taskId}/confirm:
     parameters:
