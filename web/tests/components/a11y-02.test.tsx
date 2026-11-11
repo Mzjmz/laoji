@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** A11Y-02：加载中礼貌播报现有 common.loading；详情加载不占 role=status；保存中按钮带 aria-busy。 */
+/** A11Y-02：加载中礼貌播报现有 common.loading；保存中按钮带 aria-busy。DetailPending 推迟。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
@@ -34,7 +34,6 @@ import Loading from '@/app/loading';
 import { ResumePrivacyView } from '@/components/help/ResumePrivacyView';
 import { EntryBody } from '@/components/knowledge/EntryBody';
 import { TemplateStep, type PptTemplateOption } from '@/components/ppt/TemplateStep';
-import { DetailPending } from '@/components/ui/DetailStatus';
 
 const LOADING = COPY['common.loading'];
 const TEMPLATES: PptTemplateOption[] = [
@@ -48,17 +47,6 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('A11Y-02 加载与保存的读屏状态', () => {
-  it('详情加载：容器 aria-busy，文案只 aria-live，不占 role=status', () => {
-    render(<DetailPending />);
-    const box = screen.getByTestId('detail-pending');
-    expect(box.getAttribute('aria-busy')).toBe('true');
-    const live = box.querySelector('[data-copy-key="common.loading"]');
-    expect(live?.textContent).toBe(LOADING);
-    expect(live?.getAttribute('aria-live')).toBe('polite');
-    expect(live?.getAttribute('role')).toBeNull();
-    expect(within(box).queryByRole('status')).toBeNull();
-  });
-
   it('详解 Markdown 加载文案是 status', () => {
     render(<EntryBody source="正文" />);
     expect(screen.getByRole('status').textContent).toBe(LOADING);

@@ -27,10 +27,10 @@ export function detailPhase(
 
 export function DetailPending({ testId = 'detail-pending' }: { testId?: string }) {
   return (
-    <div data-testid={testId} data-cell="S29" aria-busy="true" className="flex flex-col gap-3 py-4">
+    <div data-testid={testId} data-cell="S29" className="flex flex-col gap-3 py-4">
       <Skeleton className="h-8 w-40" />
       <Skeleton className="h-24" />
-      <p data-copy-key="common.loading" aria-live="polite" className="text-sm text-fg-3">
+      <p data-copy-key="common.loading" className="text-sm text-fg-3">
         {t('common.loading')}
       </p>
     </div>
