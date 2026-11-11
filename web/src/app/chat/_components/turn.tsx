@@ -65,6 +65,8 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
     setErr(null);
     setInline(null);
     setStopped(false);
+    // 预留一发生就把顶栏剩余减 1，并拉 GET /quota。不改气泡和停止。
+    const releaseHold = quota.holdOne('qa_daily');
     const run = sendStream(
       convId,
       {
@@ -75,11 +77,14 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
       {
         onDelta: (chunk) => setLive((s) => s + chunk),
         onDone: (d) => {
+          releaseHold();
           const n = d.quota_remaining ?? 0;
           if (quota.applyRemaining('qa_daily', n, d.warn80))
             toast(t('quota.warn80', { 功能: QUOTA_LABEL.qa_daily, n }), 'quota.warn80');
         },
         onError: (e) => {
+          releaseHold();
+          void quota.refresh();
           if (e.code === 'AI_TIMEOUT') {
             setInline(new ApiError(504, { code: 'AI_TIMEOUT', message: e.message ?? '' }));
             return;
@@ -94,13 +99,13 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
           const inBubbleOnly = e.code === 'QUOTA_EXCEEDED' || jsonInternalError(e);
           if (!inBubbleOnly) handleApiError(api, 'qa', { 功能: QUOTA_LABEL.qa_daily });
           setErr(api);
-          // 点击后才被拒时，缓存仍是发送前的剩余。再拉 GET /quota，remaining=0 才禁用输入框。
-          if (e.code === 'QUOTA_EXCEEDED') void quota.refresh();
         },
       },
     );
     abortRef.current = run.abort;
     void run.done.finally(async () => {
+      releaseHold();
+      void quota.refresh();
       setBusy(false);
       setLive('');
       await onSettled(convId);

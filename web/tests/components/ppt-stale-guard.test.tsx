@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PptPanel } from '@/components/ppt/PptPanel';
+import { request } from '@/lib/api/client';
 import { createConversation } from '@/lib/chat/api';
 import { makeQueryClient } from '@/lib/api/hooks';
 import { COPY } from '@/lib/generated/error-map';
@@ -26,6 +27,11 @@ afterEach(() => {
 
 function panel() {
   return screen.getByTestId('ppt-panel');
+}
+
+async function pptRemaining() {
+  const body = await request<{ items?: { key?: string; remaining?: number }[] }>('get', '/quota');
+  return body.items?.find((item) => item.key === 'ppt_daily')?.remaining;
 }
 
 async function openToGenerate() {
@@ -62,7 +68,7 @@ describe('ppt stale guard', () => {
     });
     expect(edited.stale_flags).toEqual({ outline: true, template: true });
     expect(edited.status).toBe('draft');
-    const quota = within(panel()).getByText('PPT 生成 今日剩余 2/3');
+    const remainingBefore = await pptRemaining();
     const gets = () =>
       mockPpt.calls.filter((call) => call.method === 'GET' && call.path.endsWith(`/${id}`));
     const getsBefore = gets().length;
@@ -89,7 +95,8 @@ describe('ppt stale guard', () => {
     expect(within(panel()).getByTestId('ppt-generate-step').getAttribute('data-status')).toBe(
       'draft',
     );
-    expect(quota.textContent).toBe('PPT 生成 今日剩余 2/3');
+    expect(await pptRemaining()).toBe(remainingBefore);
+    expect(within(panel()).queryByText(/PPT 生成 今日剩余/)).toBeNull();
     expect(gets().length).toBe(getsBefore);
     expect(await ppt.getProject(id)).toMatchObject({
       status: 'draft',

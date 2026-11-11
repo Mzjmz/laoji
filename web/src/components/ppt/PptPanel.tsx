@@ -13,7 +13,7 @@ import { PPT_TEMPLATE_DEFAULT_ID, TemplateStep } from '@/components/ppt/Template
 import { ENTRY_TITLE_MAX } from '@/lib/code-point-length';
 import { ApiError } from '@/lib/errors';
 import { t, type CopyKey } from '@/lib/i18n';
-import { POLL_MS, QUOTA_LABEL, qk, useQuota } from '@/lib/api/hooks';
+import { POLL_MS, qk, useQuota } from '@/lib/api/hooks';
 import { getMe } from '@/lib/auth/api';
 import { createEntry } from '@/lib/knowledge/api';
 import { kqk } from '@/lib/knowledge/queries';
@@ -298,6 +298,11 @@ export function PptPanel({
   };
 
   const runGenerate = () => {
+    if (!projectId || lock.current) {
+      void run(async () => undefined);
+      return;
+    }
+    const releaseHold = quota.holdOne('ppt_daily');
     void run(async () => {
       try {
         const res = await generate(projectId);
@@ -317,6 +322,9 @@ export function PptPanel({
           },
         });
         setGenerateEpoch((n) => n + 1);
+      } finally {
+        releaseHold();
+        void quota.refresh();
       }
     });
   };
@@ -386,11 +394,6 @@ export function PptPanel({
       aria-label="制作 PPT"
       className="flex min-w-0 flex-col gap-3 p-4"
     >
-      {pptQuota ? (
-        <p data-quota="ppt_daily" className="text-xs text-fg-2">
-          {QUOTA_LABEL.ppt_daily} 今日剩余 {pptQuota.remaining}/{pptQuota.limit}
-        </p>
-      ) : null}
       <ol data-testid="ppt-step-bar" aria-label="PPT 步骤" className="flex flex-wrap gap-2">
         {marks.map((mark) => (
           <li

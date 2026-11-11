@@ -69,7 +69,7 @@ describe('ppt_step_enter', () => {
     renderPanel();
     await waitFor(() => expect(panel().getAttribute('data-project')).toBeTruthy());
     expect(panel().getAttribute('data-step')).toBe('1');
-    await screen.findByText(/今日剩余/);
+    await within(panel()).findByRole('button', { name: '第1章' });
 
     fireEvent.click(within(panel()).getByRole('button', { name: '第1章' }));
     fireEvent.click(within(panel()).getByRole('radio', { name: '读书笔记' }));

@@ -21,7 +21,6 @@ import { Dialog } from '@/components/ui/Dialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Input, Textarea } from '@/components/ui/Input';
-import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { useToast } from '@/components/ui/Toast';
 import { ConvList } from '@/app/chat/_components/ConvList';
 import {
@@ -168,9 +167,10 @@ export function ReadingScreen() {
   return (
     <AppShell
       showAccount={false}
+      title="读书"
+      quotaKeys={pptOpen ? ['qa_daily', 'ppt_daily'] : ['qa_daily']}
       secondary={inShell ? conv : undefined}
       aside={asideWide ? (pptPanel ?? undefined) : undefined}
-      topRight={<QuotaBadge quotaKey="qa_daily" />}
     >
       <div data-page="P13" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
         {!inShell && (
