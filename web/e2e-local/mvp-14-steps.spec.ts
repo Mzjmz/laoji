@@ -18,6 +18,23 @@ const KEYS = ['qa_daily', 'organize_daily', 'jobprep_daily', 'questions_daily', 
 // prettier-ignore
 type Gate = { email: string; sendAllowed: () => Promise<void>; releaseSend: () => void; newestCode: (since: number) => Promise<string> };
 const pathOf = (res: Response) => new URL(res.url()).pathname;
+
+/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
+async function expectTwoPrepTabs(page: Page) {
+  const row = page.getByTestId('tab-analysis').locator('..');
+  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
+  await expect(page.getByTestId('step-plan')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
+}
+
+/** 清单在匹配页。点简历匹配度，等备战清单标题出现。 */
+async function waitForMatchChecklist(page: Page, timeout: number) {
+  await expectTwoPrepTabs(page);
+  await page.getByRole('link', { name: '简历匹配度' }).click();
+  await expect(page).toHaveURL(/\/prep\/match$/);
+  await expect(page.getByRole('heading', { name: /备战清单/ })).toBeVisible({ timeout });
+}
+
 // prettier-ignore
 const isApi = (res: Response, method: string, pathName: string) => res.request().method() === method && pathOf(res) === pathName;
 // prettier-ignore
@@ -162,8 +179,8 @@ test('MVP 步骤 1 到 13', async ({ page, account }) => {
     });
     await step('8', async () => {
       const before = await used(page, 'jobprep_daily', auth); await page.getByTestId('retry-step').click();
-      await expect(page.getByTestId('step-plan')).toHaveAttribute('data-status', 'ok', { timeout: 90_000 });
-      await page.getByTestId('tab-match').click(); await expect(page.getByRole('checkbox', { name: CHECK })).toBeVisible();
+      await waitForMatchChecklist(page, 90_000);
+      await expect(page.getByRole('checkbox', { name: CHECK })).toBeVisible();
       const after = await used(page, 'jobprep_daily', auth);
       if (before.used !== 1 || before.reserved !== 0 || after.used !== 1 || after.reserved !== 0) throw new Error(`jobprep ${before.used}/${before.reserved} ${after.used}/${after.reserved}`);
     });

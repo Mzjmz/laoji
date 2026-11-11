@@ -413,6 +413,14 @@ function jobprep(page: Page) {
   return page.locator('[data-quota-row="jobprep_daily"]');
 }
 
+/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
+async function expectTwoPrepTabs(page: Page) {
+  const row = page.getByTestId('tab-analysis').locator('..');
+  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
+  await expect(page.getByTestId('step-plan')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
+}
+
 test('AC-09-17a 步骤 2 失败为 partial，拆解保留，重试此步成功', async ({ page }) => {
   world.failAt = 'match';
   await createCard(page);
@@ -422,10 +430,7 @@ test('AC-09-17a 步骤 2 失败为 partial，拆解保留，重试此步成功',
   await expect(failed).toHaveText(COPY['prep.step_failed']);
   await expect(page.getByTestId('breakdown')).toContainText(SUMMARY);
   await expect(page.getByTestId('progress')).toHaveAttribute('data-progress', '0');
-  await expect(page.getByText('备战清单', { exact: true })).toHaveAttribute(
-    'data-status',
-    'skipped',
-  );
+  await expectTwoPrepTabs(page);
   await expect(page.getByTestId('retry-step')).toBeEnabled();
   await expect(page.locator('[data-copy-key="prep.failed"]')).toHaveCount(0);
   await expect(page.locator('[data-quota="jobprep_daily"]')).toHaveText('岗位解析 今日剩余 9/10');
@@ -447,7 +452,9 @@ test('AC-09-17a 步骤 2 失败为 partial，拆解保留，重试此步成功',
   await expect(page.getByTestId('breakdown')).toContainText(SUMMARY);
   await expect(page.locator('[data-copy-key="prep.step_failed"]')).toHaveCount(0);
   await expect(page.getByTestId('retry-step')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '备战清单' })).toHaveAttribute('data-status', 'ok');
+  await expectTwoPrepTabs(page);
+  await page.getByRole('link', { name: '简历匹配度' }).click();
+  await expect(page.getByRole('heading', { name: /备战清单/ })).toBeVisible();
 
   await page.clock.fastForward(35_000);
   await openSettings(page);

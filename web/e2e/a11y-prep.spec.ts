@@ -33,6 +33,22 @@ async function enableQuestions(page: Page) {
   });
 }
 
+/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
+async function expectTwoPrepTabs(page: Page) {
+  const row = page.getByTestId('tab-analysis').locator('..');
+  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
+  await expect(page.getByTestId('step-plan')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
+}
+
+/** 清单在匹配页。点简历匹配度，等备战清单标题出现。 */
+async function waitForMatchChecklist(page: Page, timeout: number) {
+  await expectTwoPrepTabs(page);
+  await page.getByRole('link', { name: '简历匹配度' }).click();
+  await expect(page).toHaveURL(/\/prep\/match$/);
+  await expect(page.getByRole('heading', { name: /备战清单/ })).toBeVisible({ timeout });
+}
+
 test('JD 有 label，键盘可展开题目并勾选清单', async ({ page }) => {
   test.setTimeout(90_000);
   await enableQuestions(page);
@@ -62,7 +78,7 @@ test('JD 有 label，键盘可展开题目并勾选清单', async ({ page }) => 
 
   await page.getByRole('button', { name: '生成' }).click();
   await expect(page.getByRole('heading', { name: '岗位拆解' })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('link', { name: '备战清单' })).toBeVisible({ timeout: 30_000 });
+  await waitForMatchChecklist(page, 30_000);
 
   await page.getByRole('link', { name: /面试押题/ }).click();
   await expect(page).toHaveURL(/\/prep\/questions$/);
@@ -83,7 +99,7 @@ test('JD 有 label，键盘可展开题目并勾选清单', async ({ page }) => 
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByText('考察点', { exact: true })).toHaveCount(0);
 
-  await page.getByRole('link', { name: '1c 简历匹配度' }).click();
+  await page.getByRole('link', { name: '简历匹配度' }).click();
   await expect(page).toHaveURL(/\/prep\/match$/);
   const box = page.getByRole('checkbox', { name: '补一条 Hive 分区笔记' });
   await expect(box).toBeVisible();

@@ -222,7 +222,7 @@ async function generate(page: Page, title: string, company: string) {
 }
 
 async function openMatch(page: Page) {
-  await page.getByRole('link', { name: '1c 简历匹配度' }).click();
+  await page.getByRole('link', { name: '简历匹配度' }).click();
   await expect(page).toHaveURL(/\/prep\/match$/);
   await expect(page.getByTestId('match-panel')).toBeVisible();
 }

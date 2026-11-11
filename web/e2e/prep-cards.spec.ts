@@ -82,6 +82,14 @@ async function openEditor(page: Page, title: string) {
   return page.getByRole('dialog', { name: '编辑岗位卡' });
 }
 
+/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
+async function expectTwoPrepTabs(page: Page) {
+  const row = page.getByTestId('tab-analysis').locator('..');
+  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
+  await expect(page.getByTestId('step-plan')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
+}
+
 test.beforeEach(async ({ page }) => {
   await installScenario(page);
   await loginOnboarded(page);
@@ -127,11 +135,7 @@ test('详情显示进行中、步骤失败和已完成，切换后各卡状态�
   await expect(page.getByText('0%', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '岗位拆解' })).toBeVisible();
   await expect(page.getByText(SUMMARY)).toBeVisible();
-  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
-  await expect(page.getByText('备战清单', { exact: true })).toHaveAttribute(
-    'data-status',
-    'skipped',
-  );
+  await expectTwoPrepTabs(page);
   await expect(page.getByRole('button', { name: '重试此步' })).toBeVisible();
   await expect(page.getByRole('button', { name: '重试此步' })).toBeEnabled();
 
@@ -158,7 +162,7 @@ test('详情显示进行中、步骤失败和已完成，切换后各卡状态�
   await expect(page.getByText(COPY['prep.step_failed'])).toHaveCount(0);
   await expect(page.getByText(COPY['prep.failed'])).toHaveCount(0);
   await expect(page.getByRole('button', { name: '重试此步' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '备战清单' })).toHaveAttribute('data-status', 'ok');
+  await expectTwoPrepTabs(page);
   await expect(page.getByRole('heading', { name: '岗位拆解' })).toBeVisible();
   await expect(page.getByText(SUMMARY)).toBeVisible();
 
@@ -168,16 +172,12 @@ test('详情显示进行中、步骤失败和已完成，切换后各卡状态�
   await expect(page.getByText(COPY['prep.step_failed'])).toBeVisible();
   await expect(page.getByText('已完成', { exact: true })).toHaveCount(0);
   await expect(page.getByText('0%', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
-  await expect(page.getByText('备战清单', { exact: true })).toHaveAttribute(
-    'data-status',
-    'skipped',
-  );
+  await expectTwoPrepTabs(page);
   await expect(page.getByRole('heading', { name: '岗位拆解' })).toBeVisible();
 
   await listCard(page, CARD_OK.title, CARD_OK.company).click();
   await expect(page.getByText('已完成', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: '备战清单' })).toHaveAttribute('data-status', 'ok');
+  await expectTwoPrepTabs(page);
   await expect(page.getByText(COPY['prep.step_failed'])).toHaveCount(0);
   await expect(page).toHaveURL(/\/prep$/);
 });
