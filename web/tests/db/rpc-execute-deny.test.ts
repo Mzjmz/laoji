@@ -2,7 +2,9 @@
  * 真库：anon 与登录用户不能执行只授予 service_role 的 12 个函数。
  * anon 也不能执行 0009 里授予 authenticated 的 6 个函数。
  * 服务角色调用只读 quota_day_end 作为对照。
- * gate() 不是本机则跳过。调用前后 quota_usage 与 rate_limit_counter 行数不变。
+ * gate() 不是本机则跳过。调用前后只核对本用户的 quota_usage、
+ * 本用户本岗位卡的 quota_reservation，以及本次 rate key 的 rate_limit_counter。
+ * 不数整表，避免并行用例写入别人的行导致抖动。
  * 只删除本次用户，以及本用例若误写入的 rate_limit_counter 行。不打印密钥。
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -34,19 +36,25 @@ function expectDenied(error: RpcError, data: unknown, label: string) {
   expect(data, label).toBeNull();
 }
 
-async function rowCount(admin: SupabaseClient, table: 'quota_usage' | 'rate_limit_counter') {
-  const read = await admin.from(table).select('*', { count: 'exact', head: true });
+async function rowCount(
+  admin: SupabaseClient,
+  table: 'quota_usage' | 'quota_reservation' | 'rate_limit_counter',
+  filters: Record<string, string>,
+) {
+  let query = admin.from(table).select('*', { count: 'exact', head: true });
+  for (const [column, value] of Object.entries(filters)) query = query.eq(column, value);
+  const read = await query;
   if (read.error || typeof read.count !== 'number') {
     throw new Error(`${table} count ${read.error?.code ?? 'missing'}`);
   }
   return read.count;
 }
 
-function serviceCalls(userId: string, rateKey: string): Call[] {
+function serviceCalls(userId: string, jobId: string, rateKey: string): Call[] {
   return [
     {
       name: 'quota_reserve',
-      args: { p_user: userId, p_kind: 'jobprep_daily', p_job_card: null, p_task: `t75-${userId}` },
+      args: { p_user: userId, p_kind: 'jobprep_daily', p_job_card: jobId, p_task: `t75-${userId}` },
     },
     { name: 'quota_regenerate', args: { p_old: MISSING, p_task: 't75-deny' } },
     {
@@ -87,13 +95,17 @@ describe('service_role RPC 执行拒绝', () => {
     const admin = serviceClient(db);
     const anon = anonClient(db);
     const user = await signIn(db, admin, 't75rpc');
+    const jobId = crypto.randomUUID();
     const rateKey = `t75-01.${crypto.randomUUID()}`;
+    const scope = () =>
+      Promise.all([
+        rowCount(admin, 'quota_usage', { user_id: user.id }),
+        rowCount(admin, 'quota_reservation', { user_id: user.id, job_card_id: jobId }),
+        rowCount(admin, 'rate_limit_counter', { key: rateKey }),
+      ]);
     try {
-      const before = {
-        usage: await rowCount(admin, 'quota_usage'),
-        rate: await rowCount(admin, 'rate_limit_counter'),
-      };
-      const denied = serviceCalls(user.id, rateKey);
+      const before = await scope();
+      const denied = serviceCalls(user.id, jobId, rateKey);
       expect(denied).toHaveLength(12);
       for (const role of [
         ['anon', anon],
@@ -114,10 +126,7 @@ describe('service_role RPC 执行拒绝', () => {
       expect(day.error, 'admin quota_day_end').toBeNull();
       const raw = Array.isArray(day.data) ? day.data[0] : day.data;
       expect(new Date(String(raw)).toISOString()).toBe(DAY_END);
-      expect({
-        usage: await rowCount(admin, 'quota_usage'),
-        rate: await rowCount(admin, 'rate_limit_counter'),
-      }).toEqual(before);
+      expect(await scope()).toEqual(before);
     } finally {
       await admin.from('rate_limit_counter').delete().eq('key', rateKey);
       await admin.auth.admin.deleteUser(user.id);
