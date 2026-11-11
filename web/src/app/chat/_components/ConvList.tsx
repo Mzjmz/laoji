@@ -94,7 +94,8 @@ export function ConvList({
     if (!rows) return;
     for (const c of rows) {
       if (!c.id || !hidden.has(c.id)) continue;
-      if (hasTitle(c, qc.getQueryData<Conversation>(['conversation', c.id]))) unhideConversation(c.id);
+      if (hasTitle(c, qc.getQueryData<Conversation>(['conversation', c.id])))
+        unhideConversation(c.id);
     }
   }, [rows, hidden, qc]);
   const groups = groupByDay(items);
@@ -214,11 +215,21 @@ export function ConvList({
         onChange={(e) => setQ(e.target.value)}
       />
       {list.isPending ? (
-        <div data-testid="conv-list-skeleton" data-cell="S29" className="flex flex-col gap-2">
+        <div
+          data-testid="conv-list-skeleton"
+          data-cell="S29"
+          aria-busy="true"
+          className="flex flex-col gap-2"
+        >
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-11" />
           ))}
-          <span data-copy-key="common.loading" className="text-sm text-fg-3">
+          <span
+            role="status"
+            aria-label={t('common.loading')}
+            data-copy-key="common.loading"
+            className="text-sm text-fg-3"
+          >
             {t('common.loading')}
           </span>
         </div>

@@ -259,7 +259,9 @@ describe('C-17', () => {
     await waitFor(() => expect(document.querySelector('[data-role="assistant"][data-status="interrupted"]')).not.toBeNull());
     await waitFor(() => expect(document.querySelector('[data-pending]')).toBeNull());
     expect(users()).toHaveLength(1);
-    expect(document.querySelectorAll('[data-copy-key="qa.interrupted"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-copy-key="common.stopped"]')).toHaveLength(1);
+    expect(document.querySelector('[data-copy-key="common.stopped"]')?.textContent).toBe(COPY['common.stopped']);
+    expect(document.querySelectorAll('[data-copy-key="qa.interrupted"]')).toHaveLength(0);
     expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(1);
     expect(mockChat.state.qaUsed).toBe(0);
   });

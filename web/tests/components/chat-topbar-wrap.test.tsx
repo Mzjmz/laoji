@@ -51,7 +51,7 @@ function expectWrap(el: Element | null | undefined) {
 
 describe('Q14-09 对话顶栏窄屏', () => {
   for (const width of NARROW_WIDTHS) {
-    it(`AC-01-9 宽度 ${width}：对话顶栏可换行且无固定宽度，P12 剩余次数在输入框旁`, async () => {
+    it(`AC-01-9 宽度 ${width}：对话顶栏可换行且无固定宽度，发送旁不再挂额度`, async () => {
       setViewport(width);
       renderChat();
       expect(await screen.findByText('想聊点什么？')).toBeTruthy();
@@ -71,10 +71,7 @@ describe('Q14-09 对话顶栏窄屏', () => {
 
       const row = screen.getByTestId('composer').closest('[data-testid="p12-input-row"]');
       expect(row?.className).toContain('min-w-0');
-      expect(row?.className).toContain('flex-wrap');
-      const beside = row?.querySelector('[data-quota="qa_daily"]');
-      expect(beside?.textContent).toMatch(/今日剩余/);
-      expectWrap(beside ?? null);
+      expect(row?.querySelector('[data-quota="qa_daily"]')).toBeNull();
       assertNarrow(document.querySelector('[data-page="P12"]'));
       assertNoFixedWidth();
     });
@@ -103,17 +100,15 @@ describe('Q14-09 对话顶栏窄屏', () => {
     renderChat();
     const text = `问答 今日剩余 ${LONG_REMAINING}/${LONG_REMAINING}`;
     const badges = await screen.findAllByText(text);
-    expect(badges.length).toBeGreaterThanOrEqual(2);
+    expect(badges).toHaveLength(1);
     expect(text.length).toBeGreaterThan(24);
     const top = badges.find((el) => el.closest('[data-testid="chat-topbar"]'));
-    const beside = badges.find((el) => el.closest('[data-testid="p12-input-row"]'));
+    expect(badges.find((el) => el.closest('[data-testid="p12-input-row"]'))).toBeUndefined();
     expect(top).toBeTruthy();
-    expect(beside).toBeTruthy();
     const bar = top?.closest('[data-testid="chat-topbar"]');
     expect(bar?.className).toContain('min-w-0');
     expect(bar?.className).toContain('flex-wrap');
     expectWrap(top ?? null);
-    expectWrap(beside ?? null);
     expect(screen.getByTestId('composer')).toBeTruthy();
     assertNoFixedWidth();
   });

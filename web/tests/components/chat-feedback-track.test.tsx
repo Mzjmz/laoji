@@ -41,7 +41,7 @@ function answerId(): string {
   return id;
 }
 
-function thumb(name: '赞' | '踩') {
+function thumb(name: '有帮助' | '没有帮助') {
   return screen.getByRole('button', { name });
 }
 
@@ -70,8 +70,8 @@ async function openAnswer() {
   // 生成中会先出现禁用的赞。等回答落地、按钮可点后再取 id。
   await waitFor(() => {
     expect(document.querySelector('article[data-role="assistant"]')).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: '赞' })).toHaveLength(1);
-    expect(thumb('赞').hasAttribute('disabled')).toBe(false);
+    expect(screen.getAllByRole('button', { name: '有帮助' })).toHaveLength(1);
+    expect(thumb('有帮助').hasAttribute('disabled')).toBe(false);
   });
   return answerId();
 }
@@ -90,8 +90,8 @@ function expectFeedback(event: Tracked | undefined, value: 'up' | 'down', id: st
 describe('qa_feedback', () => {
   it('点赞成功上报 value=up，props 恰好三个键且 job_card_id 为 null', async () => {
     const id = await openAnswer();
-    fireEvent.click(thumb('赞'));
-    await waitFor(() => expect(thumb('赞').getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(thumb('有帮助'));
+    await waitFor(() => expect(thumb('有帮助').getAttribute('aria-pressed')).toBe('true'));
     const events = await postedQa();
     expect(events).toHaveLength(1);
     expectFeedback(events[0], 'up', id);
@@ -100,8 +100,8 @@ describe('qa_feedback', () => {
 
   it('点踩成功上报 value=down，props 恰好三个键且 job_card_id 为 null', async () => {
     const id = await openAnswer();
-    fireEvent.click(thumb('踩'));
-    await waitFor(() => expect(thumb('踩').getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(thumb('没有帮助'));
+    await waitFor(() => expect(thumb('没有帮助').getAttribute('aria-pressed')).toBe('true'));
     const events = await postedQa();
     expect(events).toHaveLength(1);
     expectFeedback(events[0], 'down', id);
@@ -110,23 +110,23 @@ describe('qa_feedback', () => {
 
   it('再点同一按钮取消不上报', async () => {
     const id = await openAnswer();
-    fireEvent.click(thumb('赞'));
-    await waitFor(() => expect(thumb('赞').getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(thumb('有帮助'));
+    await waitFor(() => expect(thumb('有帮助').getAttribute('aria-pressed')).toBe('true'));
     expect(await postedQa()).toHaveLength(1);
 
-    fireEvent.click(thumb('赞'));
-    await waitFor(() => expect(thumb('赞').getAttribute('aria-pressed')).toBe('false'));
+    fireEvent.click(thumb('有帮助'));
+    await waitFor(() => expect(thumb('有帮助').getAttribute('aria-pressed')).toBe('false'));
     const events = await postedQa();
     expect(events).toHaveLength(1);
     expectFeedback(events[0], 'up', id);
     expect(_queue()).toEqual([]);
 
-    fireEvent.click(thumb('踩'));
-    await waitFor(() => expect(thumb('踩').getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(thumb('没有帮助'));
+    await waitFor(() => expect(thumb('没有帮助').getAttribute('aria-pressed')).toBe('true'));
     expect(await postedQa()).toHaveLength(2);
 
-    fireEvent.click(thumb('踩'));
-    await waitFor(() => expect(thumb('踩').getAttribute('aria-pressed')).toBe('false'));
+    fireEvent.click(thumb('没有帮助'));
+    await waitFor(() => expect(thumb('没有帮助').getAttribute('aria-pressed')).toBe('false'));
     const afterCancel = await postedQa();
     expect(afterCancel).toHaveLength(2);
     expectFeedback(afterCancel[0], 'up', id);
@@ -147,7 +147,7 @@ describe('qa_feedback', () => {
         return err(500, 'INTERNAL_ERROR');
       }),
     );
-    fireEvent.click(thumb('赞'));
+    fireEvent.click(thumb('有帮助'));
     await waitFor(() => expect(pending).toBe(1));
     gate.release?.();
     await act(async () => {
@@ -155,7 +155,7 @@ describe('qa_feedback', () => {
     });
     expect(_queue().some((event) => event.name === 'qa_feedback')).toBe(false);
     expect(await postedQa()).toEqual([]);
-    expect(thumb('赞').getAttribute('aria-pressed')).toBe('false');
-    expect(thumb('踩').getAttribute('aria-pressed')).toBe('false');
+    expect(thumb('有帮助').getAttribute('aria-pressed')).toBe('false');
+    expect(thumb('没有帮助').getAttribute('aria-pressed')).toBe('false');
   });
 });

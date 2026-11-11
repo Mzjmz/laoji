@@ -273,9 +273,11 @@ describe('FE-4 P08 问老己', () => {
     renderWithProviders(<AskPanel />);
     await screen.findByRole('heading', { name: '问老己' });
     await send('整理成条目的回答');
-    fireEvent.click(screen.getByRole('button', { name: '赞' }));
+    fireEvent.click(screen.getByRole('button', { name: '有帮助' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '赞' }).getAttribute('aria-pressed')).toBe('true'),
+      expect(screen.getByRole('button', { name: '有帮助' }).getAttribute('aria-pressed')).toBe(
+        'true',
+      ),
     );
     fireEvent.click(screen.getByRole('button', { name: '存为条目' }));
     const dlg = await screen.findByRole('dialog');

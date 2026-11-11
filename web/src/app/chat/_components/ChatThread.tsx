@@ -8,7 +8,6 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { DetailGate, detailPhase } from '@/components/ui/DetailStatus';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { QUOTA_LABEL } from '@/lib/api/hooks';
 import {
   CHAT_MAX,
@@ -36,6 +35,7 @@ import {
   NoChargeNote,
   TurnFailure,
   useTurn,
+  userBubbleClass,
   userContentBefore,
 } from './turn';
 
@@ -239,7 +239,12 @@ export function ChatThread() {
   const inlineErr = turn.inline ? resolveError(turn.inline, 'qa') : null;
 
   return (
-    <div data-page="P12" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
+    <div
+      data-page="P12"
+      data-testid="chat-column"
+      className={`mx-auto flex min-h-full flex-1 flex-col gap-4 ${narrowPage}`}
+      style={{ maxWidth: 'var(--chat-col)' }}
+    >
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="min-w-0 break-words text-base text-ink">
           {phase === 'ready' ? detail.data?.title || '对话' : ''}
@@ -319,6 +324,7 @@ export function ChatThread() {
           messages={messages}
           live={turn.live}
           busy={turn.busy}
+          stopped={turn.stopped}
           onRetry={(m) => {
             const content = userContentBefore(messages, m.id!);
             if (content) void submit(content, m.id);
@@ -346,9 +352,9 @@ export function ChatThread() {
           data-role="user"
           data-pending="user"
           data-status={pending.failed ? 'failed' : 'pending'}
-          className="ml-auto max-w-full break-words rounded bg-primary-soft px-4 py-2"
+          className={userBubbleClass}
         >
-          <p data-pending="user" className="break-words text-sm text-ink">
+          <p data-pending="user" className="text-sm text-ink">
             {pending.content}
           </p>
           {pending.failed && !turn.err && (
@@ -377,22 +383,16 @@ export function ChatThread() {
       )}
       <TurnFailure err={turn.err} messages={messages} onRetry={(retryOf) => turn.retry(retryOf)} />
       <Disclaimer />
-      <div data-testid="p12-input-row" className="flex min-w-0 flex-wrap items-end gap-2">
-        <div className="min-w-0 flex-1">
-          <Composer
-            value={text}
-            onChange={setText}
-            onSubmit={(v) => void submit(v)}
-            max={CHAT_MAX}
-            disabled={turn.exhausted || creating}
-            busy={turn.busy}
-            onStop={turn.stop}
-            placeholder="继续说…"
-          />
-        </div>
-        <QuotaBadge
-          quotaKey="qa_daily"
-          className="min-w-0 max-w-full flex-wrap whitespace-normal break-words"
+      <div data-testid="p12-input-row" className="sticky bottom-0 z-10 mt-auto min-w-0 bg-bg">
+        <Composer
+          value={text}
+          onChange={setText}
+          onSubmit={(v) => void submit(v)}
+          max={CHAT_MAX}
+          disabled={turn.exhausted || creating}
+          busy={turn.busy}
+          onStop={turn.stop}
+          placeholder="继续说…"
         />
       </div>
     </div>
