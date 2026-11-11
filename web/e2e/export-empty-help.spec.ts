@@ -10,6 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { COPY } from '@/lib/generated/error-map';
 import { parseResumePrivacyMarkdown, RESUME_PRIVACY_MARKDOWN } from '@/content/help/resume-privacy';
 import { loginOnboarded } from './helpers/login';
+import { openSettings } from './helpers/shell';
 
 /** 居中对话框没有内部滚动。矮视口里「了解更多」在框外，点不到。 */
 test.use({ viewport: { width: 1280, height: 2000 } });
@@ -106,7 +107,7 @@ test('AC-14-3 没有条目时导出按钮置灰，提示 export.empty', async ({
     },
   ]);
 
-  await page.getByRole('link', { name: '设置' }).click();
+  await openSettings(page);
   await expect(page.getByRole('heading', { name: '账号' })).toBeVisible();
   const listed = page.waitForResponse(
     (response) =>

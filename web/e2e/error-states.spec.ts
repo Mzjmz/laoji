@@ -8,6 +8,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { COPY } from '@/lib/generated/error-map';
 import { loginOnboarded } from './helpers/login';
+import { openSettings } from './helpers/shell';
 
 const SEEDED_TITLE = '星型模型和雪花模型的区别';
 const QUESTION = '网络断一下';
@@ -186,7 +187,7 @@ test('/chat 网络中断显示 qa.interrupted，重试后恢复回复', async ({
 
 test('/settings/export 服务端错误显示 common.error，再次导出后错误消失', async ({ page }) => {
   await loginOnboarded(page);
-  await page.getByRole('link', { name: '设置' }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: '数据导出' }).click();
   const panel = page.getByRole('region', { name: '数据导出' });
   await expect(panel.getByRole('heading', { name: '数据导出' })).toBeVisible();

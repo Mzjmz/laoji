@@ -6,6 +6,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Download, type Page, type Response } from '@playwright/test';
+import { openSettings } from './helpers/shell';
 
 const OTP = '123456';
 const MARKDOWN = '# 星型模型和雪花模型的区别\n\n## 星型模型\n维度表不再拆分。\n';
@@ -71,7 +72,7 @@ async function loginOld(page: Page) {
 }
 
 async function openExport(page: Page) {
-  await page.getByRole('link', { name: '设置' }).click();
+  await openSettings(page);
   await expect(page.getByRole('heading', { name: '账号' })).toBeVisible();
   await page.getByRole('link', { name: '数据导出' }).click();
   await expect(page.getByRole('heading', { name: '数据导出' })).toBeVisible();

@@ -8,6 +8,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { COPY } from '@/lib/generated/error-map';
 import { loginOnboarded } from './helpers/login';
+import { openSettings } from './helpers/shell';
 
 test.use({ viewport: { width: 1280, height: 2000 } });
 
@@ -191,10 +192,7 @@ async function openQuotaCard(page: Page) {
     { timeout: 20_000 },
   );
   await page.clock.fastForward(35_000);
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '设置' })
-    .click();
+  await openSettings(page);
   await pending;
   const row = page.locator('[data-quota-row="jobprep_daily"]');
   await expect(row).toBeVisible();

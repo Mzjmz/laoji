@@ -8,6 +8,7 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { loginOnboarded } from './helpers/login';
+import { openSettings as openSettingsMenu } from './helpers/shell';
 
 /** 附录 F common.loading，末尾是 U+2026。 */
 const LOADING = '正在加载…';
@@ -32,10 +33,7 @@ async function expectClean(page: Page, where: string) {
 }
 
 async function openSettings(page: Page) {
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '设置', exact: true })
-    .click();
+  await openSettingsMenu(page);
   await expect(page.getByRole('heading', { name: '账号', exact: true })).toBeVisible();
 }
 

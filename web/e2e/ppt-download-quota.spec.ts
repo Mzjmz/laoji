@@ -6,6 +6,7 @@
  */
 import { expect, test, type Download, type Locator, type Page, type Response } from '@playwright/test';
 import { loginOnboarded } from './helpers/login';
+import { openSettings as openSettingsMenu, pptDailyBadge } from './helpers/shell';
 
 const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const SIGN_HOST = 'https://storage.local.test/';
@@ -175,10 +176,7 @@ async function postLink(page: Page, id: string) {
 }
 
 async function openSettings(page: Page) {
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '设置', exact: true })
-    .click();
+  await openSettingsMenu(page);
   await expect(page.getByRole('heading', { name: '账号', exact: true })).toBeVisible();
 }
 
@@ -203,8 +201,8 @@ test('AC-12-9(a) 7 天内点下载拿到 10 分钟现签链接，过期被拒后
   const done = doneRegion(page);
   const button = done.getByRole('button', { name: '下载' });
   await expect(button).toBeVisible();
-  await expect(root).toContainText(/PPT 生成 今日剩余 \d+\/\d+/);
-  const quotaText = await root.locator('[data-quota="ppt_daily"]').innerText();
+  await expect(pptDailyBadge(page)).toHaveText(/PPT 生成 今日剩余 \d+\/\d+/);
+  const quotaText = await pptDailyBadge(page).innerText();
 
   await arm(page, [{ urlIncludes: '/download-link', method: 'POST', headers: { 'x-ppt-link': 'fresh' } }]);
   await acceptSignedPptx(page);
@@ -248,7 +246,7 @@ test('AC-12-9(a) 7 天内点下载拿到 10 分钟现签链接，过期被拒后
   expect(added.filter((line) => line.startsWith('POST ') && line.endsWith('/download-link'))).toHaveLength(2);
   expect(added.filter((line) => line.endsWith('/generate'))).toEqual([]);
   expect(added.filter((line) => line.startsWith('GET ') && line.endsWith('/download'))).toEqual([]);
-  await expect(root.locator('[data-quota="ppt_daily"]')).toHaveText(quotaText);
+  await expect(pptDailyBadge(page)).toHaveText(quotaText);
 });
 
 test('AC-12-12 第 8 天与第 31 天直调下载返回 410 entry_closed，不签链接', async ({ page }) => {
@@ -299,8 +297,8 @@ test('AC-G-13 当天第 11 次下载提示 ppt.link_limit，不计 ppt_daily', a
   const done = doneRegion(page);
   const button = done.getByRole('button', { name: '下载' });
   await expect(button).toBeEnabled();
-  await expect(root.locator('[data-quota="ppt_daily"]')).toContainText(/今日剩余 \d+\/\d+/);
-  const quotaText = await root.locator('[data-quota="ppt_daily"]').innerText();
+  await expect(pptDailyBadge(page)).toHaveText(/PPT 生成 今日剩余 \d+\/\d+/);
+  const quotaText = await pptDailyBadge(page).innerText();
   const id = await projectId(root);
 
   for (let n = 1; n <= 10; n += 1) {
@@ -322,7 +320,7 @@ test('AC-G-13 当天第 11 次下载提示 ppt.link_limit，不计 ppt_daily', a
   await expect(done.locator('[data-copy-key="quota.exhausted"]')).toHaveCount(0);
   await expect(button).toBeEnabled();
   expect(downloads).toEqual([]);
-  await expect(root.locator('[data-quota="ppt_daily"]')).toHaveText(quotaText);
+  await expect(pptDailyBadge(page)).toHaveText(quotaText);
 });
 
 test('AC-16-10 额度卡剩余等于上限减已结算减预留', async ({ page }) => {
@@ -356,7 +354,7 @@ test('AC-16-6 ppt 第 2 次结算后额度卡提示一次 quota.warn80', async (
   const fetchedAt = Date.now();
   const root = await openReading(page);
   await walkToGenerate(root);
-  await expect(root.locator('[data-quota="ppt_daily"]')).toContainText('今日剩余 2/3');
+  await expect(pptDailyBadge(page)).toHaveText('PPT 生成 今日剩余 2/3');
   await expect(page.locator('[data-copy-key="quota.warn80"]')).toHaveCount(0);
   await root.getByRole('button', { name: '生成', exact: true }).click();
   await expect(doneRegion(page)).toBeVisible();
@@ -377,7 +375,7 @@ test('AC-16-6 ppt 第 2 次结算后额度卡提示一次 quota.warn80', async (
 test('AC-16-6 export 第 4 次结算后提示 quota.warn80', async ({ page }) => {
   await page.setExtraHTTPHeaders({ 'x-ppt-quota': 'export' });
   await loginOnboarded(page);
-  await page.getByRole('link', { name: '设置' }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: '数据导出' }).click();
   await expect(page.getByRole('heading', { name: '数据导出' })).toBeVisible();
   const posted = page.waitForResponse(

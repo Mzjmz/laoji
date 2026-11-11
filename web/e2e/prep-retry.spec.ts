@@ -8,6 +8,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { COPY } from '@/lib/generated/error-map';
 import { loginOnboarded } from './helpers/login';
+import { openSettings as openSettingsMenu } from './helpers/shell';
 
 test.use({ viewport: { width: 1280, height: 2000 }, serviceWorkers: 'block' });
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
@@ -404,10 +405,7 @@ async function pumpUntil(page: Page, ready: Locator) {
 }
 
 async function openSettings(page: Page) {
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '设置' })
-    .click();
+  await openSettingsMenu(page);
   await expect(page.getByRole('region', { name: '今日剩余额度' })).toBeVisible();
 }
 

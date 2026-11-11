@@ -1,11 +1,12 @@
 /**
  * T47-08：AC-G-1 / AC-G-2 范围护栏。
  * 浏览器 MSW，只在 Chromium 上跑。登录用 e2e/helpers/login.ts。
- * 走主导航和从这些页点进去的搜索、条目、录入、设置子页。
+ * 走主导航和从这些页点进去的搜索、条目、录入。设置从顶栏用户菜单进，再走进设置子页。
  * 不重复 tests/components/achievement-soon 的组件单测，不改业务 src。
  */
 import { expect, test, type Page } from '@playwright/test';
 import { loginOnboarded } from './helpers/login';
+import { openSettings } from './helpers/shell';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
@@ -171,7 +172,7 @@ async function walk(page: Page, onSurface: (where: string) => Promise<void>) {
   await expect(page.locator('[data-page="P13"]')).toBeVisible();
   await onSurface('P13');
 
-  await mainLink(page, '设置').click();
+  await openSettings(page);
   await expect(page.getByRole('heading', { name: '账号', exact: true })).toBeVisible();
   await onSurface('P14');
 
