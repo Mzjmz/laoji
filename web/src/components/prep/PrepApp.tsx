@@ -25,8 +25,12 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
   const [selected, setSelected] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [liveProgress, setLiveProgress] = useState<number | null>(null);
+  const [liveRunning, setLiveRunning] = useState(false);
   const onProgress = useCallback((n: number) => {
     setLiveProgress((prev) => (prev === n ? prev : n));
+  }, []);
+  const onRunning = useCallback((running: boolean) => {
+    setLiveRunning((prev) => (prev === running ? prev : running));
   }, []);
   useEffect(() => {
     // S30 只在列表成功之后出现。加载中和失败不是「0 张卡」。
@@ -49,11 +53,12 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
       quotaKeys={view === 'questions' ? ['jobprep_daily', 'questions_daily'] : ['jobprep_daily']}
       secondary={null}
     >
-      <div data-testid="prep-app" className="flex flex-col gap-4 lg:flex-row">
+      <div data-testid="prep-app" className="flex w-full flex-col gap-6 lg:flex-row">
         <CardColumn
           items={items}
           selected={selected}
           liveProgress={liveProgress}
+          liveRunning={liveRunning}
           onSelect={choose}
           onDeleted={(id) => {
             const idx = items.findIndex((c) => c.id === id);
@@ -65,7 +70,7 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
             void qc.invalidateQueries({ queryKey: qk.quota });
           }}
         />
-        <div data-testid="prep-stage" className="min-w-0 flex-1">
+        <div data-testid="prep-stage" className="min-w-0 w-full flex-1">
           {ready && list.isSuccess && !selected && (
             <EmptyCards onCreate={() => choose('__new__')} />
           )}
@@ -75,6 +80,7 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
               view={view}
               pollMs={pollMs}
               onProgress={onProgress}
+              onRunning={onRunning}
               onBack={() => choose(items.find((c) => c.id && c.id !== selected)?.id ?? null)}
             />
           )}
