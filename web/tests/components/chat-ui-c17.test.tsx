@@ -181,4 +181,29 @@ describe('C-17', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     await waitFor(() => expect(mockChat.state.convs.filter((row) => !row.deleted && !row.title)).toHaveLength(0));
   });
+
+  it('连点两次只建一个会话', async () => {
+    let creates = 0;
+    let release = () => undefined as void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    server.use(http.post('*/api/v1/conversations', async () => {
+      creates += 1;
+      await gate;
+      return HttpResponse.json({ id: '10000000-0000-4000-8000-000000000099', type: 'chat', use_kb: false });
+    }));
+    try {
+      renderChat();
+      await screen.findByText('想聊点什么？');
+      fireEvent.change(screen.getByTestId('composer'), { target: { value: '连点' } });
+      const button = screen.getByRole('button', { name: '发送' });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await waitFor(() => expect(creates).toBe(1));
+      const sendBtn = screen.getByRole('button', { name: '发送' }) as HTMLButtonElement;
+      expect(sendBtn.disabled).toBe(true);
+      expect(creates).toBe(1);
+    } finally {
+      release();
+    }
+  });
 });

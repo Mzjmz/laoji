@@ -61,6 +61,7 @@ export function ChatThread() {
   const born = useRef<string | null>(null);
   const gen = useRef(0);
   const flying = useRef(false);
+  const [creating, setCreating] = useState(false);
   const idRef = useRef(id);
   idRef.current = id;
   const [useKb, setUseKb] = useState(false);
@@ -124,9 +125,11 @@ export function ChatThread() {
   const scope = (): Scope => ({ mode: 'space', space_id: scopeId || undefined }) as Scope;
 
   const submit = async (content: string, retryOf?: string, reuse?: boolean) => {
+    if (flying.current) return;
     setMutError(null);
     gen.current += 1;
     flying.current = true;
+    setCreating(true);
     if (!retryOf) {
       setPending((prev) =>
         reuse && prev?.content === content ? { ...prev, failed: false } : { content, failed: false },
@@ -163,6 +166,7 @@ export function ChatThread() {
       setPending((prev) => (prev ? { ...prev, failed: true } : prev));
     } finally {
       flying.current = false;
+      setCreating(false);
     }
   };
 
@@ -338,7 +342,7 @@ export function ChatThread() {
             onChange={setText}
             onSubmit={(v) => void submit(v)}
             max={CHAT_MAX}
-            disabled={turn.exhausted}
+            disabled={turn.exhausted || creating}
             busy={turn.busy}
             onStop={turn.stop}
             placeholder="继续说…"
