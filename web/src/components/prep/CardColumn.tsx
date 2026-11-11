@@ -394,7 +394,7 @@ function CardMenu({
       document.removeEventListener('scroll', onScroll, true);
     };
   }, [card.id, onClose]);
-  return (
+  const menu = (
     <div
       ref={ref}
       role="menu"
@@ -419,12 +419,17 @@ function CardMenu({
           删除
         </button>
       </span>
+    </div>
+  );
+  return (
+    <>
+      {menu}
       {running ? (
         <span id={deleteReasonId} className="sr-only" data-copy-key="prep.task_in_progress">
           {t('prep.task_in_progress')}
         </span>
       ) : null}
-    </div>
+    </>
   );
 }
 

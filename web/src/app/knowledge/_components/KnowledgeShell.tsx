@@ -1,6 +1,6 @@
 'use client';
 /** 知识库外壳：用 FE-A AppShell，只填栏 2（SpaceNav）和主区；右栏问老己归 FE-4。录入抽屉 / 新建空间弹窗挂在这里。 */
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/shell/AppShell';
 import { NarrowFold, SHELL_SECONDARY_MIN, narrowPage, useMinWidth } from '@/lib/responsive';
@@ -28,6 +28,7 @@ function AskFold({
   onToggle: () => void;
   children: ReactNode;
 }) {
+  const panelId = useId();
   return (
     <section
       data-testid="narrow-ask"
@@ -38,6 +39,7 @@ function AskFold({
         type="button"
         className="flex h-10 w-full items-center justify-between rounded-card bg-card px-4 text-sm font-bold text-ink shadow-card"
         aria-expanded={open}
+        aria-controls={panelId}
         onClick={onToggle}
       >
         问老己
@@ -52,7 +54,9 @@ function AskFold({
           <path d="M6 3l5 5-5 5" fill="currentColor" />
         </svg>
       </button>
-      <div className={open ? 'min-w-0' : 'hidden min-w-0'}>{children}</div>
+      <div id={panelId} className={open ? 'min-w-0' : 'hidden min-w-0'}>
+        {children}
+      </div>
     </section>
   );
 }
