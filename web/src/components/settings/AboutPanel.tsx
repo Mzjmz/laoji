@@ -26,9 +26,6 @@ export function AboutPanel({ embeddingMock = false }: { embeddingMock?: boolean 
           data-copy-key="about.embedding_mock"
         >
           {t('about.embedding_mock')}
-          <span className="ml-2 text-xs text-fg-3" data-testid="about-embedding-provider">
-            EMBEDDING_PROVIDER=mock
-          </span>
         </p>
       ) : null}
     </section>

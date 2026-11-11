@@ -56,20 +56,17 @@ describe('P14 协议与隐私、关于老己', () => {
     );
   });
 
-  it('桥接试用打开时关于页用 about.embedding_mock 说明，变量名只作小字', () => {
+  it('桥接试用打开时关于页只用 about.embedding_mock，不含 EMBEDDING_PROVIDER=mock', () => {
     renderWithProviders(<AboutPanel embeddingMock />);
+    const text = document.body.textContent ?? '';
     const note = screen.getByTestId('about-embedding-mock');
-    expect(note.textContent).toContain(
+    expect(note.getAttribute('data-copy-key')).toBe('about.embedding_mock');
+    expect(note.textContent).toBe(
       '试用模式：检索使用模拟向量，只能按关键词找到条目，不是真实语义检索。',
     );
-    const provider = screen.getByTestId('about-embedding-provider');
-    expect(provider.textContent).toBe('EMBEDDING_PROVIDER=mock');
-    expect(provider.className).toContain('text-xs');
-    expect(note.contains(provider)).toBe(true);
-    const naked = [...document.querySelectorAll('p')].filter(
-      (node) => node.textContent === 'EMBEDDING_PROVIDER=mock',
-    );
-    expect(naked).toHaveLength(0);
+    expect(text).toContain('试用模式：检索使用模拟向量，只能按关键词找到条目，不是真实语义检索。');
+    expect(text).not.toContain('EMBEDDING_PROVIDER=mock');
+    expect(screen.queryByTestId('about-embedding-provider')).toBeNull();
   });
 
   it('设置子导航包含协议与隐私和关于老己', () => {
