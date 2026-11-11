@@ -214,6 +214,28 @@ describe('POST /api/internal/bridge', () => {
     expect((await late.repo.get(timed.id))?.error).toBe('timeout');
   });
 
+  it('已取消的任务完成返回 409，不保存结果', async () => {
+    const held = harness();
+    const row = await held.repo.enqueue({
+      idempotency_key: 'cancelled-job',
+      kind: 'qa',
+      payload_redacted: { text: 'clean' },
+    });
+    expect((await claim(claimReq('owner'), held.deps)).status).toBe(200);
+    expect((await held.repo.cancel(row.id))?.status).toBe('cancelled');
+    const done = await complete(
+      doneReq(row.id, { ok: true, result: { text: '不应保存' } }, 'owner'),
+      { params: Promise.resolve({ id: row.id }) },
+      held.deps,
+    );
+    expect(done.status).toBe(409);
+    const body = await textOf(done);
+    expect(body).not.toContain('不应保存');
+    const saved = await held.repo.get(row.id);
+    expect(saved?.status).toBe('cancelled');
+    expect(saved?.result).toBeNull();
+  });
+
   it('完成时再拦手机号、邮箱和身份证，不写入 result', async () => {
     const { repo, deps } = harness();
     const samples = ['13800138000', 'a@b.com', '310115199506121234'];

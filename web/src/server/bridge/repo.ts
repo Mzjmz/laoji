@@ -63,6 +63,13 @@ export class BridgePayloadError extends Error {
     super('bridge_payload_rejected');
   }
 }
+/** 入队 RPC 看见停止意图，不建任务。 */
+export class BridgeStoppedError extends Error {
+  readonly name = 'BridgeStoppedError';
+  constructor() {
+    super('user stop');
+  }
+}
 /** 非当前租约持有者返回 null。超时行改为 failed 后同样返回 null。 */
 export interface BridgeRepo {
   enqueue(input: BridgeEnqueue): Promise<BridgeJob>;
@@ -284,6 +291,17 @@ export class SupabaseBridgeRepo implements BridgeRepo {
     const existing = await this.byKey(input.idempotency_key);
     if (existing) return existing;
     rejectPii(input.payload_redacted);
+    if (input.kind === 'qa' || input.kind === 'chat') {
+      const gated = (await this.rpc('chat_enqueue_job', {
+        p_idempotency_key: input.idempotency_key,
+        p_kind: input.kind,
+        p_payload: input.payload_redacted ?? null,
+      })) as { fallback?: boolean; stopped?: boolean; job?: BridgeJob | null } | null;
+      if (gated && !gated.fallback) {
+        if (gated.stopped || !gated.job?.id) throw new BridgeStoppedError();
+        return gated.job;
+      }
+    }
     const inserted = await this.db
       .from('bridge_job')
       .insert({

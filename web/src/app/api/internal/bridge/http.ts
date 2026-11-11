@@ -159,11 +159,12 @@ export async function handleBridgeComplete(
   if (current.status === 'failed' && current.error === 'timeout') {
     return json(409, { code: 'STATE_CONFLICT', message: '任务已超时' });
   }
+  if (current.status === 'cancelled') {
+    return json(409, { code: 'STATE_CONFLICT', message: '任务已取消' });
+  }
   if (
     current.claimed_by === worker &&
-    (current.status === 'succeeded' ||
-      current.status === 'failed' ||
-      current.status === 'cancelled')
+    (current.status === 'succeeded' || current.status === 'failed')
   ) {
     return json(200, { id: current.id, status: current.status });
   }

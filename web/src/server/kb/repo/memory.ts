@@ -12,6 +12,7 @@ import type {
   ChatBeginInput,
   ChatBeginResult,
   ChatBridgeJob,
+  ChatEnqueueResult,
   ChatFinishResult,
   ChatStopResult,
   MessageInsert,
@@ -862,6 +863,62 @@ export class MemoryRepo implements Repo {
       }
     }
     return { applied: true, remaining: remaining(), warn80 };
+  }
+
+  enqueueChatJob(
+    idempotencyKey: string,
+    kind: 'qa' | 'chat',
+    payload: unknown,
+  ): Promise<ChatEnqueueResult> {
+    return Promise.resolve(this.enqueueSync(idempotencyKey, kind, payload));
+  }
+
+  private enqueueSync(
+    idempotencyKey: string,
+    kind: 'qa' | 'chat',
+    payload: unknown,
+  ): ChatEnqueueResult {
+    void payload;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      idempotencyKey,
+    );
+    const message = uuid ? this.messages.find((m) => m.id === idempotencyKey) : undefined;
+    if (!message) return { created: false, stopped: false, fallback: true, job_id: null };
+    const existing = this.bridgeJobs.find((j) => j.idempotency_key === idempotencyKey);
+    if (existing) return { created: false, stopped: false, fallback: false, job_id: existing.id };
+    const stopped =
+      !!message.client_key &&
+      this.stopIntents.some(
+        (s) => s.user_id === message.user_id && s.client_key === message.client_key,
+      );
+    if (stopped) {
+      this.finishSync(message.user_id, message.id, 0, false);
+      message.status = 'failed';
+      return { created: false, stopped: true, fallback: false, job_id: null };
+    }
+    if (
+      message.status === 'failed' ||
+      message.qa_hold === 'released' ||
+      message.qa_hold === 'settled'
+    ) {
+      return {
+        created: false,
+        stopped: message.status === 'failed' || message.qa_hold === 'released',
+        fallback: false,
+        job_id: null,
+      };
+    }
+    const job: ChatBridgeJob = {
+      id: this.id(),
+      idempotency_key: idempotencyKey,
+      kind,
+      status: 'queued',
+      result: null,
+      claimed_by: null,
+      claim_expires_at: null,
+    };
+    this.bridgeJobs.push(job);
+    return { created: true, stopped: false, fallback: false, job_id: job.id };
   }
 
   private noteIntent(userId: string, clientKey: string) {
