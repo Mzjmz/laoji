@@ -74,9 +74,7 @@ describe('P04 空间改名', () => {
     await act(async () => {
       fireEvent.click(save());
     });
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('数仓练习'),
-    );
+    await waitFor(() => expect(screen.getByTestId('kb-crumb').textContent).toBe('数仓练习'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByTestId('space-item').textContent).toContain('数仓练习');
     expect(screen.getByTestId('space-item').textContent).not.toContain('数据开发');
@@ -115,9 +113,7 @@ describe('P04 空间改名', () => {
     await act(async () => {
       fireEvent.click(save());
     });
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('数仓练习室'),
-    );
+    await waitFor(() => expect(screen.getByTestId('kb-crumb').textContent).toBe('数仓练习室'));
   });
 
   it('空与空白不能保存，1 与 20 个码点可以，21 个码点提示 common.too_long 且不发请求', async () => {
@@ -136,7 +132,7 @@ describe('P04 空间改名', () => {
     await act(async () => {
       fireEvent.click(save());
     });
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('库'));
+    await waitFor(() => expect(screen.getByTestId('kb-crumb').textContent).toBe('库'));
 
     const twenty = '😀'.repeat(20);
     expect([...twenty].length).toBe(20);
@@ -147,7 +143,7 @@ describe('P04 空间改名', () => {
     await act(async () => {
       fireEvent.click(again.save());
     });
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(twenty));
+    await waitFor(() => expect(screen.getByTestId('kb-crumb').textContent).toBe(twenty));
 
     const cjk = '中'.repeat(20);
     const third = await openRename(twenty);
@@ -155,7 +151,7 @@ describe('P04 空间改名', () => {
     await act(async () => {
       fireEvent.click(third.save());
     });
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(cjk));
+    await waitFor(() => expect(screen.getByTestId('kb-crumb').textContent).toBe(cjk));
 
     const over = `${cjk}中`;
     const overEmoji = `${'😀'.repeat(20)}中`;
@@ -202,7 +198,7 @@ describe('P04 空间改名', () => {
     await act(async () => {
       fireEvent.click(save());
     });
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('夜读'));
+    await waitFor(() => expect(screen.getByTestId('kb-crumb').textContent).toBe('夜读'));
     expect(st.spaces.find((s) => s.id === sys.id)?.name).toBe('夜读');
     expect(st.spaces.find((s) => s.name === '数据开发')).toBeTruthy();
     expect(watch.bodies).toEqual([{ name: '夜读' }]);

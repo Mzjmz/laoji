@@ -80,6 +80,11 @@ describe('FE-3 P04 知识库列表', () => {
 
   it('条目卡片用 excerpt 显示摘要，带难度、标签、来源', async () => {
     renderP04();
+    const crumb = await screen.findByTestId('kb-crumb');
+    expect(crumb.className).toContain('text-xs');
+    expect(crumb.className).toContain('text-fg-3');
+    expect(crumb.textContent).toBe('数据开发');
+    expect(document.querySelector('[data-page="P04"] h1')).toBeNull();
     const card = await screen.findByTestId('entry-card');
     expect(within(card).getByTestId('entry-excerpt').textContent).toMatch(/^星型模型/);
     expect(card.textContent).toContain('中级');
@@ -92,6 +97,10 @@ describe('FE-3 P04 知识库列表', () => {
     for (let i = 0; i < 24; i++) await k.createEntry({ space_id: sp!.id!, title: `e${i}` });
     renderP04();
     await waitFor(() => expect(screen.getAllByTestId('entry-card')).toHaveLength(20));
+    const more = screen
+      .getByTestId('load-more')
+      .querySelector('[data-copy-key="common.load_more"]');
+    expect(more?.textContent).toBe(t('common.load_more'));
     fireEvent.click(screen.getByTestId('load-more'));
     await waitFor(() => expect(screen.getAllByTestId('entry-card')).toHaveLength(25));
     expect(screen.queryByTestId('load-more')).toBeNull();
@@ -105,5 +114,16 @@ describe('FE-3 P04 知识库列表', () => {
     const title = await screen.findByText(t('category.empty', { 分类名: 'OLAP（ClickHouse）' }));
     expect(title.getAttribute('data-copy-key')).toBe('category.empty');
     expect(title.textContent).toBe('OLAP（ClickHouse） 还是空的');
+    expect(screen.getByTestId('kb-crumb').textContent).toBe('数据开发 / OLAP（ClickHouse）');
+  });
+
+  it('未选分类且没有条目：空态走 category.empty_all', async () => {
+    server.use(
+      http.get('*/api/v1/entries', () => HttpResponse.json({ items: [], next_cursor: null })),
+    );
+    renderP04();
+    const title = await screen.findByText(t('category.empty_all'));
+    expect(title.getAttribute('data-copy-key')).toBe('category.empty_all');
+    expect(title.textContent).toBe('当前分类还没有条目');
   });
 });

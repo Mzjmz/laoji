@@ -141,6 +141,14 @@ describe('FE-3 P07 检索', () => {
     renderWithProviders(<SearchScreen />);
     await doSearch('星型');
     await waitFor(() => expect(screen.getAllByTestId('search-hit')).toHaveLength(20));
+    const page = document.querySelector('[data-page="P07"]');
+    expect(page?.className).toContain('w-full');
+    expect(page?.className ?? '').not.toMatch(/\bmax-w-/);
+    expect(page?.className ?? '').not.toContain('mx-auto');
+    const more = screen
+      .getByTestId('search-more')
+      .querySelector('[data-copy-key="common.load_more"]');
+    expect(more?.textContent).toBe('加载更多');
     await act(async () => {
       fireEvent.click(screen.getByTestId('search-more'));
     });

@@ -545,7 +545,9 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(COPY['prep.questions_generating']).toBe('正在生成押题，完成后自动显示…');
     expect(COPY['qa.timeout']).toBe('答案可能还在生成，稍后刷新看看');
     expect(COPY['export.go_new']).toBe('去知识库新建');
-    expect(Object.keys(COPY)).toHaveLength(113);
+    expect(COPY['category.empty_all']).toBe('当前分类还没有条目');
+    expect(COPY['common.load_more']).toBe('加载更多');
+    expect(Object.keys(COPY)).toHaveLength(115);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(

@@ -42,6 +42,10 @@ describe('FE-7 P05 条目窄屏', () => {
       expect(article?.className).toContain('lg:flex-row');
       const aside = article?.querySelector('aside');
       expect(aside?.className).toContain('w-full');
+      expect(aside?.className).toContain('lg:w-64');
+      expect(aside?.className).toContain('lg:shrink-0');
+      expect(article?.firstElementChild?.className).toContain('flex-1');
+      expect(article?.firstElementChild?.className).toContain('min-w-0');
       assertNoFixedWidth();
       cleanup();
 

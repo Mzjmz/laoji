@@ -178,12 +178,13 @@ export function CategoryContextMenu({
     >
       {children}
       {open && (
+        // 菜单层用 z-20，低于对话框 z-40 和 toast z-50。UX90-01 的 --z-menu 合入后改成 var(--z-menu)。
         <div
           ref={menuRef}
           role="menu"
           aria-orientation="vertical"
           data-testid="category-context-menu"
-          className="z-30 min-w-28 rounded bg-card py-1 shadow-card"
+          className="z-20 min-w-28 rounded bg-card py-1 shadow-card"
           style={{ position: 'fixed', left: pos.x, top: pos.y }}
         >
           <button

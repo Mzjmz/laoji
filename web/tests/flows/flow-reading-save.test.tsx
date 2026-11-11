@@ -153,8 +153,8 @@ async function showBookCategory(count: number) {
   });
   fireEvent.click(screen.getByTestId('category-item'));
   await waitFor(() => {
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('读书');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain(BOOK);
+    expect(screen.getByTestId('kb-crumb').textContent).toContain('读书');
+    expect(screen.getByTestId('kb-crumb').textContent).toContain(BOOK);
   });
   const cards = await screen.findAllByTestId('entry-card');
   expect(cards).toHaveLength(count);

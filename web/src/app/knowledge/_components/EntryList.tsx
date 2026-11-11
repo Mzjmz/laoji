@@ -75,10 +75,16 @@ export function EntryList() {
   return (
     <section data-page="P04" className={`flex flex-col gap-4 ${narrowPage}`}>
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="min-w-0 break-words text-base text-ink">
-          {space.name}
-          {cat && <span className="text-fg-3"> / {cat.name}</span>}
-        </h1>
+        <p data-testid="kb-crumb" className="min-w-0 break-words text-xs text-fg-3">
+          {cat ? (
+            <>
+              {space.name}
+              <span> / {cat.name}</span>
+            </>
+          ) : (
+            space.name
+          )}
+        </p>
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/knowledge/search"
@@ -107,8 +113,8 @@ export function EntryList() {
       ) : items.length === 0 ? (
         <div data-cell="S5">
           <EmptyState
-            title={cat ? t('category.empty', { 分类名: cat.name ?? '' }) : '当前分类还没有条目'}
-            copyKey={cat ? 'category.empty' : undefined}
+            title={cat ? t('category.empty', { 分类名: cat.name ?? '' }) : t('category.empty_all')}
+            copyKey={cat ? 'category.empty' : 'category.empty_all'}
             action={
               <Button type="button" data-testid="first-entry" onClick={() => composer.openDrawer()}>
                 录入第一条
@@ -174,7 +180,7 @@ export function EntryList() {
               {entries.isFetchingNextPage ? (
                 <span data-copy-key="common.loading">{t('common.loading')}</span>
               ) : (
-                '加载更多'
+                <span data-copy-key="common.load_more">{t('common.load_more')}</span>
               )}
             </Button>
           )}

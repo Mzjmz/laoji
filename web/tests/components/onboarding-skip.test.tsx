@@ -132,7 +132,7 @@ describe('AC-03-2 跳过引导', () => {
     expect(page?.querySelector('[data-cell="S5"]')).not.toBeNull();
     expect(screen.queryByTestId('entry-card')).toBeNull();
     expect(screen.queryByText('还没有空间，先建一个吧')).toBeNull();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('读书');
+    expect(screen.getByTestId('kb-crumb').textContent).toContain('读书');
     const items = screen.getAllByTestId('space-item');
     expect(items).toHaveLength(1);
     expect(items[0]?.textContent).toContain('读书');

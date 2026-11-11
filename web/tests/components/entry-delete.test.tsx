@@ -91,7 +91,7 @@ describe('Q13-03 P05 删除条目', () => {
     expect(row()?.deleted).toBe(true);
     await waitFor(() => expect(screen.queryByTestId('entry-card')).toBeNull());
     const empty = screen.getByText('当前分类还没有条目');
-    expect(empty.getAttribute('data-copy-key')).toBeNull();
+    expect(empty.getAttribute('data-copy-key')).toBe('category.empty_all');
   });
 
   it('appendix F common.not_found：删除返回 404 显示 common.not_found', async () => {

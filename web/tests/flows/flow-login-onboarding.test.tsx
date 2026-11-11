@@ -275,7 +275,7 @@ describe('登录引导主流程', () => {
     expect(items[0]?.textContent).toContain('读书');
     expect(items[0]?.textContent).toContain('系统空间');
     expect(screen.queryByTestId('category-item')).toBeNull();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('读书');
+    expect(screen.getByTestId('kb-crumb').textContent).toContain('读书');
     expect(mockKnowledge.state.spaces.map((s) => s.type)).toEqual(['reading']);
     expect(mockKnowledge.state.categories).toEqual([]);
 

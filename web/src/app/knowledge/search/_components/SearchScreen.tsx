@@ -264,7 +264,7 @@ export function SearchScreen() {
                 )}
               </p>
               <SearchSummary query={params.query} total={first?.total ?? hits.length} />
-              <ul className="flex flex-col gap-4">
+              <ul className="flex w-full min-w-0 flex-col gap-4">
                 {hits.map((h) => (
                   <Hit key={h.entry?.id} h={h} />
                 ))}
@@ -280,7 +280,7 @@ export function SearchScreen() {
                   {res.isFetchingNextPage ? (
                     <span data-copy-key="common.loading">{t('common.loading')}</span>
                   ) : (
-                    '加载更多'
+                    <span data-copy-key="common.load_more">{t('common.load_more')}</span>
                   )}
                 </Button>
               )}
