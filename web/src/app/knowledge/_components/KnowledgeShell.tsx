@@ -28,6 +28,7 @@ export function KnowledgeShell({ children }: { children: ReactNode }) {
     <ComposerProvider>
       <AppShell
         showAccount={false}
+        title="知识库"
         secondary={secondaryInShell ? spaces : undefined}
         aside={asideInShell ? ask : undefined}
       >

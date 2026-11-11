@@ -123,6 +123,55 @@ export function useQuota() {
     item,
     applyRemaining,
     refresh: () => qc.invalidateQueries({ queryKey: qk.quota }),
+    /** 发起预留时先把剩余减 1，并拉一次 GET /quota。不是轮询。调用方在结束时释放。 */
+    holdOne: (key: QuotaKey) => holdQuotaOne(qc, key),
+  };
+}
+
+/**
+ * 乐观剩余 −1，同时发一次 GET /quota。
+ * 这次响应若比乐观值更高（服务端还没记上预留），不把芯片抬回去。
+ * 取消之后不再写入，结束时的 refresh / applyRemaining 以服务端为准。
+ */
+function holdQuotaOne(qc: QueryClient, key: QuotaKey): () => void {
+  const current = qc.getQueryData<Quota>(qk.quota);
+  let floor: number | undefined;
+  if (current?.items) {
+    const items = current.items.map((item) => {
+      if (item.key !== key || typeof item.remaining !== 'number') return item;
+      const remaining = Math.max(0, item.remaining - 1);
+      floor = remaining;
+      const reserved = typeof item.reserved === 'number' ? item.reserved + 1 : item.reserved;
+      return { ...item, remaining, reserved };
+    });
+    qc.setQueryData<Quota>(qk.quota, { ...current, items });
+  }
+  let cancelled = false;
+  void request<Quota>('get', '/quota')
+    .then((server) => {
+      if (cancelled) return;
+      if (floor === undefined || !server.items) {
+        qc.setQueryData(qk.quota, server);
+        return;
+      }
+      const cap = floor;
+      qc.setQueryData<Quota>(qk.quota, (prev) => ({
+        ...server,
+        items: server.items?.map((item) => {
+          if (item.key !== key || typeof item.remaining !== 'number') return item;
+          const shown = prev?.items?.find((row) => row.key === key)?.remaining;
+          const serverRemaining = item.remaining;
+          const remaining =
+            typeof shown === 'number'
+              ? Math.min(shown, serverRemaining, cap)
+              : Math.min(serverRemaining, cap);
+          return { ...item, remaining };
+        }),
+      }));
+    })
+    .catch(() => undefined);
+  return () => {
+    cancelled = true;
   };
 }
 

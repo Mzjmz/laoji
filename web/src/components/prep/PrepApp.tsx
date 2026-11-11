@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
 import { Button } from '@/components/ui/Button';
-import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { qk } from '@/lib/api/hooks';
 import { listJobCards } from '@/lib/api/prep';
 import { useToast } from '@/components/ui/Toast';
@@ -46,7 +45,8 @@ export function PrepApp({ view = 'analysis', pollMs }: { view?: View; pollMs?: n
   return (
     <AppShell
       showAccount={false}
-      topRight={<QuotaBadge quotaKey="jobprep_daily" />}
+      title="面试准备"
+      quotaKeys={view === 'questions' ? ['jobprep_daily', 'questions_daily'] : ['jobprep_daily']}
       secondary={null}
     >
       <div data-testid="prep-app" className="flex flex-col gap-4 lg:flex-row">

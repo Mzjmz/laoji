@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
-import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { createConversation } from '@/lib/chat/api';
 import { NarrowFold, SHELL_SECONDARY_MIN, narrowPage, useMinWidth } from '@/lib/responsive';
 import { ConvList } from './ConvList';
@@ -21,15 +20,11 @@ export function ChatShell({ children }: { children: ReactNode }) {
   return (
     <AppShell
       showAccount={false}
+      title="对话"
+      quotaKeys={['qa_daily']}
+      quotaTestId="chat-topbar"
+      secondarySize="chat"
       secondary={inShell ? list : undefined}
-      topRight={
-        <div data-testid="chat-topbar" className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
-          <QuotaBadge
-            quotaKey="qa_daily"
-            className="min-w-0 max-w-full flex-wrap whitespace-normal break-words"
-          />
-        </div>
-      }
     >
       <div className={`flex flex-col gap-4 ${narrowPage}`}>
         {!inShell && (

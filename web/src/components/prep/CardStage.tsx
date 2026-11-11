@@ -156,6 +156,7 @@ export function CardStage({
   const checklist = card.plan?.checklist ?? [];
   async function runGenerate() {
     if (card?.redact_status === 'pending') return;
+    const releaseHold = quota.holdOne('jobprep_daily');
     try {
       await gen.mutateAsync();
       setInline(null);
@@ -163,6 +164,9 @@ export function CardStage({
     } catch (e) {
       report(e);
       void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
+    } finally {
+      releaseHold();
+      void quota.refresh();
     }
   }
   // mock notice 优先。没有 notice 时，J19b 只看服务端 j14_free_pending。
@@ -296,12 +300,13 @@ export function CardStage({
               data-testid="retry-step"
               variant="secondary"
               disabled={running}
-              onClick={() =>
+              onClick={() => {
+                void quota.refresh();
                 void retry.mutateAsync().catch((e) => {
                   report(e);
                   void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
-                })
-              }
+                });
+              }}
             >
               重试此步
             </Button>

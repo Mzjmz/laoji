@@ -29,8 +29,10 @@ export function useOrganize() {
     setStartedAt(new Date().toISOString());
     setError(null);
     setFailedTaskId(null);
+    const releaseHold = quota.holdOne('organize_daily');
     try {
       const r = await runOrganize(body);
+      releaseHold();
       if (
         typeof r.quota_remaining === 'number' &&
         quota.applyRemaining('organize_daily', r.quota_remaining, r.warn80)
@@ -41,6 +43,7 @@ export function useOrganize() {
       setError(organizeErrorKey(e));
       const taskId = e instanceof ApiError ? e.details.task_id : undefined;
       setFailedTaskId(typeof taskId === 'string' ? taskId : null);
+      releaseHold();
       void quota.refresh();
       return null;
     } finally {

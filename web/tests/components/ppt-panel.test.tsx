@@ -105,7 +105,7 @@ describe('PptPanel', () => {
       'step',
     );
     expect(root.closest('aside')?.className).toContain('w-80');
-    expect(await within(root).findByText('PPT 生成 今日剩余 2/3')).toBeTruthy();
+    expect(await screen.findByText('PPT 生成 今日剩余 2/3')).toBeTruthy();
     expect(within(root).getByTestId('scope-card')).toBeTruthy();
   });
 
@@ -162,7 +162,7 @@ describe('PptPanel', () => {
     );
     const root = await openWide();
     await toGenerate(root);
-    expect(await within(root).findByText('PPT 生成 今日剩余 0/3')).toBeTruthy();
+    expect(await screen.findByText('PPT 生成 今日剩余 0/3')).toBeTruthy();
     const button = within(screen.getByTestId('ppt-panel')).getByRole('button', {
       name: '生成',
     }) as HTMLButtonElement;
