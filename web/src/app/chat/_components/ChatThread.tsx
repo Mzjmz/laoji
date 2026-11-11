@@ -55,7 +55,7 @@ export function ChatThread() {
   const [text, setText] = useState(() => sp.get('q') ?? '');
   const textRef = useRef(text);
   textRef.current = text;
-  // 非重试发送先记下原文。这一轮没有 err 才清空；失败写回。retryOf 不碰输入框。
+  // 非重试发送立刻清空，并记下原文。失败且框里仍空才写回。retryOf 不碰输入框。
   const pendingDraft = useRef<string | null>(null);
   const [pending, setPending] = useState<{ content: string; failed: boolean } | null>(null);
   const born = useRef<string | null>(null);
@@ -76,11 +76,25 @@ export function ChatThread() {
       qc.invalidateQueries({ queryKey: ['conversations', 'chat'] }),
     ]);
   const turn = useTurn(settle);
-  useEffect(() => {
-    if (pendingDraft.current === null || turn.busy) return;
+  const restoreDraft = () => {
+    if (pendingDraft.current === null) return;
     const draft = pendingDraft.current;
     pendingDraft.current = null;
-    setText(turn.err ? draft : '');
+    setText((cur) => (cur.length === 0 ? draft : cur));
+  };
+  useEffect(() => {
+    if (pendingDraft.current === null) return;
+    if (turn.err) {
+      const draft = pendingDraft.current;
+      pendingDraft.current = null;
+      setText((cur) => (cur.length === 0 ? draft : cur));
+      return;
+    }
+    if (turn.busy) return;
+    const draft = pendingDraft.current;
+    pendingDraft.current = null;
+    // 发送时已清空。这里只清掉仍停在原文上的框，不覆盖发送后新打的字。
+    setText((cur) => (cur === draft ? '' : cur));
   }, [turn.busy, turn.err]);
   const persisted =
     !!pending && !!detail.data?.messages?.some((m) => m.role === 'user' && m.content === pending.content);
@@ -134,11 +148,14 @@ export function ChatThread() {
     flying.current = true;
     setCreating(true);
     if (!retryOf) {
+      pendingDraft.current = textRef.current;
+      setText('');
       setPending((prev) =>
         reuse && prev?.content === content ? { ...prev, failed: false } : { content, failed: false },
       );
     }
     let convId = id;
+    let sent = false;
     try {
       if (reuse && convId) {
         try {
@@ -160,13 +177,15 @@ export function ChatThread() {
         } catch (e) {
           setPending(null);
           setMutError(e);
+          restoreDraft();
           return;
         }
       }
-      if (!retryOf) pendingDraft.current = textRef.current;
       turn.send(convId, content, retryOf);
+      sent = true;
     } catch {
       setPending((prev) => (prev ? { ...prev, failed: true } : prev));
+      if (!sent) restoreDraft();
     } finally {
       flying.current = false;
       setCreating(false);
