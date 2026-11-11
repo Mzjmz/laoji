@@ -2,7 +2,7 @@
 /**
  * P13 读书会话。宽屏把 PPT 四步面板放进外壳右栏，窄屏放进 NarrowFold。
  */
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -69,6 +69,7 @@ export const READING_PPT_ASIDE_MIN = 1600;
  */
 function PptFold({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const panelId = useId();
   return (
     <section
       data-testid="narrow-ppt"
@@ -79,6 +80,7 @@ function PptFold({ children }: { children: ReactNode }) {
         type="button"
         className="flex h-10 w-full items-center justify-between rounded-card bg-card px-4 text-sm font-bold text-ink shadow-card"
         aria-expanded={open}
+        aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
       >
         制作 PPT
@@ -93,7 +95,10 @@ function PptFold({ children }: { children: ReactNode }) {
           <path d="M6 3l5 5-5 5" fill="currentColor" />
         </svg>
       </button>
-      {open ? <div className="min-w-0">{children}</div> : null}
+      {/* 区域常驻，收起时 hidden。子节点仍只在展开时挂载，点了才加载 PPT。 */}
+      <div id={panelId} className="min-w-0" hidden={!open}>
+        {open ? children : null}
+      </div>
     </section>
   );
 }
@@ -125,6 +130,8 @@ export function ReadingScreen() {
   const [bookCopyKey, setBookCopyKey] = useState('');
   const [authorErr, setAuthorErr] = useState('');
   const [authorCopyKey, setAuthorCopyKey] = useState('');
+  const bookErrId = useId();
+  const authorErrId = useId();
   const [apiErr, setApiErr] = useState<ApiError | null>(null);
   const [createOther, setCreateOther] = useState(false);
   const [text, setText] = useState('');
@@ -356,12 +363,15 @@ export function ReadingScreen() {
         <div className="flex flex-col gap-3">
           <Input
             aria-label="书名"
+            aria-invalid={!!bookErr || undefined}
+            aria-describedby={bookErr ? bookErrId : undefined}
             placeholder="书名"
             value={book}
             onChange={(e) => setBook(e.target.value)}
           />
           {bookErr && (
             <p
+              id={bookErrId}
               role="alert"
               data-field="book_title"
               data-copy-key={bookCopyKey || undefined}
@@ -372,12 +382,15 @@ export function ReadingScreen() {
           )}
           <Input
             aria-label="作者"
+            aria-invalid={!!authorErr || undefined}
+            aria-describedby={authorErr ? authorErrId : undefined}
             placeholder="作者（可选）"
             value={author}
             onChange={(e) => setAuthor(e.target.value)}
           />
           {authorErr && (
             <p
+              id={authorErrId}
               role="alert"
               data-field="book_author"
               data-copy-key={authorCopyKey || undefined}
