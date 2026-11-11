@@ -2,11 +2,11 @@
 /**
  * AC-09-40 / AC-09-17a：部分失败时 PrepApp 与 CardStage 的步骤展示。
  * 已成功的步骤内容保留；失败步显示 prep.step_failed 和「重试此步」；
- * 跳过的步骤应灰态且不可点；重试只发失败步请求。
+ * 页签只有岗位拆解和简历匹配度，plan 为 skipped 或 ok 也不多出备战清单；重试只发失败步请求。
  * 和 PRD v2.7 不一致时用 it.fails 锁住，不改产品代码。
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CardStage } from '@/components/prep/CardStage';
@@ -120,16 +120,16 @@ function failedCopyAndRetry() {
   return retry;
 }
 
-/** 解析步骤 3（备战清单）。左栏「面试辅助」是未开放的五步之一，不算这一步。 */
-function skippedPlanNode() {
-  const marked = document.querySelector('[data-step="plan"], [data-testid="step-plan"]');
-  if (marked) return marked;
-  return (
-    Array.from(document.querySelectorAll('h2,h3,li,p,span,a,button')).find((el) => {
-      const text = (el.textContent ?? '').trim();
-      return text.includes('备战清单') && text.length < 40;
-    }) ?? null
-  );
+function expectOnlyPrepTabs() {
+  const stage = screen.getByTestId('card-stage');
+  const row = within(stage).getByTestId('tab-analysis').parentElement;
+  expect(row).toBeTruthy();
+  const labels = [...row!.children].map((node) => (node.textContent ?? '').trim());
+  expect(labels).toEqual(['岗位拆解', '简历匹配度']);
+  expect(within(stage).getByTestId('tab-match').textContent).toBe('简历匹配度');
+  expect(screen.queryByTestId('step-plan')).toBeNull();
+  expect(document.querySelector('[data-step="plan"]')).toBeNull();
+  expect(screen.queryByRole('link', { name: '备战清单' })).toBeNull();
 }
 
 beforeEach(() => {
@@ -159,7 +159,8 @@ describe('AC-09-40 部分失败时保留成功步、失败步可重试、跳过�
     failedCopyAndRetry();
     expect(screen.getByTestId('progress').getAttribute('data-progress')).toBe('0');
     expect(screen.queryByTestId('checklist')).toBeNull();
-    expect(screen.getByTestId('quota-left').textContent).toContain('9/10');
+    expect(screen.queryByTestId('quota-left')).toBeNull();
+    expect(document.querySelector('[data-quota="jobprep_daily"]')?.textContent).toContain('9/10');
   });
 
   it('AC-09-40 步骤 3 失败：步骤 1 和 2 的内容保留，已计的 1 次不退，重试只打失败步且不再加次', async () => {
@@ -211,37 +212,20 @@ describe('AC-09-40 部分失败时保留成功步、失败步可重试、跳过�
     });
     expect(done.analyze_status).toBe('ready');
     expect(done.step_status).toEqual({ breakdown: 'ok', match: 'ok', plan: 'ok' });
-    const plan = document.querySelector('[data-step="plan"]');
-    expect(plan?.tagName).toBe('A');
-    expect(plan?.getAttribute('aria-disabled')).toBeNull();
-    expect(plan?.getAttribute('data-status')).toBe('ok');
+    expectOnlyPrepTabs();
     expect(done.breakdown?.summary).toBe(SUMMARY);
     expect((done.plan?.checklist ?? []).length).toBeGreaterThan(0);
   });
 
-  it('AC-09-40 步骤 2 失败时跳过的步骤 3 灰态且不可点，点击不发请求', async () => {
+  it('AC-09-40 步骤 2 失败时页签没有备战清单，点页签行不发请求', async () => {
     await partial('step2_fail', { title: '跳过清单' });
     renderApp(<PrepApp pollMs={20} />);
     await screen.findByText(t('prep.step_failed'));
-    const step = skippedPlanNode();
-    expect(step, 'skipped plan step is shown').toBeTruthy();
-    expect(step!.closest('a')).toBeNull();
-    const button = step!.closest('button') as HTMLButtonElement | null;
-    expect(
-      button === null || button.disabled || button.getAttribute('aria-disabled') === 'true',
-    ).toBe(true);
-    const host = step!.closest('[aria-disabled="true"], [data-status="skipped"]') ?? step!;
-    const cls = `${host.className} ${host.parentElement?.className ?? ''}`;
-    expect(
-      cls.includes('text-fg-3') ||
-        host.getAttribute('data-status') === 'skipped' ||
-        host.getAttribute('aria-disabled') === 'true',
-    ).toBe(true);
-    expect(step!.getAttribute('data-coming-soon')).toBeNull();
-    expect(step!.textContent ?? '').not.toContain(t('prep.coming_soon'));
-    expect(step!.getAttribute('data-testid')).not.toBe('step-3');
+    expectOnlyPrepTabs();
+    expect(screen.getByTestId('card-stage').textContent).not.toContain(t('prep.coming_soon'));
     const before = posts.length;
-    fireEvent.click(step!);
+    const row = screen.getByTestId('tab-analysis').parentElement;
+    if (row) fireEvent.click(row);
     expect(actions(before)).toEqual([]);
   });
 });
@@ -259,6 +243,8 @@ describe('AC-09-17a 重试此步只打失败步，配额已满也不拦', () => 
     await waitFor(
       () => {
         expect(screen.getByTestId('generate')).toBeTruthy();
+        expect(screen.queryByText(t('prep.generating'))).toBeNull();
+        expect(screen.queryByText(t('prep.generating_update'))).toBeNull();
         expect(screen.queryByText(t('prep.step_failed'))).toBeNull();
         expect(screen.queryByTestId('inline-error')).toBeNull();
       },

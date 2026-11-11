@@ -44,6 +44,8 @@
     "prep.jd_too_long": "JD 内容过长，请缩短后再试",
     "prep.title_too_long": "岗位名称过长，请缩短后再试",
     "prep.generating": "正在分析岗位，大约需要 1 分钟…",
+    "prep.steps_locked": "更多功能即将开放",
+    "prep.progress_rule": "拆解、匹配和清单都完成后，进度才到 100%。",
     "prep.generating_update": "正在分析岗位，完成后会自动更新。",
     "prep.questions_generating": "正在生成押题，完成后自动显示…",
     "prep.failed": "生成失败，可以重试，本次不扣次数",

@@ -3,6 +3,59 @@ import { t } from '@/lib/i18n';
 import type { PrepCard } from '@/lib/prep/types';
 import { TRACK } from './model';
 
+function Bone({ className }: { className: string }) {
+  return <div aria-hidden className={`h-3 rounded-pill bg-muted ${className}`} />;
+}
+
+/** 生成中且还没有拆解正文时，用骨架铺满右栏下半。1920 才多一组匹配依据。 */
+function AnalysisSkeleton() {
+  return (
+    <div data-testid="analysis-skeleton" className="flex w-full flex-col gap-4">
+      <section className="w-full rounded bg-card p-4 shadow-card">
+        <h2 className="mb-3 text-base text-ink">岗位要求</h2>
+        <p className="mb-2 text-sm text-fg-2">核心解读</p>
+        <Bone className="mb-2 w-full" />
+        <Bone className="mb-2 w-4/5" />
+        <Bone className="mb-4 w-3/5" />
+        <p className="mb-2 text-sm text-fg-2">硬技能</p>
+        <div className="mb-4 flex gap-2">
+          <Bone className="w-16" />
+          <Bone className="w-14" />
+          <Bone className="w-20" />
+          <Bone className="w-12" />
+        </div>
+        <p className="mb-2 text-sm text-fg-2">软技能</p>
+        <div className="flex gap-2">
+          <Bone className="w-16" />
+          <Bone className="w-14" />
+          <Bone className="w-12" />
+        </div>
+      </section>
+      <section>
+        <h2 className="mb-3 text-base text-ink">发展方向</h2>
+        <div className="grid grid-cols-3 gap-4">
+          {[0, 1, 2].map((key) => (
+            <div key={key} aria-hidden className="rounded bg-card p-4 shadow-card">
+              <Bone className="mb-3 w-16" />
+              <Bone className="mb-2 w-full" />
+              <Bone className="w-4/5" />
+            </div>
+          ))}
+        </div>
+      </section>
+      <section
+        data-testid="match-basis-skeleton"
+        className="hidden w-full rounded bg-card p-4 shadow-card min-[1600px]:block"
+      >
+        <h2 className="mb-3 text-base text-ink">匹配依据</h2>
+        <Bone className="mb-2 w-full" />
+        <Bone className="mb-2 w-11/12" />
+        <Bone className="w-4/5" />
+      </section>
+    </div>
+  );
+}
+
 type Truth = NonNullable<NonNullable<PrepCard['breakdown']>['truth']>;
 
 function filled(lines: string[] | undefined) {
@@ -52,10 +105,12 @@ function TruthBoard({ truth }: { truth: Truth | undefined }) {
 }
 
 export function AnalysisView({ card }: { card: PrepCard }) {
+  const running = card.phase === 'running' || card.analyze_status === 'generating';
   const hard = card.breakdown?.skills?.filter((s) => s.kind === 'hard') ?? [];
   const soft = card.breakdown?.skills?.filter((s) => s.kind !== 'hard') ?? [];
   return (
-    <div>
+    <div className="w-full">
+      {running && !card.breakdown && <AnalysisSkeleton />}
       {card.analyze_status === 'failed' && (
         <p data-cell="J5" data-copy-key="prep.failed" className="mb-3 text-sm text-fg-2">
           {t('prep.failed')}
