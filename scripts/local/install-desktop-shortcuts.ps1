@@ -6,6 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $trial = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'laoji-trial.ps1'))
 $mail = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'open-mailpit.ps1'))
+$ico = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'laoji.ico'))
 foreach ($script in @($trial, $mail)) {
   if (-not $script.StartsWith('D:\', [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $script)) {
     Write-Output 'path: fail'
@@ -22,6 +23,7 @@ if ($env:LAOJI_SHORTCUT_TEST -eq '1') {
   }
 }
 if (-not (Test-Path -LiteralPath $fullTarget)) { Write-Output 'target: missing'; exit 1 }
+if (-not (Test-Path -LiteralPath $ico)) { Write-Output 'icon: missing'; exit 1 }
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell
 $links = @(
@@ -35,5 +37,6 @@ foreach ($item in $links) {
   $sc.TargetPath = $powershell
   $sc.Arguments = "-WindowStyle Hidden -ExecutionPolicy Bypass -File `"$($item.Script)`""
   $sc.WorkingDirectory = Join-Path $root 'web'
+  if ($item.Name -eq '老己.lnk') { $sc.IconLocation = "$ico,0" }
   $sc.Save()
 }
