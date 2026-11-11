@@ -1,10 +1,45 @@
-# Local trial. No secrets on stdout. Does not reset data or remove disks.
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $Root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $Scfg = 'D:\codeSpace\BigModel\laoji\wt\S-CFG'
 $Trial = Join-Path $PSScriptRoot 'trial.mjs'
 $Web = Join-Path $Root 'web'
-if (-not $Root.StartsWith('D:\', [StringComparison]::OrdinalIgnoreCase)) { Write-Output 'path: fail'; exit 1 }
+$LaunchLog = 'D:\codeSpace\BigModel\laoji\tmp\trial-launch.log'
+if ($env:LAOJI_TRIAL_LOG) { $LaunchLog = $env:LAOJI_TRIAL_LOG }
+$BridgeDir = 'D:\codeSpace\BigModel\laoji\wt\bridge-trial'; $LauncherPath = Join-Path $BridgeDir 'launcher.json'; $BridgeLog = Join-Path $BridgeDir 'bridge-worker.log'
+$BundledWorker = Join-Path $Root 'tools\bridge-worker\worker.mjs'; $MainWorker = 'D:\codeSpace\BigModel\laoji\wt\trial-worker-main\tools\bridge-worker\worker.mjs'
+$TrialArgv = @('--port', '3001', '--bridge'); $DenyPids = @(30012, 32668); $Utf8 = New-Object System.Text.UTF8Encoding $false
+
+function Show-TrialReason {
+  $path = $LaunchLog.Replace("'", "''")
+  $popup = @"
+`$p = '$path'
+`$line = Get-Content -LiteralPath `$p -Tail 1 -Encoding UTF8 -ErrorAction SilentlyContinue
+if (-not `$line) { `$line = 'trial: fail' }
+if (`$env:LAOJI_TRIAL_POPUP_FILE) { `$enc = New-Object System.Text.UTF8Encoding `$false; [IO.File]::WriteAllText(`$env:LAOJI_TRIAL_POPUP_FILE, [string]`$line, `$enc); return }
+Add-Type -AssemblyName System.Windows.Forms
+[void][System.Windows.Forms.MessageBox]::Show([string]`$line, '老己')
+"@
+  if ($env:LAOJI_TRIAL_POPUP_FILE) { Invoke-Expression $popup; return }
+  $bytes = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($popup))
+  Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $bytes) | Out-Null
+}
+
+function Write-TrialFail([string]$Reason) {
+  $dir = Split-Path -Parent $LaunchLog
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+  $flat = ([string]$Reason -replace '[\r\n]+', ' ').Trim()
+  if (-not $flat) { $flat = 'trial: fail' }
+  if ($flat.Length -gt 500) { $flat = $flat.Substring(0, 500) }
+  $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+  [IO.File]::AppendAllText($LaunchLog, "$stamp $flat`r`n", $Utf8)
+  try { Show-TrialReason } catch { }
+}
+
+function Exit-TrialFail([string]$Reason) {
+  Write-TrialFail $Reason
+  Write-Output $Reason
+  exit 1
+}
 
 function Test-SupabaseUp {
   try {
@@ -13,16 +48,13 @@ function Test-SupabaseUp {
   } catch { return $false }
 }
 
-& docker info --format '{{.ServerVersion}}' *> $null
-if ($LASTEXITCODE -ne 0) { Write-Output 'docker: fail'; exit 1 }
 function New-CliRoot {
   $src = [IO.File]::ReadAllText((Join-Path $Scfg 'supabase\config.toml'))
   $toml = [regex]::Replace($src, '\r?\n\[inbucket\][\s\S]*?(?=\r?\n\[|\s*$)', "`n")
   $root = Join-Path $env:TEMP 'fx-trial-launcher-sb'
   $destDir = Join-Path $root 'supabase'
   New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-  $utf8 = New-Object System.Text.UTF8Encoding $false
-  [IO.File]::WriteAllText((Join-Path $destDir 'config.toml'), $toml, $utf8)
+  [IO.File]::WriteAllText((Join-Path $destDir 'config.toml'), $toml, $Utf8)
   $link = Join-Path $destDir 'migrations'
   $target = Join-Path $Scfg 'supabase\migrations'
   if ((Test-Path -LiteralPath $target) -and -not (Test-Path -LiteralPath $link)) {
@@ -35,11 +67,10 @@ function New-CliRoot {
 function Invoke-At([string]$Dir, [string]$Line) {
   $ErrorActionPreference = 'Continue'
   Push-Location $Dir
-  try { return @(cmd.exe /d /s /c "$Line 2>nul") }
+  try { return @(cmd.exe /d /s /c "$Line 2>nul <NUL") }
   finally { Pop-Location }
 }
 
-# Pin the supabase CLI to the cached 3.0.0. Bare npx would offer to install the newest release and wait on a prompt the hidden window never shows.
 $SupabaseCliVersion = '3.0.0'
 function Find-SupabaseCli {
   $cache = @(cmd.exe /d /s /c "npm config get cache 2>nul") | Select-Object -First 1
@@ -55,45 +86,310 @@ function Find-SupabaseCli {
   }
   return $null
 }
-$sb = Find-SupabaseCli
-if (-not $sb) { Write-Output "supabase-cli: missing $SupabaseCliVersion"; exit 1 }
-$cli = New-CliRoot
-if (-not (Test-SupabaseUp)) {
-  Invoke-At $cli "$sb start" | Out-Null
-  if ($LASTEXITCODE -ne 0 -or -not (Test-SupabaseUp)) { Write-Output 'supabase: fail'; exit 1 }
+
+function Move-WindowFront([System.Diagnostics.Process]$Proc) {
+  try {
+    if (-not $Proc) { return $false }
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($i in 1..8) { try { if ($shell.AppActivate($Proc.Id)) { return $true } } catch { }; Start-Sleep -Milliseconds 200 }
+    try { $Proc.Refresh() } catch { return $false }
+    $handle = $Proc.MainWindowHandle
+    if ($handle -eq [IntPtr]::Zero) { return $false }
+    if (-not ('LaojiFg' -as [type])) { Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class LaojiFg { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow); }' }
+    [void][LaojiFg]::ShowWindow($handle, 9); [void][LaojiFg]::SetForegroundWindow($handle); return $true
+  } catch { return $false }
+}
+function Show-BrowserFront([string]$Url) { try { return Move-WindowFront (Start-Process -FilePath $Url -PassThru) } catch { return $false } }
+function Test-Worker915([string]$Path) {
+  if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $false }
+  $body = [IO.File]::ReadAllText($Path)
+  $start = $body.IndexOf('function defaultSlotsBusy')
+  if ($start -lt 0 -or $body.IndexOf('function ownChildCount()') -lt 0) { return $false }
+  $slice = $body.Substring($start, [Math]::Min(280, $body.Length - $start))
+  return $slice.Contains('return Promise.resolve(ownChildCount())') -and -not $slice.Contains('tasklist')
+}
+function Test-BundledCommand([string]$Cmd, [string]$Bundled) {
+  if ([string]::IsNullOrWhiteSpace($Cmd) -or [string]::IsNullOrWhiteSpace($Bundled)) { return $false }
+  $left = $Cmd.Replace('/', '\').ToLower(); $right = $Bundled.Replace('/', '\').ToLower()
+  if ($left.Contains('grok.exe')) { return $false }
+  return $left.Contains($right)
+}
+function Test-PidAlive([int]$ProcId) {
+  if ($ProcId -le 0) { return $false }
+  try { return -not [Diagnostics.Process]::GetProcessById($ProcId).HasExited } catch { return $false }
+}
+function End-OwnedPid([int]$ProcId) {
+  if ($ProcId -le 0 -or $DenyPids -contains $ProcId) { return $false }
+  try { [Diagnostics.Process]::GetProcessById($ProcId).Kill(); return $true } catch { return $false }
 }
 
-$map = @{
-  API_URL = 'SUPABASE_URL'
-  SUPABASE_URL = 'SUPABASE_URL'
-  ANON_KEY = 'SUPABASE_ANON_KEY'
-  SUPABASE_ANON_KEY = 'SUPABASE_ANON_KEY'
-  SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY'
-  SUPABASE_SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY'
-}
-$status = @(Invoke-At $cli "$sb status -o env")
-if ($LASTEXITCODE -ne 0) { Write-Output 'supabase: fail'; exit 1 }
-foreach ($line in $status) {
-  if ($line -match '^(?:export\s+)?(API_URL|SUPABASE_URL|ANON_KEY|SUPABASE_ANON_KEY|SERVICE_ROLE_KEY|SUPABASE_SERVICE_ROLE_KEY)=(.*)$') {
-    Set-Item -Path "Env:$($map[$Matches[1]])" -Value $Matches[2].Trim().Trim('"').Trim("'").Trim()
+function Read-ProcessEnvMap([int]$ProcId) {
+  if (-not ('LaojiEnv' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public class LaojiEnv {
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int a, bool i, int pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr h, IntPtr addr, byte[] buf, int n, out int read);
+  [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int c, ref PBI info, int len, out int ret);
+  [StructLayout(LayoutKind.Sequential)] public struct PBI { public IntPtr R1; public IntPtr Peb; public IntPtr R2; public IntPtr R3; public IntPtr Pid; public IntPtr Parent; }
+  static long I64(IntPtr h, long addr) { byte[] b = new byte[8]; int n; if (!ReadProcessMemory(h, new IntPtr(addr), b, 8, out n) || n != 8) return 0; return BitConverter.ToInt64(b, 0); }
+  static int I32(IntPtr h, long addr) { byte[] b = new byte[4]; int n; if (!ReadProcessMemory(h, new IntPtr(addr), b, 4, out n) || n != 4) return 0; return BitConverter.ToInt32(b, 0); }
+  public static string Read(int pid) {
+    IntPtr h = OpenProcess(0x0410, false, pid); if (h == IntPtr.Zero) return "";
+    try {
+      PBI info = new PBI(); int ret; if (NtQueryInformationProcess(h, 0, ref info, Marshal.SizeOf(typeof(PBI)), out ret) != 0) return "";
+      long pp = I64(h, info.Peb.ToInt64() + 0x20); if (pp == 0) return "";
+      long env = I64(h, pp + 0x80); int size = I32(h, pp + 0x3F0); if (env == 0 || size <= 0 || size > 1048576) return "";
+      byte[] buf = new byte[size]; int n; if (!ReadProcessMemory(h, new IntPtr(env), buf, size, out n)) return "";
+      return Encoding.Unicode.GetString(buf, 0, n);
+    } finally { CloseHandle(h); }
   }
 }
-$env:APP_ENV = 'dev'
-$login = 'http://127.0.0.1:3001/login'
-$job = Start-Job -ScriptBlock {
-  param($url)
-  $deadline = (Get-Date).AddMinutes(3)
+'@
+  }
+  $text = [LaojiEnv]::Read($ProcId)
+  if (-not $text) { return $null }
+  $map = @{}
+  foreach ($part in ($text -split "`0")) { if (-not $part) { continue }; $eq = $part.IndexOf('='); if ($eq -gt 0) { $map[$part.Substring(0, $eq)] = $part.Substring($eq + 1) } }
+  return $map
+}
+function Test-BridgeEnv($Map) {
+  if (-not $Map -or $Map['APP_ENV'] -ne 'dev' -or $Map['AUTH_USE_SUPABASE_OTP'] -ne 'true') { return $false }
+  if ($Map['PREP_REPO'] -ne 'supabase' -or $Map['PPT_REPO'] -ne 'supabase') { return $false }
+  if ($Map['LLM_PROVIDER'] -ne 'bridge' -or $Map['EMBEDDING_PROVIDER'] -ne 'mock' -or $Map['NEXT_PUBLIC_API_MOCKING']) { return $false }
+  foreach ($key in @('LLM_BRIDGE_URL', 'LLM_BRIDGE_TOKEN', 'BRIDGE_DEV_SLOTS')) { if ([string]::IsNullOrWhiteSpace([string]$Map[$key])) { return $false } }
+  return $Map['BRIDGE_WT_DIR'] -eq $BridgeDir
+}
+
+function Clear-TrialBaseUrl($Map) {
+  foreach ($n in @('XAI_BASE_URL','OPENAI_BASE_URL','DEEPSEEK_BASE_URL')) {
+    Remove-Item -Path "Env:$n" -ErrorAction SilentlyContinue
+    if ($Map -and $Map.ContainsKey($n)) { [void]$Map.Remove($n) }
+  }
+}
+function Show-TrialNodeHost {
+  foreach ($path in @($script:NodeOut, $script:NodeErr)) {
+    if (-not $path -or -not (Test-Path -LiteralPath $path)) { continue }
+    try { Get-Content -LiteralPath $path -Encoding UTF8 -ErrorAction SilentlyContinue | Out-Host } catch { }
+  }
+}
+function Start-MainWorker($EnvMap, [string]$WorkerPath) {
+  $node = (Get-Command node -ErrorAction SilentlyContinue).Source
+  if (-not $node -or -not $WorkerPath) { return 0 }
+  $copy = @{}; foreach ($key in $EnvMap.Keys) { if ($null -ne $EnvMap[$key]) { $copy[$key] = [string]$EnvMap[$key] } }
+  if (-not $copy['SystemRoot'] -and $env:SystemRoot) { $copy['SystemRoot'] = $env:SystemRoot }
+  if (-not $copy['PATH'] -and $env:PATH) { $copy['PATH'] = $env:PATH }
+  Clear-TrialBaseUrl $copy
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $node; $psi.Arguments = '"' + $WorkerPath + '"'; $psi.WorkingDirectory = Split-Path -Parent $WorkerPath
+  $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WindowStyle = 'Hidden'
+  $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+  foreach ($key in @($psi.EnvironmentVariables.Keys)) { [void]$psi.EnvironmentVariables.Remove($key) }
+  foreach ($key in $copy.Keys) { $psi.EnvironmentVariables[$key] = $copy[$key] }
+  $proc = New-Object System.Diagnostics.Process; $proc.StartInfo = $psi
+  if (-not $proc.Start()) { return 0 }
+  $proc.StandardInput.Close(); $proc.add_OutputDataReceived({ }); $proc.add_ErrorDataReceived({ })
+  $proc.BeginOutputReadLine(); $proc.BeginErrorReadLine(); return [int]$proc.Id
+}
+
+function Write-LauncherWorker([string]$Path, [int]$WorkerPid) {
+  $raw = [IO.File]::ReadAllText($Path)
+  if ($raw -notmatch '"worker"\s*:\s*\d+') { return $false }
+  $updated = [regex]::Replace($raw, '"worker"\s*:\s*\d+', ('"worker":' + $WorkerPid), 1)
+  $tmp = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
+  $bak = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.bak'
+  [IO.File]::WriteAllText($tmp, $updated, $Utf8)
+  try { [IO.File]::Replace($tmp, $Path, $bak); Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue; return $true } catch {
+    foreach ($junk in @($tmp, $bak)) { if (Test-Path -LiteralPath $junk) { Remove-Item -LiteralPath $junk -Force -ErrorAction SilentlyContinue } }
+    return $false
+  }
+}
+function Wait-PidDown([int]$ProcId, [int]$Seconds, [scriptblock]$Alive) {
+  $deadline = (Get-Date).AddSeconds($Seconds)
+  do { $up = if ($Alive) { [bool](& $Alive $ProcId) } else { Test-PidAlive $ProcId }; if (-not $up) { return $true }; Start-Sleep -Milliseconds 100 } while ((Get-Date) -lt $deadline)
+  return $false
+}
+function Wait-WorkerIdle([string]$Log, [int64]$From, [int]$ProcId, [int]$Seconds, [scriptblock]$Alive) {
+  $deadline = (Get-Date).AddSeconds($Seconds)
   while ((Get-Date) -lt $deadline) {
-    try {
-      $page = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Uri $url
-      if ($page.StatusCode -ge 200 -and $page.StatusCode -lt 500) { Start-Process $url; break }
-    } catch { }
+    $up = if ($Alive) { [bool](& $Alive $ProcId) } else { Test-PidAlive $ProcId }
+    if (-not $up) { return $false }
+    if (Test-Path -LiteralPath $Log) {
+      $stream = New-Object IO.FileStream($Log, 'Open', 'Read', 'ReadWrite')
+      try {
+        if ($From -lt $stream.Length) { [void]$stream.Seek($From, 'Begin'); $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::UTF8); if ($reader.ReadToEnd() -match '"status"\s*:\s*"idle"') { return $true } }
+      } finally { $stream.Close() }
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  return $false
+}
+
+function Switch-TrialWorker {
+  param([string]$Path, [int]$OwnerPid, [string]$Bundled, [string]$Main, [string]$Log, [scriptblock]$CommandOf, [scriptblock]$EnvOf, [scriptblock]$EndPid, [scriptblock]$Alive, [scriptblock]$StartWorker, [int]$IdleSeconds = 30, [int]$ExitSeconds = 15)
+  $ended = New-Object System.Collections.Generic.List[int]
+  $started = New-Object System.Collections.Generic.List[int]
+  if (-not $CommandOf) { $CommandOf = { param($Id) try { (Get-CimInstance Win32_Process -Filter "ProcessId=$Id").CommandLine } catch { '' } } }
+  if (-not $EnvOf) { $EnvOf = { param($Id) Read-ProcessEnvMap $Id } }
+  if (-not $EndPid) { $EndPid = { param($Id) End-OwnedPid $Id } }
+  if (-not $Alive) { $Alive = { param($Id) Test-PidAlive $Id } }
+  if (-not $StartWorker) { $StartWorker = { param($Map, $File) Start-MainWorker $Map $File } }
+  $fail = { param($Why) Write-TrialFail $Why; return @{ Ok = $false; Reason = $Why; Ended = @($ended); Started = @($started) } }
+  $record = $null; try { $record = [IO.File]::ReadAllText($Path) | ConvertFrom-Json } catch { $record = $null }
+  if (-not $record -or [int]$record.owner -ne $OwnerPid) { return (& $fail 'worker: owner') }
+  $workerPid = [int]$record.worker
+  if ($workerPid -le 0 -or $DenyPids -contains $workerPid) { return (& $fail 'worker: deny') }
+  if (-not (Test-BundledCommand ([string](& $CommandOf $workerPid)) $Bundled)) { return (& $fail 'worker: pid') }
+  if (-not (Test-Worker915 $Main)) { return (& $fail 'worker: missing #915') }
+  $envMap = & $EnvOf $workerPid
+  if (-not (Test-BridgeEnv $envMap)) { return (& $fail 'worker: env') }
+  $ended.Add($workerPid) | Out-Null; & $EndPid $workerPid | Out-Null
+  if (-not (Wait-PidDown $workerPid $ExitSeconds $Alive)) { return (& $fail 'worker: stuck') }
+  $from = [int64]0; if (Test-Path -LiteralPath $Log) { $from = [int64](Get-Item -LiteralPath $Log).Length }
+  $newPid = [int](& $StartWorker $envMap $Main)
+  if ($newPid -le 0 -or $DenyPids -contains $newPid) { return (& $fail 'worker: start') }
+  $started.Add($newPid) | Out-Null
+  $live = if ($Alive) { [bool](& $Alive $newPid) } else { Test-PidAlive $newPid }
+  if (-not $live -or -not (Wait-WorkerIdle $Log $from $newPid $IdleSeconds $Alive)) { $ended.Add($newPid) | Out-Null; & $EndPid $newPid | Out-Null; return (& $fail 'worker: idle') }
+  if (-not (Write-LauncherWorker $Path $newPid)) { return (& $fail 'worker: launcher') }
+  return @{ Ok = $true; Reason = ''; Ended = @($ended); Started = @($started) }
+}
+
+function Invoke-NativeContinue([string]$Line) {
+  $ErrorActionPreference = 'Continue'
+  $out = @(cmd.exe /d /s /c "$Line <NUL" 2>&1)
+  return @{ Code = $LASTEXITCODE; Out = @($out | ForEach-Object { "$_" }) }
+}
+function Invoke-Bounded([string]$Exe, [string]$ArgLine, [int]$TimeoutSec = 60) {
+  $ErrorActionPreference = 'Continue'
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $Exe; $psi.Arguments = $ArgLine; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+  $proc = New-Object System.Diagnostics.Process; $proc.StartInfo = $psi; [void]$proc.Start(); $proc.StandardInput.Close()
+  $outTask = $proc.StandardOutput.ReadToEndAsync(); $errTask = $proc.StandardError.ReadToEndAsync()
+  if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
+    $id = [int]$proc.Id; $killed = $false
+    if ($id -gt 0 -and $DenyPids -notcontains $id) { try { $proc.Kill(); $killed = $true } catch { } }
+    try { [void]$proc.WaitForExit(3000) } catch { }
+    return @{ Code = 124; Pid = $id; TimedOut = $true; Killed = $killed; Out = @() }
+  }
+  $text = ''; try { $text = [string]$outTask.Result } catch { $text = '' }; try { [void]$errTask.Result } catch { }
+  return @{ Code = $proc.ExitCode; Pid = [int]$proc.Id; TimedOut = $false; Killed = $false; Out = @($text -split '\r?\n') }
+}
+
+function Invoke-NpxOrFail([string]$Exe, [string]$ArgLine, [int]$TimeoutSec = 60) {
+  $got = Invoke-Bounded $Exe $ArgLine $TimeoutSec; if ($got.TimedOut) { Exit-TrialFail 'npx: timeout' }; return $got
+}
+function Start-TrialNode {
+  $ErrorActionPreference = 'Continue'
+  $dir = Split-Path -Parent $LaunchLog
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+  $script:NodeOut = Join-Path $dir ("trial-node-" + $PID + ".out"); $script:NodeErr = Join-Path $dir ("trial-node-" + $PID + ".err")
+  return Start-Process -FilePath 'node' -ArgumentList (@('"' + $Trial + '"') + $TrialArgv) -WorkingDirectory $Web -PassThru -WindowStyle Hidden -RedirectStandardOutput $script:NodeOut -RedirectStandardError $script:NodeErr
+}
+
+function Read-TrialOut {
+  if (-not $script:NodeOut -or -not (Test-Path -LiteralPath $script:NodeOut)) { return '' }
+  return (([IO.File]::ReadAllText($script:NodeOut, $Utf8) -split '\r?\n' | Where-Object { $_ }) -join ' ').Trim()
+}
+function Wait-OurLauncher([System.Diagnostics.Process]$Proc, [string]$Path, [int]$Seconds) {
+  $deadline = (Get-Date).AddSeconds($Seconds)
+  while ((Get-Date) -lt $deadline) {
+    if ($Proc.HasExited) { return @{ Up = $false; Code = $Proc.ExitCode; Reason = '' } }
+    if (Test-Path -LiteralPath $Path) { try { $obj = [IO.File]::ReadAllText($Path) | ConvertFrom-Json; if ([int]$obj.owner -eq $Proc.Id -and [int]$obj.worker -gt 0) { return @{ Up = $true; Code = 0; Reason = '' } } } catch { } }
     Start-Sleep -Seconds 1
   }
-} -ArgumentList $login
-Set-Location $Web
-& node $Trial --port 3001 --bridge
-$code = $LASTEXITCODE
-Stop-Job $job -ErrorAction SilentlyContinue
-Remove-Job $job -Force -ErrorAction SilentlyContinue
-exit $code
+  if ($Proc.HasExited) { return @{ Up = $false; Code = $Proc.ExitCode; Reason = '' } }
+  return @{ Up = $false; Code = 1; Reason = 'trial: timeout' }
+}
+
+if ($env:LAOJI_TRIAL_LIB -eq '1' -or $MyInvocation.InvocationName -eq '.') { return }
+
+# Start-Transcript locks its file, so the popup log stays $LaunchLog and the transcript is the sibling.
+$TranscriptLog = [IO.Path]::ChangeExtension($LaunchLog, '.transcript.log')
+try { Start-Transcript -LiteralPath $TranscriptLog -Append | Out-Null } catch { }
+
+$job = $null
+try {
+  $script:EnteredMain = $true
+  if (-not $Root.StartsWith('D:\', [StringComparison]::OrdinalIgnoreCase)) { Exit-TrialFail 'path: fail' }
+  if (-not (Test-Worker915 $MainWorker)) { Exit-TrialFail 'worker: missing #915' }
+  & docker info --format '{{.ServerVersion}}' *> $null
+  if ($LASTEXITCODE -ne 0) { Exit-TrialFail 'docker: fail' }
+  $sb = Find-SupabaseCli
+  if (-not $sb) { Exit-TrialFail "supabase-cli: missing $SupabaseCliVersion" }
+  $cli = New-CliRoot
+  if (-not (Test-SupabaseUp)) {
+    Invoke-At $cli "$sb start" | Out-Null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-SupabaseUp)) { Exit-TrialFail 'supabase: fail' }
+  }
+  $map = @{
+    API_URL = 'SUPABASE_URL'
+    SUPABASE_URL = 'SUPABASE_URL'
+    ANON_KEY = 'SUPABASE_ANON_KEY'
+    SUPABASE_ANON_KEY = 'SUPABASE_ANON_KEY'
+    SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY'
+    SUPABASE_SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY'
+  }
+  $status = @(Invoke-At $cli "$sb status -o env")
+  if ($LASTEXITCODE -ne 0) { Exit-TrialFail 'supabase: fail' }
+  foreach ($line in $status) {
+    if ($line -match '^(?:export\s+)?(API_URL|SUPABASE_URL|ANON_KEY|SUPABASE_ANON_KEY|SERVICE_ROLE_KEY|SUPABASE_SERVICE_ROLE_KEY)=(.*)$') {
+      Set-Item -Path "Env:$($map[$Matches[1]])" -Value $Matches[2].Trim().Trim('"').Trim("'").Trim()
+    }
+  }
+  $env:APP_ENV = 'dev'
+  $login = 'http://127.0.0.1:3001/login'
+  $init = [scriptblock]::Create("function Move-WindowFront { ${function:Move-WindowFront} }`nfunction Show-BrowserFront { ${function:Show-BrowserFront} }")
+  $job = Start-Job -InitializationScript $init -ScriptBlock {
+    param($url)
+    $deadline = (Get-Date).AddMinutes(3)
+    while ((Get-Date) -lt $deadline) {
+      try { $page = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Uri $url; if ($page.StatusCode -ge 200 -and $page.StatusCode -lt 500) { Show-BrowserFront $url; break } } catch { }
+      Start-Sleep -Seconds 1
+    }
+  } -ArgumentList $login
+  Set-Location $Web
+  $ErrorActionPreference = 'Continue'
+  Clear-TrialBaseUrl
+  $proc = Start-TrialNode
+  $ErrorActionPreference = 'Stop'
+  $got = Wait-OurLauncher $proc $LauncherPath 180
+  $code = $got.Code
+  if (-not $got.Up) {
+    if ($null -eq $code) { $code = 1 }
+    Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue
+    $reason = $got.Reason; if (-not $reason) { $reason = Read-TrialOut }; if (-not $reason) { $reason = 'trial: fail' }
+    if ($code -ne 0) { Exit-TrialFail $reason }
+    Exit-TrialFail $reason
+  }
+  $sw = Switch-TrialWorker -Path $LauncherPath -OwnerPid $proc.Id -Bundled $BundledWorker -Main $MainWorker -Log $BridgeLog
+  if (-not $sw.Ok) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue; exit 1 }
+  Wait-Job $job -Timeout 30 | Out-Null
+  if ((Get-Job $job.Id).State -eq 'Completed') { Remove-Job $job -Force -ErrorAction SilentlyContinue }
+  $proc.WaitForExit()
+  $code = $proc.ExitCode
+  if ($null -eq $code) { $code = 0 }
+  $startedIds = @($sw.Started)
+  if ($startedIds.Count -gt 0 -and (Test-Path -LiteralPath $LauncherPath)) {
+    try {
+      $cur = [IO.File]::ReadAllText($LauncherPath) | ConvertFrom-Json
+      $wid = [int]$startedIds[-1]
+      if ([int]$cur.worker -eq $wid) { End-OwnedPid $wid | Out-Null }
+    } catch { }
+  }
+  if ($code -ne 0) { Exit-TrialFail 'trial: exit' }
+  exit $code
+} catch {
+  if ($job) {
+    Stop-Job $job -ErrorAction SilentlyContinue
+    Remove-Job $job -Force -ErrorAction SilentlyContinue
+  }
+  $msg = $_.Exception.Message
+  if (-not $msg) { $msg = "$_" }
+  Exit-TrialFail ("launcher: fail " + $msg)
+} finally {
+  Show-TrialNodeHost
+  try { Stop-Transcript | Out-Null } catch { }
+}
