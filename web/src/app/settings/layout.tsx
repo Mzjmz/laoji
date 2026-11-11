@@ -6,12 +6,11 @@ import { AppShell } from '@/components/shell/AppShell';
 export default function SettingsLayout({ children }: { children: ReactNode }) {
   return (
     <AppShell showAccount={false} title="设置">
-      <div
-        className="mx-auto flex w-full flex-col gap-4 lg:flex-row"
-        style={{ maxWidth: 'var(--chat-col)' }}
-      >
+      <div className="mx-auto flex w-full flex-col gap-6 lg:flex-row lg:items-start lg:justify-center">
         <SettingsNav />
-        <div className="min-w-0 flex-1 rounded-card bg-card p-6 shadow-card">{children}</div>
+        <div className="mx-auto w-full min-w-0 max-w-[var(--chat-col)] rounded-card bg-card p-6 shadow-card lg:mx-0 lg:w-[var(--chat-col)]">
+          {children}
+        </div>
       </div>
     </AppShell>
   );
