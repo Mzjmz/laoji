@@ -659,6 +659,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/job-cards/{jobCardId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobCardId: components["parameters"]["jobCardId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 停止当前用户这张岗位卡上仍在跑的任务
+         * @description 只取消幂等键属于当前用户和这张卡、且状态为 queued 或 running 的 bridge 任务。不能取消别人的任务。
+         *     没有进行中的任务，或任务已经取消，返回 409 STATE_CONFLICT（reason=cancelled）。
+         *     成功返回当前岗位卡。用户停止不另扣 jobprep_daily。
+         */
+        post: operations["cancelJobCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/job-cards/{jobCardId}/questions": {
         parameters: {
             query?: never;
@@ -2861,6 +2885,30 @@ export interface operations {
             422: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    cancelJobCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobCardId: components["parameters"]["jobCardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已停止 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobCard"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     generateJobCardQuestions: {

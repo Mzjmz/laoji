@@ -355,10 +355,11 @@ export async function generateBreakdown(
     return toJobCard(saved);
   } catch (e) {
     if (hold) await hold.release();
+    const stopped = e instanceof LLMError && e.message === 'user stop';
     const saved = await repo.applyBreakdown(ctx.userId, jobCardId, {
       step_status: { ...row.step_status, breakdown: 'failed' },
       breakdown_json: null,
-      last_error: 'prep.failed',
+      last_error: stopped ? 'common.stopped' : 'prep.failed',
     });
     await trackStep1Failure(ctx, row, startedMs, e);
     if (e instanceof LLMError && e.code === 'AI_CIRCUIT_OPEN') throw toLlmHttpError(e);
