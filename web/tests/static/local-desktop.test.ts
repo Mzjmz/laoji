@@ -106,6 +106,22 @@ describe('trial guide', () => {
     expect(fs.readFileSync(trialJs, 'utf8')).toContain('fileURLToPath(import.meta.url)');
   });
 
+  it('试用说明写明安装为应用，PWA 图标不启动服务', () => {
+    const doc = fs.readFileSync(path.join(REPO, 'docs/试用说明.md'), 'utf8');
+    expect(doc).toContain('桌面双击「老己」');
+    expect(doc).toContain('## 安装为应用');
+    expect(doc).toContain('先双击桌面上的「老己.lnk」');
+    expect(doc).toContain('安装 老己');
+    expect(doc).toContain('将此站点作为应用安装');
+    expect(doc).toContain('没有地址栏');
+    expect(doc).toContain('标题是「老己」');
+    expect(doc).toContain('管理应用');
+    expect(doc).toContain('不会启动服务');
+    expect(doc).toContain('每次要用，先双击「老己.lnk」');
+    expect(doc).toContain('Edge 安装应用时，不要勾选「创建桌面快捷方式」，桌面入口只用 老己.lnk。');
+    expect(doc).not.toMatch(/开机自启|shell:startup|任务计划|注册表/);
+  });
+
   it('local-trial 写明问答也走 bridge', () => {
     const doc = fs.readFileSync(path.join(REPO, 'docs/dev/local-trial.md'), 'utf8');
     expect(doc).not.toContain('T81-06');
