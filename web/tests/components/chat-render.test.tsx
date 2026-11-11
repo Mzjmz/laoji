@@ -112,9 +112,14 @@ function bubble(): HTMLElement {
 
 /** 文本可以含危险字样。不能生成可执行元素或 on* 属性。链接只允许 https:// 或引用路径。 */
 function assertEscaped(root: HTMLElement) {
-  expect(root.querySelector('script, iframe, object, embed, svg, img')).toBeNull();
-  expect(root.querySelector('[onerror], [onload], [onclick], [onmouseover], [onfocus]')).toBeNull();
-  for (const el of root.querySelectorAll('*')) {
+  // 赞踩图标是控件，不在用户原文里。扫正文时拿掉，避免把控件 SVG 当成注入。
+  const probe = root.cloneNode(true) as HTMLElement;
+  probe.querySelectorAll('[data-feedback]').forEach((node) => node.remove());
+  expect(probe.querySelector('script, iframe, object, embed, svg, img')).toBeNull();
+  expect(
+    probe.querySelector('[onerror], [onload], [onclick], [onmouseover], [onfocus]'),
+  ).toBeNull();
+  for (const el of probe.querySelectorAll('*')) {
     for (const attr of el.attributes) {
       expect(attr.name).not.toMatch(/^on/i);
       expect(attr.value).not.toMatch(/^\s*javascript:/i);
@@ -122,7 +127,7 @@ function assertEscaped(root: HTMLElement) {
       expect(attr.value).not.toMatch(/^\s*data:/i);
     }
   }
-  for (const a of root.querySelectorAll('a')) {
+  for (const a of probe.querySelectorAll('a')) {
     const href = a.getAttribute('href') ?? '';
     expect(href.startsWith('https://') || href.startsWith('/knowledge/entries/')).toBe(true);
   }

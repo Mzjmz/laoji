@@ -67,7 +67,12 @@ async function openAnswer() {
   await screen.findByText('想聊点什么？');
   fireEvent.change(screen.getByTestId('composer'), { target: { value: '讲一下检查点' } });
   fireEvent.click(screen.getByRole('button', { name: '发送' }));
-  await waitFor(() => expect(thumb('赞')).toBeTruthy());
+  // 生成中会先出现禁用的赞。等回答落地、按钮可点后再取 id。
+  await waitFor(() => {
+    expect(document.querySelector('article[data-role="assistant"]')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: '赞' })).toHaveLength(1);
+    expect(thumb('赞').hasAttribute('disabled')).toBe(false);
+  });
   return answerId();
 }
 
