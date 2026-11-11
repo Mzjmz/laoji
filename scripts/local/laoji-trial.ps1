@@ -1,7 +1,10 @@
 ﻿param(
-  [int[]]$DenyPids = @()
+  [int[]]$DenyPids = @(), [int]$Port = 0, [string]$Stack = '', [string]$HealthUrl = '',
+  [int]$HealthPort = 0, [string]$BridgeDir = '', [string]$Worker = '', [switch]$DryRun, [switch]$PrintPlan
 )
 $ErrorActionPreference = 'Stop'
+$LaunchPort = $Port; $LaunchStack = $Stack; $LaunchHealthUrl = $HealthUrl; $LaunchHealthPort = $HealthPort; $LaunchBridge = $BridgeDir; $LaunchWorker = $Worker
+$script:DryRun = [bool]$DryRun -or ($env:LAOJI_LAUNCH_DRYRUN -eq '1'); $script:PrintPlan = [bool]$PrintPlan -or ($env:LAOJI_LAUNCH_PRINT_PLAN -eq '1')
 $Root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $Scfg = 'D:\codeSpace\BigModel\laoji\wt\S-CFG'
 $Trial = Join-Path $PSScriptRoot 'trial.mjs'
@@ -11,6 +14,22 @@ if ($env:LAOJI_TRIAL_LOG) { $LaunchLog = $env:LAOJI_TRIAL_LOG }
 $BridgeDir = 'D:\codeSpace\BigModel\laoji\wt\bridge-trial'; $LauncherPath = Join-Path $BridgeDir 'launcher.json'; $BridgeLog = Join-Path $BridgeDir 'bridge-worker.log'
 $BundledWorker = Join-Path $Root 'tools\bridge-worker\worker.mjs'; $MainWorker = 'D:\codeSpace\BigModel\laoji\wt\trial-worker-main\tools\bridge-worker\worker.mjs'
 $TrialArgv = @('--port', '3001', '--bridge'); $Utf8 = New-Object System.Text.UTF8Encoding $false
+$DefaultBridge = $BridgeDir; $DefaultWorker = $MainWorker; $script:AppPort = 3001
+if ($PSBoundParameters.ContainsKey('Port') -and $LaunchPort -gt 0) { $script:AppPort = $LaunchPort } elseif ($env:LAOJI_LAUNCH_PORT -match '^\d+$') { $script:AppPort = [int]$env:LAOJI_LAUNCH_PORT }
+if ($script:AppPort -lt 1 -or $script:AppPort -gt 65535) { $script:AppPort = 3001 }
+$script:HealthUri = 'http://127.0.0.1:55321/auth/v1/health'
+if ($PSBoundParameters.ContainsKey('HealthUrl') -and $LaunchHealthUrl) { $script:HealthUri = $LaunchHealthUrl.Trim() } elseif ($env:LAOJI_LAUNCH_HEALTH_URL) { $script:HealthUri = $env:LAOJI_LAUNCH_HEALTH_URL.Trim() } else {
+  $hp = 0; if ($PSBoundParameters.ContainsKey('HealthPort') -and $LaunchHealthPort -gt 0) { $hp = $LaunchHealthPort } elseif ($env:LAOJI_LAUNCH_HEALTH_PORT -match '^\d+$') { $hp = [int]$env:LAOJI_LAUNCH_HEALTH_PORT }
+  if ($hp -gt 0) { $script:HealthUri = "http://127.0.0.1:$hp/auth/v1/health" }
+}
+if ($PSBoundParameters.ContainsKey('BridgeDir') -and $LaunchBridge) { $BridgeDir = $LaunchBridge } elseif ($env:LAOJI_LAUNCH_BRIDGE) { $BridgeDir = $env:LAOJI_LAUNCH_BRIDGE }
+$LauncherPath = Join-Path $BridgeDir 'launcher.json'; $BridgeLog = Join-Path $BridgeDir 'bridge-worker.log'
+if ($PSBoundParameters.ContainsKey('Worker') -and $LaunchWorker) { $MainWorker = $LaunchWorker } elseif ($env:LAOJI_LAUNCH_WORKER) { $MainWorker = $env:LAOJI_LAUNCH_WORKER }
+$script:StackLabel = $Scfg; $stackIn = ''; if ($PSBoundParameters.ContainsKey('Stack') -and $LaunchStack) { $stackIn = $LaunchStack } elseif ($env:LAOJI_LAUNCH_STACK) { $stackIn = $env:LAOJI_LAUNCH_STACK }
+if ($stackIn -and $stackIn -ne 'trial' -and $stackIn -ne $Scfg) { $script:StackLabel = $stackIn }
+$script:StackRoot = $script:StackLabel; $script:LoginUrl = 'http://127.0.0.1:3001/login'; $script:OpenUrl = "http://127.0.0.1:$($script:AppPort)/"
+if ($script:AppPort -ne 3001) { $script:LoginUrl = "http://127.0.0.1:$($script:AppPort)/login"; $TrialArgv[1] = [string]$script:AppPort }
+$script:IsDefault = ($script:AppPort -eq 3001) -and ($script:HealthUri -eq 'http://127.0.0.1:55321/auth/v1/health') -and ($BridgeDir -eq $DefaultBridge) -and ($MainWorker -eq $DefaultWorker) -and ($script:StackRoot -eq $Scfg)
 if (-not $PSBoundParameters.ContainsKey('DenyPids') -and $env:LAOJI_TRIAL_DENY_PIDS) {
   $DenyPids = @($env:LAOJI_TRIAL_DENY_PIDS -split '[,\s]+' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ })
 }
@@ -59,12 +78,29 @@ function Get-SwitchFailText([string]$Reason) {
   return "3001 仍开着、没有 worker 在跑（$why）"
 }
 
-function Test-SupabaseUp {
+function Get-LocalCode([string]$Uri, [int]$TimeoutMs) {
+  $code = 0; $client = $null; $stream = $null
   try {
-    $res = Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 -Uri 'http://127.0.0.1:55321/auth/v1/health'
-    return [int]$res.StatusCode -eq 200
-  } catch { return $false }
+    $parsed = [Uri]$Uri
+    if ($parsed.Scheme -eq 'http') {
+      $port = [int]$parsed.Port; if ($port -lt 1) { $port = 80 }
+      $client = New-Object System.Net.Sockets.TcpClient
+      $wait = $client.BeginConnect($parsed.Host, $port, $null, $null)
+      if ($wait.AsyncWaitHandle.WaitOne($TimeoutMs)) {
+        $client.EndConnect($wait); $stream = $client.GetStream(); $stream.ReadTimeout = $TimeoutMs; $stream.WriteTimeout = $TimeoutMs
+        $path = $parsed.PathAndQuery; if (-not $path) { $path = '/' }
+        $payload = 'GET ' + $path + " HTTP/1.0`r`nHost: " + $parsed.Host + "`r`nConnection: close`r`n`r`n"
+        $bytes = [Text.Encoding]::ASCII.GetBytes($payload); $stream.Write($bytes, 0, $bytes.Length)
+        $buf = New-Object byte[] 64; $n = $stream.Read($buf, 0, $buf.Length)
+        if ($n -ge 12 -and ([Text.Encoding]::ASCII.GetString($buf, 0, $n) -match '^HTTP/\d+\.\d+\s+(\d{3})')) { $code = [int]$Matches[1] }
+      }
+    }
+  } catch { $code = 0 } finally {
+    if ($stream) { try { $stream.Close() } catch { } }; if ($client) { try { $client.Close() } catch { } }
+  }
+  return $code
 }
+function Test-SupabaseUp { return (Get-LocalCode $script:HealthUri 3000) -eq 200 }
 
 function New-CliRoot {
   $src = [IO.File]::ReadAllText((Join-Path $Scfg 'supabase\config.toml'))
@@ -332,7 +368,65 @@ function Wait-OurLauncher([System.Diagnostics.Process]$Proc, [string]$Path, [int
   return @{ Up = $false; Code = 1; Reason = 'trial: timeout' }
 }
 
+# Chromium --app-id: SHA256(SHA256(manifest id)), first 16 bytes, nibbles mapped to a-p.
+function Get-LaojiAppId([string]$ManifestId) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { $first = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($ManifestId)); $second = $sha.ComputeHash($first) } finally { $sha.Dispose() }
+  $out = New-Object System.Text.StringBuilder 32
+  for ($i = 0; $i -lt 16; $i++) { $b = [int]$second[$i]; [void]$out.Append([char](97 + (($b -shr 4) -band 15))); [void]$out.Append([char](97 + ($b -band 15))) }
+  return $out.ToString()
+}
+function Get-EdgeExe {
+  if (Test-Path Env:\LAOJI_LAUNCH_EDGE) { $forced = [string]$env:LAOJI_LAUNCH_EDGE; if ($forced -and $forced -ne '0' -and (Test-Path -LiteralPath $forced)) { return $forced }; return $null }
+  try { $key = Get-Item -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe' -ErrorAction Stop; $registered = [string]$key.GetValue(''); if ($registered -and (Test-Path -LiteralPath $registered)) { return $registered } } catch { }
+  foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) { if (-not $root) { continue }; $candidate = Join-Path $root 'Microsoft\Edge\Application\msedge.exe'; if (Test-Path -LiteralPath $candidate) { return $candidate } }
+  return $null
+}
+function Find-LaojiProfile([string]$AppId) {
+  if (-not $AppId -or -not $env:LOCALAPPDATA) { return $null }
+  $userData = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data'
+  if (-not (Test-Path -LiteralPath $userData)) { return $null }
+  foreach ($dir in @(Get-ChildItem -LiteralPath $userData -Directory -ErrorAction SilentlyContinue)) {
+    $apps = Join-Path $dir.FullName 'Web Applications'
+    if ((Test-Path -LiteralPath (Join-Path $apps "Manifest Resources\$AppId")) -or (Test-Path -LiteralPath (Join-Path $apps "_crx__$AppId"))) { return $dir.Name }
+  }
+  return $null
+}
+function Get-LaojiWindowPlan([string]$Url) {
+  $manifest = $Url; if ($manifest -notmatch '/$') { $manifest += '/' }
+  $appId = ''; try { $appId = Get-LaojiAppId $manifest } catch { $appId = '' }
+  $exe = $null; try { $exe = Get-EdgeExe } catch { $exe = $null }
+  $profile = $null; if ($exe -and $appId) { try { $profile = Find-LaojiProfile $appId } catch { $profile = $null } }
+  $plan = @{ Branch = 'tab'; Exe = ''; Args = @(); AppId = $appId; Profile = ''; Window = "Start-Process $Url" }
+  if ($exe -and $profile) {
+    $shown = $profile; if ($profile -match '\s') { $shown = '"' + $profile + '"' }
+    $plan.Branch = 'pwa'; $plan.Exe = $exe; $plan.Profile = $profile; $plan.Args = @("--profile-directory=$profile", "--app-id=$appId"); $plan.Window = '"' + $exe + '" --profile-directory=' + $shown + ' --app-id=' + $appId
+  } elseif ($exe) { $plan.Branch = 'app'; $plan.Exe = $exe; $plan.Args = @("--app=$Url"); $plan.Window = '"' + $exe + '" --app=' + $Url }
+  return $plan
+}
+function Write-LaunchPlan {
+  $plan = Get-LaojiWindowPlan $script:OpenUrl; $action = $(if ($script:IsDefault) { 'start' } else { 'probe' })
+  foreach ($row in @("port: $($script:AppPort)", "health: $($script:HealthUri)", "bridge: $BridgeDir", "worker: $MainWorker", "stack: $($script:StackLabel)", "supabase: $action", "branch: $($plan.Branch)", "window: $($plan.Window)", "app-id: $($plan.AppId)")) { Write-Output $row }
+  if ($plan.Profile) { Write-Output ("profile: " + $plan.Profile) }
+}
+function Open-LaojiWindow([string]$Url) {
+  $plan = Get-LaojiWindowPlan $Url
+  if ($plan.Branch -eq 'tab') { Show-BrowserFront $Url | Out-Null; return }
+  try { $proc = Start-Process -FilePath $plan.Exe -ArgumentList $plan.Args -PassThru; Move-WindowFront $proc | Out-Null } catch { Show-BrowserFront $Url | Out-Null }
+}
+function Test-LaojiPage([string]$Uri) { $code = Get-LocalCode $Uri 3000; return ($code -ge 200 -and $code -lt 500) }
+function Exit-IsolatedStackDown { Exit-TrialFail '隔离栈没有起来。请先让 gate-isodb 把栈拉起。非默认栈只探测，不会拉起数据库。' }
+
 if ($env:LAOJI_TRIAL_LIB -eq '1' -or $MyInvocation.InvocationName -eq '.') { return }
+
+if ($script:PrintPlan -and -not $script:DryRun) { Write-LaunchPlan; exit 0 }
+if ($script:DryRun -and $script:AppPort -eq 3001) { Write-LaunchPlan; exit 0 }
+if ($script:DryRun) {
+  $dryUp = Test-LaojiPage $script:LoginUrl
+  Write-LaunchPlan
+  if ($dryUp) { Write-Output 'service: up' } else { Write-Output 'service: down' }
+  exit 0
+}
 
 # Start-Transcript locks its file, so the popup log stays $LaunchLog and the transcript is the sibling.
 $TranscriptLog = [IO.Path]::ChangeExtension($LaunchLog, '.transcript.log')
@@ -341,14 +435,20 @@ try { Start-Transcript -LiteralPath $TranscriptLog -Append | Out-Null } catch { 
 $job = $null
 try {
   $script:EnteredMain = $true
+  if (Test-LaojiPage $script:LoginUrl) { Open-LaojiWindow $script:OpenUrl; exit 0 }
+  if (-not $script:IsDefault -and -not (Test-SupabaseUp)) { Exit-IsolatedStackDown }
   if (-not $Root.StartsWith('D:\', [StringComparison]::OrdinalIgnoreCase)) { Exit-TrialFail 'path: fail' }
   if (-not (Test-Worker915 $MainWorker)) { Exit-TrialFail 'worker: missing #915' }
   & docker info --format '{{.ServerVersion}}' *> $null
   if ($LASTEXITCODE -ne 0) { Exit-TrialFail 'docker: fail' }
   $sb = Find-SupabaseCli
   if (-not $sb) { Exit-TrialFail "supabase-cli: missing $SupabaseCliVersion" }
-  $cli = New-CliRoot
+  if ($script:IsDefault) { $cli = New-CliRoot } else {
+    $cli = $script:StackRoot
+    if (-not (Test-Path -LiteralPath (Join-Path $cli 'supabase\config.toml'))) { Exit-TrialFail '隔离栈配置不存在。请把 -Stack 指到 gate-isodb 的工作目录。' }
+  }
   if (-not (Test-SupabaseUp)) {
+    if (-not $script:IsDefault) { Exit-IsolatedStackDown }
     $started = Invoke-NpxOrFail -Exe $sb -ArgLine 'start' -TimeoutSec 180 -Dir $cli
     if ($started.Code -ne 0 -or -not (Test-SupabaseUp)) { Exit-TrialFail 'supabase: fail' }
   }
@@ -369,16 +469,22 @@ try {
     }
   }
   $env:APP_ENV = 'dev'
-  $login = 'http://127.0.0.1:3001/login'
-  $init = [scriptblock]::Create("function Move-WindowFront { ${function:Move-WindowFront} }`nfunction Show-BrowserFront { ${function:Show-BrowserFront} }")
+  $plan = Get-LaojiWindowPlan $script:OpenUrl
+  $packed = @($plan.Args) -join [char]31
+  $initText = 'function Get-LocalCode { ' + ${function:Get-LocalCode} + ' }' + "`n" + 'function Test-LaojiPage { ' + ${function:Test-LaojiPage} + ' }' + "`n" + 'function Move-WindowFront { ' + ${function:Move-WindowFront} + ' }' + "`n" + 'function Show-BrowserFront { ' + ${function:Show-BrowserFront} + ' }'
+  $init = [scriptblock]::Create($initText)
   $job = Start-Job -InitializationScript $init -ScriptBlock {
-    param($url)
+    param($login, $openUrl, $branch, $exe, $packed)
     $deadline = (Get-Date).AddMinutes(3)
     while ((Get-Date) -lt $deadline) {
-      try { $page = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Uri $url; if ($page.StatusCode -ge 200 -and $page.StatusCode -lt 500) { Show-BrowserFront $url; break } } catch { }
+      if (Test-LaojiPage $login) {
+        if ($branch -eq 'tab') { Show-BrowserFront $openUrl | Out-Null }
+        else { Start-Process -FilePath $exe -ArgumentList @($packed -split [char]31 | Where-Object { $_ }) | Out-Null }
+        break
+      }
       Start-Sleep -Seconds 1
     }
-  } -ArgumentList $login
+  } -ArgumentList $script:LoginUrl, $script:OpenUrl, $plan.Branch, $plan.Exe, $packed
   Set-Location $Web
   $ErrorActionPreference = 'Continue'
   Clear-TrialBaseUrl
