@@ -318,6 +318,8 @@ export interface MatchRunOptions {
   settleHold?: () => Promise<void>;
   /** 开关打开时与 breakdownCards、pipeline cards() 是同一个 getPrepDeps(req).repo。 */
   repo?: JobCardRepo;
+  /** 匹配已写成 running 后调用，供路由先返回这张卡。 */
+  onAccepted?: (card: JobCard) => void;
 }
 
 function sourceOf(
@@ -365,10 +367,11 @@ export async function generateMatch(
   const hold = opts.hold ?? (opts.charge === false ? null : await holdQuota(ctx, 'jobprep_daily'));
   const failed: StepStatus = { ...row.step_status, match: 'failed' };
   try {
-    await repo.applyMatch(ctx.userId, jobCardId, {
+    const runningRow = await repo.applyMatch(ctx.userId, jobCardId, {
       step_status: { ...row.step_status, match: 'running' },
       last_error: null,
     });
+    if (runningRow) opts.onAccepted?.(toCard(runningRow, red.status));
     const top = await ctx.repo.listEntries(ctx.userId, { sort: 'updated_desc', limit: 5 });
     const maskTally = { count: 0 };
     const entries = new Map(top.map((e) => [e.id, maskedEntryText(e, maskTally)]));

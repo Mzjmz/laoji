@@ -52,8 +52,8 @@ function addFile(p: Partial<UploadTextRow> & Pick<UploadTextRow, 'id'>) {
 }
 
 describe('POST /organize', () => {
-  it('导出 maxDuration 90，并走注入的 MockLlm', async () => {
-    expect(organizeR.maxDuration).toBe(90);
+  it('导出 maxDuration 900，确认路由仍是 90，并走注入的 MockLlm', async () => {
+    expect(organizeR.maxDuration).toBe(900);
     expect(confirmR.maxDuration).toBe(90);
     const res = await post({ source: { text: '只有一段' } });
     expect(res.status).toBe(200);

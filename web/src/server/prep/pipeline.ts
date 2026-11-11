@@ -494,6 +494,7 @@ async function runChargedPrep(
   taskId: string,
   deadlineAt: number | undefined,
   skipGates: boolean,
+  onAccepted?: (card: JobCard) => void,
 ) {
   const quotaDate = shanghaiDate(ctx.clock.now());
   const limits = await ctx.repo.getQuotaLimits(ctx.userId);
@@ -525,6 +526,7 @@ async function runChargedPrep(
       deadlineAt,
       repo,
       skipGates,
+      onAccepted,
     });
     started = true;
     if (first.step_status?.breakdown !== 'ok') {
@@ -556,6 +558,7 @@ async function runFreePrep(
   jobCardId: string,
   deadlineAt: number | undefined,
   awaitingId: string | null,
+  onAccepted?: (card: JobCard) => void,
 ) {
   if (awaitingId) {
     await releaseReservation(awaitingId, 'user_regenerate');
@@ -569,6 +572,7 @@ async function runFreePrep(
     repo,
     skipGates: true,
     skipHold: true,
+    onAccepted,
   });
   if (first.step_status?.breakdown !== 'ok') return first;
   const out = await runFromMatch(ctx, repo, jobCardId, true);
@@ -582,7 +586,7 @@ export async function runPrepPipeline(
   jobCardId: string,
   taskId = crypto.randomUUID(),
   routeRepo?: JobCardRepo,
-  opts?: { deadlineAt?: number },
+  opts?: { deadlineAt?: number; onAccepted?: (card: JobCard) => void },
 ) {
   const runCtx = withDeadline(ctx, opts?.deadlineAt);
   const repo = cards(routeRepo);
@@ -600,7 +604,8 @@ export async function runPrepPipeline(
   if (row?.analyze_status === 'generating') throw TASK_IN_PROGRESS();
   // 熔断和频控在争抢之前。拒绝时不消耗免费位。缺卡仍由计次路径按原顺序 404，这里不占每分钟名额。
   await assertCircuitClosed();
-  if (!row) return runChargedPrep(runCtx, repo, jobCardId, taskId, opts?.deadlineAt, true);
+  if (!row)
+    return runChargedPrep(runCtx, repo, jobCardId, taskId, opts?.deadlineAt, true, opts?.onAccepted);
   await assertJobprepRate(ctx.userId);
   const won = await repo.claimJ14FreeRegen(ctx.userId, jobCardId);
   if (won) {
@@ -610,11 +615,12 @@ export async function runPrepPipeline(
       jobCardId,
       opts?.deadlineAt,
       active?.phase === 'awaiting_retry' ? active.id : null,
+      opts?.onAccepted,
     );
   }
   const again = await repo.get(ctx.userId, jobCardId);
   if (again?.analyze_status === 'generating') throw TASK_IN_PROGRESS();
   const racing = await reservations.findActive('jobprep_daily', jobCardId);
   if (racing?.phase === 'running') throw TASK_IN_PROGRESS();
-  return runChargedPrep(runCtx, repo, jobCardId, taskId, opts?.deadlineAt, true);
+  return runChargedPrep(runCtx, repo, jobCardId, taskId, opts?.deadlineAt, true, opts?.onAccepted);
 }

@@ -12,17 +12,17 @@ const LINE = /^export const maxDuration = (\d+);$/;
 
 /** 相对 web/src/app/api 的 route.ts，以及该路由的秒数。 */
 const EXPECTED: Readonly<Record<string, number>> = {
-  'v1/conversations/[conversationId]/messages/route.ts': 300,
+  'v1/conversations/[conversationId]/messages/route.ts': 900,
   'v1/exports/route.ts': 300,
   'v1/files/route.ts': 300,
-  'v1/job-cards/[jobCardId]/breakdown/route.ts': 180,
-  'v1/job-cards/[jobCardId]/match/route.ts': 60,
-  'v1/job-cards/[jobCardId]/questions/route.ts': 60,
-  'v1/job-cards/[jobCardId]/retry/route.ts': 60,
-  'v1/organize/route.ts': 90,
+  'v1/job-cards/[jobCardId]/breakdown/route.ts': 900,
+  'v1/job-cards/[jobCardId]/match/route.ts': 900,
+  'v1/job-cards/[jobCardId]/questions/route.ts': 900,
+  'v1/job-cards/[jobCardId]/retry/route.ts': 900,
+  'v1/organize/route.ts': 900,
   'v1/organize/[taskId]/confirm/route.ts': 90,
   'v1/ppt/projects/[projectId]/generate/route.ts': 180,
-  'v1/ppt/projects/[projectId]/outline/route.ts': 90,
+  'v1/ppt/projects/[projectId]/outline/route.ts': 900,
 };
 
 function walkRoutes(dir: string): string[] {
