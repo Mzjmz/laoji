@@ -239,47 +239,39 @@ export function CardColumn({
             style={{ width: `${hasCard ? progress : 0}%` }}
           />
         </div>
-        <p className="mb-2 text-xs text-fg-3">① 拆解 + 匹配 + 清单都 ready 才算完成 → 100%</p>
+        <p data-copy-key="prep.progress_rule" className="mb-2 text-xs text-fg-3">
+          {t('prep.progress_rule')}
+        </p>
         <ol className="flex flex-col gap-1 text-sm">
-          {STEPS.map((label, i) =>
-            i === 0 ? (
-              <li key={label} className="flex items-center gap-2">
-                <Link href="/prep" className="text-primary-deep" data-testid="step-1">
-                  1 {label}
-                </Link>
-                {hasCard && progress === 100 && (
-                  <span className="ml-auto text-xs text-fg-3">已完成</span>
-                )}
-              </li>
-            ) : i === 1 ? (
-              questionsOpen ? (
-                <li key={label} className="flex items-center gap-2">
-                  <Link href="/prep/questions" className="text-primary-deep" data-testid="step-2">
-                    2 {label}
-                  </Link>
-                </li>
-              ) : (
-                <li key={label} className="flex items-center gap-2 text-fg-3">
-                  <span data-coming-soon="true" data-testid="step-2" aria-disabled="true">
-                    2 {label}
-                    <span className="ml-2 text-xs" data-copy-key="prep.coming_soon">
-                      {t('prep.coming_soon')}
-                    </span>
-                  </span>
-                </li>
-              )
-            ) : (
-              <li key={label} className="flex items-center gap-2 text-fg-3">
-                <span data-coming-soon="true" data-testid={`step-${i + 1}`} aria-disabled="true">
-                  {i + 1} {label}
-                  <span className="ml-2 text-xs" data-copy-key="prep.coming_soon">
-                    {t('prep.coming_soon')}
-                  </span>
-                </span>
-              </li>
-            ),
+          <li className="flex items-center gap-2">
+            <Link href="/prep" className="text-primary-deep" data-testid="step-1">
+              {STEPS[0]}
+            </Link>
+            {hasCard && progress === 100 && (
+              <span className="ml-auto text-xs text-fg-3">已完成</span>
+            )}
+            {hasCard && progress !== 100 && current && generating(current) && (
+              <span className="ml-auto text-xs text-fg-3" data-testid="step-generating">
+                生成中
+              </span>
+            )}
+          </li>
+          {questionsOpen && (
+            <li className="flex items-center gap-2">
+              <Link href="/prep/questions" className="text-primary-deep" data-testid="step-2">
+                {STEPS[1]}
+              </Link>
+            </li>
           )}
         </ol>
+        <p
+          data-testid="steps-locked"
+          data-copy-key="prep.steps_locked"
+          aria-disabled="true"
+          className="mt-1 text-xs text-fg-3"
+        >
+          {t('prep.steps_locked')}
+        </p>
       </section>
       {pendingDelete && (
         <Dialog

@@ -45,27 +45,24 @@ vi.mock('next/link', () => ({
   ),
 }));
 
-const STEP_LABEL = ['', '岗位解析', '面试押题', '面试辅助', '模拟面试', '面试复盘'] as const;
 /** 界面禁止出现的分期说法（PRD：不出现「二期」）。 */
 const PHASE2 = /二期|phase[-\s]?2/i;
 
-function expectGreyStep(n: 2 | 3 | 4 | 5) {
-  const step = screen.getByTestId(`step-${n}`);
-  const label = STEP_LABEL[n];
-  expect(step.tagName).toBe('SPAN');
-  expect(step.getAttribute('aria-disabled')).toBe('true');
-  expect(step.getAttribute('data-coming-soon')).toBe('true');
-  expect(step.tabIndex).toBe(-1);
-  expect(step.closest('a, button')).toBeNull();
-  expect(step.querySelector('a, button')).toBeNull();
-  expect(step.closest('li')?.className).toContain('text-fg-3');
-  expect(step.textContent).toContain(label);
-  expect(step.querySelector('[data-copy-key="prep.coming_soon"]')?.textContent).toBe(
-    t('prep.coming_soon'),
-  );
-  expect(screen.queryByRole('link', { name: new RegExp(label) })).toBeNull();
-  expect(screen.queryByRole('button', { name: new RegExp(label) })).toBeNull();
-  return step;
+function expectLockedSteps() {
+  const row = screen.getByTestId('steps-locked');
+  expect(row.getAttribute('data-copy-key')).toBe('prep.steps_locked');
+  expect(row.textContent).toBe(t('prep.steps_locked'));
+  expect(row.getAttribute('aria-disabled')).toBe('true');
+  expect(row.closest('a, button')).toBeNull();
+  expect(row.querySelector('a, button')).toBeNull();
+  expect(screen.queryByTestId('step-2')).toBeNull();
+  expect(screen.queryByTestId('step-3')).toBeNull();
+  expect(screen.queryByTestId('step-4')).toBeNull();
+  expect(screen.queryByTestId('step-5')).toBeNull();
+  expect(screen.queryByRole('link', { name: '面试押题' })).toBeNull();
+  const hrefs = [...document.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+  expect(hrefs).not.toContain('/prep/questions');
+  return row;
 }
 
 function renderPrep() {
@@ -86,26 +83,23 @@ describe('AC-09-12 灰态步骤不可点且不发请求', () => {
     vi.restoreAllMocks();
   });
 
-  it('AC-09-12 ③④⑤灰态标 prep.coming_soon 且不可点', async () => {
+  it('AC-09-12 未开放步骤折成一行 prep.steps_locked 且不可点', async () => {
     renderPrep();
     await screen.findByTestId('prep-steps');
-    for (const n of [3, 4, 5] as const) expectGreyStep(n);
+    expectLockedSteps();
     const step1 = screen.getByTestId('step-1');
     expect(step1.tagName).toBe('A');
     expect(step1.getAttribute('href')).toBe('/prep');
-    const hrefs = [...document.querySelectorAll('a')].map((a) => a.getAttribute('href'));
-    expect(hrefs).not.toContain('/prep/questions');
+    expect(screen.getByTestId('prep-steps').textContent).toContain(t('prep.progress_rule'));
+    expect(screen.getByTestId('prep-steps').textContent).not.toContain('清单都 ready');
   });
 
-  it('AC-09-12 P1 未交付时②灰态标 prep.coming_soon 且不可点', async () => {
+  it('AC-09-12 P1 未交付时②收进折叠行且不可点', async () => {
     renderPrep();
-    await screen.findByTestId('step-2');
-    await waitFor(() =>
-      expect(screen.getByTestId('step-2').getAttribute('data-coming-soon')).toBe('true'),
-    );
+    await screen.findByTestId('steps-locked');
     const cfg = await request<{ feature_questions_enabled?: boolean }>('get', '/config/public');
     expect(cfg.feature_questions_enabled).toBe(false);
-    expectGreyStep(2);
+    expectLockedSteps();
   });
 
   it('AC-09-12 点击灰态②③④⑤不发请求且不报埋点', async () => {
@@ -129,14 +123,11 @@ describe('AC-09-12 灰态步骤不可点且不发请求', () => {
     const replaceBefore = replace.mock.calls.length;
     const hrefBefore = window.location.href;
 
-    for (const n of [2, 3, 4, 5] as const) {
-      const step = screen.getByTestId(`step-${n}`);
-      fireEvent.click(step);
-      fireEvent.click(step.querySelector('[data-copy-key="prep.coming_soon"]')!);
-      fireEvent.keyDown(step, { key: 'Enter' });
-      fireEvent.keyDown(step, { key: ' ' });
-      fireEvent.keyUp(step, { key: 'Enter' });
-    }
+    const step = screen.getByTestId('steps-locked');
+    fireEvent.click(step);
+    fireEvent.keyDown(step, { key: 'Enter' });
+    fireEvent.keyDown(step, { key: ' ' });
+    fireEvent.keyUp(step, { key: 'Enter' });
 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50));
