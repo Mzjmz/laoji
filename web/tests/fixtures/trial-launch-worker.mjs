@@ -17,6 +17,8 @@ if (out) {
     mocking: process.env.NEXT_PUBLIC_API_MOCKING ?? '',
     base: [process.env.XAI_BASE_URL, process.env.OPENAI_BASE_URL, process.env.DEEPSEEK_BASE_URL].filter(Boolean).join(','),
     key: process.env.XAI_API_KEY ? 'set' : '',
+    temp: process.env.TEMP,
+    tmp: process.env.TMP,
   }));
 }
 if (log) fs.appendFileSync(log, '{"job_id":null,"status":"idle"}\n');
