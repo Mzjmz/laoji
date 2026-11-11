@@ -2,7 +2,7 @@
 /** C-17：乐观气泡、空会话、超时与 502/503 只出现一次、停止 abort。 */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { COPY } from '@/lib/generated/error-map';
 import { USER_STOP_REASON } from '@/lib/api/client';
 import { clearHiddenMemory, createConversation, updateConversation } from '@/lib/chat/api';
@@ -172,14 +172,37 @@ describe('C-17', () => {
     send('已经落下');
     await screen.findByRole('alert');
     await screen.findByRole('button', { name: '关于已落下' });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-    });
+    await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeTruthy());
     const kept = mockChat.state.convs.find((row) => row.title === '关于已落下');
     expect(kept?.deleted).toBeFalsy();
     expect(mockChat.state.messages.some((m) => m.conversation_id === kept?.id)).toBe(true);
     expect(screen.getByRole('button', { name: '关于已落下' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '未命名' })).toBeNull();
+  });
+  it('首轮遇 AI_CIRCUIT_OPEN 不删会话', async () => {
+    server.use(http.post(MSG, () => err(503, 'AI_CIRCUIT_OPEN'), { once: true }));
+    renderChat();
+    await screen.findByText('想聊点什么？');
+    send('熔断这一句');
+    await waitFor(() => {
+      expect(document.querySelector('[data-cell="S35"] [data-copy-key="ai.circuit_open"]')?.textContent).toBe(
+        COPY['ai.circuit_open'],
+      );
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeTruthy());
+    const kept = mockChat.state.convs.find((row) => !row.deleted);
+    expect(kept?.id).toBeTruthy();
+    expect(kept?.deleted).toBeFalsy();
+    expect(sessionStorage.getItem(HIDDEN) ?? '').not.toContain(kept!.id!);
+    expect(screen.getByRole('button', { name: '未命名' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+    sessionStorage.removeItem(HIDDEN);
+    clearHiddenMemory();
+    cleanup();
+    renderChat();
+    await screen.findByRole('button', { name: '未命名' });
+    expect(mockChat.state.convs.find((row) => row.id === kept?.id)?.deleted).toBeFalsy();
+    expect(screen.queryByRole('button', { name: '未命名' })).toBeTruthy();
   });
   it('504 与非 JSON 502/503 都只显示一处', async () => {
     server.use(http.post(MSG, () => err(504, 'AI_TIMEOUT')));
