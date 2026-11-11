@@ -9,6 +9,12 @@ import type {
   EntryQuery,
   EntryRow,
   EventRow,
+  ChatBeginInput,
+  ChatBeginResult,
+  ChatBridgeJob,
+  ChatFinishResult,
+  ChatStopResult,
+  MessageInsert,
   MessageRow,
   OrganizeOutput,
   OrganizeTaskRow,
@@ -75,6 +81,10 @@ export class MemoryRepo implements Repo {
   files: UploadTextRow[] = [];
   conversations: ConversationRow[] = [];
   messages: MessageRow[] = [];
+  /** 停止意图。TTL 清理不在本任务。 */
+  stopIntents: { user_id: string; client_key: string }[] = [];
+  /** 测试用桥接任务。发送路径本身不写这里；enqueueChatJob 才写。 */
+  bridgeJobs: ChatBridgeJob[] = [];
   tasks: OrganizeTaskRow[] = [];
   /** entry_id → embedding_retry。失败 +1；不放进 Entry 响应。 */
   embeddingRetry = new Map<string, number>();
@@ -662,7 +672,11 @@ export class MemoryRepo implements Repo {
     return true;
   }
 
-  async insertMessage(row: Omit<MessageRow, 'id' | 'created_at'>) {
+  async insertMessage(row: MessageInsert) {
+    return this.insertRow(row);
+  }
+
+  private insertRow(row: MessageInsert): MessageRow {
     // 与 SupabaseChatRepo 相同：会话须 id 与 user_id 都对上，否则 db error 42501。
     const owned = this.conversations.find(
       (x) => x.id === row.conversation_id && x.user_id === row.user_id,
@@ -670,10 +684,190 @@ export class MemoryRepo implements Repo {
     if (!owned) throw new Error('db error 42501');
     const now = this.ts();
     const citations: CitationRow[] = row.citations.map((c) => ({ ...c }));
-    const m: MessageRow = { ...row, citations, id: this.id(), created_at: now };
+    const m: MessageRow = {
+      client_key: null,
+      qa_hold: 'none',
+      qa_hold_date: null,
+      ...row,
+      citations,
+      id: this.id(),
+      created_at: now,
+    };
     this.messages.push(m);
     if (!owned.deleted_at) owned.updated_at = now;
     return m;
+  }
+
+  private qaCell(u: string, date: string) {
+    const rows = this.usageRows(u, date);
+    return rows.find((r) => r.key === 'qa_daily') ?? null;
+  }
+
+  private touchTitle(conv: ConversationRow, title: string) {
+    if ((conv.title == null || conv.title.trim() === '') && title !== '') conv.title = title;
+    conv.updated_at = this.ts();
+  }
+
+  /** 同步临界区，避免单测在 await 处交错。 */
+  beginUserMessage(input: ChatBeginInput): Promise<ChatBeginResult> {
+    return Promise.resolve(this.beginSync(input));
+  }
+
+  private beginSync(input: ChatBeginInput): ChatBeginResult {
+    const conv = this.conversations.find(
+      (c) => c.id === input.conversation_id && c.user_id === input.user_id && !c.deleted_at,
+    );
+    if (!conv) throw new Error('db error 42501');
+    const existing = this.messages.find(
+      (m) => m.user_id === input.user_id && m.client_key === input.client_key,
+    );
+    const usedNow = () => this.qaCell(input.user_id, input.quota_date)?.used ?? 0;
+    if (existing) {
+      return {
+        created: false,
+        stopped: false,
+        quota_exceeded: false,
+        used: usedNow(),
+        message: existing,
+      };
+    }
+    if (
+      this.stopIntents.some((s) => s.user_id === input.user_id && s.client_key === input.client_key)
+    ) {
+      const message = this.insertRow({
+        conversation_id: input.conversation_id,
+        user_id: input.user_id,
+        role: 'user',
+        content: input.content,
+        citations: [],
+        no_kb_hit: false,
+        card_type: null,
+        card_payload: null,
+        feedback: null,
+        model: null,
+        tokens_in: 0,
+        tokens_out: 0,
+        status: 'failed',
+        client_key: input.client_key,
+        qa_hold: 'none',
+        qa_hold_date: null,
+      });
+      this.touchTitle(conv, input.title);
+      return { created: true, stopped: true, quota_exceeded: false, used: 0, message };
+    }
+    if (input.quota_limit <= 0) {
+      return { created: false, stopped: false, quota_exceeded: true, used: 0, message: null };
+    }
+    const rows = this.usageRows(input.user_id, input.quota_date);
+    let cell = rows.find((r) => r.key === 'qa_daily');
+    const used = cell?.used ?? 0;
+    const reserved = cell?.reserved ?? 0;
+    if (used + reserved >= input.quota_limit) {
+      return { created: false, stopped: false, quota_exceeded: true, used, message: null };
+    }
+    if (!cell) {
+      cell = { key: 'qa_daily', used: 0, reserved: 0 };
+      rows.push(cell);
+    }
+    cell.reserved += 1;
+    const message = this.insertRow({
+      conversation_id: input.conversation_id,
+      user_id: input.user_id,
+      role: 'user',
+      content: input.content,
+      citations: [],
+      no_kb_hit: false,
+      card_type: null,
+      card_payload: null,
+      feedback: null,
+      model: null,
+      tokens_in: 0,
+      tokens_out: 0,
+      status: 'ok',
+      client_key: input.client_key,
+      qa_hold: 'held',
+      qa_hold_date: input.quota_date,
+    });
+    this.touchTitle(conv, input.title);
+    return { created: true, stopped: false, quota_exceeded: false, used: cell.used, message };
+  }
+
+  chatStop(userId: string, clientKey: string): Promise<ChatStopResult> {
+    return Promise.resolve(this.stopSync(userId, clientKey));
+  }
+
+  private stopSync(userId: string, clientKey: string): ChatStopResult {
+    const message = this.messages.find((m) => m.user_id === userId && m.client_key === clientKey);
+    if (!message) {
+      this.noteIntent(userId, clientKey);
+      return { status: 'cancelled', message_id: null };
+    }
+    const job = this.bridgeJobs.find((j) => j.idempotency_key === message.id);
+    if (job && (job.status === 'queued' || job.status === 'running')) {
+      job.status = 'cancelled';
+      job.claimed_by = null;
+      job.claim_expires_at = null;
+      this.finishSync(userId, message.id, 0, false);
+      message.status = 'failed';
+      return { status: 'cancelled', message_id: message.id };
+    }
+    if (job) return { status: job.status, message_id: message.id };
+    if (message.qa_hold === 'settled') return { status: 'succeeded', message_id: message.id };
+    if (message.qa_hold === 'released' && message.status === 'ok') {
+      return { status: 'failed', message_id: message.id };
+    }
+    this.noteIntent(userId, clientKey);
+    if (message.status === 'failed' && message.qa_hold !== 'held') {
+      return { status: 'cancelled', message_id: message.id };
+    }
+    this.finishSync(userId, message.id, 0, false);
+    message.status = 'failed';
+    return { status: 'cancelled', message_id: message.id };
+  }
+
+  finishMessageQuota(
+    userId: string,
+    messageId: string,
+    limit: number,
+    commit: boolean,
+  ): Promise<ChatFinishResult> {
+    return Promise.resolve(this.finishSync(userId, messageId, limit, commit));
+  }
+
+  private finishSync(
+    userId: string,
+    messageId: string,
+    limit: number,
+    commit: boolean,
+  ): ChatFinishResult {
+    const message = this.messages.find((m) => m.user_id === userId && m.id === messageId);
+    const cell = message?.qa_hold_date ? this.qaCell(userId, message.qa_hold_date) : null;
+    const remaining = () => Math.max(0, limit - (cell?.used ?? 0) - (cell?.reserved ?? 0));
+    if (!message || message.qa_hold !== 'held') {
+      return { applied: false, remaining: remaining(), warn80: false };
+    }
+    if (cell) {
+      cell.reserved = Math.max(0, cell.reserved - 1);
+      if (commit) cell.used += 1;
+    }
+    message.qa_hold = commit ? 'settled' : 'released';
+    let warn80 = false;
+    if (commit && message.qa_hold_date) {
+      const wk = `${userId}:${message.qa_hold_date}`;
+      const kinds = this.warns.get(wk) ?? [];
+      if (shouldLogWarn80(cell?.used ?? 0, limit, kinds.includes('qa_daily'))) {
+        kinds.push('qa_daily');
+        this.warns.set(wk, kinds);
+        warn80 = true;
+      }
+    }
+    return { applied: true, remaining: remaining(), warn80 };
+  }
+
+  private noteIntent(userId: string, clientKey: string) {
+    if (!this.stopIntents.some((s) => s.user_id === userId && s.client_key === clientKey)) {
+      this.stopIntents.push({ user_id: userId, client_key: clientKey });
+    }
   }
 
   async listMessages(u: string, conversationId: string) {

@@ -1,18 +1,24 @@
 import type {
+  ChatBeginInput,
+  ChatBeginResult,
+  ChatFinishResult,
+  ChatStopResult,
   ConversationQuery,
   ConversationRow,
   JobprepRetryReservation,
+  MessageInsert,
   MessageRow,
   OrganizeOutput,
   OrganizeTaskRow,
   OrganizeTaskType,
+  QaHold,
   QuotaSettle,
   ReservationReleaseReason,
   UploadTextRow,
 } from '../types';
 import { shouldLogWarn80 } from '@/lib/quota-warn';
 import { resolveQaDailyLimit } from '@/server/testConfig/resolve';
-import { SupabaseBase, check, must, q } from './base';
+import { SupabaseBase, check, must, q, type R } from './base';
 
 const TASK_TYPES = new Set<OrganizeTaskType>(['organize', 'split', 'reading_to_entry']);
 const UPLOAD_COLS = 'id,user_id,purpose,parse_status,extracted_text,file_deleted_at';
@@ -552,7 +558,7 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
     return true;
   }
 
-  async insertMessage(row: Omit<MessageRow, 'id' | 'created_at'>): Promise<MessageRow> {
+  async insertMessage(row: MessageInsert): Promise<MessageRow> {
     // message RLS 只核 user_id。插入前用本人客户端核对会话 id 与 user_id，对不上按 42501 拒绝。
     const owned = check(
       await this.db
@@ -604,4 +610,88 @@ export abstract class SupabaseChatRepo extends SupabaseBase {
     check(await this.db.from('message').update({ feedback }).eq('user_id', u).eq('id', id));
     return true;
   }
+
+  async beginUserMessage(input: ChatBeginInput): Promise<ChatBeginResult> {
+    const raw = await this.rpc<Record<string, unknown>>('chat_begin_user_message', {
+      p_user: input.user_id,
+      p_conversation: input.conversation_id,
+      p_content: input.content,
+      p_client_key: input.client_key,
+      p_title: input.title,
+      p_limit: input.quota_limit,
+      p_date: input.quota_date,
+    });
+    return {
+      created: raw.created === true,
+      stopped: raw.stopped === true,
+      quota_exceeded: raw.quota_exceeded === true,
+      used: typeof raw.used === 'number' ? raw.used : 0,
+      message: asChatMessage(raw.message),
+    };
+  }
+
+  async chatStop(userId: string, clientKey: string): Promise<ChatStopResult> {
+    const raw = await this.rpc<{ status?: string; message_id?: string | null }>('chat_stop', {
+      p_user: userId,
+      p_client_key: clientKey,
+    });
+    return { status: raw.status ?? 'cancelled', message_id: raw.message_id ?? null };
+  }
+
+  async finishMessageQuota(
+    userId: string,
+    messageId: string,
+    limit: number,
+    commit: boolean,
+  ): Promise<ChatFinishResult> {
+    const raw = await this.rpc<{ applied?: boolean; remaining?: number; warn80?: boolean }>(
+      'chat_qa_finish',
+      { p_message: messageId, p_user: userId, p_commit: commit, p_limit: limit },
+    );
+    return {
+      applied: raw.applied === true,
+      remaining: typeof raw.remaining === 'number' ? raw.remaining : 0,
+      warn80: raw.warn80 === true,
+    };
+  }
+
+  private async rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+    const res = (await this.svc.rpc(fn, args)) as R<T>;
+    if (res.error) {
+      if (res.error.code === '42501') throw new Error('db error 42501');
+      throw new Error(`db error ${res.error.code ?? 'unknown'}`);
+    }
+    if (res.data === null || res.data === undefined) throw new Error('db error no_data');
+    return res.data;
+  }
+}
+
+function asChatMessage(raw: unknown): MessageRow | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const m = raw as Partial<MessageRow>;
+  if (!m.id || !m.conversation_id || !m.user_id || !m.role || m.content === undefined) return null;
+  const hold: QaHold =
+    m.qa_hold === 'held' || m.qa_hold === 'released' || m.qa_hold === 'settled'
+      ? m.qa_hold
+      : 'none';
+  return {
+    id: m.id,
+    conversation_id: m.conversation_id,
+    user_id: m.user_id,
+    role: m.role,
+    content: m.content,
+    citations: Array.isArray(m.citations) ? m.citations : [],
+    no_kb_hit: m.no_kb_hit ?? false,
+    card_type: m.card_type ?? null,
+    card_payload: m.card_payload ?? null,
+    feedback: m.feedback ?? null,
+    model: m.model ?? null,
+    tokens_in: m.tokens_in ?? 0,
+    tokens_out: m.tokens_out ?? 0,
+    status: m.status === 'interrupted' || m.status === 'failed' ? m.status : 'ok',
+    created_at: m.created_at ?? '',
+    client_key: m.client_key ?? null,
+    qa_hold: hold,
+    qa_hold_date: m.qa_hold_date ?? null,
+  };
 }
