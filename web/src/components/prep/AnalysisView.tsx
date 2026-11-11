@@ -1,5 +1,4 @@
 'use client';
-import { XiaojiPose } from '@/components/ui/Xiaoji';
 import { t } from '@/lib/i18n';
 import type { PrepCard } from '@/lib/prep/types';
 import { TRACK } from './model';
@@ -53,17 +52,10 @@ function TruthBoard({ truth }: { truth: Truth | undefined }) {
 }
 
 export function AnalysisView({ card }: { card: PrepCard }) {
-  const running = card.phase === 'running' || card.analyze_status === 'generating';
   const hard = card.breakdown?.skills?.filter((s) => s.kind === 'hard') ?? [];
   const soft = card.breakdown?.skills?.filter((s) => s.kind !== 'hard') ?? [];
   return (
     <div>
-      {running && (
-        <div data-cell="J4" className="mb-4 flex items-center gap-3">
-          <XiaojiPose pose="think" size={96} />
-          <p data-copy-key="prep.generating">{t('prep.generating')}</p>
-        </div>
-      )}
       {card.analyze_status === 'failed' && (
         <p data-cell="J5" data-copy-key="prep.failed" className="mb-3 text-sm text-fg-2">
           {t('prep.failed')}

@@ -147,7 +147,8 @@ describe('面试准备页面', () => {
     select(card.id!);
     renderApp(<PrepApp pollMs={20} />);
     fireEvent.click(await screen.findByTestId('generate'));
-    expect(await screen.findByText(t('prep.generating'))).toBeTruthy();
+    expect(await screen.findByText(t('prep.generating_update'))).toBeTruthy();
+    expect(document.body.textContent).not.toContain('大约需要 1 分钟');
     await waitFor(() => expect(screen.getByTestId('breakdown')).toBeTruthy(), { timeout: 8000 });
     expect(screen.getAllByText(/硬实力/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/软实力/).length).toBeGreaterThan(0);
@@ -413,8 +414,11 @@ describe('面试准备页面', () => {
     await request('post', '/job-cards/{jobCardId}/breakdown', { params: { jobCardId: card.id! } });
     select(card.id!);
     renderApp(<PrepApp pollMs={5000} />);
-    expect(await screen.findByText(t('prep.task_in_progress'))).toBeTruthy();
-    expect((screen.getByTestId('generate') as HTMLButtonElement).disabled).toBe(true);
+    expect(await screen.findByText(/已进行 \d+ 分 \d+ 秒/)).toBeTruthy();
+    expect(screen.getByTestId('stop-generate').textContent).toBe(t('common.stop'));
+    expect(screen.queryByText(t('prep.task_in_progress'))).toBeNull();
+    expect(document.body.textContent).not.toContain('大约需要 1 分钟');
+    expect(screen.queryByTestId('generate')).toBeNull();
     expect(screen.queryByTestId('retry-step')).toBeNull();
   });
 
@@ -500,15 +504,19 @@ describe('面试准备页面', () => {
     const first = renderApp(<PrepApp pollMs={1000} />);
     await waitFor(() => {
       expect(detailGets()).toBeGreaterThan(0);
-      expect(screen.getByText(t('prep.generating'))).toBeTruthy();
+      expect(screen.getByText(/已进行 \d+ 分 \d+ 秒/)).toBeTruthy();
     });
+    expect(screen.queryByText(t('prep.failed'))).toBeNull();
+    expect(document.body.textContent).not.toContain('大约需要 1 分钟');
     const mid = detailGets();
     expect(screen.queryByTestId('breakdown')).toBeNull();
     first.unmount();
     renderApp(<PrepApp pollMs={30} />);
     await waitFor(() => expect(screen.getByTestId('breakdown')).toBeTruthy(), { timeout: 8000 });
     expect(detailGets()).toBeGreaterThan(mid);
-    expect(screen.queryByTestId('generate')?.textContent).toContain('重新生成');
+    await waitFor(() => expect(screen.getByTestId('generate').textContent).toContain('重新生成'), {
+      timeout: 8000,
+    });
     spy.mockRestore();
   });
 

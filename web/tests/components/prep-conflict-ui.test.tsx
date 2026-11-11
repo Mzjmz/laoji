@@ -155,12 +155,14 @@ describe('岗位卡冲突与重新生成确认', () => {
 
     await waitFor(() => {
       expect(posts.length).toBe(before + 1);
-      expect(copyNode('J24', 'prep.task_in_progress')?.textContent).toContain(
-        t('prep.task_in_progress'),
-      );
-      expect(generateButton().disabled).toBe(true);
+      expect(screen.getByTestId('inline-error').textContent).toContain(t('prep.task_in_progress'));
+      expect(screen.queryByTestId('generate')).toBeNull();
     });
     expect(posts.at(-1)).toMatch(/\/breakdown$/);
+    expect(copyNode('J24', 'prep.task_in_progress')).toBeNull();
+    expect(screen.getByTestId('prep-running').textContent).toMatch(/已进行 \d+ 分 \d+ 秒/);
+    expect(screen.getByTestId('prep-running').textContent).not.toContain('1 分钟');
+    expect(screen.getByTestId('stop-generate').textContent).toBe(t('common.stop'));
     expect(
       document.querySelector('[role="status"][data-copy-key="prep.task_in_progress"]')?.textContent,
     ).toContain(t('prep.task_in_progress'));

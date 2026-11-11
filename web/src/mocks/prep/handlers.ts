@@ -253,6 +253,20 @@ export const prepHandlers: HttpHandler[] = [
     const scenario = scenarioOf(request);
     return retryStep(cards.get(String(params.jobCardId)), scenario);
   }),
+  // 与 POST /cancel 一样：进行中只回当前卡，不在这里改成失败。没有可取消的任务是 409。
+  http.post(p('/job-cards/:jobCardId/cancel'), ({ params }) => {
+    const rec = cards.get(String(params.jobCardId));
+    if (!rec) return err(404, 'NOT_FOUND');
+    const c = rec.card;
+    const steps = c.step_status;
+    const open =
+      c.phase === 'running' ||
+      c.analyze_status === 'generating' ||
+      c.questions_status === 'generating' ||
+      (!!steps && Object.values(steps).some((status) => status === 'running'));
+    if (!open) return err(409, 'STATE_CONFLICT', { reason: 'cancelled' });
+    return HttpResponse.json(publish(rec), { status: 202 });
+  }),
   http.post(p('/job-cards/:jobCardId/questions'), ({ params, request }) => {
     noteBrowserFeatures(request);
     // 开关关闭一律 403。scenario=ok 也不放行。状态与 respond.ts FEATURE_DISABLED 一致。

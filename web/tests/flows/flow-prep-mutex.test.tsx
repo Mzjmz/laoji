@@ -192,16 +192,18 @@ describe('同卡预留互斥跨页', () => {
 
     fireEvent.click(within(analysis.container).getByTestId('generate'));
     await waitFor(() => {
-      expect(
-        analysis.container.querySelector('[data-cell="J24"][data-copy-key="prep.task_in_progress"]')
-          ?.textContent,
-      ).toBe(t('prep.task_in_progress'));
+      expect(within(analysis.container).getByTestId('prep-running').textContent).toMatch(
+        /已进行 \d+ 分 \d+ 秒/,
+      );
     });
+    expect(analysis.container.querySelector('[data-copy-key="prep.task_in_progress"]')).toBeNull();
+    expect(analysis.container.textContent).not.toContain('大约需要 1 分钟');
     const held = mockPrep.reservation(cardId);
     expect(held).toMatchObject({ status: 'reserved', phase: 'running' });
     expect(breakdowns).toEqual([expect.objectContaining({ status: 202, phase: 'running' })]);
-    expect((within(analysis.container).getByTestId('generate') as HTMLButtonElement).disabled).toBe(
-      true,
+    expect(within(analysis.container).queryByTestId('generate')).toBeNull();
+    expect(within(analysis.container).getByTestId('stop-generate').textContent).toBe(
+      t('common.stop'),
     );
     expect(matchGenerate.disabled).toBe(false);
 

@@ -57,6 +57,10 @@ export const generateMatch = (jobCardId: string, opts: Call = {}) =>
 export const retryStep = (jobCardId: string, opts: Call = {}) =>
   request<JobCard>('post', '/job-cards/{jobCardId}/retry', { params: idOf(jobCardId), ...opts });
 
+/** POST /job-cards/{jobCardId}/cancel。202 返回当前卡片；没有可取消的任务是 409。 */
+export const cancelJobCard = (jobCardId: string, opts: Call = {}) =>
+  request<JobCard>('post', '/job-cards/{jobCardId}/cancel', { params: idOf(jobCardId), ...opts });
+
 /** POST /job-cards/{jobCardId}/questions。202。 */
 export const generateQuestions = (jobCardId: string, opts: Call = {}) =>
   request<JobCard>('post', '/job-cards/{jobCardId}/questions', {
