@@ -8,6 +8,7 @@
  */
 import { expect, test, type Page, type Response, type Route } from '@playwright/test';
 import { loginOnboarded } from './helpers/login';
+import { openSettings } from './helpers/shell';
 
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
 /** 岗位卡弹层在 720 高时页脚会落到视口外。 */
@@ -254,10 +255,7 @@ test('AC-16-1 public config 返回 qa_daily=5，刷新后额度卡上限显示 5
   page.on('response', onQuota);
 
   await loginOnboarded(page);
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '设置', exact: true })
-    .click();
+  await openSettings(page);
   const card = page.getByRole('region', { name: '今日剩余额度' });
   const qa = card.locator('[data-quota-row="qa_daily"]');
   await expect(qa).toHaveAttribute('data-limit', '50');

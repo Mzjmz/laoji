@@ -7,6 +7,7 @@
  */
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { OTP, verify } from './helpers/login';
+import { openSettings } from './helpers/shell';
 
 const BIGDATA_CATEGORIES = [
   'Hadoop/HDFS',
@@ -171,10 +172,7 @@ test('AC-03-2 跳过只留下读书空间，P04 空态，再次登录不再进�
   await expect(page.getByTestId('entry-card')).toHaveCount(0);
   await expect(page.getByText('还没有空间，先建一个吧')).toHaveCount(0);
 
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '设置', exact: true })
-    .click();
+  await openSettings(page);
   await expect(page.getByRole('heading', { name: '账号', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '退出登录' }).click();
   await page

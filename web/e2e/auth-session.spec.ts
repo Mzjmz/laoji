@@ -1,10 +1,11 @@
 /**
  * T41-04：/settings 登出、access 过期后自动 refresh、refresh 401 回登录。
  * 浏览器 MSW（playwright.config.ts）。登录复用 e2e/helpers/login.ts。
- * 设置页只用 getByRole。请求头加在页面 fetch 上，交给已有的 MSW。
+ * 设置页内容用 getByRole。入口在顶栏用户菜单。请求头加在页面 fetch 上，交给已有的 MSW。
  */
 import { expect, test, type Page } from '@playwright/test';
 import { loginOnboarded, OTP } from './helpers/login';
+import { openSettings as openSettingsMenu } from './helpers/shell';
 const ARM_KEY = 'laoji:e2e:arm';
 const EPOCH_KEY = 'laoji:e2e:epoch';
 const LOG_KEY = 'laoji:e2e:log';
@@ -131,10 +132,7 @@ async function readLog(page: Page): Promise<Hit[]> {
 }
 
 async function openSettings(page: Page) {
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '设置', exact: true })
-    .click();
+  await openSettingsMenu(page);
   await expect.poll(() => new URL(page.url()).pathname).toBe('/settings');
   await expect(page.getByRole('heading', { name: '账号', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible();

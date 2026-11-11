@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { type Download, type Page } from '@playwright/test';
 import { expect, test } from './account';
 import { loadIsolatedGate } from './isolated-env';
+import { openSettings } from './open-settings';
 
 const PORT = 38102;
 const API_PORT = loadIsolatedGate().apiPort;
@@ -225,10 +226,7 @@ test('邮件登录到知识库 ZIP 再登录', async ({ page, account }) => {
   });
 
   await test.step('导出前额度未扣', async () => {
-    await page
-      .getByRole('navigation', { name: '主导航' })
-      .getByRole('link', { name: '设置' })
-      .click();
+    await openSettings(page);
     const before = await quota(page);
     if (before.used !== '0' || before.reserved !== '0') {
       throw new Error(`quota before used=${before.used} reserved=${before.reserved}`);

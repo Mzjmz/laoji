@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Download, type Page, type Response } from '@playwright/test';
 import { loginOnboarded } from './helpers/login';
+import { openSettings } from './helpers/shell';
 
 const SIG_CENTRAL = 0x02014b50;
 const SIG_EOCD = 0x06054b50;
@@ -211,10 +212,7 @@ async function seedSpaces(page: Page, spaces: SpaceSeed[]): Promise<Seeded[]> {
 }
 
 async function openExport(page: Page) {
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '设置', exact: true })
-    .click();
+  await openSettings(page);
   await expect(page.getByRole('heading', { name: '账号', exact: true })).toBeVisible();
   await page.getByRole('link', { name: '数据导出' }).click();
   await expect(page.getByRole('heading', { name: '数据导出' })).toBeVisible();
@@ -352,10 +350,7 @@ test('AC-16-3 page.clock 跨过 Asia/Shanghai 0 点后设置页已用归零', as
   await installFetchArm(page, true);
   await page.clock.install({ time: new Date(BEFORE_RESET) });
   await loginOnboarded(page);
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '设置', exact: true })
-    .click();
+  await openSettings(page);
   await expect(page.getByRole('heading', { name: '账号', exact: true })).toBeVisible();
   const card = page.getByRole('region', { name: '今日剩余额度' });
   await expect(card.getByTestId('quota-reset')).toContainText('0 点（北京时间）');

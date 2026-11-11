@@ -6,6 +6,7 @@
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { t } from '@/lib/i18n';
 import { loginOnboarded } from './helpers/login';
+import { openSettings as openSettingsMenu } from './helpers/shell';
 
 /** 附录 F profile.nickname_too_long。 */
 const NICK_TEXT = t('profile.nickname_too_long');
@@ -36,10 +37,7 @@ function api(response: Response, method: string, path: string) {
 }
 
 async function openSettings(page: Page) {
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '设置', exact: true })
-    .click();
+  await openSettingsMenu(page);
   await expect(page.getByRole('heading', { name: '账号', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: '昵称' })).toBeVisible();
 }

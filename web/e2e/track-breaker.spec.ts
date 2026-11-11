@@ -10,6 +10,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { COPY } from '@/lib/generated/error-map';
 import { FRONTEND_EVENTS, type FrontendEvent } from '@/lib/track';
 import { loginOnboarded } from './helpers/login';
+import { openSettings as openSettingsMenu } from './helpers/shell';
 
 const EMAIL = 'old@example.com';
 const SEARCH_QUERY = 'jd_text resume_snapshot secret@search.example 检索正文';
@@ -113,7 +114,7 @@ async function readCard(page: Page): Promise<CardRow[]> {
 }
 
 async function openSettings(page: Page) {
-  await page.getByRole('link', { name: '设置' }).click();
+  await openSettingsMenu(page);
   await expect(page.getByRole('heading', { name: '账号' })).toBeVisible();
   await expect(page.locator('[data-quota-row="qa_daily"]')).toBeVisible();
 }

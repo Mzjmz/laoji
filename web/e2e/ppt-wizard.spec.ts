@@ -7,6 +7,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { COPY } from '@/lib/generated/error-map';
 import { loginOnboarded } from './helpers/login';
+import { pptDailyBadge } from './helpers/shell';
 
 const PAGES_RANGE = COPY['ppt.pages_range'];
 const STALE = COPY['ppt.stale'];
@@ -208,7 +209,7 @@ test('AC-12-7 当天已生成 3 次时生成按钮置灰并提示 quota.exhauste
   await page.setExtraHTTPHeaders({ 'x-ppt-e2e': 'quota' });
   await loginOnboarded(page);
   const root = await openReading(page);
-  await expect(root.getByText('PPT 生成 今日剩余 0/3')).toBeVisible();
+  await expect(pptDailyBadge(page)).toHaveText('PPT 生成 今日剩余 0/3');
   await root.getByRole('button', { name: '第1章' }).click();
   await confirmScope(root);
   await toOutline(root);

@@ -14,6 +14,7 @@ import {
   type Response,
 } from '@playwright/test';
 import { loginOnboarded } from './helpers/login';
+import { pptDailyBadge } from './helpers/shell';
 
 const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 /** 附录 F ppt.link_expired。 */
@@ -227,7 +228,9 @@ test('完成页再次点下载会重新获取链接，ppt_daily 不增加', asyn
   await expect(button).toBeVisible();
   await expect.poll(() => quota.length, { timeout: 20_000 }).toBeGreaterThan(0);
   const before = { ...quota[quota.length - 1]! };
-  await expect(root).toContainText(`PPT 生成 今日剩余 ${before.remaining}/${before.limit}`);
+  await expect(pptDailyBadge(page)).toHaveText(
+    `PPT 生成 今日剩余 ${before.remaining}/${before.limit}`,
+  );
 
   const mark = calls.length;
   await acceptPptx(page);
@@ -257,7 +260,9 @@ test('完成页再次点下载会重新获取链接，ppt_daily 不增加', asyn
     expect(row.remaining).toBe(before.remaining);
     expect(row.limit).toBe(before.limit);
   }
-  await expect(root).toContainText(`PPT 生成 今日剩余 ${before.remaining}/${before.limit}`);
+  await expect(pptDailyBadge(page)).toHaveText(
+    `PPT 生成 今日剩余 ${before.remaining}/${before.limit}`,
+  );
 });
 
 test('生成超过 7 天显示 ppt.link_expired', async ({ page }) => {
