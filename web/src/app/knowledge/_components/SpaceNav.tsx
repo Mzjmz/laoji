@@ -6,6 +6,7 @@ import { AchievementSoon } from '@/components/achievement/AchievementSoon';
 import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useCategories, useSpaces } from '@/lib/knowledge/queries';
 import { LoadFailed } from './LoadFailed';
@@ -38,10 +39,13 @@ export function SpaceNav() {
       <div>
         <h2 className="mb-2 text-xs text-fg-3">空间</h2>
         {spaces.isPending ? (
-          <div data-testid="spaces-skeleton" className="flex flex-col gap-2">
+          <div data-testid="spaces-skeleton" aria-busy="true" className="flex flex-col gap-2">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-10" />
             ))}
+            <span className="sr-only" role="status">
+              {t('common.loading')}
+            </span>
           </div>
         ) : spaces.isError ? (
           <LoadFailed testId="spaces-failed" onRetry={() => void spaces.refetch()} />
@@ -94,10 +98,13 @@ export function SpaceNav() {
         <div>
           <h2 className="mb-2 text-xs text-fg-3">分类</h2>
           {cats.isPending ? (
-            <div data-testid="categories-skeleton" className="flex flex-col gap-2">
+            <div data-testid="categories-skeleton" aria-busy="true" className="flex flex-col gap-2">
               {[0, 1, 2].map((i) => (
                 <Skeleton key={i} className="h-8" />
               ))}
+              <span className="sr-only" role="status">
+                {t('common.loading')}
+              </span>
             </div>
           ) : cats.isError ? (
             <LoadFailed testId="categories-failed" onRetry={() => void cats.refetch()} />

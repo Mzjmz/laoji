@@ -85,6 +85,7 @@ export function EntryEditor({ entryId }: { entryId: string }) {
             type="button"
             data-testid="save"
             disabled={!ed.titleOk || ed.saving || titleTooLong || pointTooLong}
+            aria-busy={ed.saving || undefined}
             onClick={() => {
               if (titleTooLong || pointTooLong) return;
               void ed.save();

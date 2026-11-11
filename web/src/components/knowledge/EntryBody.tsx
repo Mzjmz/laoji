@@ -6,7 +6,7 @@ import { t } from '@/lib/i18n';
 
 function MarkdownLoading() {
   return (
-    <p data-copy-key="common.loading" className="text-sm text-fg-3">
+    <p data-copy-key="common.loading" role="status" className="text-sm text-fg-3">
       {t('common.loading')}
     </p>
   );

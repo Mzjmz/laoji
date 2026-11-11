@@ -88,7 +88,7 @@ export function TemplateStep({
           className="flex flex-col items-center gap-2 py-2"
         >
           <XiaojiPose pose="think" size={64} />
-          <p data-copy-key="common.loading" className="text-sm text-fg-2">
+          <p data-copy-key="common.loading" role="status" className="text-sm text-fg-2">
             {t('common.loading')}
           </p>
         </div>
