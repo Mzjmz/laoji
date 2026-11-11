@@ -125,12 +125,11 @@ function assertStepOrder() {
 }
 
 function expectQuestionsClosed() {
-  const step = screen.getByTestId('step-2');
-  expect(step.tagName).toBe('SPAN');
-  expect(step.getAttribute('aria-disabled')).toBe('true');
-  expect(step.getAttribute('data-coming-soon')).toBe('true');
-  expect(step.closest('a, button')).toBeNull();
-  expect(step.textContent).toContain(t('prep.coming_soon'));
+  expect(screen.queryByTestId('step-2')).toBeNull();
+  const row = screen.getByTestId('steps-locked');
+  expect(row.getAttribute('aria-disabled')).toBe('true');
+  expect(row.closest('a, button')).toBeNull();
+  expect(row.textContent).toContain(t('prep.steps_locked'));
   const hrefs = [...document.querySelectorAll('a')].map((a) => a.getAttribute('href'));
   expect(hrefs).not.toContain('/prep/questions');
 }
@@ -251,7 +250,7 @@ describe('岗位准备三步主流程', () => {
     expect(mockPrep.events().some((ev) => ev.name === 'questions_generate')).toBe(false);
     expectQuestionsClosed();
     const before = urls.filter((url) => url.includes('/questions')).length;
-    fireEvent.click(screen.getByTestId('step-2'));
+    fireEvent.click(screen.getByTestId('steps-locked'));
     expect(urls.filter((url) => url.includes('/questions')).length).toBe(before);
     const cfg = await request<{ feature_questions_enabled?: boolean }>('get', '/config/public');
     expect(cfg.feature_questions_enabled).toBe(false);

@@ -319,16 +319,14 @@ describe('AC-09-12 五步灰态', () => {
   it('③④⑤及②灰态标即将开放、不可点、无「二期」', async () => {
     view(<PrepApp pollMs={20} />);
     await screen.findByTestId('prep-app');
-    for (const n of [2, 3, 4, 5]) {
-      const step = screen.getByTestId(`step-${n}`);
-      expect(step.tagName).toBe('SPAN');
-      expect(step.getAttribute('aria-disabled')).toBe('true');
-      expect(step.getAttribute('data-coming-soon')).toBe('true');
-      expect(step.querySelector('[data-copy-key="prep.coming_soon"]')?.textContent).toBe(
-        t('prep.coming_soon'),
-      );
-    }
+    const row = await screen.findByTestId('steps-locked');
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(row.getAttribute('data-copy-key')).toBe('prep.steps_locked');
+    expect(row.textContent).toBe(t('prep.steps_locked'));
+    expect(screen.queryByTestId('step-2')).toBeNull();
+    expect(screen.queryByTestId('step-3')).toBeNull();
     expect(document.body.textContent).not.toContain('二期');
+    expect(document.body.textContent).not.toContain('清单都 ready');
   });
   it('直接访问 prep-03 路由在押题开关关闭时重定向到 /prep', async () => {
     replace.mockClear();

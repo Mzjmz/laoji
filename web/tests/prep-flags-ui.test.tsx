@@ -284,14 +284,12 @@ describe('AC-09-44 押题开关关闭', () => {
     const card = mockPrep.seed({ title: '押题关' });
     select(card.id!);
     renderApp(<PrepApp pollMs={20} />);
-    const step = await screen.findByTestId('step-2');
+    const step = await screen.findByTestId('steps-locked');
     await waitFor(() => expect(publicConfigGets).toBeGreaterThan(0));
-    expect(step.tagName).toBe('SPAN');
+    expect(screen.queryByTestId('step-2')).toBeNull();
     expect(step.getAttribute('aria-disabled')).toBe('true');
-    expect(step.getAttribute('data-coming-soon')).toBe('true');
-    expect(step.textContent).toContain('面试押题');
-    expect(step.textContent).toContain(t('prep.coming_soon'));
-    expect(step.querySelector('a,button')).toBeNull();
+    expect(step.textContent).toBe(t('prep.steps_locked'));
+    expect(step.closest('a, button')).toBeNull();
     const before = generateCalls.length;
     fireEvent.click(step);
     await waitFor(() => expect(generateCalls.slice(before)).toEqual([]));
@@ -317,7 +315,8 @@ describe('AC-09-44 押题开关关闭', () => {
     expect(detail.questions_status ?? 'none').toBe('none');
     expect(detail.generic_questions ?? false).toBe(false);
     expect(mockPrep.events().some((event) => event.name === 'questions_generate')).toBe(false);
-    expect(screen.getByTestId('step-2').getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByTestId('step-2')).toBeNull();
+    expect(screen.getByTestId('steps-locked').getAttribute('aria-disabled')).toBe('true');
     expect(mockPrep.quota().used).toBe(1);
   });
 });

@@ -111,7 +111,8 @@ describe('prep-03 押题页', () => {
     expect(replace).not.toHaveBeenCalled();
     expect(screen.getByTestId('step-2').tagName).toBe('A');
     expect(screen.getByTestId('step-2').getAttribute('href')).toBe('/prep/questions');
-    expect(screen.getByTestId('step-3').tagName).toBe('SPAN');
+    expect(screen.queryByTestId('step-3')).toBeNull();
+    expect(screen.getByTestId('steps-locked').textContent).toBe(t('prep.steps_locked'));
     expect(document.body.textContent).not.toContain('二期');
 
     const groups = QUESTION_CATEGORIES.map((category) =>

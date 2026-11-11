@@ -223,6 +223,7 @@ describe('AC-09-40 部分失败时保留成功步、失败步可重试、跳过�
     await screen.findByText(t('prep.step_failed'));
     expectOnlyPrepTabs();
     expect(screen.getByTestId('card-stage').textContent).not.toContain(t('prep.coming_soon'));
+    expect(screen.queryByTestId('step-3')).toBeNull();
     const before = posts.length;
     const row = screen.getByTestId('tab-analysis').parentElement;
     if (row) fireEvent.click(row);

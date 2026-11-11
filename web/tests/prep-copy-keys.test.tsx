@@ -24,6 +24,8 @@ const APPENDIX_F_PREP = [
   'prep.no_card',
   'prep.jd_too_short',
   'prep.generating',
+  'prep.steps_locked',
+  'prep.progress_rule',
   'prep.generating_update',
   'prep.failed',
   'prep.circuit_open',
@@ -179,7 +181,10 @@ describe('附录 F prep.*：PrepApp 六态的 data-copy-key', () => {
     renderApp(<PrepApp pollMs={60_000} />);
     expect(await screen.findByTestId('breakdown')).toBeTruthy();
     await waitFor(() =>
-      expect(document.querySelector('[data-copy-key="prep.coming_soon"]')).toBeTruthy(),
+      expect(document.querySelector('[data-copy-key="prep.steps_locked"]')).toBeTruthy(),
+    );
+    expect(document.querySelector('[data-copy-key="prep.progress_rule"]')?.textContent).toBe(
+      t('prep.progress_rule'),
     );
     absent([
       'prep.failed',
@@ -299,7 +304,7 @@ describe('附录 F prep.*：PrepApp 六态的 data-copy-key', () => {
     await waitFor(() =>
       expect(document.querySelector('[data-copy-key="common.elapsed"]')).toBeTruthy(),
     );
-    expect(document.querySelector('[data-copy-key="prep.generating_update"]')).toBeTruthy();
+    expect(document.querySelectorAll('[data-copy-key="prep.generating_update"]')).toHaveLength(1);
     expect(document.querySelector('[data-copy-key="common.stop"]')).toBeTruthy();
     expect(document.body.textContent).not.toContain('大约需要 1 分钟');
     absent([

@@ -137,8 +137,9 @@ describe('面试准备页面', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存并解析' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getAllByText('数据开发').length).toBeGreaterThan(0);
-    expect(screen.getByTestId('step-2').tagName).toBe('SPAN');
-    expect(screen.getByTestId('step-5').textContent).toContain(t('prep.coming_soon'));
+    expect(screen.queryByTestId('step-2')).toBeNull();
+    expect(screen.getByTestId('steps-locked').textContent).toBe(t('prep.steps_locked'));
+    expect(document.body.textContent).not.toContain('清单都 ready');
     expect(document.body.textContent).not.toContain('二期');
   });
 

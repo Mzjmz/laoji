@@ -212,7 +212,7 @@ describe('quota_blocked_click', () => {
     renderWithProviders(<PrepApp />);
     await screen.findByTestId('prep-steps');
     _resetTrack();
-    for (const step of [2, 3, 4, 5]) fireEvent.click(screen.getByTestId(`step-${step}`));
+    fireEvent.click(screen.getByTestId('steps-locked'));
     expect(blocked()).toEqual([]);
   });
 });
