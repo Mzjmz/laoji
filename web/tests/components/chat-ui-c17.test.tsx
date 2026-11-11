@@ -2,7 +2,7 @@
 /** C-17：乐观气泡、空会话、超时与 502/503 只出现一次、停止 abort。 */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { COPY } from '@/lib/generated/error-map';
 import { USER_STOP_REASON } from '@/lib/api/client';
 import { clearHiddenMemory, createConversation, updateConversation } from '@/lib/chat/api';
@@ -106,6 +106,79 @@ describe('C-17', () => {
     cleanup();
     renderChat();
     await screen.findByRole('button', { name: '留下' });
+    expect(screen.queryByRole('button', { name: '未命名' })).toBeNull();
+  });
+  it('新会话首句 JSON 500 不留空未命名，刷新后仍没有', async () => {
+    server.use(http.post(MSG, () => err(500, 'INTERNAL_ERROR')));
+    await openKept();
+    send('普通五百');
+    const alert = await screen.findByRole('alert');
+    expect(alert.getAttribute('data-copy-key')).toBe('common.error');
+    expect(alert.textContent).toBe(COPY['common.error']);
+    await waitFor(() => {
+      expect(mockChat.state.convs.filter((row) => !row.deleted && !row.title)).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: '未命名' })).toBeNull();
+    });
+    expect(document.querySelectorAll('[data-copy-key="common.error"]')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '留下' })).toBeTruthy();
+    sessionStorage.removeItem(HIDDEN);
+    clearHiddenMemory();
+    cleanup();
+    renderChat();
+    await screen.findByRole('button', { name: '留下' });
+    expect(screen.queryByRole('button', { name: '未命名' })).toBeNull();
+    expect(mockChat.state.convs.filter((row) => !row.deleted && !row.title)).toHaveLength(0);
+  });
+  it('已有消息的会话遇 JSON 500 仍保留', async () => {
+    const c = await createConversation({ type: 'chat' });
+    await updateConversation(c.id!, { title: '已有' });
+    mockChat.state.messages.push({
+      id: crypto.randomUUID(),
+      conversation_id: c.id!,
+      role: 'user',
+      content: '原先那句',
+      status: 'ok',
+      created_at: new Date().toISOString(),
+    } as (typeof mockChat.state.messages)[number]);
+    server.use(http.post(MSG, () => err(500, 'INTERNAL_ERROR')));
+    nav.reset(`c=${c.id}`);
+    renderChat();
+    await screen.findByRole('button', { name: '已有' });
+    send('再失败一次');
+    expect((await screen.findByRole('alert')).getAttribute('data-copy-key')).toBe('common.error');
+    await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeTruthy());
+    expect(mockChat.state.convs.find((row) => row.id === c.id)?.deleted).toBeFalsy();
+    expect(screen.getByRole('button', { name: '已有' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '未命名' })).toBeNull();
+    expect(document.querySelectorAll('[data-copy-key="common.error"]')).toHaveLength(1);
+  });
+  it('首句已落库后再遇 JSON 500 不删该会话', async () => {
+    server.use(http.post(MSG, ({ params }) => {
+      const convId = String(params.conversationId);
+      const conv = mockChat.state.convs.find((row) => row.id === convId);
+      if (conv && !conv.title) conv.title = '关于已落下';
+      mockChat.state.messages.push({
+        id: crypto.randomUUID(),
+        conversation_id: convId,
+        role: 'user',
+        content: '已经落下',
+        status: 'ok',
+        created_at: new Date().toISOString(),
+      } as (typeof mockChat.state.messages)[number]);
+      return err(500, 'INTERNAL_ERROR');
+    }));
+    renderChat();
+    await screen.findByText('想聊点什么？');
+    send('已经落下');
+    await screen.findByRole('alert');
+    await screen.findByRole('button', { name: '关于已落下' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    const kept = mockChat.state.convs.find((row) => row.title === '关于已落下');
+    expect(kept?.deleted).toBeFalsy();
+    expect(mockChat.state.messages.some((m) => m.conversation_id === kept?.id)).toBe(true);
+    expect(screen.getByRole('button', { name: '关于已落下' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '未命名' })).toBeNull();
   });
   it('504 与非 JSON 502/503 都只显示一处', async () => {
