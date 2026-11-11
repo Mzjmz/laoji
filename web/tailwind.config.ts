@@ -69,6 +69,9 @@ export default {
     },
     fontFamily: { ui: c('font-ui'), num: c('font-num') },
     extend: {
+      width: {
+        58: 'var(--shell-nav-expanded)',
+      },
       keyframes: {
         shake: {
           '0%,100%': { transform: 'translateX(0)' },

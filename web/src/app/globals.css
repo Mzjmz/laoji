@@ -50,7 +50,25 @@
     0 1px 2px rgba(0, 0, 0, 0.08), 0 6px 12px -6px rgba(0, 0, 0, 0.22);
   --rail-active: inset 4px 0 0 var(--primary);
   --ring-focus: 0 0 0 2px var(--primary);
+  --shell-header-height: 56px;
+  --shell-nav-expanded: 232px;
+  --shell-nav-collapsed: 56px;
+  --shell-chat-list: 280px;
+  --shell-prep-list: 320px;
+  --shell-aside: 320px;
+  --shell-nav-text: 56px;
+  --shell-topbar-pad: 16px;
+  --chat-col: calc(100% - 32px);
+  --chat-user-bubble: 85%;
+  --chat-assist-bubble: 80%;
+  --z-content: 0;
+  --z-sticky: 10;
+  --z-menu: 20;
+  --z-toast: 30;
+  --z-dialog: 40;
 }
+@media (min-width: 1280px) { :root { --chat-col: 720px; --chat-user-bubble: 72%; } }
+@media (min-width: 1920px) { :root { --chat-col: 800px; } }
 body {
   background: var(--bg);
   color: var(--ink);
