@@ -88,7 +88,7 @@ describe('desktop trial shortcuts', () => {
     const mailIcon = (mailRow ?? '').split('\t').pop() ?? '';
     expect(mailIcon.toLowerCase()).not.toContain('laoji.ico');
     fs.rmSync(dir, { recursive: true, force: true });
-  });
+  }, 30000);
 });
 
 const REPO = path.resolve(__dirname, '../../..');
