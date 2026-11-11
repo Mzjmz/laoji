@@ -385,13 +385,32 @@ export interface Repo {
     input_ref: Record<string, unknown>;
     output: OrganizeOutput;
     model: string | null;
+    /** 缺省 succeeded，finished_at 为现在。running 不写 finished_at。 */
+    status?: TaskStatus;
+    error?: string | null;
   }): Promise<OrganizeTaskRow>;
+  /** 只改已有列。找不到返回 null。succeeded 会把 error 清掉。 */
+  updateOrganizeTask(
+    userId: string,
+    id: string,
+    patch: {
+      type?: OrganizeTaskType;
+      output?: OrganizeOutput;
+      status?: TaskStatus;
+      error?: string | null;
+      model?: string | null;
+    },
+  ): Promise<OrganizeTaskRow | null>;
   getOrganizeTask(userId: string, id: string): Promise<OrganizeTaskRow | null>;
   /**
    * 本人尚未确认的整理任务。status=succeeded，confirmed 不为 true，
    * type 为 organize / split / reading_to_entry。按 created_at 倒序。不含他人的行。
    */
   listUnconfirmedOrganizeTasks(userId: string): Promise<OrganizeTaskRow[]>;
+  /**
+   * 本人最近一条未放弃的 running / failed 整理。confirmed 为 true 的跳过。没有则 null。
+   */
+  latestOpenOrganizeTask(userId: string): Promise<OrganizeTaskRow | null>;
   /** 尚未确认则标记并返回 true；已确认或不存在返回 false。 */
   markOrganizeConfirmed(userId: string, id: string): Promise<boolean>;
 

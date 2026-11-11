@@ -6,7 +6,7 @@ import { maskPiiPlaceholders } from '@/server/resume/redact';
 import type { Ctx } from '../context';
 import { writeEntryEmbedding } from '../embed';
 import { toLlmHttpError } from '../llm';
-import type { EntryRow, OrganizeDuplicate, OrganizeTaskType } from '../repo/types';
+import type { EntryRow, OrganizeDuplicate, OrganizeTaskRow, OrganizeTaskType } from '../repo/types';
 import { parseEntryInput, toEntry } from './entries';
 import { runTracked, trackServerEvent } from './events';
 import { ORGANIZE_RATE, assertRate, holdQuota, organizeRateKey } from './quota-hold';
@@ -159,32 +159,44 @@ function refString(ref: Record<string, unknown>, key: string): string | undefine
   return typeof value === 'string' ? value : undefined;
 }
 
-/** GET /organize。只列本人尚未确认、已经成功的整理任务。 */
-export async function listUnconfirmedOrganize(ctx: Ctx) {
-  const rows = await ctx.repo.listUnconfirmedOrganizeTasks(ctx.userId);
+function organizeFailureCopy(code: string): string {
+  if (code === 'AI_TIMEOUT') return 'organize.timeout';
+  if (code === 'AI_CIRCUIT_OPEN') return 'ai.circuit_open';
+  return 'ai.failed';
+}
+
+function toOrganizeListItem(task: OrganizeTaskRow) {
+  const ref = task.input_ref ?? {};
+  const source =
+    ref.source && typeof ref.source === 'object' && !Array.isArray(ref.source)
+      ? (ref.source as Record<string, unknown>)
+      : {};
+  const spaceId = refString(ref, 'space_id');
+  const categoryId = refString(ref, 'category_id');
   return {
-    items: rows.map((task) => {
-      const ref = task.input_ref ?? {};
-      const source =
-        ref.source && typeof ref.source === 'object' && !Array.isArray(ref.source)
-          ? (ref.source as Record<string, unknown>)
-          : {};
-      const spaceId = refString(ref, 'space_id');
-      const categoryId = refString(ref, 'category_id');
-      return {
-        task_id: task.id,
-        original_text: task.output.original_text,
-        items: task.output.items,
-        duplicates: task.output.duplicates ?? [],
-        source,
-        allow_split: ref.allow_split !== false,
-        created_at: task.created_at,
-        ...(task.output.hint ? { hint: task.output.hint } : {}),
-        ...(spaceId ? { space_id: spaceId } : {}),
-        ...(categoryId ? { category_id: categoryId } : {}),
-      };
-    }),
+    task_id: task.id,
+    original_text: task.output.original_text,
+    items: task.output.items,
+    duplicates: task.output.duplicates ?? [],
+    source,
+    allow_split: ref.allow_split !== false,
+    created_at: task.created_at,
+    status: task.status,
+    ...(task.error ? { error: task.error } : {}),
+    ...(task.output.hint ? { hint: task.output.hint } : {}),
+    ...(spaceId ? { space_id: spaceId } : {}),
+    ...(categoryId ? { category_id: categoryId } : {}),
   };
+}
+
+/** GET /organize。未确认的成功结果，外加本人最近一条未放弃的 running / failed。 */
+export async function listUnconfirmedOrganize(ctx: Ctx) {
+  const succeeded = await ctx.repo.listUnconfirmedOrganizeTasks(ctx.userId);
+  const open = await ctx.repo.latestOpenOrganizeTask(ctx.userId);
+  const rows =
+    open && !succeeded.some((task) => task.id === open.id) ? [...succeeded, open] : [...succeeded];
+  rows.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  return { items: rows.map(toOrganizeListItem) };
 }
 
 /** POST /organize。成功才扣 organize_daily。duplicates 只提示，不合并、不拦截。 */
@@ -214,7 +226,17 @@ async function createOrganizeBody(ctx: Ctx, body: unknown, props: Record<string,
   await assertRate(ctx, organizeRateKey(ctx.userId), ORGANIZE_RATE.limit, ORGANIZE_RATE.windowSec);
   const hold = await holdQuota(ctx, 'organize_daily');
   const maskTally = { count: 0 };
+  let taskId: string | null = null;
   try {
+    const running = await ctx.repo.insertOrganizeTask({
+      user_id: ctx.userId,
+      type: reading ? 'reading_to_entry' : 'organize',
+      input_ref: { source: src, allow_split: allow, ...place },
+      output: { original_text: text, items: [], duplicates: [], confirmed: false },
+      model: null,
+      status: 'running',
+    });
+    taskId = running.id;
     const req: GatewayRequest = {
       scene: 'organize',
       user_id: ctx.userId,
@@ -269,10 +291,8 @@ async function createOrganizeBody(ctx: Ctx, body: unknown, props: Record<string,
       : items.length > 1
         ? 'split'
         : 'organize';
-    const task = await ctx.repo.insertOrganizeTask({
-      user_id: ctx.userId,
+    const task = await ctx.repo.updateOrganizeTask(ctx.userId, running.id, {
       type,
-      input_ref: { source: src, allow_split: allow, ...place },
       output: {
         original_text: text,
         items,
@@ -280,8 +300,11 @@ async function createOrganizeBody(ctx: Ctx, body: unknown, props: Record<string,
         ...(hint ? { hint } : {}),
         confirmed: false,
       },
+      status: 'succeeded',
+      error: null,
       model: result.model,
     });
+    if (!task) throw new HttpError('AI_UPSTREAM_ERROR', '模型服务出错，请重试');
     const quota = await hold.settle();
     return {
       task_id: task.id,
@@ -293,14 +316,44 @@ async function createOrganizeBody(ctx: Ctx, body: unknown, props: Record<string,
       warn80: quota.warn80,
     };
   } catch (e) {
+    const http = toLlmHttpError(e);
+    if (taskId) {
+      try {
+        await ctx.repo.updateOrganizeTask(ctx.userId, taskId, {
+          status: 'failed',
+          error: organizeFailureCopy(http.code),
+        });
+      } catch {
+        // 终态没写上也不能把预留留下。
+      }
+    }
     await hold.release();
-    throw toLlmHttpError(e);
+    if (!taskId) throw http;
+    throw new HttpError(http.code, http.message, { ...(http.details ?? {}), task_id: taskId });
   }
 }
 
-/** POST /organize/{taskId}/confirm。重复提示不拦截。再次确认 409。 */
+/** POST /organize/{taskId}/confirm。重复提示不拦截。再次确认 409。放弃失败任务不入库。 */
 export async function confirmOrganize(ctx: Ctx, taskId: string, body: unknown) {
+  if (asObject(body).abandon === true) return abandonFailedOrganize(ctx, taskId);
   return runTracked(ctx, 'entry_confirm', (props) => confirmOrganizeBody(ctx, taskId, body, props));
+}
+
+/** 失败任务标成已处理，不再出现在列表里。不创建条目，不结算额度。 */
+async function abandonFailedOrganize(ctx: Ctx, taskId: string) {
+  const id = uuid(taskId, 'taskId');
+  const task = await ctx.repo.getOrganizeTask(ctx.userId, id);
+  if (!task || !ORGANIZE_TYPES.has(task.type)) throw notFound();
+  if (task.status !== 'failed') {
+    throw new HttpError('STATE_CONFLICT', '只能放弃失败的整理', { reason: 'task_not_ready' });
+  }
+  if (task.output.confirmed) {
+    throw new HttpError('STATE_CONFLICT', '这次整理已经处理', { reason: 'already_confirmed' });
+  }
+  if (!(await ctx.repo.markOrganizeConfirmed(ctx.userId, task.id))) {
+    throw new HttpError('STATE_CONFLICT', '这次整理已经处理', { reason: 'already_confirmed' });
+  }
+  return [];
 }
 
 async function confirmOrganizeBody(

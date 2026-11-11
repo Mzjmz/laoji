@@ -510,21 +510,48 @@ export class MemoryRepo implements Repo {
     input_ref: Record<string, unknown>;
     output: OrganizeOutput;
     model: string | null;
+    status?: OrganizeTaskRow['status'];
+    error?: string | null;
   }): Promise<OrganizeTaskRow> {
     const now = this.ts();
+    const status = row.status ?? 'succeeded';
     const t: OrganizeTaskRow = {
       id: this.id(),
       user_id: row.user_id,
       type: row.type,
       input_ref: row.input_ref,
       output: JSON.parse(JSON.stringify(row.output)) as OrganizeOutput,
-      status: 'succeeded',
-      error: null,
+      status,
+      error: status === 'succeeded' ? null : (row.error ?? null),
       model: row.model,
       created_at: now,
-      finished_at: now,
+      finished_at: status === 'running' ? null : now,
     };
     this.tasks.push(t);
+    return t;
+  }
+
+  async updateOrganizeTask(
+    u: string,
+    id: string,
+    patch: {
+      type?: OrganizeTaskType;
+      output?: OrganizeOutput;
+      status?: OrganizeTaskRow['status'];
+      error?: string | null;
+      model?: string | null;
+    },
+  ): Promise<OrganizeTaskRow | null> {
+    const t = await this.getOrganizeTask(u, id);
+    if (!t) return null;
+    if (patch.type) t.type = patch.type;
+    if (patch.output) t.output = JSON.parse(JSON.stringify(patch.output)) as OrganizeOutput;
+    if (patch.status) t.status = patch.status;
+    if (patch.error !== undefined) t.error = patch.error;
+    if (patch.model !== undefined) t.model = patch.model;
+    if (t.status === 'succeeded') t.error = null;
+    if (patch.status === 'running') t.finished_at = null;
+    else if (patch.status === 'succeeded' || patch.status === 'failed') t.finished_at = this.ts();
     return t;
   }
 
@@ -543,6 +570,22 @@ export class MemoryRepo implements Repo {
       )
       .slice()
       .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  }
+
+  async latestOpenOrganizeTask(u: string) {
+    return (
+      this.tasks
+        .filter(
+          (t) =>
+            t.user_id === u &&
+            (t.status === 'running' || t.status === 'failed') &&
+            t.output.confirmed !== true &&
+            (t.type === 'organize' || t.type === 'split' || t.type === 'reading_to_entry'),
+        )
+        .slice()
+        .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0))[0] ??
+      null
+    );
   }
 
   async markOrganizeConfirmed(u: string, id: string) {

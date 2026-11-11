@@ -59,12 +59,80 @@ describe('GET /organize 未确认整理', () => {
     expect((await list()).body).toEqual({ items: [] });
   });
 
-  it('未登录 401；失败任务不列出', async () => {
+  it('未登录 401；失败任务带回原文，放弃后不再出现且不入库', async () => {
     expect((await list(null)).status).toBe(401);
+    st.llm.fault = 'upstream';
     const created = await post({ source: { text: '还没成功' } });
-    expect(created.status).toBe(200);
-    st.repo.tasks[0]!.status = 'failed';
+    expect(created.status).toBe(502);
+    expect(created.body).toMatchObject({ code: 'AI_UPSTREAM_ERROR' });
+    const task = st.repo.tasks[0]!;
+    expect(task.status).toBe('failed');
+    expect(task.error).toBe('ai.failed');
+    expect(task.output.original_text).toBe('还没成功');
+    const row = st.repo.usage.get(`${UID}:2026-10-28`)?.find((item) => item.key === 'organize_daily');
+    expect(row?.used ?? 0).toBe(0);
+    expect(row?.reserved ?? 0).toBe(0);
+    const listed = await list();
+    expect(listed.body).toMatchObject({
+      items: [
+        {
+          task_id: task.id,
+          original_text: '还没成功',
+          status: 'failed',
+          error: 'ai.failed',
+          items: [],
+        },
+      ],
+    });
+    const abandoned = await call(confirmR.POST, 'POST', {
+      params: { taskId: task.id },
+      body: { abandon: true },
+    });
+    expect(abandoned.status).toBe(201);
+    expect(abandoned.body).toEqual([]);
+    expect(st.repo.entries.filter((entry) => !entry.deleted_at)).toHaveLength(0);
     expect((await list()).body).toEqual({ items: [] });
+  });
+
+  it('进行中的整理带回原文；更早的失败不挤掉最近一条', async () => {
+    const older = await st.repo.insertOrganizeTask({
+      user_id: UID,
+      type: 'organize',
+      input_ref: { source: { text: '更早的失败' }, allow_split: true },
+      output: { original_text: '更早的失败', items: [], duplicates: [], confirmed: false },
+      model: null,
+      status: 'failed',
+      error: 'organize.timeout',
+    });
+    const running = await st.repo.insertOrganizeTask({
+      user_id: UID,
+      type: 'organize',
+      input_ref: { source: { text: '还在整理' }, allow_split: true },
+      output: { original_text: '还在整理', items: [], duplicates: [], confirmed: false },
+      model: null,
+      status: 'running',
+    });
+    const listed = await list();
+    const items = (listed.body?.items ?? []) as { task_id?: string; status?: string }[];
+    expect(items.map((item) => item.task_id)).toEqual([running.id]);
+    expect(items[0]?.status).toBe('running');
+    expect(JSON.stringify(listed.body)).not.toContain(older.id);
+    expect(JSON.stringify(listed.body)).toContain('还在整理');
+  });
+
+  it('放弃不能拿成功的未确认结果充数', async () => {
+    const created = await post({ source: { text: '成功原文' } });
+    expect(created.status).toBe(200);
+    const taskId = String(created.body?.task_id);
+    const denied = await call(confirmR.POST, 'POST', {
+      params: { taskId },
+      body: { abandon: true },
+    });
+    expect(denied.status).toBe(409);
+    expect(denied.body).toMatchObject({ details: { reason: 'task_not_ready' } });
+    const items = ((await list()).body?.items ?? []) as { task_id?: string; status?: string }[];
+    expect(items.map((item) => item.task_id)).toEqual([taskId]);
+    expect(items[0]?.status).toBe('succeeded');
   });
 
   it('另一位用户看不到这条任务和原文', async () => {
