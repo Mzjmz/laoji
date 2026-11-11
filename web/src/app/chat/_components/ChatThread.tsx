@@ -369,9 +369,10 @@ export function ChatThread() {
                 size="sm"
                 variant="secondary"
                 className="min-h-11"
+                data-copy-key="common.retry"
                 onClick={() => void submit(pending.content, undefined, true)}
               >
-                重试
+                {t('common.retry')}
               </Button>
             </div>
           )}

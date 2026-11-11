@@ -83,7 +83,11 @@ describe('A11Y-02 加载与保存的读屏状态', () => {
     );
     const box = await screen.findByTestId('spaces-skeleton');
     expect(box.getAttribute('aria-busy')).toBe('true');
-    expect(within(box).getByRole('status').textContent).toBe(LOADING);
+    expect(within(box).queryByRole('status')).toBeNull();
+    const status = box.nextElementSibling;
+    expect(status?.getAttribute('role')).toBe('status');
+    expect(status?.classList.contains('sr-only')).toBe(true);
+    expect(status?.textContent).toBe(LOADING);
   });
 
   it('分类骨架 aria-busy，并对读屏说 common.loading', async () => {
@@ -102,7 +106,11 @@ describe('A11Y-02 加载与保存的读屏状态', () => {
     );
     const box = await screen.findByTestId('categories-skeleton');
     expect(box.getAttribute('aria-busy')).toBe('true');
-    expect(within(box).getByRole('status').textContent).toBe(LOADING);
+    expect(within(box).queryByRole('status')).toBeNull();
+    const status = box.nextElementSibling;
+    expect(status?.getAttribute('role')).toBe('status');
+    expect(status?.classList.contains('sr-only')).toBe(true);
+    expect(status?.textContent).toBe(LOADING);
     expect(screen.queryByTestId('spaces-skeleton')).toBeNull();
   });
 
@@ -151,7 +159,7 @@ describe('A11Y-02 加载与保存的读屏状态', () => {
   it('首屏 loading 外包 status，EmptyState 仍输出 common.loading', () => {
     render(<Loading />);
     const status = screen.getByRole('status');
-    expect(status.getAttribute('aria-live')).toBe('polite');
+    expect(status.hasAttribute('aria-live')).toBe(false);
     expect(status.textContent).toContain(LOADING);
     expect(status.querySelector('[data-copy-key="common.loading"]')?.textContent).toBe(LOADING);
   });

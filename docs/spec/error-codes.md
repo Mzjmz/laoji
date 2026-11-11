@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、121 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、122 条文案。
 
 ## 文案
 
@@ -127,6 +127,7 @@
 | qa.feedback_up | 有帮助 |
 | qa.feedback_down | 没有帮助 |
 | common.stopped | 已停止生成。 |
+| common.retry | 重试 |
 
 ## 错误码
 

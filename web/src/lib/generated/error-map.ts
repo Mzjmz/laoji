@@ -121,7 +121,8 @@ export const COPY = {
   "about.embedding_mock": "试用模式：检索使用模拟向量，只能按关键词找到条目，不是真实语义检索。",
   "qa.feedback_up": "有帮助",
   "qa.feedback_down": "没有帮助",
-  "common.stopped": "已停止生成。"
+  "common.stopped": "已停止生成。",
+  "common.retry": "重试"
 } as const;
 export type CopyKey = keyof typeof COPY;
 export const ERROR_TABLE = [
