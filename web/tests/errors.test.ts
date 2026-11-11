@@ -547,7 +547,7 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(COPY['export.go_new']).toBe('去知识库新建');
     expect(COPY['category.empty_all']).toBe('当前分类还没有条目');
     expect(COPY['common.load_more']).toBe('加载更多');
-    expect(Object.keys(COPY)).toHaveLength(115);
+    expect(Object.keys(COPY)).toHaveLength(116);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(
