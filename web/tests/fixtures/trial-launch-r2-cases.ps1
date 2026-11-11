@@ -6,13 +6,23 @@
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $Work)) { New-Item -ItemType Directory -Force -Path $Work | Out-Null }
 $env:LAOJI_TRIAL_LIB = '1'
-$log = Join-Path $Work $(if ($Mode -eq 'npx') { 'npx.log' } else { 'trial-launch.log' })
-$popup = Join-Path $Work $(if ($Mode -eq 'npx') { 'npx-popup.txt' } else { 'popup.txt' })
+if ($Mode -eq 'deny-env') { $env:LAOJI_TRIAL_DENY_PIDS = '30012,32668' } else { Remove-Item Env:LAOJI_TRIAL_DENY_PIDS -ErrorAction SilentlyContinue }
+$suffix = $(if ($Mode -eq 'npx') { 'npx' } elseif ($Mode -eq 'sb') { 'sb' } else { '' })
+$log = Join-Path $Work $(if ($suffix) { "$suffix.log" } else { 'trial-launch.log' })
+$popup = Join-Path $Work $(if ($suffix) { "$suffix-popup.txt" } else { 'popup.txt' })
 $env:LAOJI_TRIAL_LOG = $log
 $env:LAOJI_TRIAL_POPUP_FILE = $popup
 $launcher = Join-Path $Repo 'scripts\local\laoji-trial.ps1'
-. $launcher
+if ($Mode -eq 'deny-param') { . $launcher -DenyPids @(30012, 32668) } else { . $launcher }
 if ($script:EnteredMain) { throw 'main ran' }
+if ($Mode -eq 'deny-env') {
+  if ((@($DenyPids) -join ',') -ne '30012,32668') { [Environment]::Exit(2) }
+  [Environment]::Exit(0)
+}
+if ($Mode -eq 'deny-param') {
+  if ((@($DenyPids) -join ',') -ne '30012,32668') { [Environment]::Exit(3) }
+  [Environment]::Exit(0)
+}
 
 if ($Mode -eq 'npx') {
   $node = (Get-Command node).Source
@@ -26,8 +36,37 @@ if ($Mode -eq 'npx') {
   Exit-TrialFail 'npx: timeout'
 }
 
+# Fixture stands in for a hung supabase CLI. TimeoutSec 2 must finish well under the 60s default.
+if ($Mode -eq 'sb') {
+  $node = (Get-Command node).Source
+  $hang = Join-Path $Repo 'web\tests\fixtures\trial-launch-hang.mjs'
+  Invoke-NpxOrFail -Exe $node -ArgLine $hang -TimeoutSec 2 -Dir $Work
+  [Environment]::Exit(4)
+}
+
 $script:realPids = @()
 try {
+  $launchTemp = 'D:\codeSpace\BigModel\laoji\tmp\trial-launch\temp'
+  $launchSb = 'D:\codeSpace\BigModel\laoji\tmp\trial-launch\sb'
+  if ($env:TEMP -ne $launchTemp -or $env:TMP -ne $launchTemp -or $TrialSb -ne $launchSb) { throw 'launch paths' }
+  foreach ($p in @($env:TEMP, $env:TMP, $TrialSb)) {
+    if ($p.StartsWith('C:', [StringComparison]::OrdinalIgnoreCase)) { throw 'c path' }
+    if (-not (Test-Path -LiteralPath $p)) { throw 'path missing' }
+  }
+  if (@($DenyPids).Count -ne 0) { throw 'deny default' }
+  $src = [IO.File]::ReadAllText($launcher, $Utf8)
+  if ($src -match 'setx' -or $src -match 'fx-trial-launcher-sb' -or $src -notlike '*Exit-TrialFail (Get-SwitchFailText $sw.Reason)*') { throw 'launcher text' }
+  $cwdDir = Join-Path $Work 'cli-root'
+  New-Item -ItemType Directory -Force -Path $cwdDir | Out-Null
+  $node = (Get-Command node).Source
+  $js = Invoke-NpxOrFail -Exe $node -ArgLine (Join-Path $Repo 'web\tests\fixtures\trial-launch-cwd.mjs') -TimeoutSec 10 -Dir $cwdDir
+  $cmd = Invoke-NpxOrFail -Exe (Join-Path $Repo 'web\tests\fixtures\trial-launch-cwd.cmd') -ArgLine 'status -o env' -TimeoutSec 10 -Dir $cwdDir
+  $jsOut = ((@($js.Out) | Where-Object { $_ }) -join '').Trim().TrimEnd('\')
+  $cmdOut = ((@($cmd.Out) | Where-Object { $_ }) -join '').Trim().TrimEnd('\')
+  if ($js.Code -ne 0 -or $cmd.Code -ne 0 -or $jsOut.ToLower() -ne $cwdDir.ToLower() -or $cmdOut.ToLower() -ne $cwdDir.ToLower()) {
+    throw "cwd $jsOut | $cmdOut | $($js.Code) | $($cmd.Code)"
+  }
+
   Write-TrialFail '端口失败：中文'
   $popupText = [IO.File]::ReadAllText($popup, $Utf8).Trim()
   $logText = [IO.File]::ReadAllText($log, $Utf8)
@@ -99,11 +138,19 @@ try {
   if ($sw.Reason -ne 'worker: owner') { throw 'owner reason' }
   Assert-NoEnd $sw 'owner end'
 
+  $empty = Join-Path $Work 'empty-deny.json'
+  New-Launch $empty 11 30012
+  $sw = Switch-TrialWorker -Path $empty -OwnerPid 11 -Bundled $bundled -Main $launcher -Log $log -IdleSeconds 1 -ExitSeconds 1 -CommandOf { param($Id) 'D:\other\tools\bridge-worker\worker.mjs' } -EnvOf { param($Id) $null } -EndPid $endNone -Alive $aliveNo -StartWorker $startNo
+  if ($sw.Reason -ne 'worker: pid') { throw "empty deny $($sw.Reason)" }
+  Assert-NoEnd $sw 'empty deny end'
+
   $deny = Join-Path $Work 'deny.json'
   New-Launch $deny 11 30012
+  $DenyPids = @(30012)
   $sw = Switch-TrialWorker -Path $deny -OwnerPid 11 -Bundled $bundled -Main $launcher -Log $log -IdleSeconds 1 -ExitSeconds 1 -CommandOf { param($Id) $goodCmd } -EnvOf { param($Id) $null } -EndPid $endNone -Alive $aliveNo -StartWorker $startNo
   if ($sw.Reason -ne 'worker: deny') { throw 'deny reason' }
   Assert-NoEnd $sw 'deny end'
+  $DenyPids = @()
 
   $grok = Join-Path $Work 'grok.json'
   New-Launch $grok 11 33
@@ -157,6 +204,12 @@ try {
   $idleLine = @([IO.File]::ReadAllText($log, $Utf8) -split '\r?\n' | Where-Object { $_ })[-1]
   $idlePopup = [IO.File]::ReadAllText($popup, $Utf8).Trim()
   if ($idleLine -notlike '*worker: idle*' -or $idlePopup -ne $idleLine) { throw 'idle popup' }
+  $down = Get-SwitchFailText 'worker: idle'
+  if ($down -ne '3001 仍开着、没有 worker 在跑（worker: idle）') { throw 'down text' }
+  Write-TrialFail $down
+  $downPopup = [IO.File]::ReadAllText($popup, $Utf8).Trim()
+  $downLast = @([IO.File]::ReadAllText($log, $Utf8) -split '\r?\n' | Where-Object { $_ })[-1]
+  if ($downPopup -ne $downLast -or $downPopup -notlike '*3001 仍开着、没有 worker 在跑（worker: idle）*') { throw 'down popup' }
 
   $proof = Join-Path $Work 'proof.json'
   $spawnLog = Join-Path $Work 'spawn-bridge.log'
@@ -184,6 +237,10 @@ try {
   if ($proofObj.provider -ne 'bridge' -or $proofObj.app -ne 'dev' -or $proofObj.token -ne 'set' -or $proofObj.embed -ne 'mock' -or $proofObj.wt -ne $BridgeDir -or $proofObj.mocking -ne '' -or $proofObj.base -ne '' -or $proofObj.key -ne 'set') {
     throw 'spawn env'
   }
+  $workerTemp = 'D:\codeSpace\BigModel\laoji\tmp\trial-worker\temp'
+  if ($proofObj.temp -ne $workerTemp -or $proofObj.tmp -ne $workerTemp) { throw "worker temp $($proofObj.temp) $($proofObj.tmp)" }
+  if ($proofObj.temp.StartsWith('C:') -or $proofObj.tmp.StartsWith('C:')) { throw 'worker temp c' }
+  if (-not (Test-Path -LiteralPath $workerTemp) -or $env:TEMP -eq $workerTemp) { throw 'worker temp dir' }
   $saved = [IO.File]::ReadAllText($spawnLaunch) | ConvertFrom-Json
   if ([int]$saved.owner -ne 11 -or [int]$saved.next -ne 22 -or [int]$saved.worker -ne $spawnPid -or $saved.note -ne 'keep') { throw 'spawn launcher' }
 
@@ -210,6 +267,28 @@ try {
   $npxPopup = [IO.File]::ReadAllText((Join-Path $Work 'npx-popup.txt'), $Utf8)
   $npxLog = [IO.File]::ReadAllText((Join-Path $Work 'npx.log'), $Utf8)
   if ($npxPopup -notlike '*npx: timeout*' -or $npxLog -notlike '*npx: timeout*') { throw 'npx log' }
+
+  function Invoke-CaseMode([string]$Kind) {
+    $arg = '-NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Repo "' + $Repo + '" -Work "' + $Work + '" -Mode ' + $Kind
+    $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList $arg -PassThru -WindowStyle Hidden
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    if (-not $proc.WaitForExit(20000)) {
+      try { if ($proc.Id -gt 0 -and $DenyPids -notcontains [int]$proc.Id) { $proc.Kill() } } catch { }
+      try { [void]$proc.WaitForExit(3000) } catch { }
+      throw "$Kind hung"
+    }
+    $clock.Stop()
+    return @{ Code = $proc.ExitCode; Seconds = $clock.Elapsed.TotalSeconds }
+  }
+  $denyEnv = Invoke-CaseMode 'deny-env'
+  if ($denyEnv.Code -ne 0) { throw "deny env $($denyEnv.Code)" }
+  $denyParam = Invoke-CaseMode 'deny-param'
+  if ($denyParam.Code -ne 0) { throw "deny param $($denyParam.Code)" }
+  $sbRun = Invoke-CaseMode 'sb'
+  if ($null -eq $sbRun.Code -or $sbRun.Code -eq 0 -or $sbRun.Seconds -gt 60) { throw "sb $($sbRun.Code) $($sbRun.Seconds)" }
+  $sbPopup = [IO.File]::ReadAllText((Join-Path $Work 'sb-popup.txt'), $Utf8)
+  $sbLog = [IO.File]::ReadAllText((Join-Path $Work 'sb.log'), $Utf8)
+  if ($sbPopup -notlike '*npx: timeout*' -or $sbLog -notlike '*npx: timeout*') { throw 'sb log' }
 
   [IO.File]::WriteAllText((Join-Path $Work 'result.json'), '{"ok":true}', $Utf8)
 } finally {

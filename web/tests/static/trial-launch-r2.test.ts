@@ -31,15 +31,31 @@ describe('trial launch r2', () => {
     expect(launcher).toContain('CreateNoWindow = $true');
     expect(launcher).toContain('[int]$TimeoutSec = 60');
     expect(launcher).toContain('RedirectStandardInput = $true');
-    expect(launcher).toContain('30012');
-    expect(launcher).toContain('32668');
+    expect(launcher).toContain('[int[]]$DenyPids = @()');
+    expect(launcher).toContain('LAOJI_TRIAL_DENY_PIDS');
+    expect(launcher).not.toContain('30012');
+    expect(launcher).not.toContain('32668');
+    expect(launcher).toContain('D:\\codeSpace\\BigModel\\laoji\\tmp\\trial-launch\\temp');
+    expect(launcher).toContain('D:\\codeSpace\\BigModel\\laoji\\tmp\\trial-launch\\sb');
+    expect(launcher).toContain('D:\\codeSpace\\BigModel\\laoji\\tmp\\trial-worker\\temp');
+    expect(launcher).not.toContain('fx-trial-launcher-sb');
+    expect(launcher).not.toContain('setx');
+    expect(launcher).toContain('3001 仍开着、没有 worker 在跑');
+    // 运维评审：supabase start 首次拉镜像慢，用 180 秒；status -o env 仍用默认 60 秒。
+    expect(launcher).toContain("Invoke-NpxOrFail -Exe $sb -ArgLine 'start' -TimeoutSec 180 -Dir $cli");
+    expect(launcher).not.toContain("Invoke-NpxOrFail -Exe $sb -ArgLine 'start' -Dir $cli");
+    expect(launcher).toContain("Invoke-NpxOrFail -Exe $sb -ArgLine 'status -o env' -Dir $cli");
+    expect(launcher).toContain('Exit-TrialFail (Get-SwitchFailText $sw.Reason)');
     expect(launcher).toContain('[IO.File]::Replace');
     expect(launcher).toContain('Start-Transcript');
     expect(launcher).toContain('Clear-TrialBaseUrl');
     expect(launcher).toContain('Show-TrialNodeHost');
     expect(launcher).toContain("ChangeExtension($LaunchLog, '.transcript.log')");
     expect(launcher).toContain("foreach ($n in @('XAI_BASE_URL','OPENAI_BASE_URL','DEEPSEEK_BASE_URL'))");
-    expect(launcher).not.toMatch(/Stop-Process|taskkill|supabase stop|:3100/i);
+    expect(launcher).not.toMatch(/Stop-Process|supabase stop|:3100/i);
+    // 超时只结束本函数刚启动的子进程树，taskkill 只此一处。
+    expect(launcher.match(/taskkill/gi) ?? []).toHaveLength(1);
+    expect(launcher).toContain('& taskkill.exe /T /F /PID $id');
     const mail = fs.readFileSync(MAIL, 'utf8');
     expect(mail).toContain('http://127.0.0.1:55324');
     expect(mail).toContain('Show-BrowserFront');
@@ -62,7 +78,7 @@ describe('trial launch r2', () => {
     const got = spawnSync(
       'powershell.exe',
       ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', CASES, '-Repo', REPO, '-Work', work],
-      { encoding: 'utf8', timeout: 60000 },
+      { encoding: 'utf8', timeout: 120000 },
     );
     if (got.status !== 0) {
       const err = `${got.stdout}\n${got.stderr}`.slice(0, 4000);
@@ -76,5 +92,5 @@ describe('trial launch r2', () => {
     expect(proof).not.toContain('fixture-bridge-token-value');
     expect(proof).toContain('"token":"set"');
     fs.rmSync(work, { recursive: true, force: true });
-  }, 60000);
+  }, 120000);
 });

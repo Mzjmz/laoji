@@ -24,14 +24,14 @@ function parseOk(file: string) {
 describe('desktop trial shortcuts', () => {
   it('只在工作区临时目录创建两个 D: 脚本的隐藏快捷方式', () => {
     const launcher = fs.readFileSync(TRIAL, 'utf8');
-    expect(launcher).toContain('"$sb start"');
+    expect(launcher).toContain("Invoke-NpxOrFail -Exe $sb -ArgLine 'start' -TimeoutSec 180 -Dir $cli");
     expect(launcher).not.toContain('npx supabase');
     expect(launcher).toContain("$SupabaseCliVersion = '3.0.0'");
     expect(launcher).toContain('D:\\codeSpace\\BigModel\\laoji\\wt\\S-CFG');
     expect(launcher).toContain('--bridge');
     expect(launcher).toContain('http://127.0.0.1:3001/login');
     expect(launcher).not.toMatch(
-      /db reset|volume rm|Stop-Process|taskkill|docker rm|supabase stop|:3100/i,
+      /db reset|volume rm|Stop-Process|docker rm|supabase stop|:3100/i,
     );
     expect(fs.readFileSync(MAIL, 'utf8')).toContain('http://127.0.0.1:55324');
     expect(parseOk(TRIAL)).toBe(true);

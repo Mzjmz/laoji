@@ -1,4 +1,7 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿param(
+  [int[]]$DenyPids = @()
+)
+$ErrorActionPreference = 'Stop'
 $Root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $Scfg = 'D:\codeSpace\BigModel\laoji\wt\S-CFG'
 $Trial = Join-Path $PSScriptRoot 'trial.mjs'
@@ -7,7 +10,17 @@ $LaunchLog = 'D:\codeSpace\BigModel\laoji\tmp\trial-launch.log'
 if ($env:LAOJI_TRIAL_LOG) { $LaunchLog = $env:LAOJI_TRIAL_LOG }
 $BridgeDir = 'D:\codeSpace\BigModel\laoji\wt\bridge-trial'; $LauncherPath = Join-Path $BridgeDir 'launcher.json'; $BridgeLog = Join-Path $BridgeDir 'bridge-worker.log'
 $BundledWorker = Join-Path $Root 'tools\bridge-worker\worker.mjs'; $MainWorker = 'D:\codeSpace\BigModel\laoji\wt\trial-worker-main\tools\bridge-worker\worker.mjs'
-$TrialArgv = @('--port', '3001', '--bridge'); $DenyPids = @(30012, 32668); $Utf8 = New-Object System.Text.UTF8Encoding $false
+$TrialArgv = @('--port', '3001', '--bridge'); $Utf8 = New-Object System.Text.UTF8Encoding $false
+if (-not $PSBoundParameters.ContainsKey('DenyPids') -and $env:LAOJI_TRIAL_DENY_PIDS) {
+  $DenyPids = @($env:LAOJI_TRIAL_DENY_PIDS -split '[,\s]+' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ })
+}
+$TrialTemp = 'D:\codeSpace\BigModel\laoji\tmp\trial-launch\temp'
+$TrialSb = 'D:\codeSpace\BigModel\laoji\tmp\trial-launch\sb'
+foreach ($made in @($TrialTemp, $TrialSb)) {
+  if (-not (Test-Path -LiteralPath $made)) { New-Item -ItemType Directory -Force -Path $made | Out-Null }
+}
+$env:TEMP = $TrialTemp
+$env:TMP = $TrialTemp
 
 function Show-TrialReason {
   $path = $LaunchLog.Replace("'", "''")
@@ -40,6 +53,11 @@ function Exit-TrialFail([string]$Reason) {
   Write-Output $Reason
   exit 1
 }
+function Get-SwitchFailText([string]$Reason) {
+  $why = ([string]$Reason).Trim()
+  if (-not $why) { $why = 'worker: fail' }
+  return "3001 仍开着、没有 worker 在跑（$why）"
+}
 
 function Test-SupabaseUp {
   try {
@@ -51,7 +69,8 @@ function Test-SupabaseUp {
 function New-CliRoot {
   $src = [IO.File]::ReadAllText((Join-Path $Scfg 'supabase\config.toml'))
   $toml = [regex]::Replace($src, '\r?\n\[inbucket\][\s\S]*?(?=\r?\n\[|\s*$)', "`n")
-  $root = Join-Path $env:TEMP 'fx-trial-launcher-sb'
+  $root = $TrialSb
+  if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Force -Path $root | Out-Null }
   $destDir = Join-Path $root 'supabase'
   New-Item -ItemType Directory -Force -Path $destDir | Out-Null
   [IO.File]::WriteAllText((Join-Path $destDir 'config.toml'), $toml, $Utf8)
@@ -181,6 +200,10 @@ function Start-MainWorker($EnvMap, [string]$WorkerPath) {
   if (-not $copy['SystemRoot'] -and $env:SystemRoot) { $copy['SystemRoot'] = $env:SystemRoot }
   if (-not $copy['PATH'] -and $env:PATH) { $copy['PATH'] = $env:PATH }
   Clear-TrialBaseUrl $copy
+  $workerTemp = 'D:\codeSpace\BigModel\laoji\tmp\trial-worker\temp'
+  if (-not (Test-Path -LiteralPath $workerTemp)) { New-Item -ItemType Directory -Force -Path $workerTemp | Out-Null }
+  $copy['TEMP'] = $workerTemp
+  $copy['TMP'] = $workerTemp
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $node; $psi.Arguments = '"' + $WorkerPath + '"'; $psi.WorkingDirectory = Split-Path -Parent $WorkerPath
   $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WindowStyle = 'Hidden'
@@ -261,16 +284,21 @@ function Invoke-NativeContinue([string]$Line) {
   $out = @(cmd.exe /d /s /c "$Line <NUL" 2>&1)
   return @{ Code = $LASTEXITCODE; Out = @($out | ForEach-Object { "$_" }) }
 }
-function Invoke-Bounded([string]$Exe, [string]$ArgLine, [int]$TimeoutSec = 60) {
+function Invoke-Bounded([string]$Exe, [string]$ArgLine, [int]$TimeoutSec = 60, [string]$Dir = '') {
   $ErrorActionPreference = 'Continue'
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $Exe; $psi.Arguments = $ArgLine; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  if ($Dir) { $psi.WorkingDirectory = $Dir }
   $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
   $proc = New-Object System.Diagnostics.Process; $proc.StartInfo = $psi; [void]$proc.Start(); $proc.StandardInput.Close()
   $outTask = $proc.StandardOutput.ReadToEndAsync(); $errTask = $proc.StandardError.ReadToEndAsync()
   if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
     $id = [int]$proc.Id; $killed = $false
-    if ($id -gt 0 -and $DenyPids -notcontains $id) { try { $proc.Kill(); $killed = $true } catch { } }
+    if ($id -gt 0 -and $DenyPids -notcontains $id) {
+      # Only the child this function just started, and its own tree (npx -> node -> docker CLI).
+      try { & taskkill.exe /T /F /PID $id 2>&1 | Out-Null; $killed = ($LASTEXITCODE -eq 0) } catch { }
+      if (-not $killed) { try { $proc.Kill(); $killed = $true } catch { } }
+    }
     try { [void]$proc.WaitForExit(3000) } catch { }
     return @{ Code = 124; Pid = $id; TimedOut = $true; Killed = $killed; Out = @() }
   }
@@ -278,8 +306,8 @@ function Invoke-Bounded([string]$Exe, [string]$ArgLine, [int]$TimeoutSec = 60) {
   return @{ Code = $proc.ExitCode; Pid = [int]$proc.Id; TimedOut = $false; Killed = $false; Out = @($text -split '\r?\n') }
 }
 
-function Invoke-NpxOrFail([string]$Exe, [string]$ArgLine, [int]$TimeoutSec = 60) {
-  $got = Invoke-Bounded $Exe $ArgLine $TimeoutSec; if ($got.TimedOut) { Exit-TrialFail 'npx: timeout' }; return $got
+function Invoke-NpxOrFail([string]$Exe, [string]$ArgLine, [int]$TimeoutSec = 60, [string]$Dir = '') {
+  $got = Invoke-Bounded $Exe $ArgLine $TimeoutSec $Dir; if ($got.TimedOut) { Exit-TrialFail 'npx: timeout' }; return $got
 }
 function Start-TrialNode {
   $ErrorActionPreference = 'Continue'
@@ -321,8 +349,8 @@ try {
   if (-not $sb) { Exit-TrialFail "supabase-cli: missing $SupabaseCliVersion" }
   $cli = New-CliRoot
   if (-not (Test-SupabaseUp)) {
-    Invoke-At $cli "$sb start" | Out-Null
-    if ($LASTEXITCODE -ne 0 -or -not (Test-SupabaseUp)) { Exit-TrialFail 'supabase: fail' }
+    $started = Invoke-NpxOrFail -Exe $sb -ArgLine 'start' -TimeoutSec 180 -Dir $cli
+    if ($started.Code -ne 0 -or -not (Test-SupabaseUp)) { Exit-TrialFail 'supabase: fail' }
   }
   $map = @{
     API_URL = 'SUPABASE_URL'
@@ -332,8 +360,9 @@ try {
     SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY'
     SUPABASE_SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY'
   }
-  $status = @(Invoke-At $cli "$sb status -o env")
-  if ($LASTEXITCODE -ne 0) { Exit-TrialFail 'supabase: fail' }
+  $statusRun = Invoke-NpxOrFail -Exe $sb -ArgLine 'status -o env' -Dir $cli
+  if ($statusRun.Code -ne 0) { Exit-TrialFail 'supabase: fail' }
+  $status = @($statusRun.Out)
   foreach ($line in $status) {
     if ($line -match '^(?:export\s+)?(API_URL|SUPABASE_URL|ANON_KEY|SUPABASE_ANON_KEY|SERVICE_ROLE_KEY|SUPABASE_SERVICE_ROLE_KEY)=(.*)$') {
       Set-Item -Path "Env:$($map[$Matches[1]])" -Value $Matches[2].Trim().Trim('"').Trim("'").Trim()
@@ -361,11 +390,10 @@ try {
     if ($null -eq $code) { $code = 1 }
     Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue
     $reason = $got.Reason; if (-not $reason) { $reason = Read-TrialOut }; if (-not $reason) { $reason = 'trial: fail' }
-    if ($code -ne 0) { Exit-TrialFail $reason }
     Exit-TrialFail $reason
   }
   $sw = Switch-TrialWorker -Path $LauncherPath -OwnerPid $proc.Id -Bundled $BundledWorker -Main $MainWorker -Log $BridgeLog
-  if (-not $sw.Ok) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue; exit 1 }
+  if (-not $sw.Ok) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue; Exit-TrialFail (Get-SwitchFailText $sw.Reason) }
   Wait-Job $job -Timeout 30 | Out-Null
   if ((Get-Job $job.Id).State -eq 'Completed') { Remove-Job $job -Force -ErrorAction SilentlyContinue }
   $proc.WaitForExit()
