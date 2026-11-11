@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  classifyDbUrl,
   classifySupabaseUrl,
   parseArgs,
   resolveSupabasePort,
@@ -161,7 +162,7 @@ describe('trial supabase port', () => {
     expect(started.text).not.toContain('--supabase-port');
   });
 
-  it('print-plan 只在非默认且主机为 127.0.0.1 时透传端口', () => {
+  it('print-plan 只在非默认且主机为 127.0.0.1 或 localhost 时透传端口', () => {
     const argv = (args: string[] = [], extra: Record<string, string> = {}) => {
       const got = ps(['-File', TRIAL, '-PrintPlan', ...args], extra);
       expect(got.status).toBe(0);
@@ -185,5 +186,47 @@ describe('trial supabase port', () => {
     const remote = argv(['-HealthUrl', 'http://192.0.2.1:56121/auth/v1/health']);
     expect(field(remote, 'trial-argv')).toBe('--port 3001 --bridge');
     expect(field(remote, 'supabase')).toBe('probe');
+    const localHost = argv(['-HealthUrl', 'http://localhost:56124/auth/v1/health']);
+    expect(field(localHost, 'health')).toBe('http://localhost:56124/auth/v1/health');
+    expect(field(localHost, 'trial-argv')).toBe('--port 3001 --bridge --supabase-port 56124');
+    expect(field(localHost, 'supabase')).toBe('probe');
+    expect(field(argv(['-HealthUrl', 'http://localhost:55321/auth/v1/health']), 'trial-argv')).toBe(
+      '--port 3001 --bridge',
+    );
   }, 30000);
+
+  it('非默认库端口只接受空或加一，55322 拒绝；--stop 忽略非法端口', async () => {
+    const db = 'postgresql://postgres@127.0.0.1:55322/postgres';
+    const next = 'postgresql://postgres@127.0.0.1:56122/postgres';
+    expect(classifyDbUrl(db).ok && classifyDbUrl('').ok).toBe(true);
+    expect(classifyDbUrl('', '56121').ok && classifyDbUrl(next, '56121').ok).toBe(true);
+    expect(classifyDbUrl('postgresql://postgres@localhost:56122/postgres', '56121').ok).toBe(true);
+    expect(classifyDbUrl(db, '56121').reason).toBe('port');
+    expect(classifyDbUrl(next).reason).toBe('port');
+    const calls: string[] = [];
+    const rejected = await runTrial(
+      { ...base, SUPABASE_URL: 'http://127.0.0.1:56121', SUPABASE_DB_URL: db },
+      ['--supabase-port', '56121', '--fixture', FIXTURE],
+      io(calls),
+    );
+    expect(rejected.text).toBe('trial: fail\nurl: fail port\n');
+    expect(calls).toEqual([]);
+    const accepted = await runTrial(
+      { ...base, SUPABASE_URL: 'http://127.0.0.1:56121', SUPABASE_DB_URL: next },
+      ['--supabase-port', '56121', '--fixture', FIXTURE],
+      io(),
+    );
+    expect(accepted.code).toBe(0);
+    const stopIo = { readPid: async () => null, commands: async () => ({}), kill() {} };
+    expect(parseArgs(['--supabase-port', 'nope']).error).toBe('supabase-port');
+    expect(parseArgs(['--supabase-port', 'nope', '--stop']).stop).toBe(true);
+    const stopped = await runTrial(
+      { LAOJI_SUPABASE_PORT: 'nope' },
+      ['--stop', '--supabase-port', '0'],
+      stopIo,
+    );
+    expect(stopped.text).toBe('trial: fail\nstop: none\n');
+    const blocked = await runTrial({ LAOJI_SUPABASE_PORT: 'nope' }, ['--port', '3001'], io());
+    expect(blocked.text).toBe('trial: fail\nsupabase-port: fail\n');
+  });
 });

@@ -47,7 +47,7 @@ export function classifySupabaseUrl(raw, port = '55321') {
   return { ok: true, origin: got.origin };
 }
 
-export function classifyDbUrl(raw) {
+export function classifyDbUrl(raw, supabasePort = '55321') {
   if (blank(raw)) return { ok: true };
   if (/production|\/\/prod[.-]/i.test(raw)) return { ok: false, reason: 'production' };
   if (/staging|supabase\.co|vercel\.app/i.test(raw)) return { ok: false, reason: /staging/i.test(raw) ? 'staging' : 'cloud' };
@@ -55,7 +55,11 @@ export function classifyDbUrl(raw) {
   if (!match) return { ok: false, reason: 'parse' };
   const host = match[1].startsWith('[') ? match[1].slice(1, -1) : match[1];
   if (!LOCAL.has(host)) return { ok: false, reason: 'cloud' };
-  if ((match[2] || '5432') !== '55322') return { ok: false, reason: 'port' };
+  const api = canonicalSupabasePort(String(supabasePort ?? '')) || '55321';
+  const dbPort = match[2] || '5432';
+  const expected = api === '55321' ? '55322' : String(Number(api) + 1);
+  if (api !== '55321' && dbPort === '55322') return { ok: false, reason: 'port' };
+  if (dbPort !== expected) return { ok: false, reason: 'port' };
   return { ok: true };
 }
 
@@ -88,6 +92,7 @@ export function parseArgs(argv) {
   let fixture;
   let bridge = false;
   let stop = false;
+  let supabasePortBad = false;
   let invite;
   let inviteList = false;
   for (let i = 0; i < argv.length; i += 1) {
@@ -104,10 +109,11 @@ export function parseArgs(argv) {
     }
     if (arg === '--port') { port = argv[(i += 1)] ?? ''; continue; }
     if (arg === '--fixture') { fixture = argv[(i += 1)] ?? ''; continue; }
-    if (arg === '--supabase-port') { if (!canonicalSupabasePort(argv[++i])) return { error: 'supabase-port' }; continue; }
+    if (arg === '--supabase-port') { if (!canonicalSupabasePort(argv[++i])) supabasePortBad = true; continue; }
     return { error: 'args' };
   }
   if (stop) return { stop: true };
+  if (supabasePortBad) return { error: 'supabase-port' };
   if (invite !== undefined || inviteList) {
     if (bridge || fixture !== undefined || (invite !== undefined && inviteList)) return { error: 'args' };
     if (inviteList) return { inviteList: true };
@@ -440,7 +446,7 @@ function gateLocal(env, port = '55321') {
   if (missing.length > 0) return fail(`trial: fail\nmissing: ${missing.join(', ')}`);
   const supabase = classifySupabaseUrl(env.SUPABASE_URL, port);
   if (!supabase.ok) return fail(`trial: fail\nurl: fail ${supabase.reason}`);
-  const db = classifyDbUrl(env.SUPABASE_DB_URL);
+  const db = classifyDbUrl(env.SUPABASE_DB_URL, port);
   if (!db.ok) return fail(`trial: fail\nurl: fail ${db.reason}`);
   if (env.VERCEL_ENV === 'production' || env.APP_ENV === 'production' || env.APP_ENV === 'prod') {
     return fail('trial: fail\nurl: fail production');
@@ -514,9 +520,9 @@ export async function runStop(io) {
 export async function runTrial(env, argv, io) {
   const args = parseArgs(argv);
   if (args.help) return done(0, 'usage: node ../scripts/local/trial.mjs --port 3001 [--supabase-port <n>] [--fixture <local-url> | --bridge | --stop | --invite <email> | --invite-list]');
+  if (args.stop) return runStop(io);
   const supabasePort = resolveSupabasePort(argv, env);
   if (supabasePort.error) return fail('trial: fail\nsupabase-port: fail');
-  if (args.stop) return runStop(io);
   if (args.error) return fail(`trial: fail\n${args.error}: fail`);
   const gate = gateLocal(env, supabasePort.port);
   if (gate.code) return gate;
@@ -641,7 +647,7 @@ if (ranAsCli()) {
   const argv = process.argv.slice(2);
   const parsed = parseArgs(argv);
   const supabaseForCli = resolveSupabasePort(argv, process.env);
-  if (!parsed.help && supabaseForCli.error) { process.stdout.write('trial: fail\nsupabase-port: fail\n'); process.exit(1); }
+  if (!parsed.stop && !parsed.help && supabaseForCli.error) { process.stdout.write('trial: fail\nsupabase-port: fail\n'); process.exit(1); }
   const fetchPort = supabaseForCli.port ?? '55321';
   const opening = parsed.stop
     ? runStop({
