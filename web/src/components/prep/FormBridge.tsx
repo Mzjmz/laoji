@@ -14,6 +14,8 @@ export function FormBridge(props: {
   onClose: () => void;
   onSaved: (card: PrepCard) => void;
   onDeleteCard?: () => void;
+  /** 生成中置灰「删除岗位卡」，不另做取消接口。 */
+  deleteDisabled?: boolean;
 }) {
   const cfg = usePublicConfig();
   const data = cfg.data;
@@ -30,6 +32,7 @@ export function FormBridge(props: {
       jobsFull={props.jobsFull}
       onClose={props.onClose}
       onDeleteCard={props.onDeleteCard}
+      deleteDisabled={props.deleteDisabled}
       onSaved={(card) => {
         if (card.id) qc.setQueryData(qk.jobCard(card.id), card);
         void qc.invalidateQueries({ queryKey: qk.jobCards });

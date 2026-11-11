@@ -51,6 +51,7 @@ export function JobCardForm({
   onClose,
   onSaved,
   onDeleteCard,
+  deleteDisabled = false,
 }: {
   mode: 'create' | 'edit';
   card?: PrepCard | null;
@@ -63,12 +64,14 @@ export function JobCardForm({
   onClose: () => void;
   onSaved: (card: PrepCard) => void;
   onDeleteCard?: () => void;
+  deleteDisabled?: boolean;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const resumeFocusRef = useRef<HTMLSelectElement>(null);
   const jdId = useId();
+  const deleteReasonId = useId();
   const [title, setTitle] = useState(card?.title ?? '');
   const [company, setCompany] = useState(card?.company ?? '');
   const [jd, setJd] = useState(card?.jd_text ?? '');
@@ -257,14 +260,27 @@ export function JobCardForm({
       footer={
         <>
           {mode === 'edit' && onDeleteCard ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="mr-auto text-pink-deep"
-              onClick={onDeleteCard}
+            <span
+              className="mr-auto inline-flex"
+              title={deleteDisabled ? t('prep.task_in_progress') : undefined}
             >
-              删除岗位卡
-            </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-pink-deep"
+                disabled={deleteDisabled}
+                aria-disabled={deleteDisabled ? true : undefined}
+                aria-describedby={deleteDisabled ? deleteReasonId : undefined}
+                onClick={onDeleteCard}
+              >
+                删除岗位卡
+              </Button>
+              {deleteDisabled ? (
+                <span id={deleteReasonId} className="sr-only" data-copy-key="prep.task_in_progress">
+                  {t('prep.task_in_progress')}
+                </span>
+              ) : null}
+            </span>
           ) : (
             <p className="mr-auto self-center text-xs text-fg-3">保存后可生成岗位解析（计次）</p>
           )}

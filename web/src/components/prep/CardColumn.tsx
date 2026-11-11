@@ -1,7 +1,7 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { qk, usePublicConfig } from '@/lib/api/hooks';
@@ -13,16 +13,54 @@ import type { PrepCard } from '@/lib/prep/types';
 import { FormBridge } from './FormBridge';
 import { STEPS } from './model';
 
+export type MenuEdge = { top: number; bottom: number; left: number; right: number };
+
+/** 菜单默认贴着「…」下缘、右缘对齐、宽 120。会压住新建岗位卡时改向上，但不越过顶栏下缘。 */
+export function menuBox(input: {
+  button: { top: number; bottom: number; right: number };
+  menuHeight: number;
+  newCard: MenuEdge | null;
+  topLimit: number;
+}): { top: number; left: number; placement: 'below' | 'above' } {
+  const width = 120;
+  const height = input.menuHeight > 0 ? input.menuHeight : 80;
+  const left = input.button.right - width;
+  const overlaps = (top: number) => {
+    const card = input.newCard;
+    if (!card) return false;
+    const bottom = top + height;
+    const right = left + width;
+    return left < card.right && right > card.left && top < card.bottom && bottom > card.top;
+  };
+  let top = input.button.bottom;
+  let placement: 'below' | 'above' = 'below';
+  if (overlaps(top)) {
+    top = input.button.top - height;
+    placement = 'above';
+  }
+  if (top < input.topLimit) top = input.topLimit;
+  if (overlaps(top) && input.newCard) {
+    const tucked = input.newCard.top - height;
+    if (tucked >= input.topLimit) {
+      top = tucked;
+      placement = 'above';
+    }
+  }
+  return { top, left, placement };
+}
+
 export function CardColumn({
   items,
   selected,
   liveProgress,
+  liveRunning = false,
   onSelect,
   onDeleted,
 }: {
   items: PrepCard[];
   selected: string | null;
   liveProgress: number | null;
+  liveRunning?: boolean;
   onSelect: (id: string) => void;
   onDeleted: (id: string) => void;
 }) {
@@ -44,6 +82,10 @@ export function CardColumn({
   const progress = liveProgress ?? current?.progress ?? 0;
   const hasCard = !!selected && selected !== '__new__';
   const questionsOpen = cfg.data?.feature_questions_enabled === true;
+  const generating = (card: PrepCard) =>
+    card.phase === 'running' ||
+    card.analyze_status === 'generating' ||
+    (card.id === selected && liveRunning);
   const openNew = () => {
     if (full) return;
     setCreating(true);
@@ -103,20 +145,11 @@ export function CardColumn({
             {t('common.loading')}
           </p>
         ) : list.isError ? (
-          <div
-            role="alert"
-            data-testid="card-list-failed"
-            className="mb-2 flex items-center gap-2"
-          >
+          <div role="alert" data-testid="card-list-failed" className="mb-2 flex items-center gap-2">
             <span data-copy-key="common.load_failed" className="text-sm text-fg-2">
               {t('common.load_failed')}
             </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => void list.refetch()}
-            >
+            <Button type="button" size="sm" variant="secondary" onClick={() => void list.refetch()}>
               重试
             </Button>
           </div>
@@ -124,63 +157,51 @@ export function CardColumn({
           <>
             <p className="mb-2 text-sm text-ink">我的岗位卡 {items.length} 张</p>
             <ul data-testid="card-list" className="flex flex-col gap-2">
-          {items.map((c) => (
-            <li
-              key={c.id}
-              className={
-                c.id === selected
-                  ? 'relative rounded bg-primary-soft p-3'
-                  : 'relative rounded bg-card p-3 shadow-card'
-              }
-            >
-              <button
-                type="button"
-                className="block w-full pr-8 text-left"
-                onClick={() => c.id && onSelect(c.id)}
-              >
-                <span className="block text-sm text-ink">{c.title}</span>
-                <span className="text-xs text-fg-3">
-                  {c.company || '未填公司'} · {c.has_resume ? '有简历' : '无简历'}
-                </span>
-              </button>
-              <button
-                type="button"
-                aria-label="更多操作"
-                data-testid={`menu-${c.id}`}
-                className="absolute right-2 top-2 rounded-pill bg-muted px-2 text-fg-2"
-                onClick={() => setMenu(menu === c.id ? null : (c.id ?? null))}
-              >
-                ···
-              </button>
-              {menu === c.id && (
-                <div
-                  role="menu"
-                  className="absolute right-2 top-8 z-10 min-w-28 rounded bg-card py-1 shadow-card"
+              {items.map((c) => (
+                <li
+                  key={c.id}
+                  className={
+                    c.id === selected
+                      ? 'relative rounded bg-primary-soft p-3'
+                      : 'relative rounded bg-card p-3 shadow-card'
+                  }
                 >
                   <button
                     type="button"
-                    className="block w-full px-4 py-2 text-left text-sm"
-                    onClick={() => {
-                      setMenu(null);
-                      void openEditor(c, setEditing);
-                    }}
+                    className="block w-full pr-8 text-left"
+                    onClick={() => c.id && onSelect(c.id)}
                   >
-                    编辑
+                    <span className="block text-sm text-ink">{c.title}</span>
+                    <span className="text-xs text-fg-3">
+                      {c.company || '未填公司'} · {c.has_resume ? '有简历' : '无简历'}
+                    </span>
                   </button>
                   <button
                     type="button"
-                    className="block w-full px-4 py-2 text-left text-sm text-pink-deep"
-                    onClick={() => {
-                      setPendingDelete(c);
-                      setMenu(null);
-                    }}
+                    aria-label="更多操作"
+                    data-testid={`menu-${c.id}`}
+                    className="absolute right-2 top-2 rounded-pill bg-muted px-2 text-fg-2"
+                    onClick={() => setMenu(menu === c.id ? null : (c.id ?? null))}
                   >
-                    删除
+                    ···
                   </button>
-                </div>
-              )}
-            </li>
-          ))}
+                  {menu === c.id && (
+                    <CardMenu
+                      card={c}
+                      running={generating(c)}
+                      onEdit={() => {
+                        setMenu(null);
+                        void openEditor(c, setEditing);
+                      }}
+                      onDelete={() => {
+                        setPendingDelete(c);
+                        setMenu(null);
+                      }}
+                      onClose={() => setMenu((cur) => (cur === c.id ? null : cur))}
+                    />
+                  )}
+                </li>
+              ))}
             </ul>
           </>
         )}
@@ -304,6 +325,7 @@ export function CardColumn({
             setCreating(false);
             setEditing(null);
           }}
+          deleteDisabled={!!editing && generating(editing)}
           onDeleteCard={
             editing
               ? () => {
@@ -320,6 +342,97 @@ export function CardColumn({
         />
       )}
     </aside>
+  );
+}
+
+function CardMenu({
+  card,
+  running,
+  onEdit,
+  onDelete,
+  onClose,
+}: {
+  card: PrepCard;
+  running: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const deleteReasonId = useId();
+  const [box, setBox] = useState<{
+    top: number;
+    left: number;
+    placement: 'below' | 'above';
+  } | null>(null);
+  useLayoutEffect(() => {
+    const button = document.querySelector(`[data-testid="menu-${card.id}"]`);
+    const menu = ref.current;
+    if (!(button instanceof HTMLElement) || !menu) return;
+    const b = button.getBoundingClientRect();
+    const fresh = document.querySelector('[data-testid="new-card"]');
+    const header = document.querySelector('header');
+    const edge = fresh instanceof HTMLElement ? fresh.getBoundingClientRect() : null;
+    const topLimit = header instanceof HTMLElement ? header.getBoundingClientRect().bottom : 0;
+    setBox(
+      menuBox({
+        button: { top: b.top, bottom: b.bottom, right: b.right },
+        menuHeight: menu.getBoundingClientRect().height || menu.offsetHeight,
+        newCard: edge
+          ? { top: edge.top, bottom: edge.bottom, left: edge.left, right: edge.right }
+          : null,
+        topLimit,
+      }),
+    );
+  }, [card.id]);
+  useEffect(() => {
+    const onDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (ref.current?.contains(target)) return;
+      const button = document.querySelector(`[data-testid="menu-${card.id}"]`);
+      if (button instanceof HTMLElement && button.contains(target)) return;
+      onClose();
+    };
+    const onScroll = () => onClose();
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('scroll', onScroll, true);
+    };
+  }, [card.id, onClose]);
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      data-testid={`card-menu-${card.id}`}
+      data-menu-placement={box?.placement ?? 'below'}
+      className="fixed z-20 w-[120px] rounded bg-card py-1 shadow-card"
+      style={box ? { top: `${box.top}px`, left: `${box.left}px` } : { top: '-9999px', left: '0px' }}
+    >
+      <button type="button" className="block w-full px-4 py-2 text-left text-sm" onClick={onEdit}>
+        编辑
+      </button>
+      {/* disabled 按钮收不到 hover，原因挂在外层，读屏走 aria-describedby。 */}
+      <span className="block" title={running ? t('prep.task_in_progress') : undefined}>
+        <button
+          type="button"
+          className="block w-full px-4 py-2 text-left text-sm text-pink-deep disabled:opacity-50"
+          disabled={running}
+          aria-disabled={running ? true : undefined}
+          aria-describedby={running ? deleteReasonId : undefined}
+          onClick={onDelete}
+        >
+          删除
+        </button>
+      </span>
+      {running ? (
+        <span id={deleteReasonId} className="sr-only" data-copy-key="prep.task_in_progress">
+          {t('prep.task_in_progress')}
+        </span>
+      ) : null}
+    </div>
   );
 }
 
