@@ -8,7 +8,7 @@
  */
 import { expect, test, type Page, type Response, type Route } from '@playwright/test';
 import { loginOnboarded } from './helpers/login';
-import { openSettings } from './helpers/shell';
+import { openSettings, waitForMatchChecklist } from './helpers/shell';
 
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
 /** 岗位卡弹层在 720 高时页脚会落到视口外。 */
@@ -150,22 +150,6 @@ async function armClosedSectionRoutes(page: Page) {
     await route.abort();
   });
   return hits;
-}
-
-/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
-async function expectTwoPrepTabs(page: Page) {
-  const row = page.getByTestId('tab-analysis').locator('..');
-  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
-  await expect(page.getByTestId('step-plan')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
-}
-
-/** 清单在匹配页。点简历匹配度，等备战清单标题出现。 */
-async function waitForMatchChecklist(page: Page, timeout: number) {
-  await expectTwoPrepTabs(page);
-  await page.getByRole('link', { name: '简历匹配度' }).click();
-  await expect(page).toHaveURL(/\/prep\/match$/);
-  await expect(page.getByRole('heading', { name: /备战清单/ })).toBeVisible({ timeout });
 }
 
 test('AC-09-42 1b/1d 开关关时真相局和面试策略不显示且不发请求', async ({ page }) => {

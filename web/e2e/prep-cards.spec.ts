@@ -7,6 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { COPY } from '@/lib/generated/error-map';
 import { loginOnboarded } from './helpers/login';
+import { expectTwoPrepTabs } from './helpers/shell';
 
 /** 居中对话框没有内部滚动。720 高时页脚「保存并解析」在视口外。 */
 test.use({ viewport: { width: 1280, height: 2000 } });
@@ -80,14 +81,6 @@ async function openEditor(page: Page, title: string) {
   await row.getByRole('button', { name: '更多操作' }).click();
   await row.getByRole('button', { name: '编辑', exact: true }).click();
   return page.getByRole('dialog', { name: '编辑岗位卡' });
-}
-
-/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
-async function expectTwoPrepTabs(page: Page) {
-  const row = page.getByTestId('tab-analysis').locator('..');
-  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
-  await expect(page.getByTestId('step-plan')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
 }
 
 test.beforeEach(async ({ page }) => {

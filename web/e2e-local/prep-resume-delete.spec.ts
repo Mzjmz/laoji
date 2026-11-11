@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { expect, test, type Page } from '@playwright/test';
+import { expectTwoPrepTabs, waitForMatchChecklist } from '../e2e/helpers/shell';
 import { assertApiUrl } from './isolated-env';
 
 const LABEL = '合成结果，只验证接线';
@@ -10,24 +11,6 @@ const TITLE = 'T8203简历删除';
 const JD = path.resolve(__dirname, '../../eval/fixtures/jd/jr-01.md');
 const RESUME = path.resolve(__dirname, '../tests/fixtures/resume/resume-redact-sample.md');
 const LOCAL = new Set(['127.0.0.1', 'localhost', '::1']);
-
-/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
-async function expectTwoPrepTabs(page: Page) {
-  const row = page.getByTestId('tab-analysis').locator('..');
-  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
-  await expect(page.getByTestId('step-plan')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
-}
-
-/** 清单在匹配页。点简历匹配度，等备战清单标题出现，再回到拆解页。 */
-async function waitForMatchChecklist(page: Page) {
-  await expectTwoPrepTabs(page);
-  await page.getByRole('link', { name: '简历匹配度' }).click();
-  await expect(page).toHaveURL(/\/prep\/match$/);
-  await expect(page.getByRole('heading', { name: /备战清单/ })).toBeVisible();
-  await page.getByTestId('tab-analysis').click();
-  await expect(page).toHaveURL(/\/prep$/);
-}
 
 const TABLES = ['job_card', 'upload_file', 'llm_call_log', 'quota_reservation'] as const;
 
@@ -235,7 +218,7 @@ test('AC-09-47 上传合成简历建卡，确认 prep.resume_delete_confirm 后�
       await expect(ui.getByTestId('generate')).toBeEnabled();
       await ui.getByTestId('generate').click();
       await expect(ui.getByTestId('breakdown')).toContainText(LABEL, { timeout: 90_000 });
-      await waitForMatchChecklist(ui);
+      await waitForMatchChecklist(ui, 20_000, true);
       await expect(ui.getByTestId('progress')).toHaveAttribute('data-progress', '100');
       cardId = String((await ui.evaluate(() => sessionStorage.getItem('laoji.prep.card'))) ?? '');
       expect(cardId).not.toBe('');

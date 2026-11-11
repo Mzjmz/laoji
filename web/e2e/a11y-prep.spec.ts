@@ -7,6 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { loginOnboarded } from './helpers/login';
+import { waitForMatchChecklist } from './helpers/shell';
 
 /** 居中对话框在 720 高时页脚「保存并解析」在视口外。 */
 test.use({ viewport: { width: 1280, height: 2000 } });
@@ -31,22 +32,6 @@ async function enableQuestions(page: Page) {
       return orig(new Request(req, { headers }));
     };
   });
-}
-
-/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
-async function expectTwoPrepTabs(page: Page) {
-  const row = page.getByTestId('tab-analysis').locator('..');
-  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
-  await expect(page.getByTestId('step-plan')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
-}
-
-/** 清单在匹配页。点简历匹配度，等备战清单标题出现。 */
-async function waitForMatchChecklist(page: Page, timeout: number) {
-  await expectTwoPrepTabs(page);
-  await page.getByRole('link', { name: '简历匹配度' }).click();
-  await expect(page).toHaveURL(/\/prep\/match$/);
-  await expect(page.getByRole('heading', { name: /备战清单/ })).toBeVisible({ timeout });
 }
 
 test('JD 有 label，键盘可展开题目并勾选清单', async ({ page }) => {
