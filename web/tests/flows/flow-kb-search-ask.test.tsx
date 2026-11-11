@@ -110,7 +110,8 @@ async function createWarehouse() {
   fireEvent.change(within(dialog).getByTestId('space-name'), { target: { value: '数据仓库' } });
   fireEvent.click(within(dialog).getByTestId('create-space-submit'));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '新建空间' })).toBeNull());
-  await screen.findByRole('heading', { name: '数据仓库' });
+  await screen.findByTestId('kb-crumb');
+  expect(screen.getByTestId('kb-crumb').textContent).toBe('数据仓库');
 }
 
 async function saveDirect(title: string, body: string) {
@@ -207,9 +208,7 @@ describe('Q18-10 知识库检索与问老己主流程', () => {
     );
     const q = '没有这座桥';
     await searchFor(q);
-    expect(
-      await screen.findByText(`没找到「${q}」，试试换个说法，或者用 AI 问答`),
-    ).toBeTruthy();
+    expect(await screen.findByText(`没找到「${q}」，试试换个说法，或者用 AI 问答`)).toBeTruthy();
     expect(document.querySelector('[data-cell="S9"]')).not.toBeNull();
     const askAi = screen.getByTestId('ask-ai');
     expect(askAi.textContent).toBe('去问 AI');

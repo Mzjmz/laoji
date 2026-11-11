@@ -84,7 +84,7 @@ export function EntryDetail({ entryId }: { entryId: string }) {
           <EntryBody source={e.content_md} />
         </section>
       </div>
-      <aside className="flex w-full min-w-0 flex-col gap-2 break-words rounded-card bg-card p-4 text-xs text-fg-2 shadow-card lg:w-64">
+      <aside className="flex w-full min-w-0 flex-col gap-2 break-words rounded-card bg-card p-4 text-xs text-fg-2 shadow-card lg:w-64 lg:shrink-0">
         <div>所属：{[space?.name, cat?.name].filter(Boolean).join(' / ')}</div>
         <div>难度：{e.difficulty ? DIFFICULTY_LABEL[e.difficulty] : '未设置'}</div>
         <div>标签：{e.tags?.length ? e.tags.map((x) => `#${x}`).join(' ') : '无'}</div>

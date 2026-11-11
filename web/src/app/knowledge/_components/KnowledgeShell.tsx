@@ -1,15 +1,9 @@
 'use client';
 /** 知识库外壳：用 FE-A AppShell，只填栏 2（SpaceNav）和主区；右栏问老己归 FE-4。录入抽屉 / 新建空间弹窗挂在这里。 */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/shell/AppShell';
-import {
-  NarrowFold,
-  SHELL_ASIDE_MIN,
-  SHELL_SECONDARY_MIN,
-  narrowPage,
-  useMinWidth,
-} from '@/lib/responsive';
+import { NarrowFold, SHELL_SECONDARY_MIN, narrowPage, useMinWidth } from '@/lib/responsive';
 import { AskPanel } from './AskPanel';
 import { ComposerProvider } from './composer';
 import { CreateSpaceDialog } from './CreateSpaceDialog';
@@ -17,11 +11,49 @@ import { EntryDrawer } from './EntryDrawer';
 import { SpaceNav } from './SpaceNav';
 import { kbHref } from './use-kb-selection';
 
+/** 知识库右栏从 1600 起并排。全局 SHELL_ASIDE_MIN 仍是 1280，本页单独取断点。 */
+export const KB_ASIDE_MIN = 1600;
+
+/**
+ * 低于 1600 时问老己收成主区底部 40px 折叠栏（kb-1280 的「问老己 ▸」）。
+ * NarrowFold 的 card 会直接展开面板，drawer 是整页抽屉，对不上这条栏；responsive.tsx 本单不改。
+ */
+function AskFold({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section
+      data-testid="narrow-ask"
+      data-narrow-fold="1"
+      className="mt-auto w-full min-w-0 shrink-0 overflow-x-hidden"
+    >
+      <button
+        type="button"
+        className="flex h-10 w-full items-center justify-between rounded-card bg-card px-4 text-sm font-bold text-ink shadow-card"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        问老己
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden="true"
+          className={open ? 'rotate-90' : undefined}
+        >
+          <path d="M6 3l5 5-5 5" fill="currentColor" />
+        </svg>
+      </button>
+      <div className={open ? 'min-w-0' : 'hidden min-w-0'}>{children}</div>
+    </section>
+  );
+}
+
 export function KnowledgeShell({ children }: { children: ReactNode }) {
   const router = useRouter();
-  // 窄屏已用 NarrowFold 把 SpaceNav / AskPanel 放进主区；AppShell 顶栏（header 与右侧槽）已是 flex-wrap。
+  // 栏 2 仍从 1024 起放进外壳。问老己低于 KB_ASIDE_MIN 时收进主区底部。
   const secondaryInShell = useMinWidth(SHELL_SECONDARY_MIN);
-  const asideInShell = useMinWidth(SHELL_ASIDE_MIN);
+  const asideInShell = useMinWidth(KB_ASIDE_MIN);
   const spaces = <SpaceNav />;
   const ask = <AskPanel />;
   return (
@@ -32,14 +64,14 @@ export function KnowledgeShell({ children }: { children: ReactNode }) {
         secondary={secondaryInShell ? spaces : undefined}
         aside={asideInShell ? ask : undefined}
       >
-        <div className={`flex flex-col gap-4 ${narrowPage}`}>
+        <div className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
           {!secondaryInShell && (
             <NarrowFold title="空间与分类" testId="narrow-spaces">
               {spaces}
             </NarrowFold>
           )}
           {children}
-          {!asideInShell && <NarrowFold testId="narrow-ask">{ask}</NarrowFold>}
+          {!asideInShell && <AskFold>{ask}</AskFold>}
         </div>
       </AppShell>
       <EntryDrawer />

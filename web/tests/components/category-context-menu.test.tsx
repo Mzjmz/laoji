@@ -66,6 +66,8 @@ describe('P04 分类栏右键菜单', () => {
     const link = await screen.findByRole('link', { name: (text) => text.includes('数据建模') });
     fireEvent.contextMenu(link, { clientX: 12, clientY: 24 });
     const menu = screen.getByTestId('category-context-menu');
+    expect(menu.className).toContain('z-20');
+    expect(menu.className).not.toContain('z-30');
     expect(menu.style.left).toBe('12px');
     expect(menu.style.top).toBe('24px');
     expect(within(menu).getByRole('menuitem', { name: '重命名' })).toBeTruthy();

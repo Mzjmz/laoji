@@ -1,6 +1,6 @@
 # 错误码与文案
 
-由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、113 条文案。
+由 `docs/spec/error-codes.json` 生成。改 json 后在 `web` 目录执行 `pnpm gen:errors`。共 29 个错误码、49 行映射、115 条文案。
 
 ## 文案
 
@@ -30,6 +30,7 @@
 | category.limit | 每个空间最多 50 个分类，先合并或删除一些再建吧 |
 | category.name_exists | 分类名已存在，换一个吧 |
 | category.empty | {分类名} 还是空的 |
+| category.empty_all | 当前分类还没有条目 |
 | entry.leave_unsaved | 离开后修改不会保存。10 秒前有自动保存的草稿，下次打开可以恢复。 |
 | entry.draft_overwrite_title | 恢复草稿 |
 | search.degraded | 语义检索暂不可用，已切换为关键词检索 |
@@ -91,6 +92,7 @@
 | common.too_long | 内容过长，请缩短后再试 |
 | common.expired | 已失效，请重新获取 |
 | common.loading | 正在加载… |
+| common.load_more | 加载更多 |
 | common.load_failed | 没加载出来，点一下重试 |
 | common.elapsed | 已进行 {m} 分 {s} 秒 |
 | common.stop | 停止 |
