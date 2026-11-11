@@ -11,6 +11,7 @@ test-fixtures/real/
 *.dump.gpg
 web/tsconfig.tsbuildinfo
 web/test-results/
+web/.vitest/
 web/playwright-report/
 web/blob-report/
 eval/fixtures/bridge-out/

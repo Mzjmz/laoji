@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * T46-02：顶栏 40px 圆形头像。有 avatar_url 出图，否则出昵称首个码点。
- * 可访问名称是昵称。设计稿顶栏没有昵称全文。
+ * 顶栏用户菜单：有 avatar_url 出 24px 图，否则出昵称首个码点。
+ * 可访问名称是昵称。顶栏不展示昵称全文。
  * axe 只计 serious / critical。jsdom 不做布局，360 只锁可换行 class。
  */
 import { createRequire } from 'node:module';
@@ -75,27 +75,25 @@ async function seriousOf(root: Element): Promise<string[]> {
 afterEach(() => cleanup());
 
 describe('T46-02 顶栏头像', () => {
-  it('有图：40px 圆形图片，alt 为昵称，顶栏没有昵称全文', async () => {
+  it('有图：24px 圆形图片，alt 为昵称，顶栏没有昵称全文', async () => {
     const view = renderShell(profile({ nickname: '皇阿玛', avatar_url: AVATAR }), '今日问答 12/50');
     await view.ready();
     const avatar = await screen.findByTestId('topbar-nickname');
     expect(avatar.tagName).toBe('IMG');
     expect(avatar.getAttribute('src')).toBe(AVATAR);
     expect(avatar.getAttribute('alt')).toBe('皇阿玛');
-    expect(avatar.getAttribute('width')).toBe('40');
-    expect(avatar.getAttribute('height')).toBe('40');
-    expect(avatar.className).toContain('h-10');
-    expect(avatar.className).toContain('w-10');
+    expect(avatar.getAttribute('width')).toBe('24');
+    expect(avatar.getAttribute('height')).toBe('24');
+    expect(avatar.className).toContain('h-6');
+    expect(avatar.className).toContain('w-6');
     expect(avatar.className).toContain('shrink-0');
     expect(avatar.className).toContain('rounded-pill');
     expect(avatar.className).toContain('object-cover');
     expect(avatar.textContent).toBe('');
     const header = avatar.closest('header');
+    expect(header?.textContent ?? '').toContain('今日问答 12/50');
     expect(header?.textContent ?? '').not.toContain('皇阿玛');
-    const slot = avatar.parentElement;
-    const kids = [...(slot?.children ?? [])];
-    expect(kids[0]?.textContent).toContain('今日问答 12/50');
-    expect(kids[kids.length - 1]).toBe(avatar);
+    expect(screen.getByTestId('user-menu').contains(avatar)).toBe(true);
     expect(await seriousOf(header ?? avatar)).toEqual([]);
   });
 
@@ -115,8 +113,8 @@ describe('T46-02 顶栏头像', () => {
       expect(avatar.getAttribute('aria-label')).toBe(item.nickname);
       expect(avatar.getAttribute('role')).toBe('img');
       expect(screen.getByRole('img', { name: item.nickname })).toBe(avatar);
-      expect(avatar.className).toContain('h-10');
-      expect(avatar.className).toContain('w-10');
+      expect(avatar.className).toContain('h-6');
+      expect(avatar.className).toContain('w-6');
       expect(avatar.className).toContain('shrink-0');
       expect(avatar.className).toContain('rounded-pill');
       const classes = avatar.className.split(/\s+/);
@@ -149,18 +147,18 @@ describe('T46-02 顶栏头像', () => {
     }
   });
 
-  it('顶栏 360px 可换行，40px 头像不引入会撑出屏的固定宽', async () => {
+  it('顶栏 360px 可换行，头像不引入会撑出屏的固定宽', async () => {
     setViewport(360);
     const view = renderShell(profile({ nickname: '皇阿玛', avatar_url: null }), '今日问答 12/50');
     await view.ready();
     const avatar = await screen.findByTestId('topbar-nickname');
-    expect(avatar.className).toContain('h-10');
-    expect(avatar.className).toContain('w-10');
+    expect(avatar.className).toContain('h-6');
+    expect(avatar.className).toContain('w-6');
     expect(avatar.className).toContain('shrink-0');
     const header = avatar.closest('header');
     expect(header?.className).toContain('min-w-0');
     expect(header?.className).toContain('flex-wrap');
-    const slot = avatar.parentElement;
+    const slot = screen.getByTestId('user-menu').parentElement;
     expect(slot?.className).toContain('min-w-0');
     expect(slot?.className).toContain('flex-wrap');
     assertNoFixedWidth();

@@ -46,7 +46,7 @@ describe('底部导航触控', () => {
     expect(within(bottom).getByRole('link', { name: '读书' }).getAttribute('aria-current')).toBe(
       'page',
     );
-    for (const label of ['知识库', '对话', '面试准备', '设置']) {
+    for (const label of ['知识库', '对话', '面试准备']) {
       expect(within(bottom).getByRole('link', { name: label }).getAttribute('aria-current')).toBe(
         null,
       );

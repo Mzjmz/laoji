@@ -8,6 +8,8 @@ import { Drawer } from '@/components/ui/Drawer';
 
 export const SHELL_SECONDARY_MIN = 1024;
 export const SHELL_ASIDE_MIN = 1280;
+/** 没记过 laoji.shell.nav 时，≥此宽度默认展开，更窄默认收起。 */
+export const SHELL_NAV_EXPAND_MIN = 1280;
 
 /** 页面根：占满外壳主区，子元素不得把文档撑出横向滚动。 */
 export const narrowPage = 'w-full min-w-0 overflow-x-hidden';
