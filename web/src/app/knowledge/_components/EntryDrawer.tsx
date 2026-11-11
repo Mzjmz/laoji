@@ -1,7 +1,7 @@
 'use client';
-/** P06 录入抽屉：手写/粘贴、上传两个 tab；空间和分类下拉；「直接保存」「提交 AI 整理」。S7 上传校验、S8 整理中/超时、S36 次数用完。 */
+/** P06 录入抽屉：手写/粘贴、上传两个 tab；空间和分类下拉；「直接保存」「提交 AI 整理」。S7 上传校验、S8 整理中、S36 次数用完。 */
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
@@ -12,7 +12,9 @@ import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { useToast } from '@/components/ui/Toast';
 import { UploadZone } from '@/components/ui/UploadZone';
 import { ApiError, resolveError } from '@/lib/errors';
+import { hasKey, t, type CopyKey } from '@/lib/i18n';
 import {
+  abandonOrganize,
   createEntry,
   limitOf,
   uploadFile,
@@ -24,6 +26,7 @@ import { useCategories, useSpaces } from '@/lib/knowledge/queries';
 import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
 import { cn } from '@/lib/utils';
 import { useComposer } from './composer';
+import { OrganizeActivity, useElapsed } from './OrganizeActivity';
 import { OrganizeCompare } from './OrganizeCompare';
 import { useKbSelection } from './use-kb-selection';
 import { useOrganize } from './use-organize';
@@ -32,6 +35,13 @@ type Tab = 'text' | 'file';
 const selectCls = `h-11 rounded border border-border bg-card px-4 text-sm text-ink ${narrowSelect}`;
 const DRAWER_TITLE = '标题（可空，默认取第一行）';
 const DRAWER_TEXT = '写下或粘贴笔记';
+/** 服务端真实失败才给重试和放弃。次数用完仍只显示额度文案。 */
+const REAL_FAILURE = new Set<string>(['ai.failed', 'organize.timeout', 'ai.circuit_open']);
+
+function asRealFailure(key: string | undefined): CopyKey | null {
+  if (!key || !hasKey(key) || !REAL_FAILURE.has(key)) return null;
+  return key;
+}
 
 type SpaceLike = { id?: string; type?: string; is_system?: boolean };
 
@@ -80,6 +90,12 @@ export function EntryDrawer() {
   const [saveErr, setSaveErr] = useState<ApiError | 'other' | null>(null);
   const [busy, setBusy] = useState(false);
   const org = useOrganize();
+  const pathname = usePathname() ?? '';
+  const restore = c.organizeRestore;
+  const showRunning = org.running || (restore?.phase === 'running' && !org.running);
+  const elapsed = useElapsed(
+    showRunning ? (org.running ? org.startedAt : (restore?.startedAt ?? null)) : null,
+  );
   const [appliedEpoch, setAppliedEpoch] = useState<number | null>(null);
   const applying = c.drawerOpen && appliedEpoch !== c.drawerEpoch;
   const draftSpaceId = applying
@@ -124,8 +140,15 @@ export function EntryDrawer() {
   ]);
 
   const hasSource = tab === 'text' ? text.trim().length > 0 : !!file;
-  const canSave = tab === 'text' && !!text.trim() && !!spaceId && !busy && !org.running;
-  const canOrganize = hasSource && !!spaceId && !org.exhausted && !org.running && !busy;
+  const canSave = tab === 'text' && !!text.trim() && !!spaceId && !busy && !showRunning;
+  const canOrganize = hasSource && !!spaceId && !org.exhausted && !showRunning && !busy;
+  const liveError = showRunning ? null : org.error;
+  const restoredKey =
+    !showRunning && !liveError && restore?.phase === 'failed'
+      ? asRealFailure(restore.errorKey)
+      : null;
+  const retryable = (liveError ? REAL_FAILURE.has(liveError.key) : !!restoredKey) && !showRunning;
+  const abandonId = org.failedTaskId ?? (restore?.phase === 'failed' ? restore.taskId : null);
 
   const directSave = async () => {
     if (!canSave || !spaceId) return;
@@ -167,10 +190,38 @@ export function EntryDrawer() {
       ...(spaceId ? { space_id: spaceId } : {}),
       ...(categoryId ? { category_id: categoryId } : {}),
     };
+    // 重试先把上一条失败标成已处理，否则放弃新的失败后，旧的会再被列出来。
+    const previousId = org.failedTaskId ?? (restore?.phase === 'failed' ? restore.taskId : null);
+    if (previousId) {
+      try {
+        await abandonOrganize(previousId);
+        if (c.organizeRestore?.taskId === previousId) c.setOrganizeRestore(null);
+      } catch {
+        // 旧记录没标掉也继续提交。列表只带最近一条未放弃的失败。
+      }
+    }
     const r = await org.run(body);
     if (!r) return; // 超时 / 失败：原文保留在抽屉里，可重试
+    c.setOrganizeRestore(null);
     c.setSession({ result: r, body, spaceId, categoryId, text: tab === 'text' ? text : undefined });
-    c.closeDrawer();
+    // 列表页关掉抽屉，由条目列表展示对比。新建页没有列表，对比留在抽屉里。
+    if (pathname === '/knowledge/new') c.setResultInDrawer(true);
+    else c.closeDrawer();
+  };
+
+  const abandon = async () => {
+    if (!abandonId || busy) return;
+    setBusy(true);
+    try {
+      await abandonOrganize(abandonId);
+    } catch {
+      return;
+    } finally {
+      setBusy(false);
+    }
+    org.clearFailure();
+    c.setOrganizeRestore(null);
+    c.setSession(null);
   };
 
   const onFile = async (f: File) => {
@@ -300,13 +351,57 @@ export function EntryDrawer() {
             )}
           </div>
         )}
-        {org.running && (
-          <p data-cell="S8" data-testid="organizing" className="text-xs text-fg-2">
-            整理中，最长约 60 秒…
-          </p>
+        {showRunning && (
+          <div data-cell="S8" data-testid="organizing" className="flex flex-wrap items-center gap-2">
+            <OrganizeActivity phase="running" />
+            <span data-copy-key="common.elapsed" className="text-xs text-fg-2">
+              {t('common.elapsed', elapsed)}
+            </span>
+            {/* 停止只占位。取消归 FX-bridge-timeout-r2，这里不接点击，也不能把进行中伪装成失败。 */}
+            <Button
+              type="button"
+              variant="ghost"
+              data-testid="organize-stop"
+              data-copy-key="common.stop"
+              className={touchTarget}
+              disabled
+            >
+              {t('common.stop')}
+            </Button>
+          </div>
         )}
-        {org.error && (
-          <ErrorText data-testid="organize-error" copyKey={org.error.key} vars={org.error.vars} />
+        {liveError ? (
+          <ErrorText data-testid="organize-error" copyKey={liveError.key} vars={liveError.vars} />
+        ) : (
+          restoredKey && <ErrorText data-testid="organize-error" copyKey={restoredKey} />
+        )}
+        {retryable && (
+          <>
+            <p data-copy-key="common.no_charge" className="text-xs text-fg-3">
+              {t('common.no_charge')}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                data-testid="organize-retry"
+                className={touchTarget}
+                disabled={!canOrganize}
+                onClick={() => void organize()}
+              >
+                重试
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                data-testid="organize-abandon"
+                className={touchTarget}
+                disabled={!abandonId}
+                onClick={() => void abandon()}
+              >
+                放弃
+              </Button>
+            </div>
+          </>
         )}
         {saveErr === 'other' ? (
           <ErrorText copyKey="common.error" data-testid="direct-save-error" />

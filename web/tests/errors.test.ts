@@ -518,6 +518,10 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
   it('加载、空态、分类重名、草稿覆盖文案', () => {
     expect(COPY['common.loading']).toBe('\u6b63\u5728\u52a0\u8f7d\u2026');
     expect(COPY['common.load_failed']).toBe('没加载出来，点一下重试');
+    expect(COPY['common.elapsed']).toBe('已进行 {m} 分 {s} 秒');
+    expect(t('common.elapsed', { m: 0, s: 5 })).toBe('已进行 0 分 5 秒');
+    expect(COPY['common.stop']).toBe('停止');
+    expect(COPY['common.no_charge']).toBe('本次不扣次数');
     expect(COPY['space.empty']).toBe('还没有空间，先建一个吧');
     expect(t('category.empty', { 分类名: 'OLAP（ClickHouse）' })).toBe(
       'OLAP（ClickHouse） 还是空的',
@@ -540,7 +544,7 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     );
     expect(COPY['prep.questions_generating']).toBe('正在生成押题，完成后自动显示…');
     expect(COPY['qa.timeout']).toBe('答案可能还在生成，稍后刷新看看');
-    expect(Object.keys(COPY)).toHaveLength(109);
+    expect(Object.keys(COPY)).toHaveLength(112);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(

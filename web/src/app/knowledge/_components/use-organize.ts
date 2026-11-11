@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQuota } from '@/lib/api/hooks';
 import { useToast } from '@/components/ui/Toast';
+import { ApiError } from '@/lib/errors';
 import { t } from '@/lib/i18n';
 import type { OrganizeBody, OrganizeResult } from '@/lib/knowledge/api';
 import { runOrganize } from '@/lib/knowledge/organize';
@@ -12,13 +13,22 @@ export function useOrganize() {
   const quota = useQuota();
   const toast = useToast();
   const [running, setRunning] = useState(false);
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [failedTaskId, setFailedTaskId] = useState<string | null>(null);
   const [error, setError] = useState<ReturnType<typeof organizeErrorKey> | null>(null);
   const item = quota.item('organize_daily');
   const exhausted = item?.remaining === 0;
 
+  const clearFailure = () => {
+    setError(null);
+    setFailedTaskId(null);
+  };
+
   const run = async (body: OrganizeBody): Promise<OrganizeResult | null> => {
     setRunning(true);
+    setStartedAt(new Date().toISOString());
     setError(null);
+    setFailedTaskId(null);
     try {
       const r = await runOrganize(body);
       if (
@@ -29,11 +39,13 @@ export function useOrganize() {
       return r;
     } catch (e) {
       setError(organizeErrorKey(e));
+      const taskId = e instanceof ApiError ? e.details.task_id : undefined;
+      setFailedTaskId(typeof taskId === 'string' ? taskId : null);
       void quota.refresh();
       return null;
     } finally {
       setRunning(false);
     }
   };
-  return { run, running, error, exhausted, item };
+  return { run, running, startedAt, error, exhausted, item, failedTaskId, clearFailure };
 }

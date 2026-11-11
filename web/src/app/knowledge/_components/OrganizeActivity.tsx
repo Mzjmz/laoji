@@ -3,7 +3,28 @@
  * T85-03 整理进行中：三颗加载珠 + organize.running。
  * phase 留给 T85-C07 的失败 / 排队；本单只渲染 running，其余返回 null，后合入的单负责补分支。
  */
+import { useEffect, useState } from 'react';
 import { t } from '@/lib/i18n';
+
+/** 已等待的分和秒。不足一分钟也是 0 分。不设时长上限。 */
+export function elapsedParts(startedAt: string, now: number): { m: number; s: number } {
+  const start = Date.parse(startedAt);
+  if (!Number.isFinite(start)) return { m: 0, s: 0 };
+  const total = Math.max(0, Math.floor((now - start) / 1000));
+  return { m: Math.floor(total / 60), s: total % 60 };
+}
+
+export function useElapsed(startedAt: string | null): { m: number; s: number } {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!startedAt) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [startedAt]);
+  if (!startedAt) return { m: 0, s: 0 };
+  return elapsedParts(startedAt, now);
+}
 
 export type OrganizeActivityPhase = 'running' | 'failed' | 'queued';
 
