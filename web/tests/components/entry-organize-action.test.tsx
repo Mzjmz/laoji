@@ -126,7 +126,7 @@ describe('Q13-02 详情整理', () => {
     expect(alive()).toHaveLength(beforeCount);
     expect(detailText()).toBe(before);
     expect(row().version).toBe(version);
-    expect(document.querySelector('[data-quota="organize_daily"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="entry-organize"] [data-quota]')).toBeNull();
 
     fireEvent.click(screen.getByTestId('dialog-overlay'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -155,11 +155,7 @@ describe('Q13-02 详情整理', () => {
   it('AC-06-3 详情整理超时：文案 organize.timeout，原文保留，可重试，额度不变', async () => {
     failMode = 'timeout';
     await renderDetail();
-    await waitFor(() =>
-      expect(document.querySelector('[data-quota="organize_daily"]')?.textContent).toContain(
-        '26/30',
-      ),
-    );
+    await waitFor(() => expect(organizeBtn().disabled).toBe(false));
     const before = detailText();
     const raw = row().content_md;
     const version = row().version;
@@ -178,7 +174,7 @@ describe('Q13-02 详情整理', () => {
     expect(st.organizeUsed).toBe(0);
     expect(confirmPosts).toEqual([]);
     expect(entryPosts).toEqual([]);
-    expect(document.querySelector('[data-quota="organize_daily"]')?.textContent).toContain('26/30');
+    expect(document.querySelector('[data-testid="entry-organize"] [data-quota]')).toBeNull();
     expect(organizeBtn().disabled).toBe(false);
 
     failMode = 'ok';
@@ -198,7 +194,7 @@ describe('Q13-02 详情整理', () => {
       expect(organizeBtn().disabled).toBe(true);
       expect(organizeBtn().dataset.cell).toBe('S36');
     });
-    expect(document.querySelector('[data-quota="organize_daily"]')?.textContent).toContain('0/30');
+    expect(document.querySelector('[data-testid="entry-organize"] [data-quota]')).toBeNull();
     const before = detailText();
     fireEvent.click(organizeBtn());
     expect(organizePosts).toEqual([]);

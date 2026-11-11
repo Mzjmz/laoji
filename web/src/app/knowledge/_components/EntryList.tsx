@@ -9,7 +9,6 @@ import { t } from '@/lib/i18n';
 import type { Entry } from '@/lib/knowledge/api';
 import { DIFFICULTY_LABEL, mmdd, SOURCE_LABEL } from '@/lib/knowledge/labels';
 import { useCategories, useEntries, useSpaces } from '@/lib/knowledge/queries';
-import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { LoadFailed } from './LoadFailed';
 import { useComposer } from './composer';
 import { OrganizeCompare } from './OrganizeCompare';
@@ -86,14 +85,11 @@ export function EntryList() {
           )}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/knowledge/search"
-            data-testid="to-search"
-            className={`inline-flex items-center text-xs text-fg-2 ${touchTarget}`}
-          >
-            搜索
-          </Link>
-          <QuotaBadge quotaKey="organize_daily" />
+          <Button asChild size="sm" className={touchTarget}>
+            <Link href="/knowledge/search" data-testid="to-search">
+              搜索
+            </Link>
+          </Button>
           <Button
             type="button"
             size="sm"

@@ -119,6 +119,7 @@ describe('FE-4 P08 问老己', () => {
     );
     expect(screen.getByRole('textbox', { name: '继续追问…' })).toBeTruthy();
     expect(screen.getByTestId('char-count').textContent).toBe('0/1000');
+    expect(document.querySelector('[data-page="P08"] [data-quota]')).toBeNull();
   });
 
   it('AC-08-1 AC-08-6 流式回答附 1–5 条引用，[n] 可跳到对应条目', async () => {
@@ -492,10 +493,10 @@ describe('Q7-01 P08 问老己验收缺口', () => {
     const { client } = renderPanel();
     await screen.findByRole('heading', { name: '问老己' });
     await waitFor(() => {
-      expect(document.querySelector('[data-quota="qa_daily"]')?.textContent).toBeTruthy();
+      expect(client.getQueryData(qk.quota)).toBeTruthy();
     });
+    expect(document.querySelector('[data-page="P08"] [data-quota]')).toBeNull();
     const before = structuredClone(client.getQueryData(qk.quota));
-    const badgeBefore = document.querySelector('[data-quota="qa_daily"]')?.textContent;
     const usedBefore = mockChat.state.qaUsed;
     mockChat.arm({ scenario: 'interrupt' });
     await send('中断后额度应保持不变');
@@ -503,7 +504,7 @@ describe('Q7-01 P08 问老己验收缺口', () => {
     expect(interrupted).toBeTruthy();
     expect(interrupted?.textContent).toBe(COPY['qa.interrupted']);
     expect(client.getQueryData(qk.quota)).toEqual(before);
-    expect(document.querySelector('[data-quota="qa_daily"]')?.textContent).toBe(badgeBefore);
+    expect(document.querySelector('[data-page="P08"] [data-quota]')).toBeNull();
     expect(mockChat.state.qaUsed).toBe(usedBefore);
   });
 
@@ -512,10 +513,15 @@ describe('Q7-01 P08 问老己验收缺口', () => {
     const { client } = renderPanel();
     await screen.findByRole('heading', { name: '问老己' });
     await waitFor(() => {
-      expect(document.querySelector('[data-quota="qa_daily"]')?.textContent).toContain('50/50');
+      const data = client.getQueryData<{
+        items?: { key?: string; remaining?: number; limit?: number }[];
+      }>(qk.quota);
+      const qa = data?.items?.find((item) => item.key === 'qa_daily');
+      expect(qa?.remaining).toBe(50);
+      expect(qa?.limit).toBe(50);
     });
     const quotaBefore = structuredClone(client.getQueryData(qk.quota));
-    const badgeBefore = document.querySelector('[data-quota="qa_daily"]')?.textContent;
+    expect(document.querySelector('[data-page="P08"] [data-quota]')).toBeNull();
     expect(mockChat.state.qaUsed).toBe(0);
 
     server.use(
@@ -551,8 +557,7 @@ describe('Q7-01 P08 问老己验收缺口', () => {
         COPY['qa.interrupted'],
       );
     });
-    expect(document.querySelector('[data-quota="qa_daily"]')?.textContent).toBe(badgeBefore);
-    expect(badgeBefore).toContain('50/50');
+    expect(document.querySelector('[data-page="P08"] [data-quota]')).toBeNull();
     expect(mockChat.state.qaUsed).toBe(0);
     expect(client.getQueryData(qk.quota)).toEqual(quotaBefore);
   });

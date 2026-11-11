@@ -7,6 +7,7 @@ import { server } from '@/mocks/node';
 import { knowledgeHandlers, mockKnowledge } from '@/mocks/fe-b-knowledge';
 import * as k from '@/lib/knowledge/api';
 import { t } from '@/lib/i18n';
+import { setViewport } from '../narrow';
 import { renderWithProviders } from './render-with-providers';
 
 let search = new URLSearchParams();
@@ -15,7 +16,7 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/knowledge',
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
-import { KnowledgeShell } from '@/app/knowledge/_components/KnowledgeShell';
+import { KB_ASIDE_MIN, KnowledgeShell } from '@/app/knowledge/_components/KnowledgeShell';
 import { EntryList } from '@/app/knowledge/_components/EntryList';
 
 const renderP04 = () =>
@@ -66,6 +67,7 @@ describe('FE-3 P04 知识库列表', () => {
     const title = await screen.findByText(t('space.empty'));
     expect(title.getAttribute('data-copy-key')).toBe('space.empty');
     expect(title.textContent).toBe('还没有空间，先建一个吧');
+    expect(screen.getByTestId('shell-title').textContent).toBe('知识库');
   });
 
   it('空间带条目数，分类按 sort 排列（AC-04-5 排序保存后刷新顺序保持）', async () => {
@@ -125,5 +127,64 @@ describe('FE-3 P04 知识库列表', () => {
     const title = await screen.findByText(t('category.empty_all'));
     expect(title.getAttribute('data-copy-key')).toBe('category.empty_all');
     expect(title.textContent).toBe('当前分类还没有条目');
+  });
+
+  it('UX90-05 配额只在顶栏，搜索与录入同为按钮', async () => {
+    setViewport(1280);
+    renderP04();
+    const crumb = await screen.findByTestId('kb-crumb');
+    const list = crumb.closest('[data-page="P04"]');
+    expect(list).toBeTruthy();
+    expect(list!.querySelector('[data-quota="organize_daily"]')).toBeNull();
+    expect(list!.querySelector('[data-quota="qa_daily"]')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('shell-title').textContent).toBe('数据开发'));
+    const slot = screen.getByTestId('shell-quota');
+    await waitFor(() => expect(slot.querySelector('[data-quota="organize_daily"]')).toBeTruthy());
+    expect(slot.querySelector('[data-quota="qa_daily"]')).toBeNull();
+
+    const search = screen.getByTestId('to-search');
+    const entry = screen.getByTestId('open-drawer');
+    expect(search.tagName).toBe('A');
+    expect(search.getAttribute('href')).toBe('/knowledge/search');
+    expect(entry.tagName).toBe('BUTTON');
+    for (const token of [
+      'inline-flex',
+      'rounded-pill',
+      'h-8',
+      'px-4',
+      'text-xs',
+      'min-h-11',
+      'bg-primary',
+    ]) {
+      expect(search.className).toContain(token);
+      expect(entry.className).toContain(token);
+    }
+
+    fireEvent.click(entry);
+    const drawer = await screen.findByRole('dialog', { name: '录入' });
+    expect(drawer.querySelector('[data-quota]')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '问老己' }));
+    const panel = document.querySelector('[data-page="P08"]');
+    expect(panel).toBeTruthy();
+    expect(panel!.querySelector('[data-quota]')).toBeNull();
+    await waitFor(() => expect(slot.querySelector('[data-quota="qa_daily"]')).toBeTruthy());
+    expect(slot.querySelector('[data-quota="organize_daily"]')).toBeTruthy();
+  });
+
+  it('UX90-05 宽屏问老己在右栏时顶栏并排整理和问答', async () => {
+    setViewport(KB_ASIDE_MIN);
+    renderP04();
+    await waitFor(() => expect(screen.getByTestId('shell-title').textContent).toBe('数据开发'));
+    expect(screen.queryByTestId('narrow-ask')).toBeNull();
+    const slot = screen.getByTestId('shell-quota');
+    await waitFor(() => expect(slot.querySelector('[data-quota="qa_daily"]')).toBeTruthy());
+    expect(slot.querySelector('[data-quota="organize_daily"]')).toBeTruthy();
+    const panel = document.querySelector('[data-page="P08"]');
+    expect(panel).toBeTruthy();
+    expect(panel!.querySelector('[data-quota]')).toBeNull();
+    const list = screen.getByTestId('kb-crumb').closest('[data-page="P04"]');
+    expect(list!.querySelector('[data-quota]')).toBeNull();
+    setViewport(1024);
   });
 });
