@@ -4,12 +4,13 @@ import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/shell/AppShell';
 import { NarrowFold, SHELL_SECONDARY_MIN, narrowPage, useMinWidth } from '@/lib/responsive';
+import { useSpaces } from '@/lib/knowledge/queries';
 import { AskPanel } from './AskPanel';
 import { ComposerProvider } from './composer';
 import { CreateSpaceDialog } from './CreateSpaceDialog';
 import { EntryDrawer } from './EntryDrawer';
 import { SpaceNav } from './SpaceNav';
-import { kbHref } from './use-kb-selection';
+import { kbHref, useKbSelection } from './use-kb-selection';
 
 /** 知识库右栏从 1600 起并排。全局 SHELL_ASIDE_MIN 仍是 1280，本页单独取断点。 */
 export const KB_ASIDE_MIN = 1600;
@@ -18,8 +19,15 @@ export const KB_ASIDE_MIN = 1600;
  * 低于 1600 时问老己收成主区底部 40px 折叠栏（kb-1280 的「问老己 ▸」）。
  * NarrowFold 的 card 会直接展开面板，drawer 是整页抽屉，对不上这条栏；responsive.tsx 本单不改。
  */
-function AskFold({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+function AskFold({
+  open,
+  onToggle,
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
   return (
     <section
       data-testid="narrow-ask"
@@ -30,7 +38,7 @@ function AskFold({ children }: { children: ReactNode }) {
         type="button"
         className="flex h-10 w-full items-center justify-between rounded-card bg-card px-4 text-sm font-bold text-ink shadow-card"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={onToggle}
       >
         问老己
         <svg
@@ -54,24 +62,35 @@ export function KnowledgeShell({ children }: { children: ReactNode }) {
   // 栏 2 仍从 1024 起放进外壳。问老己低于 KB_ASIDE_MIN 时收进主区底部。
   const secondaryInShell = useMinWidth(SHELL_SECONDARY_MIN);
   const asideInShell = useMinWidth(KB_ASIDE_MIN);
-  const spaces = <SpaceNav />;
+  const [askOpen, setAskOpen] = useState(false);
+  const spaces = useSpaces();
+  const { space } = useKbSelection(spaces.data);
+  const title = space?.name?.trim() || '知识库';
+  // 右栏常显，或底部折叠栏展开时，问老己才算可见，顶栏再并排问答芯片。
+  const askVisible = asideInShell || askOpen;
+  const spaceNav = <SpaceNav />;
   const ask = <AskPanel />;
   return (
     <ComposerProvider>
       <AppShell
         showAccount={false}
-        title="知识库"
-        secondary={secondaryInShell ? spaces : undefined}
+        title={title}
+        quotaKeys={askVisible ? ['organize_daily', 'qa_daily'] : ['organize_daily']}
+        secondary={secondaryInShell ? spaceNav : undefined}
         aside={asideInShell ? ask : undefined}
       >
         <div className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
           {!secondaryInShell && (
             <NarrowFold title="空间与分类" testId="narrow-spaces">
-              {spaces}
+              {spaceNav}
             </NarrowFold>
           )}
           {children}
-          {!asideInShell && <AskFold>{ask}</AskFold>}
+          {!asideInShell && (
+            <AskFold open={askOpen} onToggle={() => setAskOpen((value) => !value)}>
+              {ask}
+            </AskFold>
+          )}
         </div>
       </AppShell>
       <EntryDrawer />

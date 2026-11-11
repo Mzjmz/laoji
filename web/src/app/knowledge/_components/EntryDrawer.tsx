@@ -8,7 +8,6 @@ import { QuotaBlockedClick } from '@/components/ui/QuotaBlockedClick';
 import { Drawer } from '@/components/ui/Drawer';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Input, Textarea } from '@/components/ui/Input';
-import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { useToast } from '@/components/ui/Toast';
 import { UploadZone } from '@/components/ui/UploadZone';
 import { ApiError, resolveError } from '@/lib/errors';
@@ -409,7 +408,6 @@ export function EntryDrawer() {
           saveErr && <ErrorText error={saveErr} data-testid="direct-save-error" />
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <QuotaBadge quotaKey="organize_daily" className="max-w-full" />
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"

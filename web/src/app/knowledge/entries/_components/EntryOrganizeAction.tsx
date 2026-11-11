@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { useEntry } from '@/lib/knowledge/queries';
 import { touchTarget } from '@/lib/responsive';
 import { ComposerProvider, useComposer } from '../../_components/composer';
@@ -67,7 +66,6 @@ function EntryOrganizeInner({ entryId }: { entryId: string }) {
           AI 整理此条目
         </Button>
         {org.running ? <OrganizeActivity phase="running" /> : null}
-        <QuotaBadge quotaKey="organize_daily" className="max-w-full" />
       </div>
       {org.error && <ErrorText copyKey={org.error.key} vars={org.error.vars} />}
       <Dialog

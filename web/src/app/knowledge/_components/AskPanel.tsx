@@ -5,7 +5,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { QuotaBadge } from '@/components/ui/QuotaBadge';
 import { XiaojiMini } from '@/components/ui/Xiaoji';
 import { QUOTA_LABEL } from '@/lib/api/hooks';
 import {
@@ -168,7 +167,6 @@ export function AskPanel() {
           <XiaojiMini size={24} />
           <h2 className="text-sm text-ink">问老己</h2>
         </div>
-        <QuotaBadge quotaKey="qa_daily" className="max-w-full" />
       </header>
       <label className="flex flex-col gap-1 text-xs text-fg-2">
         范围
