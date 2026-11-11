@@ -33,7 +33,7 @@ beforeEach(() => {
   nav.reset();
   mockPpt.reset();
   server.use(...pptHandlers);
-  setViewport(1280);
+  setViewport(1600);
 });
 
 afterEach(() => {
@@ -120,7 +120,9 @@ describe('PptPanel', () => {
     fireEvent.click(within(fold).getByRole('button', { name: '制作 PPT' }));
     const root = await screen.findByTestId('ppt-panel');
     expect(root.getAttribute('data-step')).toBe('1');
-    expect(screen.getByRole('dialog').contains(root)).toBe(true);
+    expect(fold.contains(root)).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('aside.w-80')).toBeNull();
   });
 
   it('AC-12-3 范围、大纲、模板、生成整条链路可走完', async () => {
@@ -136,11 +138,17 @@ describe('PptPanel', () => {
     const root = await openWide();
     await toGenerate(root);
     fireEvent.click(within(root).getByRole('button', { name: '1 范围' }));
-    await waitFor(() => expect(screen.getByTestId('ppt-panel').getAttribute('data-step')).toBe('1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('ppt-panel').getAttribute('data-step')).toBe('1'),
+    );
     expect(
-      within(screen.getByTestId('ppt-panel')).getByRole('button', { name: '第1章' }).getAttribute('aria-pressed'),
+      within(screen.getByTestId('ppt-panel'))
+        .getByRole('button', { name: '第1章' })
+        .getAttribute('aria-pressed'),
     ).toBe('true');
-    fireEvent.click(within(screen.getByTestId('ppt-step-bar')).getByRole('button', { name: '2 大纲' }));
+    fireEvent.click(
+      within(screen.getByTestId('ppt-step-bar')).getByRole('button', { name: '2 大纲' }),
+    );
     const title = (await within(screen.getByTestId('ppt-panel')).findByRole('textbox', {
       name: '第1页标题',
     })) as HTMLInputElement;
@@ -177,8 +185,12 @@ describe('PptPanel', () => {
   it('AC-12-8 已生成后改范围，第 2–4 步为 S22，文案是 ppt.stale', async () => {
     const root = await openWide();
     await finishGenerate(root);
-    fireEvent.click(within(screen.getByTestId('ppt-step-bar')).getByRole('button', { name: '1 范围' }));
-    fireEvent.click(within(screen.getByTestId('ppt-panel')).getByRole('radio', { name: '读书笔记' }));
+    fireEvent.click(
+      within(screen.getByTestId('ppt-step-bar')).getByRole('button', { name: '1 范围' }),
+    );
+    fireEvent.click(
+      within(screen.getByTestId('ppt-panel')).getByRole('radio', { name: '读书笔记' }),
+    );
     const bar = screen.getByTestId('ppt-step-bar');
     for (const step of ['2', '3', '4']) {
       const item = bar.querySelector(`[data-step="${step}"]`);
@@ -195,8 +207,8 @@ describe('PptPanel', () => {
     await toGenerate(root);
     const saved = [...mockPpt.calls].reverse().find((call) => call.method === 'PATCH');
     expect(saved?.body).toMatchObject({ template_id: 'candy_purple' });
-    expect(mockPpt.calls.some((call) => call.body && JSON.stringify(call.body).includes('ink_wash'))).toBe(
-      false,
-    );
+    expect(
+      mockPpt.calls.some((call) => call.body && JSON.stringify(call.body).includes('ink_wash')),
+    ).toBe(false);
   });
 });

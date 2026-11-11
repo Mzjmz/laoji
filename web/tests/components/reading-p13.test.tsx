@@ -79,6 +79,9 @@ describe('FE-4 P13 读书会话', () => {
     const create = within(s32).getByRole('button', { name: '新建读书会话' });
     expect(create.textContent).toBe('新建读书会话');
     expect(within(s32).queryByRole('button', { name: '+ 新建读书会话' })).toBeNull();
+    const list = screen.getByTestId('conv-list');
+    expect(list.closest('section')?.getAttribute('style')).toContain('--shell-chat-list');
+    expect(document.querySelector('aside.w-80')).toBeNull();
   });
 
   it('AC-11-1 书名为空不能创建；书名或作者超过 50 字时提示', async () => {

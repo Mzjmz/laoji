@@ -2,14 +2,13 @@
 /**
  * P13 读书会话。宽屏把 PPT 四步面板放进外壳右栏，窄屏放进 NarrowFold。
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/shell/AppShell';
 import {
   NarrowFold,
-  SHELL_ASIDE_MIN,
   SHELL_SECONDARY_MIN,
   narrowPage,
   touchTarget,
@@ -60,6 +59,44 @@ const PptPanel = dynamic<{ conversationId: string; bookTitle?: string }>(
   () => import('@/components/ppt/PptPanel').then((mod) => mod.PptPanel),
   { ssr: false, loading: PptPanelLoading },
 );
+
+/** 读书 PPT 右栏从 1600 起并排。232 + 280 + 320 + 720 + 左右各 24。不改全局 SHELL_ASIDE_MIN。 */
+export const READING_PPT_ASIDE_MIN = 1600;
+
+/**
+ * 低于 1600 时「制作 PPT」收成内容列上方的 40px 折叠栏（reading-ppt-1280）。
+ * NarrowFold 的 drawer 是整页抽屉，对不上这条栏；responsive.tsx 本单不改。
+ */
+function PptFold({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section
+      data-testid="narrow-ppt"
+      data-narrow-fold="1"
+      className="w-full min-w-0 shrink-0 overflow-x-hidden"
+    >
+      <button
+        type="button"
+        className="flex h-10 w-full items-center justify-between rounded-card bg-card px-4 text-sm font-bold text-ink shadow-card"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        制作 PPT
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden="true"
+          className={open ? 'rotate-90' : undefined}
+        >
+          <path d="M6 3l5 5-5 5" fill="currentColor" />
+        </svg>
+      </button>
+      {open ? <div className="min-w-0">{children}</div> : null}
+    </section>
+  );
+}
 
 function OrganizeFault({ fault }: { fault: ApiError | 'other' | null }) {
   if (fault === 'other') return <ErrorText copyKey="common.error" />;
@@ -154,7 +191,7 @@ export function ReadingScreen() {
   const phase = detailPhase(id, detail);
   const dup = org?.hint?.match(/(\d+)/);
   const inShell = useMinWidth(SHELL_SECONDARY_MIN);
-  const asideWide = useMinWidth(SHELL_ASIDE_MIN);
+  const asideWide = useMinWidth(READING_PPT_ASIDE_MIN);
   const [pptOpen, setPptOpen] = useState(false);
   const pptPanel =
     pptOpen && id ? (
@@ -169,20 +206,21 @@ export function ReadingScreen() {
       showAccount={false}
       title="读书"
       quotaKeys={pptOpen ? ['qa_daily', 'ppt_daily'] : ['qa_daily']}
+      secondarySize="chat"
       secondary={inShell ? conv : undefined}
       aside={asideWide ? (pptPanel ?? undefined) : undefined}
     >
-      <div data-page="P13" className={`flex min-h-full flex-col gap-4 ${narrowPage}`}>
+      <div
+        data-page="P13"
+        className={`flex min-h-0 flex-col gap-4 ${narrowPage}`}
+        style={{ minHeight: 'calc(100vh - var(--shell-header-height) - 2rem)' }}
+      >
         {!inShell && (
           <NarrowFold title="读书会话" testId="narrow-reading" variant="drawer">
             {conv}
           </NarrowFold>
         )}
-        {!asideWide && pptPanel ? (
-          <NarrowFold title="制作 PPT" testId="narrow-ppt" variant="drawer">
-            {pptPanel}
-          </NarrowFold>
-        ) : null}
+        {!asideWide && pptPanel ? <PptFold>{pptPanel}</PptFold> : null}
         {empty ? (
           <div data-cell="S32">
             {/* 窄屏列表在抽屉里。收起后主区沿用列表上的新建文案，宽屏仍是「新建读书会话」。 */}
@@ -206,12 +244,15 @@ export function ReadingScreen() {
             failedId="reading-detail-failed"
           />
         ) : (
-          <>
-            <header className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            data-testid="reading-col"
+            className="mx-auto flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-4 rounded-card bg-card px-6 py-4 shadow-card [width:var(--chat-col)]"
+          >
+            <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
               <h1 className="min-w-0 break-words text-base text-ink">
                 {detail.data?.book_title ? `《${detail.data.book_title}》` : '读书'}
               </h1>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex shrink-0 flex-wrap gap-2">
                 <Button
                   type="button"
                   size="sm"
@@ -247,46 +288,50 @@ export function ReadingScreen() {
                 </Button>
               </div>
             </header>
-            {!org && <OrganizeFault fault={fault} />}
-            {ppt && <ScopeCard payload={ppt} />}
-            <Bubbles
-              messages={messages}
-              live={turn.live}
-              busy={turn.busy}
-              onRetry={(m) => {
-                const content = userContentBefore(messages, m.id!);
-                if (content && id) turn.send(id, content, m.id);
-              }}
-              onFeedback={(m, feedback) => {
-                void setFeedback(m.id!, feedback).then(() =>
-                  qc.invalidateQueries({ queryKey: ['conversation', id] }),
-                );
-              }}
-            />
-            {turn.exhausted && turn.err?.code !== 'QUOTA_EXCEEDED' && (
-              <ErrorText copyKey="quota.exhausted" vars={{ 功能: QUOTA_LABEL.qa_daily }} />
-            )}
-            <TurnFailure
-              err={turn.err}
-              messages={messages}
-              onRetry={(retryOf) => turn.retry(retryOf)}
-            />
-            <Disclaimer />
-            <Composer
-              value={text}
-              onChange={setText}
-              onSubmit={(v) => {
-                if (!id) return;
-                setText('');
-                turn.send(id, v);
-              }}
-              max={NOTE_MAX}
-              disabled={turn.exhausted || !id}
-              busy={turn.busy}
-              onStop={turn.stop}
-              placeholder="说说你的想法…"
-            />
-          </>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+              {!org && <OrganizeFault fault={fault} />}
+              {ppt && <ScopeCard payload={ppt} />}
+              <Bubbles
+                messages={messages}
+                live={turn.live}
+                busy={turn.busy}
+                onRetry={(m) => {
+                  const content = userContentBefore(messages, m.id!);
+                  if (content && id) turn.send(id, content, m.id);
+                }}
+                onFeedback={(m, feedback) => {
+                  void setFeedback(m.id!, feedback).then(() =>
+                    qc.invalidateQueries({ queryKey: ['conversation', id] }),
+                  );
+                }}
+              />
+              {turn.exhausted && turn.err?.code !== 'QUOTA_EXCEEDED' && (
+                <ErrorText copyKey="quota.exhausted" vars={{ 功能: QUOTA_LABEL.qa_daily }} />
+              )}
+              <TurnFailure
+                err={turn.err}
+                messages={messages}
+                onRetry={(retryOf) => turn.retry(retryOf)}
+              />
+            </div>
+            <div className="mt-auto flex shrink-0 flex-col gap-4">
+              <Disclaimer />
+              <Composer
+                value={text}
+                onChange={setText}
+                onSubmit={(v) => {
+                  if (!id) return;
+                  setText('');
+                  turn.send(id, v);
+                }}
+                max={NOTE_MAX}
+                disabled={turn.exhausted || !id}
+                busy={turn.busy}
+                onStop={turn.stop}
+                placeholder="说说你的想法…"
+              />
+            </div>
+          </div>
         )}
       </div>
       <Dialog
