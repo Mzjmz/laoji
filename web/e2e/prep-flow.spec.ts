@@ -84,6 +84,22 @@ async function openPrep(page: Page) {
   await expect(page.getByTestId('empty-new')).toBeVisible();
 }
 
+/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
+async function expectTwoPrepTabs(page: Page) {
+  const row = page.getByTestId('tab-analysis').locator('..');
+  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
+  await expect(page.getByTestId('step-plan')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
+}
+
+/** 清单在匹配页。点简历匹配度，等备战清单标题出现。 */
+async function waitForMatchChecklist(page: Page, timeout: number) {
+  await expectTwoPrepTabs(page);
+  await page.getByRole('link', { name: '简历匹配度' }).click();
+  await expect(page).toHaveURL(/\/prep\/match$/);
+  await expect(page.getByRole('heading', { name: /备战清单/ })).toBeVisible({ timeout });
+}
+
 async function saveCard(page: Page) {
   await page.getByTestId('empty-new').click();
   await page.getByRole('textbox', { name: '岗位名' }).fill('数据开发');
@@ -103,10 +119,7 @@ test('岗位准备主路径：粘贴 JD、生成、匹配、押题标记、清�
   await saveCard(page);
   await page.getByTestId('generate').click();
   await expect(page.getByTestId('breakdown')).toContainText('离线数仓', { timeout: 30_000 });
-  await expect(page.getByTestId('step-plan')).toHaveAttribute('data-status', 'ok', {
-    timeout: 30_000,
-  });
-
+  await waitForMatchChecklist(page, 30_000);
   await page.getByTestId('tab-match').click();
   const matchPanel = page.getByTestId('match-panel');
   await expect(matchPanel.getByRole('heading', { name: '简历匹配度' })).toBeVisible();

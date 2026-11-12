@@ -119,7 +119,7 @@ test.describe('简历上传与删除', () => {
 
     await page.getByRole('button', { name: '生成', exact: true }).click();
     await expect(page.getByText('已完成', { exact: true })).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('link', { name: '1c 简历匹配度' }).click();
+    await page.getByRole('link', { name: '简历匹配度' }).click();
     await expect(page).toHaveURL(/\/prep\/match$/);
     await expect(page.getByRole('heading', { name: '简历匹配度' }).first()).toBeVisible();
     await expect(page.getByText('86/100')).toBeVisible();
@@ -194,7 +194,7 @@ test.describe('简历上传与删除', () => {
     await expect(page.getByRole('button', { name: /示例公司\s+·\s+无简历/ })).toBeVisible();
     await page.getByRole('button', { name: '生成', exact: true }).click();
     await expect(page.getByText('已完成', { exact: true })).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('link', { name: '1c 简历匹配度' }).click();
+    await page.getByRole('link', { name: '简历匹配度' }).click();
     await expect(page).toHaveURL(/\/prep\/match$/);
     const j1 = page.locator('[data-cell="J1"]');
     await expect(j1).toBeVisible();

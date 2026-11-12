@@ -303,7 +303,7 @@ test('AC-09-32 redact_status=failed 按无简历出结果并计 1 次', async ({
   expect(evidenceTypes(done)).not.toContain('resume');
   expect(JSON.stringify(done)).not.toContain(PHONE);
 
-  await page.getByRole('link', { name: '1c 简历匹配度' }).click();
+  await page.getByRole('link', { name: '简历匹配度' }).click();
   await expect(page).toHaveURL(/\/prep\/match$/);
   const noResume = page.locator('[data-copy-key="prep.match_no_resume"]');
   await expect(noResume).toBeVisible();
@@ -337,7 +337,7 @@ test('AC-G-16 兜底命中的结果不含简历来源证据，并计 1 次', asy
   expect(evidenceTypes(done)).not.toContain('resume');
   expect(JSON.stringify(done)).not.toContain(PHONE);
   expect(JSON.stringify(done)).not.toContain(RESUME_MARK);
-  await page.getByRole('link', { name: '1c 简历匹配度' }).click();
+  await page.getByRole('link', { name: '简历匹配度' }).click();
   await expect(page.getByTestId('match-panel')).toBeVisible();
   const chips = page.getByTestId('evidence');
   const chipCount = await chips.count();

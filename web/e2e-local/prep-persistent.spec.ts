@@ -15,6 +15,24 @@ const LOCAL = new Set(['127.0.0.1', 'localhost', '::1']);
 const TABLES = ['job_card', 'upload_file', 'llm_call_log', 'quota_reservation'] as const;
 type Quota = { key: string; used: number; reserved: number; limit: number; remaining: number };
 
+/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
+async function expectTwoPrepTabs(page: Page) {
+  const row = page.getByTestId('tab-analysis').locator('..');
+  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
+  await expect(page.getByTestId('step-plan')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
+}
+
+/** 清单在匹配页。点简历匹配度，等备战清单标题出现，再回到拆解页。 */
+async function waitForMatchChecklist(page: Page) {
+  await expectTwoPrepTabs(page);
+  await page.getByRole('link', { name: '简历匹配度' }).click();
+  await expect(page).toHaveURL(/\/prep\/match$/);
+  await expect(page.getByRole('heading', { name: /备战清单/ })).toBeVisible();
+  await page.getByTestId('tab-analysis').click();
+  await expect(page).toHaveURL(/\/prep$/);
+}
+
 // prettier-ignore
 function must(name: string): string { const v = process.env[name]; if (!v) throw new Error(`missing ${name}`); return v; }
 // prettier-ignore
@@ -95,7 +113,7 @@ test('AC-09-2 AC-09-8 AC-09-26 AC-16-10 上传简历和 JD，三步成功，刷�
     await phase('generate', async () => {
       await ui.getByTestId('generate').click();
       await expect(ui.getByTestId('breakdown')).toContainText(LABEL, { timeout: 90_000 });
-      await expect(ui.getByTestId('step-plan')).toHaveAttribute('data-status', 'ok');
+      await waitForMatchChecklist(ui);
       await expect(ui.getByTestId('progress')).toHaveAttribute('data-progress', '100');
     });
     const cardId = String(await ui.evaluate(() => sessionStorage.getItem('laoji.prep.card')) ?? '');
@@ -105,7 +123,7 @@ test('AC-09-2 AC-09-8 AC-09-26 AC-16-10 上传简历和 JD，三步成功，刷�
     await phase('reload', async () => {
       await ui.reload();
       await expect(ui.getByTestId('breakdown')).toContainText(LABEL);
-      await expect(ui.getByTestId('step-plan')).toHaveAttribute('data-status', 'ok');
+      await expectTwoPrepTabs(ui);
       await expect(ui.getByTestId('progress')).toHaveAttribute('data-progress', '100');
       expect(await ui.evaluate(() => sessionStorage.getItem('laoji.prep.card'))).toBe(cardId);
     });

@@ -152,6 +152,22 @@ async function armClosedSectionRoutes(page: Page) {
   return hits;
 }
 
+/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
+async function expectTwoPrepTabs(page: Page) {
+  const row = page.getByTestId('tab-analysis').locator('..');
+  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
+  await expect(page.getByTestId('step-plan')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
+}
+
+/** 清单在匹配页。点简历匹配度，等备战清单标题出现。 */
+async function waitForMatchChecklist(page: Page, timeout: number) {
+  await expectTwoPrepTabs(page);
+  await page.getByRole('link', { name: '简历匹配度' }).click();
+  await expect(page).toHaveURL(/\/prep\/match$/);
+  await expect(page.getByRole('heading', { name: /备战清单/ })).toBeVisible({ timeout });
+}
+
 test('AC-09-42 1b/1d 开关关时真相局和面试策略不显示且不发请求', async ({ page }) => {
   test.setTimeout(90_000);
   const hits = await armClosedSectionRoutes(page);
@@ -164,11 +180,7 @@ test('AC-09-42 1b/1d 开关关时真相局和面试策略不显示且不发请�
   await expect(page.getByTestId('truth')).toHaveCount(0);
   await expect(page.getByTestId('breakdown')).not.toContainText('有离线数仓经验');
   await expect(page.getByTestId('breakdown')).not.toContainText('即将开放');
-  await expect(page.getByTestId('step-plan')).toHaveAttribute('data-status', 'ok', {
-    timeout: 30_000,
-  });
-
-  await page.getByTestId('tab-match').click();
+  await waitForMatchChecklist(page, 30_000);
   await expect(page).toHaveURL(/\/prep\/match$/);
   await expect(page.getByTestId('match-panel')).toBeVisible();
   await expect(page.getByRole('heading', { name: /备战清单/ })).toBeVisible();
