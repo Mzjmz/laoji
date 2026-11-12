@@ -68,7 +68,7 @@ function holdNextPost() {
   };
 }
 
-function thumb(name: '赞' | '踩', root: ParentNode = document) {
+function thumb(name: '有帮助' | '没有帮助', root: ParentNode = document) {
   const found = within(root as HTMLElement).getByRole('button', { name });
   return found;
 }
@@ -93,18 +93,22 @@ describe('UX90-02a 对话发送、赞踩与失败文案', () => {
       expect(pending?.textContent).toContain('立刻发出的一句');
     });
     const pendingFeedback = screen.getByTestId('feedback-pending');
-    expect(thumb('赞', pendingFeedback).hasAttribute('disabled')).toBe(true);
-    expect(thumb('踩', pendingFeedback).hasAttribute('disabled')).toBe(true);
-    expect(thumb('赞', pendingFeedback).getAttribute('aria-label')).toBe('赞');
-    expect(thumb('踩', pendingFeedback).getAttribute('aria-label')).toBe('踩');
-    expect(thumb('赞', pendingFeedback).textContent ?? '').not.toMatch(/赞|踩/);
+    expect(thumb('有帮助', pendingFeedback).hasAttribute('disabled')).toBe(true);
+    expect(thumb('没有帮助', pendingFeedback).hasAttribute('disabled')).toBe(true);
+    expect(thumb('有帮助', pendingFeedback).getAttribute('aria-label')).toBe(
+      COPY['qa.feedback_up'],
+    );
+    expect(thumb('没有帮助', pendingFeedback).getAttribute('aria-label')).toBe(
+      COPY['qa.feedback_down'],
+    );
+    expect(thumb('有帮助', pendingFeedback).textContent ?? '').not.toMatch(/赞|踩/);
     hold.release();
     await waitFor(() => {
       expect(screen.queryByTestId('feedback-pending')).toBeNull();
-      expect(screen.getByRole('button', { name: '赞' }).hasAttribute('disabled')).toBe(false);
+      expect(screen.getByRole('button', { name: '有帮助' }).hasAttribute('disabled')).toBe(false);
     });
-    const up = screen.getByRole('button', { name: '赞' });
-    const down = screen.getByRole('button', { name: '踩' });
+    const up = screen.getByRole('button', { name: '有帮助' });
+    const down = screen.getByRole('button', { name: '没有帮助' });
     expect(up.tagName).toBe('BUTTON');
     expect(up.hasAttribute('disabled')).toBe(false);
     expect(up.getAttribute('aria-pressed')).toBe('false');
@@ -134,9 +138,9 @@ describe('UX90-02a 对话发送、赞踩与失败文案', () => {
     send('第一句');
     await waitFor(() => {
       expect(screen.queryByTestId('feedback-pending')).toBeNull();
-      expect(screen.getByRole('button', { name: '赞' }).hasAttribute('disabled')).toBe(false);
+      expect(screen.getByRole('button', { name: '有帮助' }).hasAttribute('disabled')).toBe(false);
     });
-    const up = screen.getByRole('button', { name: '赞' });
+    const up = screen.getByRole('button', { name: '有帮助' });
     fireEvent.click(up);
     await waitFor(() => expect(up.getAttribute('aria-pressed')).toBe('true'));
     hold.arm();
@@ -144,11 +148,11 @@ describe('UX90-02a 对话发送、赞踩与失败文案', () => {
     await waitFor(() => expect(screen.getByTestId('feedback-pending')).toBeTruthy());
     expect(composer().value).toBe('');
     const pending = screen.getByTestId('feedback-pending');
-    expect(thumb('赞', pending).hasAttribute('disabled')).toBe(true);
-    expect(thumb('踩', pending).hasAttribute('disabled')).toBe(true);
+    expect(thumb('有帮助', pending).hasAttribute('disabled')).toBe(true);
+    expect(thumb('没有帮助', pending).hasAttribute('disabled')).toBe(true);
     const done = document.querySelector('article[data-role="assistant"]') as HTMLElement;
-    expect(thumb('赞', done).hasAttribute('disabled')).toBe(false);
-    expect(thumb('赞', done).getAttribute('aria-pressed')).toBe('true');
+    expect(thumb('有帮助', done).hasAttribute('disabled')).toBe(false);
+    expect(thumb('有帮助', done).getAttribute('aria-pressed')).toBe('true');
     hold.release();
   });
 
@@ -184,7 +188,7 @@ describe('UX90-02a 对话发送、赞踩与失败文案', () => {
     expect(composer().value).toBe('');
   });
 
-  it('点停止后主句仍是现有 qa.interrupted，输入框保持空', async () => {
+  it('点停止后主句是 common.stopped，输入框保持空', async () => {
     const seen: { signal?: AbortSignal } = {};
     server.use(
       http.post(MSG, ({ params, request }) => {
@@ -231,10 +235,11 @@ describe('UX90-02a 对话发送、赞踩与失败文案', () => {
     fireEvent.click(await screen.findByRole('button', { name: '停止' }));
     await waitFor(() => expect(seen.signal?.aborted).toBe(true));
     await waitFor(() => {
-      expect(document.querySelector('[data-copy-key="qa.interrupted"]')?.textContent).toBe(
-        COPY['qa.interrupted'],
+      expect(document.querySelector('[data-copy-key="common.stopped"]')?.textContent).toBe(
+        COPY['common.stopped'],
       );
     });
+    expect(document.querySelector('[data-copy-key="qa.interrupted"]')).toBeNull();
     expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(1);
     expect(document.querySelectorAll('[data-copy-key="common.no_charge"]')).toHaveLength(1);
     expect(composer().value).toBe('');

@@ -12,6 +12,7 @@ import { ApiError, handleApiError, type ApiErrorBody } from '@/lib/errors';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/components/ui/Toast';
+import { ElapsedLine } from './elapsed';
 
 const BREAK = new Set(['INTERRUPTED', 'AI_TIMEOUT', 'AI_UPSTREAM_ERROR']);
 /** toApiError 在响应不是 JSON 时只留下 HTTP statusText。那不是对照表里的 JSON 错误体。 */
@@ -35,12 +36,15 @@ function jsonInternalError(e: { code?: string; message?: unknown }): boolean {
 }
 
 /**
- * 气泡文案。上游错误落成 status=failed；断流与用户停止目前都是 interrupted。熔断没有消息状态。
- * TODO(UX90-02a-keys): 用户停止后的主句改用 common.stopped（附录 F「已停止生成。」）。
- * key 尚未进 error-codes，先保留 qa.interrupted / ai.failed，不要再把「不计次数」拼进主句。
+ * 气泡主句。上游错误是 ai.failed。断流仍是 qa.interrupted。
+ * 用户点停止后的那条 interrupted 用 common.stopped，不再把「不计次数」写进主句。
  */
-function breakCopyKey(status: Message['status']): 'ai.failed' | 'qa.interrupted' {
-  return status === 'failed' ? 'ai.failed' : 'qa.interrupted';
+function breakCopyKey(
+  status: Message['status'],
+  userStopped: boolean,
+): 'ai.failed' | 'qa.interrupted' | 'common.stopped' {
+  if (status === 'failed') return 'ai.failed';
+  return userStopped ? 'common.stopped' : 'qa.interrupted';
 }
 
 /** 本轮若已落下 assistant，重试用它的 id；熔断未落消息时没有失败回合 id。 */
@@ -50,7 +54,10 @@ export function failedTurnId(messages: Message[]): string | undefined {
 }
 
 const bareGateway = (e: object) =>
-  'details' in e && !!e.details && typeof e.details === 'object' && (e.details as { source?: unknown }).source === 'bare_gateway';
+  'details' in e &&
+  !!e.details &&
+  typeof e.details === 'object' &&
+  (e.details as { source?: unknown }).source === 'bare_gateway';
 
 export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknown) {
   const quota = useQuota();
@@ -95,7 +102,13 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
             return;
           }
           if (bareGateway(e)) {
-            setInline(new ApiError(502, { code: 'INTERNAL_ERROR', message: 'gateway', details: 'details' in e ? e.details : undefined }));
+            setInline(
+              new ApiError(502, {
+                code: 'INTERNAL_ERROR',
+                message: 'gateway',
+                details: 'details' in e ? e.details : undefined,
+              }),
+            );
             return;
           }
           if (BREAK.has(e.code)) return;
@@ -371,8 +384,19 @@ function renderRich(content: string, citations?: Citation[]): ReactNode[] {
   return blocks;
 }
 
+/** 窄屏最多 85%，1280 起最多 72%。宽度随内容，长链接在气泡内折行。 */
+export const userBubbleClass =
+  'ml-auto w-fit min-w-0 max-w-[85%] xl:max-w-[72%] [overflow-wrap:anywhere] rounded bg-primary-soft px-4 py-2';
+
+export const assistantBubbleClass =
+  'min-w-0 max-w-[80%] [overflow-wrap:anywhere] rounded bg-muted px-4 py-2';
+
 export function RichText({ content, citations }: { content: string; citations?: Citation[] }) {
-  return <div className="break-words text-sm text-ink">{renderRich(content, citations)}</div>;
+  return (
+    <div className="[overflow-wrap:anywhere] text-sm text-ink">
+      {renderRich(content, citations)}
+    </div>
+  );
 }
 
 export function ScopeCard({ payload }: { payload: Record<string, unknown> }) {
@@ -437,10 +461,6 @@ function feedbackClass(kind: 'up' | 'down', pressed: boolean, locked: boolean): 
   return cn(base, 'border-border bg-transparent text-fg-2 hover:bg-muted hover:text-ink');
 }
 
-/**
- * TODO(UX90-02a-keys): aria-label 暂用「赞」「踩」，只放在 aria-label，不进可视区域。
- * 附录 F 定稿 qa.feedback_up=有帮助、qa.feedback_down=没有帮助。key 尚未进 error-codes，先不接 t()。
- */
 function FeedbackButton({
   kind,
   pressed,
@@ -456,7 +476,7 @@ function FeedbackButton({
     <button
       type="button"
       data-feedback={kind}
-      aria-label={kind === 'up' ? '赞' : '踩'}
+      aria-label={t(kind === 'up' ? 'qa.feedback_up' : 'qa.feedback_down')}
       aria-pressed={pressed}
       disabled={locked}
       onClick={() => {
@@ -474,6 +494,7 @@ export function Bubbles({
   messages,
   live,
   busy,
+  stopped = false,
   onRetry,
   onFeedback,
   onSave,
@@ -481,10 +502,17 @@ export function Bubbles({
   messages: Message[];
   live: string;
   busy: boolean;
+  /** 本轮是用户点的停止。只改最后一条 interrupted 的主句。 */
+  stopped?: boolean;
   onRetry: (m: Message) => void;
   onFeedback: (m: Message, feedback: 'up' | 'down' | null) => void;
   onSave?: (m: Message) => void;
 }) {
+  const stoppedId = stopped
+    ? [...messages]
+        .reverse()
+        .find((row) => row.role === 'assistant' && row.status === 'interrupted')?.id
+    : undefined;
   return (
     <div className="flex flex-col gap-4">
       {messages.map((m) => (
@@ -496,13 +524,7 @@ export function Bubbles({
           className="flex min-w-0 gap-2"
         >
           {m.role === 'assistant' && <XiaojiMini size={24} />}
-          <div
-            className={
-              m.role === 'user'
-                ? 'ml-auto min-w-0 max-w-full break-words rounded bg-primary-soft px-4 py-2'
-                : 'min-w-0 max-w-full break-words rounded bg-muted px-4 py-2'
-            }
-          >
+          <div className={m.role === 'user' ? userBubbleClass : assistantBubbleClass}>
             <RichText content={m.content ?? ''} citations={m.citations} />
             {m.no_kb_hit && (
               <div data-cell="S13">
@@ -532,8 +554,7 @@ export function Bubbles({
             )}
             {(m.status === 'interrupted' || m.status === 'failed') && (
               <div data-cell="S14" className="mt-2 flex flex-col items-start gap-2">
-                {/* TODO(UX90-02a-keys): 已停止主句改 common.stopped。key 未进表，先保留 breakCopyKey。 */}
-                <ErrorText copyKey={breakCopyKey(m.status)} />
+                <ErrorText copyKey={breakCopyKey(m.status, m.id != null && m.id === stoppedId)} />
                 <NoChargeNote />
                 <Button
                   type="button"
@@ -588,7 +609,8 @@ export function Bubbles({
           <span className="inline-block h-2 w-2 rounded-full bg-blue" />
           <span className="inline-block h-2 w-2 rounded-full bg-pink" />
           <span className="inline-block h-2 w-2 rounded-full bg-orange" />
-          {live || '老己正在组织语言…'}
+          <ElapsedLine />
+          {live ? <span className="min-w-0">{live}</span> : null}
         </div>
       )}
       {busy && (
@@ -665,32 +687,47 @@ export function Composer({
       }}
       className="flex w-full min-w-0 flex-col gap-2"
     >
-      <Textarea
-        data-testid="composer"
-        aria-label={placeholder}
-        value={value}
-        maxCount={max}
-        disabled={disabled || busy}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          // 部分输入法确认键 isComposing 已是 false，keyCode 仍为 229。
-          if (e.key !== 'Enter' || e.shiftKey) return;
-          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-          e.preventDefault();
-          send();
-        }}
-      />
-      <div className="flex items-center justify-end gap-2">
-        {busy ? (
-          <Button type="button" variant="secondary" size="sm" className="min-h-11" onClick={onStop}>
-            停止
-          </Button>
-        ) : (
-          <Button type="submit" size="sm" className="min-h-11" disabled={disabled || empty || over}>
-            发送
-          </Button>
-        )}
+      <div data-testid="composer-frame" className="relative min-w-0">
+        <Textarea
+          data-testid="composer"
+          aria-label={placeholder}
+          value={value}
+          maxCount={max}
+          disabled={disabled || busy}
+          placeholder={placeholder}
+          className="pr-24"
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            // 部分输入法确认键 isComposing 已是 false，keyCode 仍为 229。
+            if (e.key !== 'Enter' || e.shiftKey) return;
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            send();
+          }}
+        />
+        <div className="absolute right-2 top-2">
+          {busy ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="min-h-11"
+              data-copy-key="common.stop"
+              onClick={onStop}
+            >
+              {t('common.stop')}
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="sm"
+              className="min-h-11"
+              disabled={disabled || empty || over}
+            >
+              发送
+            </Button>
+          )}
+        </div>
       </div>
     </form>
   );
