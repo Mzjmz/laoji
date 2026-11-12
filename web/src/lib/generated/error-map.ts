@@ -118,7 +118,10 @@ export const COPY = {
   "auth.local_mailbox_hint": "本机试用：验证码发到本机收件箱 http://127.0.0.1:55324（桌面「老己-收验证码」），不会发到你的真实邮箱",
   "ppt.outline_generating": "正在生成大纲，完成后自动进入下一步…",
   "trial.bridge_notice": "试用模式：每一步 AI 由本机 Grok Build 处理，可能要几分钟。请等它完成，不要重复提交。",
-  "about.embedding_mock": "试用模式：检索使用模拟向量，只能按关键词找到条目，不是真实语义检索。"
+  "about.embedding_mock": "试用模式：检索使用模拟向量，只能按关键词找到条目，不是真实语义检索。",
+  "qa.feedback_up": "有帮助",
+  "qa.feedback_down": "没有帮助",
+  "common.stopped": "已停止生成。"
 } as const;
 export type CopyKey = keyof typeof COPY;
 export const ERROR_TABLE = [
