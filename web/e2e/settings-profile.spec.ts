@@ -20,15 +20,15 @@ const PNG = Buffer.from(
 
 /**
  * 浏览器 mock 的今日剩余。qa_daily 由 fe-b-chat 覆盖成 50，其余来自 fixtures.getQuota。
- * 额度卡六行都含 export_daily（夹具已用 1、上限 5）。另有「导出」链接。
+ * 额度卡六行都含 export_daily（夹具已用 1、上限 5）。链接名是 QUOTA_LABEL.export_daily。
  */
 const REMAINING = [
-  ['问答', '50 / 50 剩余', '已用 0', '预留 0'],
-  ['AI 整理', '26 / 30 剩余', '已用 4', '预留 0'],
-  ['岗位解析', '8 / 10 剩余', '已用 2', '预留 0'],
-  ['押题', '5 / 5 剩余', '已用 0', '预留 0'],
+  [QUOTA_LABEL.qa_daily, '50 / 50 剩余', '已用 0', '预留 0'],
+  [QUOTA_LABEL.organize_daily, '26 / 30 剩余', '已用 4', '预留 0'],
+  [QUOTA_LABEL.jobprep_daily, '8 / 10 剩余', '已用 2', '预留 0'],
+  [QUOTA_LABEL.questions_daily, '5 / 5 剩余', '已用 0', '预留 0'],
   [QUOTA_LABEL.ppt_daily, '2 / 3 剩余', '已用 1', '预留 0'],
-  ['导出', '4 / 5 剩余', '已用 1', '预留 0'],
+  [QUOTA_LABEL.export_daily, '4 / 5 剩余', '已用 1', '预留 0'],
 ] as const;
 
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
@@ -135,7 +135,7 @@ test('AC-15-3 QuotaCard 显示各项今日剩余', async ({ page }) => {
   await expect(exported).toHaveAttribute('data-limit', '5');
   await expect(exported).toHaveAttribute('data-remaining', '4');
   await expect(exported).toHaveAttribute('data-used', '1');
-  await expect(card.getByRole('link', { name: '导出' })).toHaveAttribute(
+  await expect(card.getByRole('link', { name: QUOTA_LABEL.export_daily })).toHaveAttribute(
     'href',
     '/settings/export',
   );
