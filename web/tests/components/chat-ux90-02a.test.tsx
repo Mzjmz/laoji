@@ -7,6 +7,7 @@ import { http, HttpResponse } from 'msw';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { COPY } from '@/lib/generated/error-map';
 import { clearHiddenMemory } from '@/lib/chat/api';
+import { clearUserStoppedIds } from '@/app/chat/_components/turn';
 import { mockChat } from '@/mocks/fe-b-chat';
 import { server } from '@/mocks/node';
 import { err } from '@/mocks/utils';
@@ -77,6 +78,7 @@ afterEach(() => {
   cleanup();
   sessionStorage.removeItem(HIDDEN);
   clearHiddenMemory();
+  clearUserStoppedIds();
   nav.reset();
 });
 
@@ -188,7 +190,7 @@ describe('UX90-02a 对话发送、赞踩与失败文案', () => {
     expect(composer().value).toBe('');
   });
 
-  it('点停止后主句是 common.stopped，输入框保持空', async () => {
+  it('点停止后主句是 common.stopped，刷新后仍是这句', async () => {
     const seen: { signal?: AbortSignal } = {};
     server.use(
       http.post(MSG, ({ params, request }) => {
@@ -243,5 +245,17 @@ describe('UX90-02a 对话发送、赞踩与失败文案', () => {
     expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(1);
     expect(document.querySelectorAll('[data-copy-key="common.no_charge"]')).toHaveLength(1);
     expect(composer().value).toBe('');
+    cleanup();
+    renderWithProviders(
+      <ChatShell>
+        <ChatThread />
+      </ChatShell>,
+    );
+    await waitFor(() => {
+      expect(document.querySelector('[data-copy-key="common.stopped"]')?.textContent).toBe(
+        COPY['common.stopped'],
+      );
+    });
+    expect(document.querySelector('[data-copy-key="qa.interrupted"]')).toBeNull();
   });
 });

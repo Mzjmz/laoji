@@ -108,15 +108,17 @@ export function AnalysisView({ card }: { card: PrepCard }) {
   const running = card.phase === 'running' || card.analyze_status === 'generating';
   const hard = card.breakdown?.skills?.filter((s) => s.kind === 'hard') ?? [];
   const soft = card.breakdown?.skills?.filter((s) => s.kind !== 'hard') ?? [];
+  // 用户停止的 last_error 已是 common.stopped，由岗位卡舞台显示。这里不要改写成 qa.interrupted，也不要再叠一句失败。
+  const stopped = card.last_error === 'common.stopped';
   return (
     <div className="w-full">
       {running && !card.breakdown && <AnalysisSkeleton />}
-      {card.analyze_status === 'failed' && (
+      {card.analyze_status === 'failed' && !stopped && (
         <p data-cell="J5" data-copy-key="prep.failed" className="mb-3 text-sm text-fg-2">
           {t('prep.failed')}
         </p>
       )}
-      {card.analyze_status === 'partial' && (
+      {card.analyze_status === 'partial' && !stopped && (
         <p data-cell="J10" data-copy-key="prep.step_failed" className="mb-3 text-sm text-fg-2">
           {t('prep.step_failed')}
         </p>

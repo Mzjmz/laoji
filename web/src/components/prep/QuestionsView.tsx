@@ -94,7 +94,7 @@ export function QuestionsView({ card }: { card: PrepCard }) {
   );
 }
 
-/** questions_daily 用尽时再生成置灰（S36）。仍有次数才 POST。失败行内红字并刷新额度。 */
+/** questions_daily 用尽时再生成置灰（S36）。仍有次数才 POST。开始先占 1 次，结束再刷新真实剩余。 */
 function Regenerate({ card }: { card: PrepCard }) {
   const quota = useQuota();
   const qc = useQueryClient();
@@ -109,14 +109,16 @@ function Regenerate({ card }: { card: PrepCard }) {
     if (!id) return;
     setBusy(true);
     setErrorKey(null);
+    const releaseHold = quota.holdOne('questions_daily');
     try {
       await generateQuestions(id);
       await qc.invalidateQueries({ queryKey: qk.jobCard(id) });
     } catch (e) {
       const r = handleApiError(e, 'prep', { 功能: QUOTA_LABEL.questions_daily });
       setErrorKey(r.key);
-      await Promise.resolve(quota.refresh()).catch(() => undefined);
     } finally {
+      releaseHold();
+      void Promise.resolve(quota.refresh()).catch(() => undefined);
       setBusy(false);
     }
   }

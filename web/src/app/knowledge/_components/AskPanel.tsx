@@ -201,6 +201,7 @@ export function AskPanel() {
           messages={messages}
           live={turn.live}
           busy={turn.busy}
+          stopped={turn.stopped}
           onSave={(m) => void save(m)}
           onRetry={(m) => {
             const content = userContentBefore(messages, m.id!);

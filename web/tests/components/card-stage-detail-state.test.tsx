@@ -46,6 +46,11 @@ describe('T84-03 岗位卡详情状态', () => {
       expect(box.querySelector('[data-copy-key="common.loading"]')?.textContent).toBe(
         COPY['common.loading'],
       );
+      expect(box.querySelector('[data-copy-key="common.loading"]')?.getAttribute('aria-live')).toBe(
+        'polite',
+      );
+      expect(box.querySelector('[role="status"]')).toBeNull();
+      expect(box.querySelector('[aria-busy]')).toBeNull();
       expect(box.querySelector('.animate-pulse')).toBeTruthy();
     } finally {
       release();

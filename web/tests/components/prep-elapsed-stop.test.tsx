@@ -187,4 +187,31 @@ describe('生成中的已等待时长和停止', () => {
     expect(screen.queryByRole('button', { name: '继续等' })).toBeNull();
     expect(screen.queryByText('继续等')).toBeNull();
   });
+
+  it('last_error 为 common.stopped 时显示已停止，刷新后不变成 qa.interrupted', async () => {
+    const card = mockPrep.seed({
+      title: '已停止',
+      phase: 'failed',
+      analyze_status: 'failed',
+      step_status: { breakdown: 'failed', match: 'skipped', plan: 'skipped' },
+      last_error: 'common.stopped',
+    });
+    sessionStorage.setItem('laoji.prep.card', card.id!);
+    const first = renderApp(<PrepApp pollMs={60_000} />);
+    await waitFor(() =>
+      expect(document.querySelector('[data-copy-key="common.stopped"]')?.textContent).toBe(
+        t('common.stopped'),
+      ),
+    );
+    expect(document.querySelector('[data-copy-key="qa.interrupted"]')).toBeNull();
+    expect(document.querySelector('[data-copy-key="prep.failed"]')).toBeNull();
+    first.unmount();
+    renderApp(<PrepApp pollMs={60_000} />);
+    await waitFor(() =>
+      expect(document.querySelector('[data-copy-key="common.stopped"]')?.textContent).toBe(
+        t('common.stopped'),
+      ),
+    );
+    expect(document.querySelector('[data-copy-key="qa.interrupted"]')).toBeNull();
+  });
 });

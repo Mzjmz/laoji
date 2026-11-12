@@ -71,13 +71,17 @@ describe('UX90-01 全局壳', () => {
     const side = screen.getByTestId('shell-nav');
     expect(side.getAttribute('data-collapsed')).toBe('0');
     expect(side.className).toContain('w-58');
-    fireEvent.click(screen.getByTestId('nav-collapse'));
+    const toggle = screen.getByTestId('nav-collapse');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(window.localStorage.getItem(NAV_STORAGE_KEY)).toBe('collapsed');
     expect(side.getAttribute('data-collapsed')).toBe('1');
     expect(side.style.width).toBe('var(--shell-nav-collapsed)');
     cleanup();
     renderShell();
     expect(screen.getByTestId('shell-nav').getAttribute('data-collapsed')).toBe('1');
+    expect(screen.getByTestId('nav-collapse').getAttribute('aria-expanded')).toBe('false');
   });
 
   it('360 且没有记录时默认收起，侧栏与底栏不同时用显示类', () => {

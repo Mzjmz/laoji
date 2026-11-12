@@ -243,6 +243,7 @@ export function AppShell({
             type="button"
             data-testid="nav-collapse"
             aria-label={collapsed ? '展开' : '折叠'}
+            aria-expanded={!collapsed}
             className={cn(
               'mb-2 flex h-10 items-center gap-2 rounded-pill text-sm text-fg-2',
               collapsed ? 'mx-2 justify-center' : 'mx-4 px-4',
