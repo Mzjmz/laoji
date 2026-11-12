@@ -192,7 +192,10 @@ function QuestionRow({
           data-testid={`expand-${item.id}`}
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
-          className={`mt-1 text-xs text-primary-deep ${focusRing}`}
+          className={[
+            'mt-1 inline-flex min-h-11 min-w-11 items-center text-xs text-primary-deep',
+            focusRing,
+          ].join(' ')}
           onClick={() => {
             setOpen((prev) => {
               const next = !prev;
