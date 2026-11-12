@@ -2,6 +2,7 @@ import 'server-only';
 import { prepProgress } from '@/lib/prep/progress';
 import type { Ctx } from '@/server/kb/context';
 import type { EntryRow } from '@/server/kb/repo/types';
+import { applyRetrievalScore } from '@/server/kb/retrieval-score-hook';
 import { trackPrepEvent, trackServerEvent } from '@/server/kb/services/events';
 import { holdQuota } from '@/server/kb/services/quota-hold';
 import { toLlmHttpError } from '@/server/kb/llm';
@@ -114,7 +115,7 @@ async function kbHits(ctx: Ctx, jd: string): Promise<Map<string, string>> {
   } catch {
     mode = 'keyword';
   }
-  const { hits } = await ctx.repo.searchEntries(ctx.userId, {
+  const { hits: found } = await ctx.repo.searchEntries(ctx.userId, {
     query,
     mode,
     sort: 'relevance',
@@ -123,6 +124,7 @@ async function kbHits(ctx: Ctx, jd: string): Promise<Map<string, string>> {
     query_vec: queryVec,
     model: ctx.embedder.model,
   });
+  const hits = applyRetrievalScore(found, process.env);
   const citeable = hits.filter((hit) => hit.score >= HYBRID_MIN || hit.vec_score >= VECTOR_MIN);
   if (!citeable.length) return new Map();
   const rows = await ctx.repo.getEntriesByIds(
