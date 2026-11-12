@@ -242,8 +242,7 @@ export function ChatThread() {
     <div
       data-page="P12"
       data-testid="chat-column"
-      className={`mx-auto flex min-h-full flex-1 flex-col gap-4 ${narrowPage}`}
-      style={{ maxWidth: 'var(--chat-col)' }}
+      className={`mx-auto [width:var(--chat-col)] max-w-full flex min-h-full flex-1 flex-col gap-4 ${narrowPage}`}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="min-w-0 break-words text-base text-ink">

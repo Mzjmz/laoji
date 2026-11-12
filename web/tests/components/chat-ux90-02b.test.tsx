@@ -118,7 +118,10 @@ describe('UX90-02b 气泡、计时、停止与加载播报', () => {
     await screen.findByText('想聊点什么？');
     const column = screen.getByTestId('chat-column');
     expect(column.className).toContain('mx-auto');
-    expect(column.getAttribute('style') ?? '').toContain('var(--chat-col)');
+    expect(column.className).toContain('[width:var(--chat-col)]');
+    expect(column.className).toContain('max-w-full');
+    expect(column.getAttribute('style') ?? '').not.toContain('max-width');
+    expect(column.style.maxWidth).toBe('');
     const row = screen.getByTestId('p12-input-row');
     expect(column.contains(row)).toBe(true);
     expect(row.className).toContain('sticky');
@@ -152,6 +155,44 @@ describe('UX90-02b 气泡、计时、停止与加载播报', () => {
     expect(screen.queryByRole('button', { name: '发送' })).toBeNull();
     expect(row.querySelector('[data-quota="qa_daily"]')).toBeNull();
     hold.release();
+  });
+
+  it('短对话列宽由 width 取 --chat-col，max-w-full 只在父级更窄时截断', async () => {
+    renderChat();
+    await screen.findByText('想聊点什么？');
+    const column = screen.getByTestId('chat-column');
+    const parent = column.parentElement as HTMLElement;
+    parent.style.width = '1280px';
+    parent.style.setProperty('--chat-col', '720px');
+
+    const parentStyle = getComputedStyle(parent);
+    expect(parentStyle.width).toBe('1280px');
+    expect(parentStyle.getPropertyValue('--chat-col').trim()).toBe('720px');
+    expect(Number.parseInt(parentStyle.width, 10)).toBeGreaterThan(
+      Number.parseInt(parentStyle.getPropertyValue('--chat-col'), 10),
+    );
+
+    // jsdom 不编译 Tailwind，也不做布局，所以读不到使用像素，var() 也不会被替换。
+    // 这里只挂上这两条 class 在 Tailwind 里的指定值，getComputedStyle 才能看见宽度规则：
+    // width 是 var(--chat-col)（父上已设 720px，小于父宽 1280px），max-width 是 100%。
+    // flex 列里 mx-auto 不再 stretch；只有 max-width 时短内容会收缩。
+    // width 指定为 --chat-col 后，短对话也取阅读列宽，父级更窄时才被 max-w-full 截住。这就是拉满。
+    const utilities = document.createElement('style');
+    utilities.textContent = [
+      '.\\[width\\:var\\(--chat-col\\)\\]{width:var(--chat-col)}',
+      '.max-w-full{max-width:100%}',
+    ].join('');
+    document.head.appendChild(utilities);
+    try {
+      const specified = getComputedStyle(column);
+      expect(specified.width).toBe('var(--chat-col)');
+      expect(specified.maxWidth).toBe('100%');
+      expect(specified.maxWidth).not.toContain('--chat-col');
+      expect(column.style.width).toBe('');
+      expect(column.style.maxWidth).toBe('');
+    } finally {
+      utilities.remove();
+    }
   });
 
   it('会话列表加载中骨架 aria-busy，common.loading 用名字滤出 status', async () => {
