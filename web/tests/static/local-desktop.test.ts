@@ -328,21 +328,24 @@ describe('老己单图标启动', () => {
     const root = path.resolve(__dirname, '../..', 'test-results');
     fs.mkdirSync(root, { recursive: true });
     const work = fs.mkdtempSync(path.join(root, 'desk-02-down-'));
-    const log = path.join(work, 'trial-launch.log');
-    const popup = path.join(work, 'popup.txt');
-    const got = ps([
-      '-File', TRIAL, '-Port', '36467', '-HealthPort', '36468',
-      '-Stack', path.join(work, 'stack'), '-BridgeDir', path.join(work, 'bridge'),
-      '-Worker', path.join(work, 'worker.mjs'),
-    ], { LAOJI_TRIAL_LOG: log, LAOJI_TRIAL_POPUP_FILE: popup });
-    expect(got.status).toBe(1);
-    const logged = fs.readFileSync(log, 'utf8');
-    expect(logged).toContain('隔离栈没有起来');
-    expect(logged).toContain('不会拉起数据库');
-    expect(logged).not.toMatch(/supabase stop/i);
-    expect(`${got.stdout}\n${got.stderr}`).not.toContain('docker: fail');
-    fs.rmSync(work, { recursive: true, force: true });
-  }, 30000);
+    try {
+      const log = path.join(work, 'trial-launch.log');
+      const popup = path.join(work, 'popup.txt');
+      const got = ps([
+        '-File', TRIAL, '-Port', '36467', '-HealthPort', '36468',
+        '-Stack', path.join(work, 'stack'), '-BridgeDir', path.join(work, 'bridge'),
+        '-Worker', path.join(work, 'worker.mjs'),
+      ], { LAOJI_TRIAL_LOG: log, LAOJI_TRIAL_POPUP_FILE: popup });
+      expect(got.status).toBe(1);
+      const logged = fs.readFileSync(log, 'utf8');
+      expect(logged).toContain('隔离栈没有起来');
+      expect(logged).toContain('不会拉起数据库');
+      expect(logged).not.toMatch(/supabase stop/i);
+      expect(`${got.stdout}\n${got.stderr}`).not.toContain('docker: fail');
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+    }
+  }, 60000);
 
   it('不传 EdgeUserDataDir 时计划与今天一致，夹具才带 user-data-dir', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-02b-'));

@@ -19,7 +19,33 @@ const SECRETS = [...REQUIRED.slice(1), ...Object.values(KEY_FOR), 'LLM_BRIDGE_TO
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web');
 const WORKER = path.resolve(WEB, '../tools/bridge-worker/worker.mjs');
 export const BRIDGE_WT_DIR = 'D:\\codeSpace\\BigModel\\laoji\\wt\\bridge-trial';
-const PID_FILE = path.join(BRIDGE_WT_DIR, 'launcher.json');
+
+export function resolveBridgeDir(argv, env = {}) {
+  const args = Array.isArray(argv) ? argv : [];
+  let dir = '';
+  let saw = false;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] !== '--bridge-dir') continue;
+    const next = args[++i];
+    if (typeof next !== 'string' || next.trim() === '' || next.startsWith('-')) return { error: 'bridge-dir' };
+    dir = next;
+    saw = true;
+  }
+  if (saw) return { dir };
+  const fromEnv = typeof env?.LAOJI_BRIDGE_DIR === 'string' ? env.LAOJI_BRIDGE_DIR.trim() : '';
+  return { dir: fromEnv || BRIDGE_WT_DIR };
+}
+export function bridgeFiles(dir) {
+  return { dir, launcher: path.join(dir, 'launcher.json'), log: path.join(dir, 'bridge-worker.log') };
+}
+function pidStore(dir) {
+  const launcher = path.join(dir, 'launcher.json');
+  return {
+    readPid() { try { return JSON.parse(readFileSync(launcher, 'utf8')); } catch { return null; } },
+    writePid(record) { mkdirSync(dir, { recursive: true }); writeFileSync(launcher, `${JSON.stringify({ owner: record.owner, next: record.next, worker: record.worker })}\n`); },
+    clearPid() { try { unlinkSync(launcher); } catch { /* none */ } },
+  };
+}
 const DENY_PIDS = new Set([30012, 32668]);
 const blank = (value) => typeof value !== 'string' || value.trim() === '';
 const done = (code, text) => ({ code, text: text.endsWith('\n') ? text : `${text}\n` });
@@ -110,6 +136,7 @@ export function parseArgs(argv) {
     if (arg === '--port') { port = argv[(i += 1)] ?? ''; continue; }
     if (arg === '--fixture') { fixture = argv[(i += 1)] ?? ''; continue; }
     if (arg === '--supabase-port') { if (!canonicalSupabasePort(argv[++i])) supabasePortBad = true; continue; }
+    if (arg === '--bridge-dir') { const next = argv[++i]; if (typeof next !== 'string' || next.trim() === '' || next.startsWith('-')) return { error: 'bridge-dir' }; continue; }
     return { error: 'args' };
   }
   if (stop) return { stop: true };
@@ -521,6 +548,8 @@ export async function runTrial(env, argv, io) {
   const args = parseArgs(argv);
   if (args.help) return done(0, 'usage: node ../scripts/local/trial.mjs --port 3001 [--supabase-port <n>] [--fixture <local-url> | --bridge | --stop | --invite <email> | --invite-list]');
   if (args.stop) return runStop(io);
+  const bridge = resolveBridgeDir(argv, env);
+  if (bridge.error) return fail('trial: fail\nbridge-dir: fail');
   const supabasePort = resolveSupabasePort(argv, env);
   if (supabasePort.error) return fail('trial: fail\nsupabase-port: fail');
   if (args.error) return fail(`trial: fail\n${args.error}: fail`);
@@ -562,7 +591,7 @@ export async function runTrial(env, argv, io) {
     }
     const spec = {
       args: [WORKER],
-      env: { ...child, BRIDGE_WT_DIR },
+      env: { ...child, BRIDGE_WT_DIR: bridge.dir },
       windowsHide: true,
       shell: false,
     };
@@ -627,17 +656,6 @@ function commandOf(pid) {
   });
 }
 
-function readPid() {
-  try { return JSON.parse(readFileSync(PID_FILE, 'utf8')); } catch { return null; }
-}
-function writePid(record) {
-  mkdirSync(BRIDGE_WT_DIR, { recursive: true });
-  writeFileSync(PID_FILE, `${JSON.stringify({ owner: record.owner, next: record.next, worker: record.worker })}\n`);
-}
-function clearPid() {
-  try { unlinkSync(PID_FILE); } catch { /* none */ }
-}
-
 function ranAsCli() {
   const entry = process.argv[1];
   return Boolean(entry) && pathToFileURL(path.resolve(entry)).href === import.meta.url;
@@ -645,14 +663,17 @@ function ranAsCli() {
 
 if (ranAsCli()) {
   const argv = process.argv.slice(2);
+  const bridge = resolveBridgeDir(argv, process.env);
+  if (bridge.error) { process.stdout.write('trial: fail\nbridge-dir: fail\n'); process.exit(1); }
+  const store = pidStore(bridge.dir);
   const parsed = parseArgs(argv);
   const supabaseForCli = resolveSupabasePort(argv, process.env);
   if (!parsed.stop && !parsed.help && supabaseForCli.error) { process.stdout.write('trial: fail\nsupabase-port: fail\n'); process.exit(1); }
   const fetchPort = supabaseForCli.port ?? '55321';
   const opening = parsed.stop
     ? runStop({
-      readPid,
-      clearPid,
+      readPid: store.readPid,
+      clearPid: store.clearPid,
       kill: (pid) => process.kill(pid),
       commands: async (record) => Object.fromEntries(await Promise.all(
         [record?.owner, record?.next, record?.worker].filter((pid) => Number.isInteger(pid) && pid > 0).map(async (pid) => [pid, await commandOf(pid)]),
@@ -661,7 +682,7 @@ if (ranAsCli()) {
     : runTrial(process.env, argv, {
       fetch: (url, headers, init) => realFetch(url, headers, init, fetchPort),
       portBusy: realPortBusy, spawn: realSpawn, spawnWorker: realSpawnWorker, claim: realClaim,
-      envPath: path.join(WEB, '.env.local'), writePid,
+      envPath: path.join(WEB, '.env.local'), writePid: store.writePid,
     });
   opening.then((result) => { process.stdout.write(result.text); if (result.code !== 0) process.exit(result.code); })
     .catch(() => { process.stdout.write('trial: fail\nstart: fail\n'); process.exit(1); });
