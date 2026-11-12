@@ -1,7 +1,7 @@
 'use client';
 /** 三条对话共用：流式（FE-A streamMessage）、气泡、引用 [n]、中断重试、输入框。 */
 import Link from 'next/link';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Textarea } from '@/components/ui/Input';
@@ -35,9 +35,99 @@ function jsonInternalError(e: { code?: string; message?: unknown }): boolean {
   return !GATEWAY_STATUS_TEXT.has(body.message);
 }
 
+const USER_STOPPED_KEY = 'laoji.chat.user-stopped';
+const EMPTY_STOPPED = new Set<string>();
+let stoppedRaw: string | null = null;
+let stoppedIds: ReadonlySet<string> = EMPTY_STOPPED;
+let shownMessages: readonly Message[] = [];
+/** 点停止那一刻已经在列表里的 interrupted id。之后新落下的才记成用户停止。 */
+let stopBaseline: ReadonlySet<string> | null = null;
+const stoppedListen = new Set<() => void>();
+
+function readStoppedRaw(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(USER_STOPPED_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function parseStopped(raw: string): ReadonlySet<string> {
+  if (!raw) return EMPTY_STOPPED;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return EMPTY_STOPPED;
+    const ids = new Set<string>();
+    for (const id of parsed) if (typeof id === 'string' && id) ids.add(id);
+    return ids.size > 0 ? ids : EMPTY_STOPPED;
+  } catch {
+    return EMPTY_STOPPED;
+  }
+}
+
+function userStoppedMessageIds(): ReadonlySet<string> {
+  const raw = readStoppedRaw();
+  if (raw === stoppedRaw) return stoppedIds;
+  stoppedRaw = raw;
+  stoppedIds = parseStopped(raw);
+  return stoppedIds;
+}
+
+function serverUserStoppedIds(): ReadonlySet<string> {
+  return EMPTY_STOPPED;
+}
+
+function subscribeUserStopped(fn: () => void): () => void {
+  stoppedListen.add(fn);
+  return () => void stoppedListen.delete(fn);
+}
+
+function writeStopped(ids: Set<string>) {
+  const list = [...ids].slice(-40);
+  const raw = JSON.stringify(list);
+  try {
+    window.localStorage.setItem(USER_STOPPED_KEY, raw);
+  } catch {
+    /* 写不进时这次页面仍用内存里的集合 */
+  }
+  stoppedRaw = raw;
+  stoppedIds = list.length > 0 ? new Set(list) : EMPTY_STOPPED;
+  stoppedListen.forEach((fn) => fn());
+}
+
+function rememberUserStopped(id: string) {
+  if (!id || userStoppedMessageIds().has(id)) return;
+  const next = new Set(userStoppedMessageIds());
+  next.add(id);
+  writeStopped(next);
+}
+
+function interruptedIds(messages: readonly Message[]): Set<string> {
+  const ids = new Set<string>();
+  for (const message of messages) {
+    if (message.id && message.status === 'interrupted') ids.add(message.id);
+  }
+  return ids;
+}
+
+/** 测试重置。清掉本地记录，避免下一例把别人的停止句当成 qa.interrupted。 */
+export function clearUserStoppedIds() {
+  stopBaseline = null;
+  shownMessages = [];
+  stoppedRaw = '';
+  stoppedIds = EMPTY_STOPPED;
+  try {
+    window.localStorage.removeItem(USER_STOPPED_KEY);
+  } catch {
+    /* 没有 localStorage 时内存已经清空 */
+  }
+  stoppedListen.forEach((fn) => fn());
+}
+
 /**
  * 气泡主句。上游错误是 ai.failed。断流仍是 qa.interrupted。
- * 用户点停止后的那条 interrupted 用 common.stopped，不再把「不计次数」写进主句。
+ * 用户停止的 interrupted 用 common.stopped。消息 id 记在本地，刷新后不再变回 qa.interrupted。
  */
 function breakCopyKey(
   status: Message['status'],
@@ -45,6 +135,37 @@ function breakCopyKey(
 ): 'ai.failed' | 'qa.interrupted' | 'common.stopped' {
   if (status === 'failed') return 'ai.failed';
   return userStopped ? 'common.stopped' : 'qa.interrupted';
+}
+
+function useUserStoppedIds(messages: Message[], stopped: boolean): ReadonlySet<string> {
+  shownMessages = messages;
+  const stored = useSyncExternalStore(
+    subscribeUserStopped,
+    userStoppedMessageIds,
+    serverUserStoppedIds,
+  );
+  const fresh: string[] = [];
+  if (stopped && stopBaseline) {
+    for (const message of messages) {
+      if (
+        message.role === 'assistant' &&
+        message.status === 'interrupted' &&
+        message.id &&
+        !stopBaseline.has(message.id)
+      ) {
+        fresh.push(message.id);
+      }
+    }
+  }
+  const freshKey = fresh.join('\n');
+  useEffect(() => {
+    if (!freshKey) return;
+    for (const id of freshKey.split('\n')) rememberUserStopped(id);
+  }, [freshKey]);
+  if (fresh.length === 0 || fresh.every((id) => stored.has(id))) return stored;
+  const merged = new Set(stored);
+  for (const id of fresh) merged.add(id);
+  return merged;
 }
 
 /** 本轮若已落下 assistant，重试用它的 id；熔断未落消息时没有失败回合 id。 */
@@ -76,6 +197,7 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
     setLive('');
     setErr(null);
     setInline(null);
+    stopBaseline = null;
     setStopped(false);
     // 预留一发生就把顶栏剩余减 1，并拉 GET /quota。不改气泡和停止。
     const releaseHold = quota.holdOne('qa_daily');
@@ -137,6 +259,7 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
   const exhausted = quota.item('qa_daily')?.remaining === 0;
   const stop = () => {
     if (!busy) return;
+    stopBaseline = interruptedIds(shownMessages);
     setStopped(true);
     abortRef.current?.();
   };
@@ -502,17 +625,13 @@ export function Bubbles({
   messages: Message[];
   live: string;
   busy: boolean;
-  /** 本轮是用户点的停止。只改最后一条 interrupted 的主句。 */
+  /** 本轮是用户点了停止。刷新后改看本地记下的消息 id。 */
   stopped?: boolean;
   onRetry: (m: Message) => void;
   onFeedback: (m: Message, feedback: 'up' | 'down' | null) => void;
   onSave?: (m: Message) => void;
 }) {
-  const stoppedId = stopped
-    ? [...messages]
-        .reverse()
-        .find((row) => row.role === 'assistant' && row.status === 'interrupted')?.id
-    : undefined;
+  const userStoppedIds = useUserStoppedIds(messages, stopped);
   return (
     <div className="flex flex-col gap-4">
       {messages.map((m) => (
@@ -554,7 +673,7 @@ export function Bubbles({
             )}
             {(m.status === 'interrupted' || m.status === 'failed') && (
               <div data-cell="S14" className="mt-2 flex flex-col items-start gap-2">
-                <ErrorText copyKey={breakCopyKey(m.status, m.id != null && m.id === stoppedId)} />
+                <ErrorText copyKey={breakCopyKey(m.status, !!(m.id && userStoppedIds.has(m.id)))} />
                 <NoChargeNote />
                 <Button
                   type="button"

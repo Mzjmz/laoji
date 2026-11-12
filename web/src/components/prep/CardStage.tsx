@@ -201,6 +201,19 @@ export function CardStage({
       void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
     } finally {
       setStopping(false);
+      void quota.refresh();
+    }
+  }
+  async function runRetry() {
+    const releaseHold = quota.holdOne('jobprep_daily');
+    try {
+      await retry.mutateAsync();
+    } catch (e) {
+      report(e);
+      void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
+    } finally {
+      releaseHold();
+      void quota.refresh();
     }
   }
   // mock notice 优先。没有 notice 时，J19b 只看服务端 j14_free_pending。
@@ -281,6 +294,11 @@ export function CardStage({
           {inline.text}
         </p>
       )}
+      {card.last_error === 'common.stopped' && (
+        <p data-copy-key="common.stopped" className="mb-3 text-sm text-fg-2">
+          {t('common.stopped')}
+        </p>
+      )}
       {view !== 'questions' && exhausted && (
         <p data-cell="S36" data-copy-key="quota.exhausted" className="mb-2 text-sm text-pink-deep">
           {t('quota.exhausted', { 功能: '岗位解析' })}
@@ -352,11 +370,7 @@ export function CardStage({
               data-testid="retry-step"
               variant="secondary"
               onClick={() => {
-                void quota.refresh();
-                void retry.mutateAsync().catch((e) => {
-                  report(e);
-                  void qc.invalidateQueries({ queryKey: qk.jobCard(id) });
-                });
+                void runRetry();
               }}
             >
               重试此步

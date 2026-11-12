@@ -302,6 +302,7 @@ export function ReadingScreen() {
                 messages={messages}
                 live={turn.live}
                 busy={turn.busy}
+                stopped={turn.stopped}
                 onRetry={(m) => {
                   const content = userContentBefore(messages, m.id!);
                   if (content && id) turn.send(id, content, m.id);

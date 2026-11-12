@@ -6,6 +6,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { COPY } from '@/lib/generated/error-map';
 import { USER_STOP_REASON } from '@/lib/api/client';
 import { clearHiddenMemory, createConversation, updateConversation } from '@/lib/chat/api';
+import { clearUserStoppedIds } from '@/app/chat/_components/turn';
 import { server } from '@/mocks/node';
 import { mockChat } from '@/mocks/fe-b-chat';
 import { err } from '@/mocks/utils';
@@ -50,6 +51,7 @@ function fresh() {
   cleanup();
   sessionStorage.removeItem(HIDDEN);
   clearHiddenMemory();
+  clearUserStoppedIds();
   mockChat.reset();
   nav.reset();
   server.resetHandlers();
