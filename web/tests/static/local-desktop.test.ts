@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -344,7 +345,7 @@ describe('老己单图标启动', () => {
   }, 30000);
 
   it('不传 EdgeUserDataDir 时计划与今天一致，夹具才带 user-data-dir', () => {
-    const root = 'D:\\codeSpace\\BigModel\\laoji\\tmp\\DESK-02b-r2';
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-02b-'));
     const exe = path.join(root, 'edge-stub.exe');
     const bare = path.join(root, 'edge-bare');
     const installed = path.join(root, 'edge-pwa');
@@ -373,5 +374,43 @@ describe('老己单图标启动', () => {
     expect(run(missing).status).toBe(0);
     expect(fs.existsSync(missing)).toBe(false);
     expect(fs.readFileSync(TRIAL, 'utf8')).not.toMatch(/\$profile\b/);
+    fs.rmSync(root, { recursive: true, force: true });
+  }, 30000);
+
+  it('目录名带空格时 pwa 和 app 的 window 都给 user-data-dir 加引号', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-02b-space-'));
+    const exe = path.join(root, 'edge-stub.exe');
+    const installed = path.join(root, 'edge user data');
+    const bare = path.join(root, 'edge bare data');
+    const id = chromiumAppId('http://127.0.0.1:3001/');
+    const quoted = (dir: string) => '--user-data-dir="' + dir + '"';
+    fs.mkdirSync(path.join(installed, 'Default', 'Web Applications', 'Manifest Resources', id), {
+      recursive: true,
+    });
+    fs.mkdirSync(path.join(bare, 'Default'), { recursive: true });
+    fs.writeFileSync(exe, '');
+    const run = (dir: string) =>
+      ps(['-File', TRIAL, '-PrintPlan', '-EdgeUserDataDir', dir], { LAOJI_LAUNCH_EDGE: exe });
+    try {
+      const pwa = run(installed);
+      expect(pwa.status).toBe(0);
+      expect(field(pwa.stdout, 'branch')).toBe('pwa');
+      expect(field(pwa.stdout, 'window')).toBe(
+        '"' + exe + '" ' + quoted(installed) + ' --profile-directory=Default --app-id=' + id,
+      );
+      expect(field(pwa.stdout, 'window')).toContain('--profile-directory=');
+      expect(field(pwa.stdout, 'window')).toContain('--app-id=');
+      expect(field(pwa.stdout, 'edge-user-data')).toBe(installed);
+      const app = run(bare);
+      expect(app.status).toBe(0);
+      expect(field(app.stdout, 'branch')).toBe('app');
+      expect(field(app.stdout, 'window')).toBe(
+        '"' + exe + '" ' + quoted(bare) + ' --app=http://127.0.0.1:3001/',
+      );
+      expect(field(app.stdout, 'window')).toContain('--app=');
+      expect(field(app.stdout, 'edge-user-data')).toBe(bare);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   }, 30000);
 });
