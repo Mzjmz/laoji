@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * T57-01：409 STATE_CONFLICT 时 toast 附录 F common.error。
- * T67-01：同一冲突后输入框仍是发送前的原文。
+ * UX90-02a：同一冲突后输入框保持发送时清掉的空，原文不写回。
  */
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -27,7 +27,7 @@ vi.mock('next/navigation', async () => {
 import { ChatShell } from '@/app/chat/_components/ChatShell';
 import { ChatThread } from '@/app/chat/_components/ChatThread';
 
-const TYPED = '这句在冲突后还应该留在输入框';
+const TYPED = '这句在冲突后不写回输入框';
 
 function BindSink() {
   const toast = useToast();
@@ -80,11 +80,11 @@ describe('对话发送 409', () => {
     });
   });
 
-  it('409 STATE_CONFLICT 后输入框仍保留原文', async () => {
+  it('409 STATE_CONFLICT 后输入框仍是空的', async () => {
     await sendTyped();
     await waitFor(() => {
       expect(document.querySelector('[role="status"][data-copy-key="common.error"]')).toBeTruthy();
     });
-    expect((screen.getByTestId('composer') as HTMLTextAreaElement).value).toBe(TYPED);
+    expect((screen.getByTestId('composer') as HTMLTextAreaElement).value).toBe('');
   });
 });

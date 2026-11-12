@@ -29,7 +29,15 @@ import { t } from '@/lib/i18n';
 import { useSpaces } from '@/lib/knowledge/queries';
 import { narrowPage, narrowSelect, touchTarget } from '@/lib/responsive';
 import { track } from '@/lib/track';
-import { Bubbles, Composer, Disclaimer, TurnFailure, useTurn, userContentBefore } from './turn';
+import {
+  Bubbles,
+  Composer,
+  Disclaimer,
+  NoChargeNote,
+  TurnFailure,
+  useTurn,
+  userContentBefore,
+} from './turn';
 
 function ChatMutationError({ error }: { error: unknown }) {
   if (error instanceof ApiError) return <ErrorText error={error} ctx="conversation" />;
@@ -55,7 +63,8 @@ export function ChatThread() {
   const [text, setText] = useState(() => sp.get('q') ?? '');
   const textRef = useRef(text);
   textRef.current = text;
-  // 非重试发送立刻清空，并记下原文。失败且框里仍空才写回。retryOf 不碰输入框。
+  // 非重试发送立刻清空，并记下原文。失败不写回输入框。retryOf 不碰输入框。
+  // 创建会话失败会撤掉乐观气泡，那种才 restoreDraft（#964）。
   const pendingDraft = useRef<string | null>(null);
   const [pending, setPending] = useState<{ content: string; failed: boolean } | null>(null);
   const born = useRef<string | null>(null);
@@ -84,10 +93,9 @@ export function ChatThread() {
   };
   useEffect(() => {
     if (pendingDraft.current === null) return;
+    // 失败也不把原文写回。气泡留在对话区，框保持发送时清掉的空。
     if (turn.err) {
-      const draft = pendingDraft.current;
       pendingDraft.current = null;
-      setText((cur) => (cur.length === 0 ? draft : cur));
       return;
     }
     if (turn.busy) return;
@@ -97,7 +105,8 @@ export function ChatThread() {
     setText((cur) => (cur === draft ? '' : cur));
   }, [turn.busy, turn.err]);
   const persisted =
-    !!pending && !!detail.data?.messages?.some((m) => m.role === 'user' && m.content === pending.content);
+    !!pending &&
+    !!detail.data?.messages?.some((m) => m.role === 'user' && m.content === pending.content);
   useEffect(() => {
     if (flying.current || !pending || turn.busy) return;
     if (persisted) {
@@ -151,7 +160,9 @@ export function ChatThread() {
       pendingDraft.current = textRef.current;
       setText('');
       setPending((prev) =>
-        reuse && prev?.content === content ? { ...prev, failed: false } : { content, failed: false },
+        reuse && prev?.content === content
+          ? { ...prev, failed: false }
+          : { content, failed: false },
       );
     }
     let convId = id;
@@ -337,7 +348,9 @@ export function ChatThread() {
           data-status={pending.failed ? 'failed' : 'pending'}
           className="ml-auto max-w-full break-words rounded bg-primary-soft px-4 py-2"
         >
-          <p data-pending="user" className="break-words text-sm text-ink">{pending.content}</p>
+          <p data-pending="user" className="break-words text-sm text-ink">
+            {pending.content}
+          </p>
           {pending.failed && !turn.err && (
             <div className="mt-2 flex flex-col items-start gap-2">
               {inlineErr && (
@@ -345,7 +358,14 @@ export function ChatThread() {
                   {inlineErr.text}
                 </p>
               )}
-              <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={() => void submit(pending.content, undefined, true)}>
+              <NoChargeNote />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="min-h-11"
+                onClick={() => void submit(pending.content, undefined, true)}
+              >
                 重试
               </Button>
             </div>

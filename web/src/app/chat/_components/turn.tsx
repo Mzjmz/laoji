@@ -10,6 +10,7 @@ import { QUOTA_LABEL, useQuota } from '@/lib/api/hooks';
 import { sendStream, type Citation, type Message } from '@/lib/chat/api';
 import { ApiError, handleApiError, type ApiErrorBody } from '@/lib/errors';
 import { t } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import { useToast } from '@/components/ui/Toast';
 
 const BREAK = new Set(['INTERRUPTED', 'AI_TIMEOUT', 'AI_UPSTREAM_ERROR']);
@@ -33,7 +34,11 @@ function jsonInternalError(e: { code?: string; message?: unknown }): boolean {
   return !GATEWAY_STATUS_TEXT.has(body.message);
 }
 
-/** 气泡文案。上游错误落成 status=failed；断流是 interrupted。熔断没有消息状态。 */
+/**
+ * 气泡文案。上游错误落成 status=failed；断流与用户停止目前都是 interrupted。熔断没有消息状态。
+ * TODO(UX90-02a-keys): 用户停止后的主句改用 common.stopped（附录 F「已停止生成。」）。
+ * key 尚未进 error-codes，先保留 qa.interrupted / ai.failed，不要再把「不计次数」拼进主句。
+ */
 function breakCopyKey(status: Message['status']): 'ai.failed' | 'qa.interrupted' {
   return status === 'failed' ? 'ai.failed' : 'qa.interrupted';
 }
@@ -125,6 +130,15 @@ export function useTurn(onSettled: (convId: string) => Promise<unknown> | unknow
   return { live, busy, err, inline, stopped, send, retry, stop, exhausted };
 }
 
+/** 失败或已停止主文案下方的 12px 说明。common.no_charge 已在附录 F。 */
+export function NoChargeNote() {
+  return (
+    <p data-copy-key="common.no_charge" className="text-xs text-fg-3">
+      {t('common.no_charge')}
+    </p>
+  );
+}
+
 /** 熔断走错误态（ai.circuit_open）并给重试；其余错误只出红字。 */
 export function TurnFailure({
   err,
@@ -144,15 +158,18 @@ export function TurnFailure({
     >
       <ErrorText error={err} ctx="qa" vars={{ 功能: QUOTA_LABEL.qa_daily }} />
       {err.code === 'AI_CIRCUIT_OPEN' && (
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          className="min-h-11"
-          onClick={() => onRetry(retryOf)}
-        >
-          重试
-        </Button>
+        <>
+          <NoChargeNote />
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="min-h-11"
+            onClick={() => onRetry(retryOf)}
+          >
+            重试
+          </Button>
+        </>
       )}
     </div>
   );
@@ -391,6 +408,68 @@ export function ScopeCard({ payload }: { payload: Record<string, unknown> }) {
   );
 }
 
+function ThumbIcon({ down = false }: { down?: boolean }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={down ? 'rotate-180' : undefined}
+    >
+      <path d="M7 10v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z" />
+      <path d="M7 10l3.5-6.2A1.8 1.8 0 0 1 14 5.2V8h6.2a2 2 0 0 1 2 2.4l-.8 6.2A2 2 0 0 1 19.4 18H11" />
+    </svg>
+  );
+}
+
+function feedbackClass(kind: 'up' | 'down', pressed: boolean, locked: boolean): string {
+  const base =
+    'inline-flex h-8 w-8 min-h-8 min-w-8 shrink-0 items-center justify-center rounded-pill border-2 p-0 transition-colors focus-visible:outline-none focus-visible:shadow-ring-focus disabled:pointer-events-none';
+  if (locked) return cn(base, 'border-border bg-transparent text-fg-3');
+  if (pressed && kind === 'up') return cn(base, 'border-transparent bg-green-soft text-green-deep');
+  if (pressed && kind === 'down') return cn(base, 'border-transparent bg-pink-soft text-pink-deep');
+  return cn(base, 'border-border bg-transparent text-fg-2 hover:bg-muted hover:text-ink');
+}
+
+/**
+ * TODO(UX90-02a-keys): aria-label 暂用「赞」「踩」，只放在 aria-label，不进可视区域。
+ * 附录 F 定稿 qa.feedback_up=有帮助、qa.feedback_down=没有帮助。key 尚未进 error-codes，先不接 t()。
+ */
+function FeedbackButton({
+  kind,
+  pressed,
+  locked = false,
+  onClick,
+}: {
+  kind: 'up' | 'down';
+  pressed: boolean;
+  locked?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-feedback={kind}
+      aria-label={kind === 'up' ? '赞' : '踩'}
+      aria-pressed={pressed}
+      disabled={locked}
+      onClick={() => {
+        if (locked) return;
+        onClick();
+      }}
+      className={feedbackClass(kind, pressed, locked)}
+    >
+      <ThumbIcon down={kind === 'down'} />
+    </button>
+  );
+}
+
 export function Bubbles({
   messages,
   live,
@@ -453,7 +532,9 @@ export function Bubbles({
             )}
             {(m.status === 'interrupted' || m.status === 'failed') && (
               <div data-cell="S14" className="mt-2 flex flex-col items-start gap-2">
+                {/* TODO(UX90-02a-keys): 已停止主句改 common.stopped。key 未进表，先保留 breakCopyKey。 */}
                 <ErrorText copyKey={breakCopyKey(m.status)} />
+                <NoChargeNote />
                 <Button
                   type="button"
                   size="sm"
@@ -467,26 +548,16 @@ export function Bubbles({
             )}
             {m.role === 'assistant' && m.status === 'ok' && (
               <div className="mt-2 flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="min-h-11"
-                  aria-pressed={m.feedback === 'up'}
+                <FeedbackButton
+                  kind="up"
+                  pressed={m.feedback === 'up'}
                   onClick={() => onFeedback(m, m.feedback === 'up' ? null : 'up')}
-                >
-                  赞
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="min-h-11"
-                  aria-pressed={m.feedback === 'down'}
+                />
+                <FeedbackButton
+                  kind="down"
+                  pressed={m.feedback === 'down'}
                   onClick={() => onFeedback(m, m.feedback === 'down' ? null : 'down')}
-                >
-                  踩
-                </Button>
+                />
                 {onSave && (
                   <Button
                     type="button"
@@ -518,6 +589,12 @@ export function Bubbles({
           <span className="inline-block h-2 w-2 rounded-full bg-pink" />
           <span className="inline-block h-2 w-2 rounded-full bg-orange" />
           {live || '老己正在组织语言…'}
+        </div>
+      )}
+      {busy && (
+        <div className="flex gap-2" data-testid="feedback-pending">
+          <FeedbackButton kind="up" pressed={false} locked onClick={() => undefined} />
+          <FeedbackButton kind="down" pressed={false} locked onClick={() => undefined} />
         </div>
       )}
     </div>
