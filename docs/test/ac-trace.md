@@ -3393,3 +3393,13 @@ J22 确认文案仍是附录 F `prep.resume_delete_confirm`。`DELETE /api/v1/fi
 `ppt.outline_generating` 写入 `docs/spec/error-codes.json`，文案是「正在生成大纲，完成后自动进入下一步…」。`ScopeStep` 在生成大纲时禁用「下一步：生成大纲」，带 `aria-busy`，按钮旁显示这句。`run()` 在锁已占用且正在生成大纲时仍提示这句。非 `ApiError` 与空大纲 toast 并显示 `common.error`。`ApiError` 仍用 `ErrorText ctx="ppt"`。
 
 用例：`web/tests/components/ppt-outline-generating.test.tsx`。
+
+## BE-14r MOCK_RETRIEVAL_SCORE 无依据阈值
+
+这些说明不新增附录 E 行。`ac-trace.test.ts` 只解析 `| AC-` 开头的行，上面的证据行保持不变。不改阈值常量，不加可见文案，不改 openapi。没有新迁移。不跑 tests/db。请求头 `X-Test-Retrieval-Score` 不在本项。
+
+AC-08-2：`TEST_HOOKS_ENABLED=true` 且 `APP_ENV=dev` 时，`MOCK_RETRIEVAL_SCORE=hybrid=0.34,vector=0.44` 让一条本来会命中的笔记在问老己里得到 `no_kb_hit=true`，没有引用，并且这条助手消息已把 `no_kb_hit` 落库。改成 `hybrid=0.35,vector=0.44` 或 `hybrid=0.34,vector=0.45` 后，同一路径的回答带 [1] 引用。`TEST_HOOKS_ENABLED` 不是 `true`，或 `APP_ENV=prod` 时，变量被忽略。面试准备生成题目用同一组边界：0.34/0.44 不算知识库命中，0.35 或 0.45 保留条目 id。
+
+AC-08-6(c)：混合分与向量分都低于阈值（混合 <0.35 且向量 <0.45）的命中不可引用。钩子只改每条命中的 `score` / `vec_score`，不改 `HYBRID_MIN` / `VECTOR_MIN`。可以只给一项，没给的保持原分。名字、数字或越界非法时整串忽略。
+
+用例：`web/tests/server/kb/retrieval-score-hook.test.ts`。附录 E 的 AC-08-2、AC-08-6 证据行仍指向 `web/tests/chat-api.test.ts`。

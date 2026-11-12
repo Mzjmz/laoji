@@ -15,6 +15,7 @@ import type {
   ScopeRow,
   SearchHitRow,
 } from '../repo/types';
+import { applyRetrievalScore } from '../retrieval-score-hook';
 import { emitServerEvent } from './events';
 import { QA_RATE, assertRate, holdQuota, qaRateKey } from './quota-hold';
 
@@ -126,7 +127,7 @@ async function retrieve(ctx: Ctx, conv: ConversationRow, content: string): Promi
   } catch {
     mode = 'keyword';
   }
-  const { hits } = await ctx.repo.searchEntries(ctx.userId, {
+  const { hits: found } = await ctx.repo.searchEntries(ctx.userId, {
     query,
     mode,
     sort: 'relevance',
@@ -137,6 +138,7 @@ async function retrieve(ctx: Ctx, conv: ConversationRow, content: string): Promi
     query_vec,
     model: ctx.embedder.model,
   });
+  const hits = applyRetrievalScore(found, process.env);
   if (!hits.length) return [];
   const citeable = hits.filter((h) => !belowCiteThreshold(h));
   if (!citeable.length) return [];
