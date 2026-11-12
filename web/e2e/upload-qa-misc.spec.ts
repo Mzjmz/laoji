@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
 import { t } from '@/lib/i18n';
+import { openAskPanel } from './helpers/ask';
 import { loginOnboarded } from './helpers/login';
 
 const TOP5 = [
@@ -18,6 +19,7 @@ const PART_B = '动态分区';
 const NOTE = `${PART_A}\n每天合并一次。\n\n${PART_B}\n按日期落盘。`;
 const NON_KB = '非知识库内容';
 
+/** 1440 低于知识库右栏断点 1600，问老己在主区底部折叠栏。上传和整理也停在这个宽度。 */
 test.use({ viewport: { width: 1440, height: 1000 } });
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
 
@@ -139,13 +141,13 @@ async function installCitedEntries(page: Page) {
   );
 }
 
-function askPanel(page: Page): Locator {
-  return page.locator('aside').locator('[data-page="P08"]');
+function qaQuota(page: Page): Locator {
+  return page.getByTestId('shell-quota').locator('[data-quota="qa_daily"]');
 }
 
 async function openAsk(page: Page) {
   await loginOnboarded(page);
-  const panel = askPanel(page);
+  const panel = await openAskPanel(page);
   await expect(panel.getByRole('heading', { name: '问老己' })).toBeVisible();
   const scope = panel.getByRole('combobox', { name: '范围' });
   await expect(scope).toBeVisible();
@@ -394,6 +396,6 @@ test.describe('问老己引用', () => {
     const events = eventsOf(await sseText(oob));
     await expectDegraded(panel, events);
     expect(payloadText(events, 'delta')).not.toContain('[9]');
-    await expect(panel.locator('[data-quota="qa_daily"]')).toContainText('今日剩余 48/50');
+    await expect(qaQuota(page)).toContainText('今日剩余 48/50');
   });
 });
