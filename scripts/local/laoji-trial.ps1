@@ -3,6 +3,7 @@
   [int]$HealthPort = 0, [string]$BridgeDir = '', [string]$Worker = '', [string]$EdgeUserDataDir = '', [switch]$DryRun, [switch]$PrintPlan
 )
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $LaunchPort = $Port; $LaunchStack = $Stack; $LaunchHealthUrl = $HealthUrl; $LaunchHealthPort = $HealthPort; $LaunchBridge = $BridgeDir; $LaunchWorker = $Worker
 $script:DryRun = [bool]$DryRun -or ($env:LAOJI_LAUNCH_DRYRUN -eq '1'); $script:PrintPlan = [bool]$PrintPlan -or ($env:LAOJI_LAUNCH_PRINT_PLAN -eq '1')
 $script:EdgeUserData = $(if ($EdgeUserDataDir) { $EdgeUserDataDir.Trim() } else { '' })
@@ -25,6 +26,7 @@ if ($PSBoundParameters.ContainsKey('HealthUrl') -and $LaunchHealthUrl) { $script
 }
 if ($PSBoundParameters.ContainsKey('BridgeDir') -and $LaunchBridge) { $BridgeDir = $LaunchBridge } elseif ($env:LAOJI_LAUNCH_BRIDGE) { $BridgeDir = $env:LAOJI_LAUNCH_BRIDGE }
 $LauncherPath = Join-Path $BridgeDir 'launcher.json'; $BridgeLog = Join-Path $BridgeDir 'bridge-worker.log'
+if ($BridgeDir -ne $DefaultBridge) { $TrialArgv += @('--bridge-dir', $BridgeDir) }
 if ($PSBoundParameters.ContainsKey('Worker') -and $LaunchWorker) { $MainWorker = $LaunchWorker } elseif ($env:LAOJI_LAUNCH_WORKER) { $MainWorker = $env:LAOJI_LAUNCH_WORKER }
 $script:StackLabel = $Scfg; $stackIn = ''; if ($PSBoundParameters.ContainsKey('Stack') -and $LaunchStack) { $stackIn = $LaunchStack } elseif ($env:LAOJI_LAUNCH_STACK) { $stackIn = $env:LAOJI_LAUNCH_STACK }
 if ($stackIn -and $stackIn -ne 'trial' -and $stackIn -ne $Scfg) { $script:StackLabel = $stackIn }
@@ -42,11 +44,13 @@ if (-not $PSBoundParameters.ContainsKey('DenyPids') -and $env:LAOJI_TRIAL_DENY_P
 }
 $TrialTemp = 'D:\codeSpace\BigModel\laoji\tmp\trial-launch\temp'
 $TrialSb = 'D:\codeSpace\BigModel\laoji\tmp\trial-launch\sb'
-foreach ($made in @($TrialTemp, $TrialSb)) {
-  if (-not (Test-Path -LiteralPath $made)) { New-Item -ItemType Directory -Force -Path $made | Out-Null }
+if (-not $script:PrintPlan -and -not $script:DryRun) {
+  $env:TEMP = $TrialTemp
+  $env:TMP = $TrialTemp
+  foreach ($made in @($TrialTemp, $TrialSb)) {
+    if (-not [IO.Directory]::Exists($made)) { [void][IO.Directory]::CreateDirectory($made) }
+  }
 }
-$env:TEMP = $TrialTemp
-$env:TMP = $TrialTemp
 
 function Show-TrialReason {
   $path = $LaunchLog.Replace("'", "''")
@@ -392,11 +396,8 @@ function Get-EdgeExe {
 function Find-LaojiProfile([string]$AppId) {
   if (-not $AppId) { return $null }
   $userData = $script:EdgeUserData; if (-not $userData) { if (-not $env:LOCALAPPDATA) { return $null }; $userData = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data' }
-  if (-not (Test-Path -LiteralPath $userData)) { return $null }
-  foreach ($dir in @(Get-ChildItem -LiteralPath $userData -Directory -ErrorAction SilentlyContinue)) {
-    $apps = Join-Path $dir.FullName 'Web Applications'
-    if ((Test-Path -LiteralPath (Join-Path $apps "Manifest Resources\$AppId")) -or (Test-Path -LiteralPath (Join-Path $apps "_crx__$AppId"))) { return $dir.Name }
-  }
+  if (-not [IO.Directory]::Exists($userData)) { return $null }
+  try { foreach ($dir in [IO.Directory]::EnumerateDirectories($userData)) { $apps = Join-Path $dir 'Web Applications'; if ([IO.Directory]::Exists((Join-Path $apps "Manifest Resources\$AppId")) -or [IO.Directory]::Exists((Join-Path $apps "_crx__$AppId"))) { return [IO.Path]::GetFileName($dir) } } } catch { return $null }
   return $null
 }
 function Get-LaojiWindowPlan([string]$Url) {
@@ -409,7 +410,7 @@ function Get-LaojiWindowPlan([string]$Url) {
     $shown = $edgeProfile; if ($edgeProfile -match '\s') { $shown = '"' + $edgeProfile + '"' }
     $plan.Branch = 'pwa'; $plan.Exe = $exe; $plan.Profile = $edgeProfile; $plan.Args = @("--profile-directory=$edgeProfile", "--app-id=$appId"); $plan.Window = '"' + $exe + '" --profile-directory=' + $shown + ' --app-id=' + $appId
   } elseif ($exe) { $plan.Branch = 'app'; $plan.Exe = $exe; $plan.Args = @("--app=$Url"); $plan.Window = '"' + $exe + '" --app=' + $Url }
-  if ($script:EdgeUserData -and $plan.Exe) { $flag = '--user-data-dir="' + $script:EdgeUserData + '"'; $plan.Args = @($flag) + @($plan.Args); $plan.Window = $plan.Window.Replace('"' + $exe + '" ', '"' + $exe + '" ' + $flag + ' ') }
+  if ($script:EdgeUserData -and $plan.Exe -and $plan.Window) { $flag = '--user-data-dir="' + $script:EdgeUserData + '"'; $plan.Args = @($flag) + @($plan.Args); $head = '"' + $exe + '" '; if ($plan.Window.StartsWith($head)) { $plan.Window = $head + $flag + ' ' + $plan.Window.Substring($head.Length) } }
   return $plan
 }
 function Write-LaunchPlan {
