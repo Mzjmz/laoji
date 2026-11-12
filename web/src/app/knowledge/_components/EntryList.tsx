@@ -12,6 +12,7 @@ import { useCategories, useEntries, useSpaces } from '@/lib/knowledge/queries';
 import { LoadFailed } from './LoadFailed';
 import { useComposer } from './composer';
 import { OrganizeCompare } from './OrganizeCompare';
+import { cn } from '@/lib/utils';
 import { narrowPage, touchTarget } from '@/lib/responsive';
 import { EntryFilters, INITIAL_ENTRY_FILTERS } from './EntryFilters';
 import { useKbSelection } from './use-kb-selection';
@@ -136,7 +137,9 @@ export function EntryList() {
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Link
                       href={`/knowledge/entries/${e.id}`}
-                      className="min-w-0 break-words text-sm text-ink"
+                      className={cn(
+                        'inline-flex max-w-full min-h-11 min-w-11 items-center break-words text-sm text-ink',
+                      )}
                     >
                       {e.title}
                     </Link>

@@ -121,6 +121,7 @@ export function DeleteSpace({ space }: { space: Space }) {
         size="sm"
         variant="ghost"
         data-testid="delete-space"
+        className="min-h-11 min-w-11"
         onClick={() => setOpen(true)}
       >
         删除空间

@@ -114,7 +114,10 @@ function UserMenu({ nickname, avatarUrl }: { nickname: string; avatarUrl: string
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={nickname || '用户菜单'}
-        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-pill bg-muted px-2"
+        className={cn(
+          'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-pill bg-muted px-2',
+          'focus-visible:outline-none focus-visible:shadow-ring-focus',
+        )}
         onClick={() => setOpen((value) => !value)}
       >
         {avatarUrl ? (

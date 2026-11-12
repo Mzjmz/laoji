@@ -16,7 +16,7 @@ export function SettingsNav() {
             href={item.href}
             aria-current={on ? 'page' : undefined}
             className={cn(
-              'rounded-card px-3 py-2 text-sm text-fg-2',
+              'flex min-h-11 min-w-11 items-center rounded-card px-3 py-2 text-sm text-fg-2',
               on && 'bg-card text-ink shadow-card',
             )}
           >

@@ -168,7 +168,7 @@ export function CardColumn({
                 >
                   <button
                     type="button"
-                    className="block w-full pr-8 text-left"
+                    className="block w-full pr-12 text-left"
                     onClick={() => c.id && onSelect(c.id)}
                   >
                     <span className="block text-sm text-ink">{c.title}</span>
@@ -180,10 +180,12 @@ export function CardColumn({
                     type="button"
                     aria-label="更多操作"
                     data-testid={`menu-${c.id}`}
-                    className="absolute right-2 top-2 rounded-pill bg-muted px-2 text-fg-2"
+                    className="absolute right-1 top-1 inline-flex min-h-11 min-w-11 items-center justify-center text-fg-2"
                     onClick={() => setMenu(menu === c.id ? null : (c.id ?? null))}
                   >
-                    ···
+                    <span className="inline-flex h-6 items-center rounded-pill bg-muted px-2">
+                      ···
+                    </span>
                   </button>
                   {menu === c.id && (
                     <CardMenu
