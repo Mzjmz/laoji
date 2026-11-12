@@ -2,12 +2,15 @@
 /** T86-03b：关掉 /knowledge/new 后，未确认的整理结果从 GET /organize 回到抽屉。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { http } from 'msw';
 import { elapsedParts } from '@/app/knowledge/_components/OrganizeActivity';
 import { KnowledgeShell } from '@/app/knowledge/_components/KnowledgeShell';
 import KnowledgeNewPage from '@/app/knowledge/new/page';
+import { t } from '@/lib/i18n';
 import { PREP_CATEGORY_ID, PREP_SPACE_ID } from '@/mocks/prep/ids';
 import { knowledgeHandlers, mockKnowledge, type MockOrganizeTask } from '@/mocks/fe-b-knowledge';
 import { server } from '@/mocks/node';
+import { err } from '@/mocks/utils';
 import { renderWithProviders } from './render-with-providers';
 
 vi.mock('next/navigation', () => ({
@@ -226,5 +229,43 @@ describe('FX91-01 整理进行中和失败恢复', () => {
     expect(document.querySelector('[data-copy-key="ai.failed"]')).toBeNull();
     expect((screen.getByTestId('drawer-text') as HTMLTextAreaElement).value).toBe('');
     expect(screen.queryByRole('dialog', { name: '整理结果' })).toBeNull();
+  });
+
+  it('放弃请求失败时弹出 common.error，按钮恢复，organize-abandon 和失败状态还在', async () => {
+    const text = '放弃会失败的原文 [mock:build_failed]';
+    await pasteAndOrganize(text);
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-copy-key="ai.failed"]')).toHaveLength(1),
+    );
+    const abandon = screen.getByTestId('organize-abandon') as HTMLButtonElement;
+    await waitFor(() => expect(abandon.disabled).toBe(false));
+    let posts = 0;
+    server.use(
+      http.post('*/api/v1/organize/:taskId/confirm', () => {
+        posts += 1;
+        return err(500, 'INTERNAL_ERROR');
+      }),
+    );
+    fireEvent.click(abandon);
+    await waitFor(() =>
+      expect(document.querySelector('[role="status"][data-copy-key="common.error"]')).toBeTruthy(),
+    );
+    const toast = document.querySelector('[role="status"][data-copy-key="common.error"]');
+    expect(toast?.textContent).toBe(t('common.error'));
+    expect(posts).toBe(1);
+    const again = screen.getByTestId('organize-abandon') as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    expect((screen.getByTestId('organize-retry') as HTMLButtonElement).disabled).toBe(false);
+    expect(document.querySelectorAll('[data-copy-key="ai.failed"]')).toHaveLength(1);
+    expect((screen.getByTestId('drawer-text') as HTMLTextAreaElement).value).toBe(text);
+    const failed = [...mockKnowledge.state.tasks.values()].filter((row) => row.status === 'failed');
+    expect(failed.length).toBeGreaterThan(0);
+    expect(failed.every((row) => row.confirmed === false)).toBe(true);
+
+    fireEvent.click(again);
+    await waitFor(() => expect(posts).toBe(2));
+    expect(screen.getByTestId('organize-abandon')).toBeTruthy();
+    expect(document.querySelector('[data-copy-key="ai.failed"]')).toBeTruthy();
+    expect(failed.every((row) => row.confirmed === false)).toBe(true);
   });
 });
