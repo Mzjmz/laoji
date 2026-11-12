@@ -1,5 +1,5 @@
 /**
- * T39-02：/chat 发问、流式回复、点赞/点踩（qa_feedback），以及配额。
+ * T39-02：/chat 发问、流式回复、有帮助/没有帮助（qa_feedback），以及配额。
  * 浏览器 MSW（playwright.config.ts）。登录用 e2e/helpers/login.ts。
  * 请求头只加在页面 fetch 上，交给已有的 MSW，Playwright 不代发、不改业务 src。
  */
@@ -87,7 +87,7 @@ test.beforeEach(async ({ page }) => {
   await installFetchArm(page);
 });
 
-test('AC-08-1 /chat 发问后流式回复出现，点赞和点踩发出 qa_feedback', async ({ page }) => {
+test('AC-08-1 /chat 发问后流式回复出现，有帮助和没有帮助发出 qa_feedback', async ({ page }) => {
   await loginOnboarded(page);
   await openChat(page);
 
@@ -103,6 +103,8 @@ test('AC-08-1 /chat 发问后流式回复出现，点赞和点踩发出 qa_feedb
   const answerId = await bubble.getAttribute('data-id');
   expect(answerId).toBeTruthy();
 
+  const upButton = bubble.getByRole('button', { name: '有帮助', exact: true });
+  const downButton = bubble.getByRole('button', { name: '没有帮助', exact: true });
   const up = page.waitForRequest(
     (req) =>
       req.method() === 'POST' &&
@@ -111,13 +113,13 @@ test('AC-08-1 /chat 发问后流式回复出现，点赞和点踩发出 qa_feedb
       (req.postData() ?? '').includes('"value":"up"'),
     { timeout: 12_000 },
   );
-  await page.getByRole('button', { name: '赞' }).click();
+  await upButton.click();
   const upReq = await up;
   const upEvents = qaEvents(upReq);
   expect(upEvents).toHaveLength(1);
   expect(upEvents[0]?.props).toEqual({ value: 'up', answer_id: answerId, job_card_id: null });
   expect(Object.keys(upEvents[0]?.props ?? {})).toEqual(['value', 'answer_id', 'job_card_id']);
-  await expect(page.getByRole('button', { name: '赞' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(upButton).toHaveAttribute('aria-pressed', 'true');
 
   const down = page.waitForRequest(
     (req) =>
@@ -126,7 +128,7 @@ test('AC-08-1 /chat 发问后流式回复出现，点赞和点踩发出 qa_feedb
       (req.postData() ?? '').includes('"value":"down"'),
     { timeout: 12_000 },
   );
-  await page.getByRole('button', { name: '踩' }).click();
+  await downButton.click();
   const downReq = await down;
   const downEvents = qaEvents(downReq);
   expect(downEvents).toHaveLength(1);
@@ -136,7 +138,8 @@ test('AC-08-1 /chat 发问后流式回复出现，点赞和点踩发出 qa_feedb
     job_card_id: null,
   });
   expect(Object.keys(downEvents[0]?.props ?? {})).toEqual(['value', 'answer_id', 'job_card_id']);
-  await expect(page.getByRole('button', { name: '踩' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(downButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(upButton).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('AC-08-5 /quota 首次达到 80% 时提示一次 quota.warn80', async ({ page }) => {
