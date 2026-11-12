@@ -6,6 +6,7 @@
  */
 import { expect, test, type Download, type Locator, type Page, type Response } from '@playwright/test';
 import { QUOTA_LABEL } from '@/lib/api/hooks';
+import { t } from '@/lib/i18n';
 import { loginOnboarded } from './helpers/login';
 import { openSettings as openSettingsMenu, pptDailyBadge } from './helpers/shell';
 
@@ -22,10 +23,10 @@ const SIGN_HOST = 'https://storage.local.test/';
 const DAY = 86_400_000;
 /** 附录 F ppt.link_limit。 */
 const LINK_LIMIT = '今天这个文件的下载次数已用完（每天 10 次），明天再来下载吧，不扣生成次数。';
-/** 附录 F quota.warn80，{功能}=PPT 生成，n=3−2。 */
-const PPT_WARN = '今天的PPT 生成还剩 1 次，明天 0 点恢复';
-/** 附录 F quota.warn80，{功能}=导出，n=5−4。 */
-const EXPORT_WARN = '今天的导出还剩 1 次，明天 0 点恢复';
+/** 附录 F quota.warn80，{功能}=QUOTA_LABEL.ppt_daily，n=3−2。 */
+const PPT_WARN = t('quota.warn80', { 功能: QUOTA_LABEL.ppt_daily, n: 1 });
+/** 附录 F quota.warn80，{功能}=QUOTA_LABEL.export_daily，n=5−4。 */
+const EXPORT_WARN = t('quota.warn80', { 功能: QUOTA_LABEL.export_daily, n: 1 });
 
 type ArmRule = { urlIncludes: string; method: string; headers: Record<string, string> };
 type LinkBody = { url?: string; expires_at?: string; code?: string; details?: { reason?: string } };
