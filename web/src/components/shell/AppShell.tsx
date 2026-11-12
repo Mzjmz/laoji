@@ -79,11 +79,39 @@ function firstCodePoint(nickname: string): string {
   return point === undefined ? '' : String.fromCodePoint(point);
 }
 
+/** 字母或十进制数字。`.` `-` `_` `+` 以及其它符号都不算。 */
+function isEmailMarkChar(char: string): boolean {
+  return /^[\p{L}\p{Nd}]$/u.test(char);
+}
+
 /**
- * 顶栏用户菜单。有图时 24px 头像，alt 是昵称；否则昵称首个码点。
- * 可访问名称是昵称。没有图也没有码点时仍可打开菜单。
+ * 邮箱 @ 前本地部分的前两个字母或数字，转大写。
+ * 跳过 `.` `-` `_` `+` 等符号。不足两位就取已有的一位；一个都没有则返回空串。
  */
-function UserMenu({ nickname, avatarUrl }: { nickname: string; avatarUrl: string }) {
+export function emailInitials(email: string): string {
+  const local = email.split('@')[0] ?? '';
+  let mark = '';
+  for (const char of local) {
+    if (!isEmailMarkChar(char)) continue;
+    mark += char.toUpperCase();
+    if (mark.length >= 2) return mark.slice(0, 2);
+  }
+  return mark;
+}
+
+/**
+ * 顶栏用户菜单。有图时 24px 头像，alt 是昵称；否则昵称首个码点；再没有则邮箱缩写。
+ * 可访问名称是昵称。顶栏不写邮箱全文。没有图、没有码点、也没有缩写时仍可打开菜单。
+ */
+function UserMenu({
+  nickname,
+  avatarUrl,
+  email,
+}: {
+  nickname: string;
+  avatarUrl: string;
+  email: string;
+}) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -105,6 +133,7 @@ function UserMenu({ nickname, avatarUrl }: { nickname: string; avatarUrl: string
     };
   }, [open]);
   const initial = firstCodePoint(nickname);
+  const mark = emailInitials(email);
   return (
     <>
       <button
@@ -137,6 +166,18 @@ function UserMenu({ nickname, avatarUrl }: { nickname: string; avatarUrl: string
             className="flex h-6 w-6 shrink-0 items-center justify-center rounded-pill bg-primary-soft text-sm text-primary"
           >
             {initial}
+          </span>
+        ) : mark ? (
+          <span
+            role="img"
+            aria-label={mark}
+            data-testid="topbar-nickname"
+            className={cn(
+              'flex h-6 w-6 min-h-6 min-w-6 max-h-6 max-w-6 shrink-0 items-center justify-center overflow-hidden',
+              'whitespace-nowrap rounded-pill bg-primary-soft text-sm leading-none text-primary',
+            )}
+          >
+            {mark}
           </span>
         ) : null}
         <span aria-hidden className="text-xs text-fg-2">
@@ -196,6 +237,7 @@ export function AppShell({
   const me = useQuery({ queryKey: qk.me, queryFn: getMe, retry: false });
   const nickname = me.data?.nickname?.trim() ?? '';
   const avatarUrl = me.data?.avatar_url?.trim() ?? '';
+  const email = me.data?.email?.trim() ?? '';
   const showQuota = (quotaKeys?.length ?? 0) > 0 || topRight != null;
   return (
     <div className="flex min-h-screen min-w-0 flex-col">
@@ -280,16 +322,14 @@ export function AppShell({
                   {topRight}
                 </div>
               ) : null}
-              <UserMenu nickname={nickname} avatarUrl={avatarUrl} />
+              <UserMenu nickname={nickname} avatarUrl={avatarUrl} email={email} />
             </div>
           </header>
           <div className="flex min-h-0 min-w-0 flex-1">
             {secondary && (
               <section
                 className="hidden w-64 shrink-0 border-r border-border bg-muted lg:block"
-                style={
-                  secondarySize === 'chat' ? { width: 'var(--shell-chat-list)' } : undefined
-                }
+                style={secondarySize === 'chat' ? { width: 'var(--shell-chat-list)' } : undefined}
               >
                 {secondary}
               </section>
@@ -320,7 +360,10 @@ export function AppShell({
             href={item.href}
             aria-current={path.startsWith(item.href) ? 'page' : undefined}
             className="inline-flex min-h-11 min-w-11 flex-col items-center justify-center text-xs text-fg-2"
-          ><img src={item.icon} alt="" aria-hidden width={16} height={16} />{item.label}</Link>
+          >
+            <img src={item.icon} alt="" aria-hidden width={16} height={16} />
+            {item.label}
+          </Link>
         ))}
       </nav>
     </div>
