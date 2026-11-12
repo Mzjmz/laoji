@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { components } from '@/api/generated/schema';
 import { Button } from '@/components/ui/Button';
@@ -66,6 +66,7 @@ function exportLiveText(input: {
  * 最近一次任务 id 记在 laoji:export-job:<Profile.id>。刷新后接着 GET，不再 POST。
  */
 export function ExportPanel() {
+  const emptyNoteId = useId();
   const spaces = useSpaces();
   const quota = useQuota();
   const toast = useToast();
@@ -186,6 +187,7 @@ export function ExportPanel() {
     postError?.code === 'RATE_LIMITED' ||
     postError?.code === 'EXPORT_EMPTY';
   const status = job.data?.status;
+  const showEmptyNote = empty && !visibleError && !networkFault && status !== 'failed';
   const dead = isDeadExportError(visibleError);
   // 有 id 但还没到终态（含刚恢复、或轮询断网）时继续占着按钮，避免再 POST 扣一次。
   const inFlight =
@@ -278,6 +280,7 @@ export function ExportPanel() {
         onClick={onExport}
         disabled={buttonDisabled}
         aria-busy={inFlight || undefined}
+        aria-describedby={showEmptyNote ? emptyNoteId : undefined}
       >
         {QUOTA_LABEL.export_daily}
       </Button>
@@ -296,7 +299,7 @@ export function ExportPanel() {
         <ErrorText copyKey="common.error" />
       ) : empty ? (
         <div className="flex flex-wrap items-baseline gap-2">
-          <ErrorText copyKey="export.empty" />
+          <ErrorText id={emptyNoteId} copyKey="export.empty" />
           <a
             href="/knowledge/new"
             className="text-sm text-primary-deep"

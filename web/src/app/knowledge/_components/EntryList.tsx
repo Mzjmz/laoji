@@ -74,7 +74,11 @@ export function EntryList() {
   return (
     <section data-page="P04" className={`flex flex-col gap-4 ${narrowPage}`}>
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <p data-testid="kb-crumb" className="min-w-0 break-words text-xs text-fg-3">
+        <nav
+          aria-label="当前位置"
+          data-testid="kb-crumb"
+          className="min-w-0 break-words text-xs text-fg-3"
+        >
           {cat ? (
             <>
               {space.name}
@@ -83,7 +87,7 @@ export function EntryList() {
           ) : (
             space.name
           )}
-        </p>
+        </nav>
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild size="sm" className={touchTarget}>
             <Link href="/knowledge/search" data-testid="to-search">
