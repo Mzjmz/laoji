@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { createConversation } from '@/lib/chat/api';
+import { t } from '@/lib/i18n';
 import { server } from '@/mocks/node';
 import { mockPpt, pptHandlers } from '@/mocks/ppt-handlers';
 import { nav } from '../chat-nav';
@@ -82,5 +83,29 @@ describe('A11Y-03 读书页', () => {
     fireEvent.click(within(dlg).getByRole('button', { name: '创建' }));
     expect(book.getAttribute('aria-invalid')).toBe('true');
     expect(describedText(book)).toContain('书名不能为空');
+  });
+
+  it('作者超长时输入框 aria-invalid，aria-describedby 指向作者错误文案', async () => {
+    setViewport(1280);
+    renderWithProviders(<ReadingScreen />);
+    const copy = await screen.findByText('还没有读书会话，新建一个开始读书吧', {
+      selector: '[data-cell="S32"] [data-copy-key="reading.empty"]',
+    });
+    const s32 = copy.closest('[data-cell="S32"]') as HTMLElement;
+    fireEvent.click(within(s32).getByRole('button', { name: '新建读书会话' }));
+    const dlg = await screen.findByRole('dialog', { name: '新建读书会话' });
+    const book = within(dlg).getByRole('textbox', { name: '书名' });
+    const author = within(dlg).getByRole('textbox', { name: '作者' });
+    fireEvent.change(book, { target: { value: '深度工作' } });
+    fireEvent.change(author, { target: { value: '甲'.repeat(51) } });
+    expect(author.getAttribute('aria-invalid')).not.toBe('true');
+    fireEvent.click(within(dlg).getByRole('button', { name: '创建' }));
+    expect(author.getAttribute('aria-invalid')).toBe('true');
+    expect(book.getAttribute('aria-invalid')).not.toBe('true');
+    const errId = author.getAttribute('aria-describedby');
+    const err = document.getElementById(errId ?? '');
+    expect(err?.getAttribute('data-field')).toBe('book_author');
+    expect(err?.getAttribute('data-copy-key')).toBe('conversation.book_author_too_long');
+    expect(err?.textContent).toBe(t('conversation.book_author_too_long'));
   });
 });

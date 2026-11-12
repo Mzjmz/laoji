@@ -301,9 +301,10 @@ export function TurnFailure({
             size="sm"
             variant="secondary"
             className="min-h-11"
+            data-copy-key="common.retry"
             onClick={() => onRetry(retryOf)}
           >
-            重试
+            {t('common.retry')}
           </Button>
         </>
       )}
@@ -577,10 +578,20 @@ function ThumbIcon({ down = false }: { down?: boolean }) {
 
 function feedbackClass(kind: 'up' | 'down', pressed: boolean, locked: boolean): string {
   const base =
-    'inline-flex h-8 w-8 min-h-8 min-w-8 shrink-0 items-center justify-center rounded-pill border-2 p-0 transition-colors focus-visible:outline-none focus-visible:shadow-ring-focus disabled:pointer-events-none';
+    'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-pill border-2 p-0 transition-colors focus-visible:outline-none focus-visible:shadow-ring-focus disabled:pointer-events-none';
   if (locked) return cn(base, 'border-border bg-transparent text-fg-3');
-  if (pressed && kind === 'up') return cn(base, 'border-transparent bg-green-soft text-green-deep');
-  if (pressed && kind === 'down') return cn(base, 'border-transparent bg-pink-soft text-pink-deep');
+  if (pressed && kind === 'up') {
+    return cn(
+      base,
+      'border-transparent bg-green-soft text-green-deep hover:border-green-deep hover:brightness-95',
+    );
+  }
+  if (pressed && kind === 'down') {
+    return cn(
+      base,
+      'border-transparent bg-pink-soft text-pink-deep hover:border-pink-deep hover:brightness-95',
+    );
+  }
   return cn(base, 'border-border bg-transparent text-fg-2 hover:bg-muted hover:text-ink');
 }
 
@@ -680,9 +691,10 @@ export function Bubbles({
                   size="sm"
                   variant="secondary"
                   className="min-h-11"
+                  data-copy-key="common.retry"
                   onClick={() => onRetry(m)}
                 >
-                  重试
+                  {t('common.retry')}
                 </Button>
               </div>
             )}

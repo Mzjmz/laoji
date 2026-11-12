@@ -553,7 +553,9 @@ describe('错误码映射（来源 docs/spec/error-codes.json）', () => {
     expect(COPY['qa.feedback_up']).toBe('有帮助');
     expect(COPY['qa.feedback_down']).toBe('没有帮助');
     expect(COPY['common.stopped']).toBe('已停止生成。');
-    expect(Object.keys(COPY)).toHaveLength(121);
+    expect(COPY['common.retry']).toBe('重试');
+    expect(t('common.retry')).toBe('重试');
+    expect(Object.keys(COPY)).toHaveLength(122);
   });
   it('OTP_INVALID 填入剩余次数', () => {
     expect(
