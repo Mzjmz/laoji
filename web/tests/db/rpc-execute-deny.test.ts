@@ -3,9 +3,9 @@
  * anon 也不能执行 0009 里授予 authenticated 的 6 个函数。
  * 服务角色调用只读 quota_day_end 作为对照。
  * gate() 不是本机则跳过。调用前后只核对本用户的 quota_usage、
- * 本用户本岗位卡的 quota_reservation，以及本次 rate key 的 rate_limit_counter。
+ * 本用户 task_id（t75-<uid>）的 quota_reservation，以及本次 rate key 的 rate_limit_counter。
  * 不数整表，避免并行用例写入别人的行导致抖动。
- * 只删除本次用户，以及本用例若误写入的 rate_limit_counter 行。不打印密钥。
+ * 只删除本次用户、该 task_id 的 quota_reservation，以及本用例若误写入的 rate_limit_counter 行。不打印密钥。
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
@@ -50,11 +50,11 @@ async function rowCount(
   return read.count;
 }
 
-function serviceCalls(userId: string, jobId: string, rateKey: string): Call[] {
+function serviceCalls(userId: string, rateKey: string): Call[] {
   return [
     {
       name: 'quota_reserve',
-      args: { p_user: userId, p_kind: 'jobprep_daily', p_job_card: jobId, p_task: `t75-${userId}` },
+      args: { p_user: userId, p_kind: 'jobprep_daily', p_job_card: null, p_task: `t75-${userId}` },
     },
     { name: 'quota_regenerate', args: { p_old: MISSING, p_task: 't75-deny' } },
     {
@@ -95,17 +95,17 @@ describe('service_role RPC 执行拒绝', () => {
     const admin = serviceClient(db);
     const anon = anonClient(db);
     const user = await signIn(db, admin, 't75rpc');
-    const jobId = crypto.randomUUID();
+    const taskId = `t75-${user.id}`;
     const rateKey = `t75-01.${crypto.randomUUID()}`;
     const scope = () =>
       Promise.all([
         rowCount(admin, 'quota_usage', { user_id: user.id }),
-        rowCount(admin, 'quota_reservation', { user_id: user.id, job_card_id: jobId }),
+        rowCount(admin, 'quota_reservation', { user_id: user.id, task_id: taskId }),
         rowCount(admin, 'rate_limit_counter', { key: rateKey }),
       ]);
     try {
       const before = await scope();
-      const denied = serviceCalls(user.id, jobId, rateKey);
+      const denied = serviceCalls(user.id, rateKey);
       expect(denied).toHaveLength(12);
       for (const role of [
         ['anon', anon],
@@ -128,6 +128,7 @@ describe('service_role RPC 执行拒绝', () => {
       expect(new Date(String(raw)).toISOString()).toBe(DAY_END);
       expect(await scope()).toEqual(before);
     } finally {
+      await admin.from('quota_reservation').delete().eq('user_id', user.id).eq('task_id', taskId);
       await admin.from('rate_limit_counter').delete().eq('key', rateKey);
       await admin.auth.admin.deleteUser(user.id);
     }
