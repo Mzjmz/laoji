@@ -3,6 +3,7 @@ import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import type { Download, Page, Response } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
+import { waitForMatchChecklist } from '../e2e/helpers/shell';
 import { assertApiUrl, loadIsolatedGate } from './isolated-env';
 import { expect, test } from './account';
 
@@ -18,22 +19,6 @@ const KEYS = ['qa_daily', 'organize_daily', 'jobprep_daily', 'questions_daily', 
 // prettier-ignore
 type Gate = { email: string; sendAllowed: () => Promise<void>; releaseSend: () => void; newestCode: (since: number) => Promise<string> };
 const pathOf = (res: Response) => new URL(res.url()).pathname;
-
-/** 卡片上方只留岗位拆解、简历匹配度。备战清单不再是页签。 */
-async function expectTwoPrepTabs(page: Page) {
-  const row = page.getByTestId('tab-analysis').locator('..');
-  await expect(row.locator(':scope > *')).toHaveText(['岗位拆解', '简历匹配度']);
-  await expect(page.getByTestId('step-plan')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '备战清单' })).toHaveCount(0);
-}
-
-/** 清单在匹配页。点简历匹配度，等备战清单标题出现。 */
-async function waitForMatchChecklist(page: Page, timeout: number) {
-  await expectTwoPrepTabs(page);
-  await page.getByRole('link', { name: '简历匹配度' }).click();
-  await expect(page).toHaveURL(/\/prep\/match$/);
-  await expect(page.getByRole('heading', { name: /备战清单/ })).toBeVisible({ timeout });
-}
 
 // prettier-ignore
 const isApi = (res: Response, method: string, pathName: string) => res.request().method() === method && pathOf(res) === pathName;

@@ -5,8 +5,17 @@
  * 请求头只加在页面 fetch 上。签名文件由本 spec 的 route 返回：MSW 不拦截导航。
  */
 import { expect, test, type Download, type Locator, type Page, type Response } from '@playwright/test';
+import { QUOTA_LABEL } from '@/lib/api/hooks';
 import { loginOnboarded } from './helpers/login';
 import { openSettings as openSettingsMenu, pptDailyBadge } from './helpers/shell';
+
+function escapeRegExp(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const PPT_DAILY_REMAINING = new RegExp(
+  `${escapeRegExp(QUOTA_LABEL.ppt_daily)} 今日剩余 \\d+\\/\\d+`,
+);
 
 const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const SIGN_HOST = 'https://storage.local.test/';
@@ -201,7 +210,7 @@ test('AC-12-9(a) 7 天内点下载拿到 10 分钟现签链接，过期被拒后
   const done = doneRegion(page);
   const button = done.getByRole('button', { name: '下载' });
   await expect(button).toBeVisible();
-  await expect(pptDailyBadge(page)).toHaveText(/PPT 生成 今日剩余 \d+\/\d+/);
+  await expect(pptDailyBadge(page)).toHaveText(PPT_DAILY_REMAINING);
   const quotaText = await pptDailyBadge(page).innerText();
 
   await arm(page, [{ urlIncludes: '/download-link', method: 'POST', headers: { 'x-ppt-link': 'fresh' } }]);
@@ -297,7 +306,7 @@ test('AC-G-13 当天第 11 次下载提示 ppt.link_limit，不计 ppt_daily', a
   const done = doneRegion(page);
   const button = done.getByRole('button', { name: '下载' });
   await expect(button).toBeEnabled();
-  await expect(pptDailyBadge(page)).toHaveText(/PPT 生成 今日剩余 \d+\/\d+/);
+  await expect(pptDailyBadge(page)).toHaveText(PPT_DAILY_REMAINING);
   const quotaText = await pptDailyBadge(page).innerText();
   const id = await projectId(root);
 
@@ -354,7 +363,7 @@ test('AC-16-6 ppt 第 2 次结算后额度卡提示一次 quota.warn80', async (
   const fetchedAt = Date.now();
   const root = await openReading(page);
   await walkToGenerate(root);
-  await expect(pptDailyBadge(page)).toHaveText('PPT 生成 今日剩余 2/3');
+  await expect(pptDailyBadge(page)).toHaveText(`${QUOTA_LABEL.ppt_daily} 今日剩余 2/3`);
   await expect(page.locator('[data-copy-key="quota.warn80"]')).toHaveCount(0);
   await root.getByRole('button', { name: '生成', exact: true }).click();
   await expect(doneRegion(page)).toBeVisible();

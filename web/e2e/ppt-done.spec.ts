@@ -13,6 +13,7 @@ import {
   type Page,
   type Response,
 } from '@playwright/test';
+import { QUOTA_LABEL } from '@/lib/api/hooks';
 import { loginOnboarded } from './helpers/login';
 import { pptDailyBadge } from './helpers/shell';
 
@@ -229,7 +230,7 @@ test('完成页再次点下载会重新获取链接，ppt_daily 不增加', asyn
   await expect.poll(() => quota.length, { timeout: 20_000 }).toBeGreaterThan(0);
   const before = { ...quota[quota.length - 1]! };
   await expect(pptDailyBadge(page)).toHaveText(
-    `PPT 生成 今日剩余 ${before.remaining}/${before.limit}`,
+    `${QUOTA_LABEL.ppt_daily} 今日剩余 ${before.remaining}/${before.limit}`,
   );
 
   const mark = calls.length;
@@ -261,7 +262,7 @@ test('完成页再次点下载会重新获取链接，ppt_daily 不增加', asyn
     expect(row.limit).toBe(before.limit);
   }
   await expect(pptDailyBadge(page)).toHaveText(
-    `PPT 生成 今日剩余 ${before.remaining}/${before.limit}`,
+    `${QUOTA_LABEL.ppt_daily} 今日剩余 ${before.remaining}/${before.limit}`,
   );
 });
 
