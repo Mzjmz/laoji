@@ -99,7 +99,7 @@ export function Dialog({
         aria-labelledby={title ? titleId : labelId}
         tabIndex={-1}
         className={cn(
-          'relative bg-card p-6 shadow-emboss-card focus:outline-none',
+          'relative bg-card p-6 shadow-emboss-card focus:outline-none focus-visible:shadow-ring-focus',
           variant === 'drawer'
             ? 'ml-auto h-full w-full max-w-md overflow-y-auto'
             : 'w-full max-w-md rounded',
