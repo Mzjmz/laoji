@@ -29,7 +29,7 @@ export function ResumePrivacyView({
             {t(key)}
           </Button>
         ) : (
-          <p data-copy-key={key} className="text-sm text-fg-2">
+          <p data-copy-key={key} role="status" className="text-sm text-fg-2">
             {t(key)}
           </p>
         )}

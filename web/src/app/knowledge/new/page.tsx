@@ -137,7 +137,7 @@ export default function KnowledgeNewPage() {
   return (
     <Suspense
       fallback={
-        <p className="p-6 text-sm text-fg-3" data-copy-key="common.loading">
+        <p className="p-6 text-sm text-fg-3" data-copy-key="common.loading" role="status">
           {t('common.loading')}
         </p>
       }
