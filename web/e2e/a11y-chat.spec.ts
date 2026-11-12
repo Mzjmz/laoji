@@ -1,5 +1,5 @@
 /**
- * T41-10：/chat 可访问名称、流式回复区 aria-live、点赞/点踩 aria-pressed、Enter / Shift+Enter。
+ * T41-10：/chat 可访问名称、流式回复区 aria-live、有帮助/没有帮助 aria-pressed、Enter / Shift+Enter。
  * 浏览器 MSW。登录用 e2e/helpers/login.ts。选择器与 chat-quota.spec.ts 一致。
  * 流式响应在页面 fetch 里暂停，才能看见回复区；Playwright 不代发。
  */
@@ -107,7 +107,7 @@ test('输入框和发送按钮有可访问名称，Shift+Enter 换行，Enter �
   await expect(page.locator('article[data-role="user"]')).toContainText('第一行');
 });
 
-test('流式回复区 aria-live=polite，点赞和点踩有名称与 aria-pressed', async ({ page }) => {
+test('流式回复区 aria-live=polite，有帮助和没有帮助有名称与 aria-pressed', async ({ page }) => {
   await loginOnboarded(page);
   await openChat(page);
   await page.evaluate(() => {
@@ -129,10 +129,10 @@ test('流式回复区 aria-live=polite，点赞和点踩有名称与 aria-presse
 
   const bubble = page.locator('article[data-role="assistant"]');
   await expect(bubble).toContainText(STREAM_REPLY);
-  const up = page.getByRole('button', { name: '赞' });
-  const down = page.getByRole('button', { name: '踩' });
-  await expect(up).toHaveAccessibleName('赞');
-  await expect(down).toHaveAccessibleName('踩');
+  const up = bubble.getByRole('button', { name: '有帮助', exact: true });
+  const down = bubble.getByRole('button', { name: '没有帮助', exact: true });
+  await expect(up).toHaveAccessibleName('有帮助');
+  await expect(down).toHaveAccessibleName('没有帮助');
   await expect(up).toHaveAttribute('aria-pressed', 'false');
   await expect(down).toHaveAttribute('aria-pressed', 'false');
 

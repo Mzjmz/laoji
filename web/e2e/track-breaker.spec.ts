@@ -166,8 +166,9 @@ test('AC-09-13 登录、问答、搜索的埋点 props 只有白名单键，不�
   await page.getByTestId('composer').fill(QUESTION);
   await page.getByRole('button', { name: '发送' }).click();
   expect((await streamed).ok()).toBe(true);
-  await expect(page.locator('article[data-role="assistant"]')).toHaveCount(1);
-  await page.getByRole('button', { name: '赞' }).click();
+  const answer = page.locator('article[data-role="assistant"]');
+  await expect(answer).toHaveCount(1);
+  await answer.getByRole('button', { name: '有帮助', exact: true }).click();
   await expect
     .poll(() => events.some((event) => event.name === 'qa_feedback'), { timeout: 15_000 })
     .toBe(true);
@@ -209,6 +210,13 @@ test('AC-16-5 熔断 503 显示 ai.circuit_open，额度卡已用和预留不变
   await expect(page.getByTestId('composer')).toBeEnabled();
   const badge = page.locator('[data-quota="qa_daily"]').first();
   await expect(badge).toContainText('今日剩余 50/50');
+  // 发送会 holdOne 把顶栏剩余先减 1。熔断 503 之后靠 GET /quota 回到服务端。
+  // 这一段 MSW 已关掉，用发送前的额度原文应答，芯片才能回到 50/50。
+  const quotaSnapshot = await page.evaluate(async () => {
+    const res = await fetch('/api/v1/quota');
+    if (!res.ok) throw new Error(`quota snapshot ${res.status}`);
+    return await res.text();
+  });
 
   const circuitPosts: string[] = [];
   const seenPosts: string[] = [];
@@ -236,6 +244,18 @@ test('AC-16-5 熔断 503 显示 ai.circuit_open，额度卡已用和预留不变
         status: 503,
         contentType: 'application/json',
         body: CIRCUIT_BODY,
+      });
+      return;
+    }
+    if (req.method() === 'GET' && path === '/api/v1/quota') {
+      if (!bypass) {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: quotaSnapshot,
       });
       return;
     }
