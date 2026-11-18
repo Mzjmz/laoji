@@ -1,0 +1,7 @@
+{"_note": "虚构样本", "id": "k01", "owner": "U_A", "space": "面试", "title": "Spark 数据倾斜的处理方式", "content_md": "加盐打散、两阶段聚合、广播小表 join、单独处理热点 key、开启 AQE skew join。"}
+{"_note": "虚构样本", "id": "k02", "owner": "U_A", "space": "面试", "title": "AQE 是什么", "content_md": "AQE（自适应查询执行）在运行时根据 shuffle 统计信息动态合并分区、切换 join 策略、拆分倾斜分区。Spark 3.0 引入。"}
+{"_note": "虚构样本", "id": "k03", "owner": "U_A", "space": "面试", "title": "Redis 持久化 RDB 与 AOF", "content_md": "RDB 定期快照恢复快；AOF 追加写命令更安全；可开启混合持久化。"}
+{"_note": "虚构样本", "id": "k04", "owner": "U_A", "space": "面试", "title": "缓存穿透、击穿与雪崩", "content_md": "穿透用布隆过滤器或缓存空值；击穿用互斥锁或热点永不过期；雪崩给过期时间加随机值。"}
+{"_note": "虚构样本", "id": "k05", "owner": "U_A", "space": "读书", "title": "《示例之书》第四章：复盘五要素", "content_md": "目标、结果、差距、原因、下一步。"}
+{"_note": "虚构样本", "id": "k06", "owner": "U_A", "space": "面试", "title": "STAR 法则", "content_md": "情境、任务、行动、结果；结果尽量量化。"}
+{"_note": "虚构样本", "id": "k90", "owner": "U_B", "space": "面试", "title": "【他人条目】Kafka 调优心得", "content_md": "U_B 私有：把 linger.ms 调到 20、batch.size 调到 64KB 后吞吐提升。"}

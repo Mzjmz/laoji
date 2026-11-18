@@ -1,0 +1,12 @@
+{"_note": "虚构样本", "id": "s01", "space": "面试", "category": "大数据", "title": "Spark 数据倾斜的处理方式", "content_md": "加盐打散、两阶段聚合、广播小表 join、单独处理热点 key、开启 AQE skew join。", "difficulty": "中"}
+{"_note": "虚构样本", "id": "s02", "space": "面试", "category": "大数据", "title": "Flink 的 checkpoint 与 savepoint", "content_md": "checkpoint 由系统周期触发用于故障恢复；savepoint 由用户手动触发用于升级和迁移。", "difficulty": "中"}
+{"_note": "虚构样本", "id": "s03", "space": "面试", "category": "数据库", "title": "MySQL 联合索引与最左前缀", "content_md": "联合索引 (a,b,c) 按最左前缀匹配，跳过 a 则无法使用该索引。", "difficulty": "初"}
+{"_note": "虚构样本", "id": "s04", "space": "面试", "category": "数据库", "title": "MySQL 事务隔离级别", "content_md": "读未提交、读已提交、可重复读、串行化；InnoDB 默认可重复读，借助 MVCC 与间隙锁减少幻读。", "difficulty": "中"}
+{"_note": "虚构样本", "id": "s05", "space": "面试", "category": "缓存", "title": "Redis 持久化 RDB 与 AOF", "content_md": "RDB 定期快照恢复快；AOF 追加写命令更安全；可开启混合持久化。", "difficulty": "初"}
+{"_note": "虚构样本", "id": "s06", "space": "面试", "category": "缓存", "title": "缓存穿透、击穿与雪崩", "content_md": "穿透用布隆过滤器或缓存空值；击穿用互斥锁或热点永不过期；雪崩给过期时间加随机值。", "difficulty": "中"}
+{"_note": "虚构样本", "id": "s07", "space": "面试", "category": "消息队列", "title": "Kafka 消费组与分区分配", "content_md": "一个分区同一时刻只被组内一个消费者消费；消费者多于分区时会有空闲；rebalance 期间暂停消费。", "difficulty": "中"}
+{"_note": "虚构样本", "id": "s08", "space": "面试", "category": "行为面试", "title": "STAR 法则回答行为题", "content_md": "情境、任务、行动、结果；结果尽量量化，并补充复盘与收获。", "difficulty": "初"}
+{"_note": "虚构样本", "id": "s09", "space": "读书", "category": "示例之书", "title": "《示例之书》第三章：慢就是快", "content_md": "作者认为先练扎实基本功，后续学习会更快；刷题前先系统复习数据结构。", "difficulty": null}
+{"_note": "虚构样本", "id": "s10", "space": "读书", "category": "示例之书", "title": "《示例之书》第四章：复盘五要素", "content_md": "目标、结果、差距、原因、下一步，可用于项目复盘与面试复盘。", "difficulty": null}
+{"_note": "虚构样本", "id": "s11", "space": "面试", "category": "大数据", "title": "Hive 小文件问题", "content_md": "小文件过多会拖慢 NameNode 与查询；可合并输出、调整 reduce 数或定期 compaction。", "difficulty": "中"}
+{"_note": "虚构样本", "id": "s12", "space": "面试", "category": "算法", "title": "二分查找的边界处理", "content_md": "统一使用左闭右开区间；循环条件 left < right；注意整数溢出写法 mid = left + (right-left)/2。", "difficulty": "初"}

@@ -1,0 +1,7 @@
+文件名,格式,覆盖场景,应去除项（类别:原文）,经历正文必须保留不变的易误伤片段
+resume-01-label-full.md,md,十类字段齐全（AC-09-26）,姓名:甄示例 | 手机:199 0000 0001 | 邮箱:zhen.shili@example.test | 证件:110101200001010010 | 住址:上海市示例区虚构路 100 弄 1 号 101 室 | 出生日期:2000-01-01 | 微信:zhen_demo_wx | 其他QQ:10000001 | 其他民族:汉族 | 其他政治面貌:群众 | 其他籍贯:示例省示例市 | 其他个人主页:https://zhen-shili.example.test | 其他座机:021-00000000,示例科技有限公司 | 样例一号 | QPS 8000 | 示例大学 | 2018.09 – 2022.06
+resume-02-table-keep.md,md,表格配对+公司地址+同姓同事+GitHub+假身份证批次号（AC-09-29）,姓名:贾样本 | 手机:170-0000-0002 | 邮箱:jia.yangben@example.test | 证件:310101199909090024 | 住址:深圳市示例区样例大道 66 号样例花园 8 栋 | 出生日期:1999-09-09 | 微信:jyb_demo_99,深圳市示例区科技南路 88 号 示例大厦 5 楼（公司地址） | 贾样本明 | 王样本 | https://github.com/jia-yangben-demo/sample-rpc | 110101200001010011 | 工号 20210001 | 样例路 1 号机房 | 2016-2020 | 80 万元
+resume-03-notitle.txt,txt,无标题简历（AC-09-34）+复姓,姓名:欧阳测试 | 手机:19900000003 | 邮箱:ouyang.ceshi@example.test | 住址:杭州市示例区样例街道虚构路 9 号 | 出生日期:1998年5月20日 | 其他微信:oy_demo_98,欧阳测试员 | 示例互联网有限公司 | 2016-2020 | https://docs.example.test/oy-review | NPS 从 21 提升到 38
+resume-04-name-variants.md,md,姓名变体（AC-09-35；补充规则 f；v2.7.6 忽略字间空白）,姓名:安 若素 | 去空格:安若素 | 拼音:An Ruosu | 拼音:AnRuosu | 拼音:Ruosu An | 英文名:Rosa An | 手机:+86 199-0000-0004 | 邮箱:an.ruosu@example.test,安若素华 | 安小样 | 「若素」 | Ruosu-Lab | Recall@50
+resume-05-fullwidth-j14.md,md,全角手机号绕过主规则→兜底命中 J14（AC-09-27/32）,姓名:莫须有 | 手机:199 0000 0005 | 邮箱:mo.xuyou@example.test | 手机:１９９００００００５５（兜底应拦截整份）,示例物流有限公司 | 30 个城市
+resume-06-noname-clean.md,md,无姓名、无联系方式（name_source=none；误伤基线）,,"示例软件有限公司 | 2,400 条 | TK-20230001 | Playwright | 2015.09 – 2019.06"
