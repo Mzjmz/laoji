@@ -9,9 +9,10 @@
 import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
 import { QUOTA_LABEL } from '@/lib/api/hooks';
 import { t } from '@/lib/i18n';
+import { openAskPanel } from './helpers/ask';
 import { loginOnboarded } from './helpers/login';
 
-/** 右栏从 xl(1280) 起放进外壳。留出余量，避免 innerWidth 刚好卡在断点下。 */
+/** 1440 低于知识库右栏断点 1600，问老己在主区底部折叠栏。 */
 test.use({ viewport: { width: 1440, height: 1000 } });
 
 test.skip(({ browserName }) => browserName !== 'chromium', '本 spec 只在 Chromium 上跑');
@@ -136,19 +137,19 @@ async function installCitedEntries(page: Page) {
   );
 }
 
-function askPanel(page: Page): Locator {
-  return page.locator('aside').locator('[data-page="P08"]');
+function qaQuota(page: Page): Locator {
+  return page.getByTestId('shell-quota').locator('[data-quota="qa_daily"]');
 }
 
 async function openAsk(page: Page) {
   await loginOnboarded(page);
-  const panel = askPanel(page);
+  const panel = await openAskPanel(page);
   await expect(panel.getByRole('heading', { name: '问老己' })).toBeVisible();
   const scope = panel.getByRole('combobox', { name: '范围' });
   await expect(scope).toBeVisible();
   await scope.selectOption({ label: '当前空间' });
   await expect(scope).toHaveValue('space');
-  await expect(panel.locator('[data-quota="qa_daily"]')).toContainText('今日剩余 50/50');
+  await expect(qaQuota(page)).toContainText('今日剩余 50/50');
   return panel;
 }
 
@@ -205,8 +206,8 @@ test('追问中断显示附录 F qa.interrupted，问答次数不变', async ({ 
   const first = await sendQuestion(panel, '先问一次');
   expect(first.ok()).toBe(true);
   await expect(panel.locator('article[data-role="assistant"]')).toHaveCount(1);
-  await expect(panel.locator('[data-quota="qa_daily"]')).toContainText('今日剩余 49/50');
-  const quota = await panel.locator('[data-quota="qa_daily"]').innerText();
+  await expect(qaQuota(page)).toContainText('今日剩余 49/50');
+  const quota = await qaQuota(page).innerText();
 
   // x-mock-scenario 会让 fe-b-chat 把 POST messages 让给后面的 handler。中断只用 x-chat-scenario。
   await arm(page, [
@@ -224,7 +225,7 @@ test('追问中断显示附录 F qa.interrupted，问答次数不变', async ({ 
   await expect(interrupted.locator('[data-copy-key="qa.interrupted"]')).toHaveText(INTERRUPTED);
   await expect(interrupted.locator('[data-cell="S14"]')).toBeVisible();
   await expect(interrupted.getByRole('button', { name: '重试' })).toBeVisible();
-  await expect(panel.locator('[data-quota="qa_daily"]')).toHaveText(quota);
+  await expect(qaQuota(page)).toHaveText(quota);
   await expect(panel.getByRole('textbox', { name: '继续追问…' })).toBeEnabled();
 });
 
@@ -244,7 +245,7 @@ test('首问中断显示附录 F qa.interrupted', async ({ page }) => {
   const note = panel.locator('[data-copy-key="qa.interrupted"]');
   await expect(note).toHaveCount(1);
   await expect(note).toHaveText(INTERRUPTED);
-  await expect(panel.locator('[data-quota="qa_daily"]')).toContainText('今日剩余 50/50');
+  await expect(qaQuota(page)).toContainText('今日剩余 50/50');
   await expect(panel.getByRole('textbox', { name: '继续追问…' })).toBeEnabled();
 });
 
@@ -263,7 +264,17 @@ test('AC-08-3 达限态显示附录 F quota.exhausted，输入和发送禁用', 
   const exhausted = panel.locator('[data-copy-key="quota.exhausted"]');
   await expect(exhausted).toHaveCount(1);
   await expect(exhausted).toHaveText(EXHAUSTED);
-  await expect(panel.locator('[data-quota="qa_daily"]')).toContainText('今日剩余 0/50');
+  await expect(qaQuota(page)).toContainText('今日剩余 0/50');
   await expect(panel.getByRole('textbox', { name: '继续追问…' })).toBeDisabled();
   await expect(panel.getByRole('button', { name: '发送' })).toBeDisabled();
+});
+
+test('视口 1600：P08 在右栏 aside，页面没有 narrow-ask', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await loginOnboarded(page);
+  await expect(page.getByTestId('narrow-ask')).toHaveCount(0);
+  const panel = await openAskPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(page.locator('aside').locator('[data-page="P08"]')).toBeVisible();
+  await expect(panel.getByRole('heading', { name: '问老己' })).toBeVisible();
 });

@@ -5,6 +5,8 @@
  * 不重复 tests/components/achievement-soon 的组件单测，不改业务 src。
  */
 import { expect, test, type Page } from '@playwright/test';
+import { t } from '@/lib/i18n';
+import { openAskPanel } from './helpers/ask';
 import { loginOnboarded } from './helpers/login';
 import { openSettings } from './helpers/shell';
 
@@ -98,24 +100,26 @@ async function assertNoScopeHits(page: Page, where: string) {
   expect(hits, hits.join('\n')).toEqual([]);
 }
 
+/** 二期三步收成 steps-locked，文案是 prep.steps_locked。点它不离开本页，也没有可点的入口。 */
 async function assertGreySteps(page: Page) {
   const stayed = page.url();
-  for (const [id, label] of GREY_STEPS) {
-    const step = page.getByTestId(id);
-    await expect(step).toBeVisible();
-    await expect(step).toHaveAttribute('aria-disabled', 'true');
-    await expect(step).toHaveAttribute('data-coming-soon', 'true');
-    await expect(step).toContainText(label);
-    await expect(step).toContainText(SOON);
-    expect(
-      await step.evaluate((el) => ({
-        tag: el.tagName,
-        href: el.getAttribute('href'),
-        owner: el.closest('a, button')?.tagName ?? '',
-      })),
-    ).toEqual({ tag: 'SPAN', href: null, owner: '' });
-    await step.click();
-    await expect(page).toHaveURL(stayed);
+  const locked = page.getByTestId('steps-locked');
+  await expect(locked).toBeVisible();
+  await expect(locked).toHaveAttribute('aria-disabled', 'true');
+  await expect(locked).toHaveAttribute('data-copy-key', 'prep.steps_locked');
+  await expect(locked).toHaveText(t('prep.steps_locked'));
+  expect(t('prep.steps_locked')).toContain(SOON);
+  expect(
+    await locked.evaluate((el) => ({
+      tag: el.tagName,
+      href: el.getAttribute('href'),
+      owner: el.closest('a, button')?.tagName ?? '',
+    })),
+  ).toEqual({ tag: 'P', href: null, owner: '' });
+  await locked.click();
+  await expect(page).toHaveURL(stayed);
+  for (const [, label] of GREY_STEPS) {
+    await expect(page.getByRole('link', { name: label, exact: true })).toHaveCount(0);
   }
 }
 
@@ -139,8 +143,9 @@ async function walk(page: Page, onSurface: (where: string) => Promise<void>) {
   await loginOnboarded(page);
   await expect(page.locator('[data-page="P04"]')).toBeVisible();
   await onSurface('P04');
-  await expect(page.locator('[data-page="P08"]')).toBeVisible();
-  await expect(page.getByRole('heading', { name: '问老己' })).toBeVisible();
+  const ask = await openAskPanel(page);
+  await expect(ask).toBeVisible();
+  await expect(ask.getByRole('heading', { name: '问老己' })).toBeVisible();
   await onSurface('P08');
 
   await page.getByTestId('entry-card').getByRole('link', { name: SEEDED, exact: true }).click();

@@ -12,6 +12,7 @@
  */
 import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
 import { COPY } from '@/lib/generated/error-map';
+import { openAskPanel } from './helpers/ask';
 import { loginOnboarded } from './helpers/login';
 
 const SEEDED_TITLE = '星型模型和雪花模型的区别';
@@ -124,7 +125,7 @@ test('AC-07-5 MockEmbedder 故障时显示 search.degraded，关键词结果仍�
   await expect(page.locator('[data-page="P07"] [data-cell="S29"]')).toHaveCount(0);
 });
 
-/** 右栏从 xl(1280) 起放进外壳。留出余量，避免 innerWidth 刚好卡在断点下。 */
+/** 1440 低于知识库右栏断点 1600，问老己在主区底部折叠栏。 */
 test.describe('问答页', () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
@@ -162,18 +163,18 @@ test.describe('问答页', () => {
     }, rules);
   }
 
-  function askPanel(page: Page): Locator {
-    return page.locator('aside').locator('[data-page="P08"]');
+  function qaQuota(page: Page): Locator {
+    return page.getByTestId('shell-quota').locator('[data-quota="qa_daily"]');
   }
 
   async function openAsk(page: Page) {
     await loginOnboarded(page);
-    const panel = askPanel(page);
+    const panel = await openAskPanel(page);
     await expect(panel.getByRole('heading', { name: '问老己' })).toBeVisible();
     const scope = panel.getByRole('combobox', { name: '范围' });
     await expect(scope).toBeVisible();
     await scope.selectOption({ label: '当前空间' });
-    await expect(panel.locator('[data-quota="qa_daily"]')).toContainText('今日剩余 50/50');
+    await expect(qaQuota(page)).toContainText('今日剩余 50/50');
     return panel;
   }
 
@@ -234,7 +235,7 @@ test.describe('问答页', () => {
       COPY['qa.non_kb_tag'],
     );
     await expect(bubble.locator('a[data-cite-card]')).toHaveCount(0);
-    await expect(panel.locator('[data-quota="qa_daily"]')).toContainText('今日剩余 49/50');
+    await expect(qaQuota(page)).toContainText('今日剩余 49/50');
     await expect(panel.locator('[data-copy-key="ai.disclaimer"]')).toHaveCount(1);
     await expect(panel.locator('[data-copy-key="ai.disclaimer"]')).toHaveText(
       COPY['ai.disclaimer'],
